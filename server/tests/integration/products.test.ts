@@ -48,6 +48,9 @@ suite('/api/products', () => {
   });
 
   beforeEach(async () => {
+    // The upload directory is not part of the database reset, so file-count
+    // assertions would otherwise see files left by earlier tests in this file.
+    await rm(env.UPLOAD_ROOT, { recursive: true, force: true });
     await resetDatabase();
     await createBusinessRecord();
     staffCookies = await signIn(app, await createTestUser({ role: UserRole.STAFF }));

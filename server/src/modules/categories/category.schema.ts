@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { nameField, optionalText } from '../../utils/query.js';
+import { hasAnyChange, nameField, optionalText } from '../../utils/query.js';
 
 /**
  * Product categories.
@@ -19,7 +19,7 @@ export const updateCategorySchema = z
     description: optionalText(500, 'Description'),
     active: z.boolean().optional(),
   })
-  .refine((value) => Object.keys(value).length > 0, { message: 'No changes were supplied.' });
+  .refine(hasAnyChange, { message: 'No changes were supplied.' });
 
 export type CreateCategoryInput = z.infer<typeof createCategorySchema>;
 export type UpdateCategoryInput = z.infer<typeof updateCategorySchema>;

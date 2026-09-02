@@ -1,6 +1,6 @@
 import { InvoiceStatus } from '@prisma/client';
 import { z } from 'zod';
-import { listQuerySchemaWith, optionalText } from '../../utils/query.js';
+import { hasAnyChange, listQuerySchemaWith, optionalText } from '../../utils/query.js';
 import { moneyField, quantityField } from '../../utils/numeric.js';
 
 /**
@@ -80,7 +80,7 @@ export const updateInvoiceSchema = z
   .object({
     notes: optionalText(1000, 'Notes'),
   })
-  .refine((value) => Object.keys(value).length > 0, { message: 'No changes were supplied.' });
+  .refine(hasAnyChange, { message: 'No changes were supplied.' });
 
 export const cancelInvoiceSchema = z.object({
   reason: optionalText(500, 'Reason'),

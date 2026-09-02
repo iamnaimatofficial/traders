@@ -305,6 +305,12 @@ model Payment {
   paymentMethod String
   reference     String?
   notes         String?
+
+  /// Idempotency key supplied by the browser, matching the invoice pattern. A
+  /// retried or double-submitted payment carrying the same value returns the
+  /// payment already recorded instead of taking the money twice.
+  clientRequestId String?        @unique @db.Uuid
+
   createdById   String           @db.Uuid
   createdAt     DateTime         @default(now())
   customer      Customer?        @relation(fields: [customerId], references: [id], onDelete: Restrict)
@@ -313,4 +319,7 @@ model Payment {
 
   @@index([customerId, date])
   @@index([supplierId, date])
+  /// Supports the combined payment log, which filters by party kind and orders
+  /// by date alone.
+  @@index([partyType, date])
 }

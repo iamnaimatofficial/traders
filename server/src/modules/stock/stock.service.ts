@@ -2,7 +2,7 @@ import { Prisma, StockDirection, StockMovementType } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
 import { conflict, notFound, unprocessable } from '../../utils/app-error.js';
-import { decimalToString, toDecimal } from '../../utils/numeric.js';
+import { decimalToString, normaliseDecimalString, toDecimal } from '../../utils/numeric.js';
 import { FIXED_DIRECTIONS } from './stock.schema.js';
 import type { CreateMovementInput, ListMovementsQuery, ListStockQuery } from './stock.schema.js';
 
@@ -340,7 +340,16 @@ export async function listStockLevels(query: ListStockQuery): Promise<{ rows: St
     WHERE ${where}
   `;
 
-  return { rows, total: count };
+  // Raw SQL renders NUMERIC with the column's scale (100.000); the rest of
+  // the API uses canonical decimals (100). Normalised here so one contract holds.
+  const normalised = rows.map((row) => ({
+    ...row,
+    currentStock: normaliseDecimalString(row.currentStock),
+    minimumStock: normaliseDecimalString(row.minimumStock),
+    effectiveThreshold: normaliseDecimalString(row.effectiveThreshold),
+  }));
+
+  return { rows: normalised, total: count };
 }
 
 export interface StockSummary {

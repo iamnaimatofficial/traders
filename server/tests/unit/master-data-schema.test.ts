@@ -39,7 +39,8 @@ describe('customer schema', () => {
     const parsed = createCustomerSchema.parse(valid);
     expect(parsed.openingBalance).toBe('0');
     expect(parsed.active).toBe(true);
-    expect(parsed.creditLimit).toBeNull();
+    // Omitted, so the schema leaves it absent; the service then stores null.
+    expect(parsed.creditLimit).toBeUndefined();
   });
 
   it('normalises an opening balance to a canonical decimal string', () => {
@@ -60,6 +61,23 @@ describe('customer schema', () => {
   it('does not accept an opening balance on update — history is not rewritten', () => {
     const parsed = updateCustomerSchema.parse({ name: 'Ali Traders Ltd', openingBalance: 99999 } as never);
     expect(parsed).not.toHaveProperty('openingBalance');
+  });
+
+  it('leaves an unmentioned credit limit alone on a partial update', () => {
+    // Regression: the optional-amount schema used to emit `creditLimit: null`
+    // for a body that never mentioned it, so editing a phone number silently
+    // erased the customer's credit limit.
+    const parsed = updateCustomerSchema.parse({ phone: '03001234567' });
+    expect(parsed).not.toHaveProperty('creditLimit');
+    expect(parsed.creditLimit).toBeUndefined();
+
+    // An explicit blank still clears it — that distinction is the whole point.
+    expect(updateCustomerSchema.parse({ creditLimit: '' }).creditLimit).toBeNull();
+    expect(updateCustomerSchema.parse({ creditLimit: null }).creditLimit).toBeNull();
+  });
+
+  it('rejects a body with nothing in it, even though optional fields exist', () => {
+    expect(updateCustomerSchema.safeParse({}).success).toBe(false);
   });
 
   it('defaults the list query to page 1 with a capped page size', () => {
@@ -113,8 +131,18 @@ describe('product schema', () => {
   });
 
   it('allows a wholesale price to be omitted', () => {
-    expect(createProductSchema.parse(valid).wholesalePrice).toBeNull();
+    expect(createProductSchema.parse(valid).wholesalePrice).toBeUndefined();
     expect(createProductSchema.parse({ ...valid, wholesalePrice: '1050' }).wholesalePrice).toBe('1050');
+  });
+
+  it('leaves an unmentioned wholesale price alone on a partial update', () => {
+    expect(updateProductSchema.parse({ sellingPrice: '1200' })).not.toHaveProperty('wholesalePrice');
+    // Blank still clears it.
+    expect(updateProductSchema.parse({ wholesalePrice: '' }).wholesalePrice).toBeNull();
+  });
+
+  it('rejects a product update with nothing in it', () => {
+    expect(updateProductSchema.safeParse({}).success).toBe(false);
   });
 
   it('allows three decimal places on minimum stock but not four', () => {

@@ -55,7 +55,18 @@ export function optionalMoneyField(label: string) {
     .transform(normaliseNumericInput)
     .refine((value): value is string | null => value === null || MONEY_PATTERN.test(value), {
       message: `${label} must be an amount of 0 or more, with at most 2 decimal places.`,
-    });
+    })
+    /**
+     * `.optional()` must be the outermost wrapper.
+     *
+     * Without it the inner transform runs even when the key is absent from the
+     * body, producing `null` and putting the field into the parsed output. A
+     * partial update that simply did not mention the amount would then read as
+     * "set this to null" and silently clear a stored value. With the wrapper an
+     * absent key stays absent, and only an explicit `null` or empty string
+     * clears the column.
+     */
+    .optional();
 }
 
 /** A required quantity. */
@@ -89,4 +100,21 @@ export function optionalDecimalToString(value: Prisma.Decimal | null): string | 
 /** True when a decimal string represents a value greater than zero. */
 export function isPositive(value: string): boolean {
   return new Prisma.Decimal(value).gt(0);
+}
+
+/**
+ * Normalises a numeric value returned by raw SQL.
+ *
+ * PostgreSQL renders `NUMERIC(14,2)` as "7500.00" when cast to text, while
+ * `Prisma.Decimal.toString()` gives "7500". Both are correct, but an API that
+ * returns each in different places is not: the same balance would arrive in two
+ * shapes depending on which endpoint served it. Every raw-SQL decimal passes
+ * through here so the contract stays single-valued.
+ */
+export function normaliseDecimalString(value: string): string {
+  return new Prisma.Decimal(value).toString();
+}
+
+export function normaliseOptionalDecimalString(value: string | null | undefined): string | null {
+  return value === null || value === undefined ? null : normaliseDecimalString(value);
 }

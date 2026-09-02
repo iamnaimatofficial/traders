@@ -23,7 +23,9 @@
     "db:migrate": "npm run db:migrate -w server",
     "db:deploy": "npm run db:deploy -w server",
     "db:seed": "npm run db:seed -w server",
-    "db:provision": "node server/scripts/provision-databases.mjs"
+    "db:provision": "node server/scripts/provision-databases.mjs",
+    "db:clean": "node server/scripts/reset-databases.mjs",
+    "db:seed:demo": "npm run db:seed:demo -w server"
   },
   "devDependencies": {
     "concurrently": "^9.1.2"

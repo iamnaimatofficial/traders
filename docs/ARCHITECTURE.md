@@ -438,3 +438,88 @@ sale, so no policy is invented. `evaluateCreditLimit` reports the current and
 projected balance and whether the limit is exceeded; the enforcement decision is
 isolated to a single constant, `CREDIT_LIMIT_ENFORCEMENT`, with both branches
 implemented. The sale form warns the operator and proceeds.
+
+## Phase 5 notes — payments, credits and ledgers
+
+### No cached balances anywhere
+
+Nothing in this module stores a balance. Every figure — a party's balance, the
+outstanding list, the book-wide totals — is summed from `CustomerTransaction` or
+`SupplierTransaction` in PostgreSQL. The phase gate ("balances must be
+reproducible from their transaction histories") is therefore satisfied by
+construction rather than by discipline: there is no second copy that could drift.
+
+The one stored number that *could* disagree is `Customer.openingBalance` /
+`Supplier.openingBalance`, which Phase 2 writes as a column alongside its ledger
+entry. The ledger response reports both and a `reconciles` flag, and the ledger
+dialog shows a warning when they differ.
+
+### A payment is two records or none
+
+`Payment` is the cash event; the ledger entry is what the balance derives from.
+Writing one without the other would leave the outstanding figure wrong, so both
+happen in one transaction. An integration test forces the ledger insert to fail
+and asserts the payment row disappears with it.
+
+Payments are immutable — no update, no delete. A mistake is corrected with an
+adjustment, so the history shows both the error and its correction.
+
+### Overpayment is accepted — the explicit policy
+
+The plan requires a stated policy for a payment larger than the balance. This
+system **accepts** it, leaving the party in credit (a negative balance).
+Refusing money a customer has already handed over is worse than recording it,
+and paying a supplier ahead of delivery is ordinary practice. The resulting
+advance is returned in the response, shown in the dialog before submitting, and
+listed under its own filter.
+
+This deliberately differs from an invoice, where paying more than the document
+total is refused: there the excess is a keying error against one specific
+document, not an advance against an account. The decision is isolated to
+`OVERPAYMENT_POLICY`, with both branches implemented.
+
+### Supplier charges without a purchase module
+
+The plan excludes a Purchase Order / Purchase Invoice subsystem and forbids
+fabricating purchase documents to make the supplier ledger look complete. But a
+supplier balance that can only ever go down is useless after the opening balance
+is paid off.
+
+The resolution is a manual, administrator-only **ledger adjustment** with a
+mandatory reason. Goods received on credit are recorded as
+`increase / 25000 / "Goods received on credit, delivery note 8841"` — ordinary
+data entry that leaves an explained trail, not an invented document. When a
+purchase module arrives it posts its own entry type and this route remains for
+genuine corrections.
+
+The same mechanism serves customers: write-offs, goodwill credits, delivery
+charges. `direction` is a required field rather than a signed amount, so the
+operator states their intent and no call site has to guess the sign convention.
+
+### Running balances come from a window function
+
+The ledger's balance-after-each-entry uses
+`SUM(amount) OVER (ORDER BY createdAt, id ROWS UNBOUNDED PRECEDING)`, so it is
+the cumulative total from the first entry — correct on page three, which summing
+the visible rows would not be. An integration test checks the running balance on
+a second page specifically.
+
+### Outstanding lists aggregate in SQL
+
+The receivables and payables lists group, filter, sort and paginate by a
+per-party aggregate. One `balanceExpression` is reused by the row query, the
+count and the summary, so the three cannot disagree. The summary describes the
+whole book and deliberately ignores the balance filter and pagination.
+
+### Role split
+
+| Action | Staff | Admin |
+| --- | --- | --- |
+| View balances and ledgers | ✓ | ✓ |
+| Receive a customer payment | ✓ | ✓ |
+| Pay a supplier | — | ✓ |
+| Adjust a balance | — | ✓ |
+
+Receiving customer payments is an explicit Staff capability; the others are not.
+The payment role check lives in the controller rather than in route middleware,
+because which permission applies depends on `partyType` in the request body.

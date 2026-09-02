@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { listQuerySchemaWith, nameField, optionalText } from '../../utils/query.js';
+import { hasAnyChange, listQuerySchemaWith, nameField, optionalText } from '../../utils/query.js';
 import { moneyField, optionalMoneyField, quantityField } from '../../utils/numeric.js';
 
 /**
@@ -73,7 +73,7 @@ export const updateProductSchema = z
     description: optionalText(1000, 'Description'),
     active: z.boolean().optional(),
   })
-  .refine((value) => Object.keys(value).length > 0, { message: 'No changes were supplied.' });
+  .refine(hasAnyChange, { message: 'No changes were supplied.' });
 
 export type ListProductsQuery = z.infer<typeof listProductsQuerySchema>;
 export type CreateProductInput = z.infer<typeof createProductSchema>;
