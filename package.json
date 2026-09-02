@@ -28,7 +28,8 @@
     "db:seed:demo": "npm run db:seed:demo -w server"
   },
   "devDependencies": {
-    "concurrently": "^9.1.2"
+    "concurrently": "^9.1.2",
+    "prisma": "^8.0.0-rc.12"
   },
   "overridesRationale": "The API runs on Express 4. @types/cookie-parser pulls Express 5 typings transitively, which puts two incompatible copies of @types/express-serve-static-core in the tree and breaks every router signature. The overrides below keep one set of Express typings across the workspace.",
   "overrides": {
