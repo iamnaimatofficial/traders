@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { TriangleAlert } from 'lucide-react';
+
 import { Badge } from '@/components/ui/card';
-import { Dialog } from '@/components/ui/dialog';
+import { Callout } from '@/components/ui/callout';
+import { Dialog, DialogStatStrip } from '@/components/ui/dialog';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { LoadingState } from '@/components/ui/states';
@@ -119,37 +120,25 @@ export function LedgerDialog({
       {ledger.isPending ? (
         <LoadingState label="Loading ledger…" />
       ) : data ? (
-        <div className="flex flex-wrap items-center gap-x-8 gap-y-3 border-b border-border bg-muted/40 px-5 py-4 text-sm">
-          <span>
-            <span className="block text-xs text-muted-foreground">
-              {balance < 0 ? 'Advance held' : isCustomer ? 'Owes' : 'Owed'}
-            </span>
-            <span className="tabular text-lg font-semibold">
-              {formatMoney(String(Math.abs(balance)), currency)}
-            </span>
-          </span>
-          <span>
-            <span className="block text-xs text-muted-foreground">Opening balance</span>
-            <span className="tabular text-lg font-semibold">{formatMoney(data.storedOpeningBalance, currency)}</span>
-          </span>
-          {data.creditLimit && (
-            <span>
-              <span className="block text-xs text-muted-foreground">Credit limit</span>
-              <span className="tabular text-lg font-semibold">{formatMoney(data.creditLimit, currency)}</span>
-            </span>
-          )}
-
-          {/* Surfaced, not hidden: the transactions are the record, so a stored
-              opening balance that disagrees with them is worth reporting. */}
-          {data.reconciles ? (
-            <Badge tone="success">Reconciled</Badge>
-          ) : (
-            <span className="flex items-center gap-2 rounded-md bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
-              <TriangleAlert aria-hidden className="h-4 w-4 shrink-0" />
-              The stored opening balance does not match this history.
-            </span>
-          )}
-        </div>
+        <DialogStatStrip
+          items={[
+            {
+              label: balance < 0 ? 'Advance held' : isCustomer ? 'Owes' : 'Owed',
+              value: formatMoney(String(Math.abs(balance)), currency),
+            },
+            { label: 'Opening balance', value: formatMoney(data.storedOpeningBalance, currency) },
+            ...(data.creditLimit ? [{ label: 'Credit limit', value: formatMoney(data.creditLimit, currency) }] : []),
+          ]}
+          /* Surfaced, not hidden: the transactions are the record, so a stored
+             opening balance that disagrees with them is worth reporting. */
+          extra={
+            data.reconciles ? (
+              <Badge tone="success">Reconciled</Badge>
+            ) : (
+              <Callout tone="danger">The stored opening balance does not match this history.</Callout>
+            )
+          }
+        />
       ) : null}
 
       <DataTable

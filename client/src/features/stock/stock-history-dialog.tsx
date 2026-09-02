@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ArrowDownRight, ArrowUpRight, TriangleAlert } from 'lucide-react';
-import { Dialog } from '@/components/ui/dialog';
+import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
+import { Dialog, DialogStatStrip } from '@/components/ui/dialog';
+import { Callout } from '@/components/ui/callout';
 import { Badge } from '@/components/ui/card';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
@@ -118,32 +119,32 @@ export function StockHistoryDialog({
       {detail.isPending ? (
         <LoadingState label="Loading stock…" />
       ) : detail.isError ? null : detail.data ? (
-        <div className="flex flex-wrap items-center gap-x-8 gap-y-3 border-b border-border bg-muted/40 px-5 py-4 text-sm">
-          <span>
-            <span className="block text-xs text-muted-foreground">On hand</span>
-            <span className="tabular text-lg font-semibold">
-              {formatQuantity(detail.data.currentStock)} <span className="text-sm font-normal">{detail.data.unit}</span>
-            </span>
-          </span>
-          <span>
-            <span className="block text-xs text-muted-foreground">Sum of movements</span>
-            <span className="tabular text-lg font-semibold">{formatQuantity(detail.data.movementsTotal)}</span>
-          </span>
-          <span>
-            <span className="block text-xs text-muted-foreground">Low-stock threshold</span>
-            <span className="tabular text-lg font-semibold">{formatQuantity(detail.data.effectiveThreshold)}</span>
-          </span>
-
-          {/* Shown only when the cached quantity disagrees with its history —
-              the movements are the record, so a mismatch is surfaced, not hidden. */}
-          {!detail.data.reconciles && (
-            <span className="flex items-center gap-2 rounded-md bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
-              <TriangleAlert aria-hidden className="h-4 w-4 shrink-0" />
-              The stored quantity does not match this history. Report this to your administrator.
-            </span>
-          )}
-          {detail.data.reconciles && <Badge tone="success">Reconciled</Badge>}
-        </div>
+        <DialogStatStrip
+          items={[
+            {
+              label: 'On hand',
+              value: (
+                <>
+                  {formatQuantity(detail.data.currentStock)}{' '}
+                  <span className="text-body-sm font-normal">{detail.data.unit}</span>
+                </>
+              ),
+            },
+            { label: 'Sum of movements', value: formatQuantity(detail.data.movementsTotal) },
+            { label: 'Low-stock threshold', value: formatQuantity(detail.data.effectiveThreshold) },
+          ]}
+          /* Shown only when the cached quantity disagrees with its history — the
+             movements are the record, so a mismatch is surfaced, not hidden. */
+          extra={
+            detail.data.reconciles ? (
+              <Badge tone="success">Reconciled</Badge>
+            ) : (
+              <Callout tone="danger">
+                The stored quantity does not match this history. Report this to your administrator.
+              </Callout>
+            )
+          }
+        />
       ) : null}
 
       <DataTable

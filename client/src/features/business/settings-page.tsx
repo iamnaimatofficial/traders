@@ -5,9 +5,9 @@ import { useMutation } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
+import { Tabs } from '@/components/ui/tabs';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Field, FormAlert, Input } from '@/components/ui/field';
-import { cn } from '@/lib/cn';
 import { useServerErrors } from '@/lib/use-server-errors';
 import { changePassword } from '@/features/auth/auth.api';
 import { changePasswordFormSchema } from '@/features/auth/auth.schema';
@@ -37,39 +37,17 @@ export function SettingsPage() {
         description="Business identity, reference data, user access and your own account."
       />
 
-      <div role="tablist" aria-label="Settings sections" className="mb-6 flex gap-1 border-b border-border">
-        {TABS.map(({ id, label }) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            id={`tab-${id}`}
-            aria-selected={tab === id}
-            aria-controls={`panel-${id}`}
-            onClick={() => setTab(id)}
-            className={cn(
-              '-mb-px border-b-2 px-4 py-2.5 text-sm font-medium transition',
-              tab === id
-                ? 'border-primary text-foreground'
-                : 'border-transparent text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
+      <Tabs label="Settings sections" tabs={TABS} value={tab} onChange={setTab}>
         {tab === 'business' && <BusinessSettingsForm />}
         {tab === 'reference' && (
-          <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
+          <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
             <CategoriesPanel />
             <CustomerTypesPanel />
           </div>
         )}
         {tab === 'users' && <UsersPanel />}
         {tab === 'security' && <ChangePasswordCard />}
-      </div>
+      </Tabs>
     </>
   );
 }

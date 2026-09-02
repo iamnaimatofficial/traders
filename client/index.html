@@ -4,6 +4,10 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light" />
+    <!-- crossorigin is mandatory even same-origin: font requests are made in
+         CORS mode, so a preload without it is a different cache key and the
+         file downloads twice. -->
+    <link rel="preload" as="font" type="font/woff2" href="/fonts/inter-latin-var-4.1.woff2" crossorigin />
     <meta name="description" content="Naimat Traders — sales, stock, customers, suppliers, payments and reports in one reliable workspace." />
     <!-- Internal business software: keep it out of search indexes. -->
     <meta name="robots" content="noindex, nofollow" />

@@ -1,7 +1,7 @@
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { TooltipProps } from 'recharts';
 import { formatMoney, formatQuantity } from '@/lib/format';
-import { AXIS_TICK, CHART } from './chart-theme';
+import { useChartTheme } from './chart-theme';
 import type { DashboardCharts } from './dashboard.api';
 
 /**
@@ -23,6 +23,9 @@ export function TopProductsChart({
   currency: string;
   days: number;
 }) {
+  const CHART = useChartTheme();
+  const AXIS_TICK = CHART.AXIS_TICK;
+
   const bars = data.map((product) => ({ ...product, value: Number(product.revenue) }));
 
   return (

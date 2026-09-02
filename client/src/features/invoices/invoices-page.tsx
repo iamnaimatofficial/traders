@@ -3,8 +3,9 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
+import { FilterSelect, FilterDate } from '@/components/ui/toolbar';
 import { Button } from '@/components/ui/button';
-import { Input, Select } from '@/components/ui/field';
+
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
@@ -153,11 +154,9 @@ export function InvoicesPage() {
           searchLabel="Search invoices"
           placeholder="Search by invoice number or customer…"
         >
-          <Select
+          <FilterSelect label="Filter by customer"
             value={filters.customerId}
             onChange={(event) => setFilter('customerId', event.target.value)}
-            className="h-9 w-auto text-sm"
-            aria-label="Filter by customer"
           >
             <option value="all">All customers</option>
             {(customers.data ?? []).map((customer) => (
@@ -165,32 +164,24 @@ export function InvoicesPage() {
                 {customer.name}
               </option>
             ))}
-          </Select>
+          </FilterSelect>
 
-          <Select
+          <FilterSelect label="Filter by status"
             value={filters.invoiceStatus}
             onChange={(event) => setFilter('invoiceStatus', event.target.value as InvoicesQuery['invoiceStatus'])}
-            className="h-9 w-auto text-sm"
-            aria-label="Filter by status"
           >
             <option value="all">All statuses</option>
             <option value="POSTED">Posted</option>
             <option value="CANCELLED">Cancelled</option>
-          </Select>
+          </FilterSelect>
 
-          <Input
-            type="date"
+          <FilterDate label="Invoices from date"
             value={filters.dateFrom}
             onChange={(event) => setFilter('dateFrom', event.target.value)}
-            className="h-9 w-auto text-sm"
-            aria-label="Invoices from date"
           />
-          <Input
-            type="date"
+          <FilterDate label="Invoices to date"
             value={filters.dateTo}
             onChange={(event) => setFilter('dateTo', event.target.value)}
-            className="h-9 w-auto text-sm"
-            aria-label="Invoices to date"
           />
         </ListToolbar>
 

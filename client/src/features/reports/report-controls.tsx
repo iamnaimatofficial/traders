@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { FileSpreadsheet, FileText, Printer, RotateCcw, Search } from 'lucide-react';
 import { Input, Select } from '@/components/ui/field';
-import { Button } from '@/components/ui/button';
+import { Button, ButtonLink } from '@/components/ui/button';
 import { activeCategoriesQueryKey, fetchActiveCategories } from '@/features/categories/categories.api';
 import { activeCustomerOptionsQueryKey, fetchActiveCustomerOptions } from '@/features/invoices/customer-options';
 import { activeProductOptionsQueryKey, fetchActiveProductOptions } from '@/features/stock/product-options';
@@ -200,29 +200,29 @@ export function ReportControls({
           <span className="text-xs text-muted-foreground">Preparing…</span>
         ) : (
           <>
-            <a
-              href={exportHref('pdf', true)}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-secondary px-3 text-xs font-semibold text-secondary-foreground transition hover:bg-muted"
-            >
-              <Printer aria-hidden className="h-4 w-4" />
-              Print
-            </a>
-            <a
-              href={exportHref('pdf')}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-secondary px-3 text-xs font-semibold text-secondary-foreground transition hover:bg-muted"
-            >
-              <FileText aria-hidden className="h-4 w-4" />
-              Export PDF
-            </a>
-            <a
-              href={exportHref('xlsx')}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-secondary px-3 text-xs font-semibold text-secondary-foreground transition hover:bg-muted"
-            >
-              <FileSpreadsheet aria-hidden className="h-4 w-4" />
-              Export Excel
-            </a>
+            {/* A segmented group: one shared edge rather than three separate
+                outlines, which reads as one export control instead of three
+                competing buttons. They cannot collapse into a dropdown — all
+                three accessible names must remain present. */}
+            <div className="flex -space-x-px">
+              <ButtonLink
+                href={exportHref('pdf', true)}
+                target="_blank"
+                rel="noreferrer"
+                className="rounded-r-none"
+              >
+                <Printer aria-hidden className="h-4 w-4" />
+                Print
+              </ButtonLink>
+              <ButtonLink href={exportHref('pdf')} className="rounded-none">
+                <FileText aria-hidden className="h-4 w-4" />
+                Export PDF
+              </ButtonLink>
+              <ButtonLink href={exportHref('xlsx')} className="rounded-l-none">
+                <FileSpreadsheet aria-hidden className="h-4 w-4" />
+                Export Excel
+              </ButtonLink>
+            </div>
           </>
         )}
       </div>

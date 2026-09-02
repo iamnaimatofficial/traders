@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { TriangleAlert } from 'lucide-react';
+
 import { z } from 'zod';
 import { FormDialog } from '@/components/ui/form-dialog';
+import { Callout } from '@/components/ui/callout';
 import { Field, Input, Textarea } from '@/components/ui/field';
 import { blankToNull, moneyInput, optionalTextInput, requiredText } from '@/lib/form-schema';
 import { useServerErrors } from '@/lib/use-server-errors';
@@ -166,17 +167,16 @@ export function PaymentDialog({
         {(controlProps) => <Input {...controlProps} {...form.register('reference')} />}
       </Field>
 
-      <Field label="Notes" error={form.formState.errors.notes?.message} className="sm:col-span-2">
+      <Field label="Notes" error={form.formState.errors.notes?.message} span="full">
         {(controlProps) => <Textarea {...controlProps} rows={2} {...form.register('notes')} />}
       </Field>
 
       {/* Accepted by policy, but the operator is told what they are creating. */}
       {remaining < 0 && (
-        <p className="flex items-start gap-2 rounded-md bg-warning/10 px-3 py-2 text-xs font-medium text-warning sm:col-span-2">
-          <TriangleAlert aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
+        <Callout tone="warning" className="sm:col-span-2">
           This is more than the outstanding balance and will leave an advance of{' '}
           {formatMoney(String(Math.abs(remaining)), currency)}.
-        </p>
+        </Callout>
       )}
     </FormDialog>
   );

@@ -3,8 +3,9 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { BookOpen, Pencil, Plus } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
+import { FilterSelect } from '@/components/ui/toolbar';
 import { Button } from '@/components/ui/button';
-import { Select } from '@/components/ui/field';
+
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
@@ -167,11 +168,9 @@ export function CustomersPage() {
           searchLabel="Search customers"
           placeholder="Search by name, phone or address…"
         >
-          <Select
+          <FilterSelect label="Filter by customer type"
             value={filters.typeId}
             onChange={(event) => setFilter('typeId', event.target.value)}
-            className="h-9 w-auto text-sm"
-            aria-label="Filter by customer type"
           >
             <option value="all">All types</option>
             {(customerTypes.data ?? []).map((type) => (
@@ -179,18 +178,16 @@ export function CustomersPage() {
                 {type.name}
               </option>
             ))}
-          </Select>
+          </FilterSelect>
 
-          <Select
+          <FilterSelect label="Filter by status"
             value={filters.status}
             onChange={(event) => setFilter('status', event.target.value as CustomersQuery['status'])}
-            className="h-9 w-auto text-sm"
-            aria-label="Filter by status"
           >
             <option value="all">All statuses</option>
             <option value="active">Active only</option>
             <option value="inactive">Inactive only</option>
-          </Select>
+          </FilterSelect>
         </ListToolbar>
 
         <DataTable

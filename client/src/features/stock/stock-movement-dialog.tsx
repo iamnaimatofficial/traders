@@ -136,7 +136,7 @@ export function StockMovementDialog({
           : formError
       }
     >
-      <Field label="Product" required error={form.formState.errors.productId?.message} className="sm:col-span-2">
+      <Field label="Product" required error={form.formState.errors.productId?.message} span="full">
         {(controlProps) => (
           <Select {...controlProps} disabled={products.isPending} {...form.register('productId')}>
             <option value="">{products.isPending ? 'Loading…' : 'Select a product'}</option>

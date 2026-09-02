@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import type { FormEventHandler, ReactNode } from 'react';
 import { Button } from './button';
 import { Dialog } from './dialog';
@@ -33,9 +34,37 @@ export function FormDialog({
   formError?: string | null;
   children: ReactNode;
 }) {
+  const formId = useId();
+
   return (
-    <Dialog open={open} onClose={onClose} title={title} description={description}>
-      <form noValidate onSubmit={onSubmit}>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={title}
+      description={description}
+      /*
+       * The footer is handed to Dialog rather than nested inside the form, so it
+       * sits outside the scrolling body and stays reachable on a long form. The
+       * submit button therefore lives outside its `<form>` and is associated by
+       * the `form` attribute instead — which submits identically, including on
+       * Enter from within a field.
+       *
+       * Cancel comes first in the DOM and Submit last, deliberately: two screens
+       * disambiguate a dialog's confirm button from a same-named page action
+       * with `getAllByRole(...).at(-1)`.
+       */
+      footer={
+        <div className="flex justify-end gap-3">
+          <Button type="button" variant="secondary" onClick={onClose} disabled={isPending}>
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} loading={isPending} disabled={submitDisabled}>
+            {isPending ? pendingLabel : submitLabel}
+          </Button>
+        </div>
+      }
+    >
+      <form id={formId} noValidate onSubmit={onSubmit}>
         <div className="grid gap-5 p-5 sm:grid-cols-2">
           {children}
           {formError && (
@@ -43,15 +72,6 @@ export function FormDialog({
               <FormAlert>{formError}</FormAlert>
             </div>
           )}
-        </div>
-
-        <div className="flex justify-end gap-3 border-t border-border bg-card px-5 py-4">
-          <Button type="button" variant="secondary" onClick={onClose} disabled={isPending}>
-            Cancel
-          </Button>
-          <Button type="submit" loading={isPending} disabled={submitDisabled}>
-            {isPending ? pendingLabel : submitLabel}
-          </Button>
         </div>
       </form>
     </Dialog>

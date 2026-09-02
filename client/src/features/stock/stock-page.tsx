@@ -3,9 +3,11 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { History, PackagePlus } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
+import { FilterSelect } from '@/components/ui/toolbar';
 import { Button } from '@/components/ui/button';
-import { Select } from '@/components/ui/field';
+
 import { DataTable } from '@/components/ui/data-table';
+import { StatGrid, StatTile } from '@/components/ui/stat-tile';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { useListFilters } from '@/lib/use-list-filters';
@@ -65,6 +67,9 @@ export function StockPage() {
     queryKey: stockSummaryQueryKey,
     queryFn: ({ signal }) => fetchStockSummary(signal),
   });
+
+  // Undefined until the counts arrive; StatTile renders its placeholder for that.
+  const counts = summary.data;
 
   const categories = useQuery({
     queryKey: activeCategoriesQueryKey,
@@ -152,12 +157,13 @@ export function StockPage() {
         }
       />
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <SummaryTile label="Active products" value={summary.data?.totalProducts} loading={summary.isPending} />
-        <SummaryTile label="In stock" value={summary.data?.inStock} loading={summary.isPending} tone="success" />
-        <SummaryTile label="Low stock" value={summary.data?.lowStock} loading={summary.isPending} tone="warning" />
-        <SummaryTile label="Out of stock" value={summary.data?.outOfStock} loading={summary.isPending} tone="danger" />
-      </div>
+      {/* Undefined while the counts are in flight; StatTile shows its placeholder. */}
+      <StatGrid>
+        <StatTile label="Active products" value={counts?.totalProducts} />
+        <StatTile label="In stock" value={counts?.inStock} tone="success" />
+        <StatTile label="Low stock" value={counts?.lowStock} tone="warning" />
+        <StatTile label="Out of stock" value={counts?.outOfStock} tone="danger" />
+      </StatGrid>
 
       <Card>
         <CardHeader
@@ -175,23 +181,19 @@ export function StockPage() {
           searchLabel="Search stock"
           placeholder="Search by product name or SKU…"
         >
-          <Select
+          <FilterSelect label="Filter by stock status"
             value={filters.stockStatus}
             onChange={(event) => setFilter('stockStatus', event.target.value as StockQuery['stockStatus'])}
-            className="h-9 w-auto text-sm"
-            aria-label="Filter by stock status"
           >
             <option value="all">All stock levels</option>
             <option value="IN_STOCK">In stock</option>
             <option value="LOW_STOCK">Low stock</option>
             <option value="OUT_OF_STOCK">Out of stock</option>
-          </Select>
+          </FilterSelect>
 
-          <Select
+          <FilterSelect label="Filter by category"
             value={filters.categoryId}
             onChange={(event) => setFilter('categoryId', event.target.value)}
-            className="h-9 w-auto text-sm"
-            aria-label="Filter by category"
           >
             <option value="all">All categories</option>
             {(categories.data ?? []).map((category) => (
@@ -199,18 +201,16 @@ export function StockPage() {
                 {category.name}
               </option>
             ))}
-          </Select>
+          </FilterSelect>
 
-          <Select
+          <FilterSelect label="Filter by product status"
             value={filters.status}
             onChange={(event) => setFilter('status', event.target.value as StockQuery['status'])}
-            className="h-9 w-auto text-sm"
-            aria-label="Filter by product status"
           >
             <option value="active">Active products</option>
             <option value="inactive">Inactive products</option>
             <option value="all">All products</option>
-          </Select>
+          </FilterSelect>
         </ListToolbar>
 
         <DataTable
@@ -246,31 +246,3 @@ export function StockPage() {
   );
 }
 
-function SummaryTile({
-  label,
-  value,
-  loading,
-  tone,
-}: {
-  label: string;
-  value: number | undefined;
-  loading: boolean;
-  tone?: 'success' | 'warning' | 'danger';
-}) {
-  return (
-    <Card className="px-5 py-4">
-      <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{label}</p>
-      <p
-        className={cn(
-          'tabular mt-1 text-2xl font-semibold',
-          tone === 'success' && 'text-success',
-          tone === 'warning' && 'text-warning',
-          tone === 'danger' && 'text-destructive',
-        )}
-        aria-live="polite"
-      >
-        {loading ? <span className="text-base font-normal text-muted-foreground">—</span> : (value ?? 0)}
-      </p>
-    </Card>
-  );
-}

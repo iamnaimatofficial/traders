@@ -1,7 +1,8 @@
+import { useId } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import type { TooltipProps } from 'recharts';
 import { formatDate, formatMoney } from '@/lib/format';
-import { AXIS_TICK, CHART } from './chart-theme';
+import { useChartTheme } from './chart-theme';
 import type { DashboardCharts } from './dashboard.api';
 
 /**
@@ -24,6 +25,12 @@ export function SalesOverviewChart({
   currency: string;
   days: number;
 }) {
+  const CHART = useChartTheme();
+  const AXIS_TICK = CHART.AXIS_TICK;
+  // A document-unique id: a hard-coded one would collide if this chart were
+  // ever rendered twice on a page, and one gradient would win for both.
+  const gradientId = useId();
+
   const points = data.map((point) => ({ ...point, value: Number(point.total) }));
   // `reduce` over a possibly-empty array needs a guard rather than a non-null
   // assertion: a window with no data is a normal state, not an impossible one.
@@ -63,7 +70,7 @@ export function SalesOverviewChart({
         <ResponsiveContainer width="100%" height="100%">
           <AreaChart data={points} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <defs>
-              <linearGradient id="salesFill" x1="0" y1="0" x2="0" y2="1">
+              <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
                 <stop offset="0%" stopColor={CHART.DATA_FILL} stopOpacity={0.18} />
                 <stop offset="100%" stopColor={CHART.DATA_FILL} stopOpacity={0.01} />
               </linearGradient>
@@ -101,7 +108,7 @@ export function SalesOverviewChart({
               dataKey="value"
               stroke={CHART.DATA}
               strokeWidth={2}
-              fill="url(#salesFill)"
+              fill={`url(#${gradientId})`}
               // No dot per point — the tooltip carries the values. The active dot
               // is 8px across so it is a comfortable target.
               dot={false}

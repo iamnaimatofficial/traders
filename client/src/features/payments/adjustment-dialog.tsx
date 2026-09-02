@@ -125,7 +125,7 @@ export function AdjustmentDialog({
         )}
       </Field>
 
-      <Field label="Notes" error={form.formState.errors.notes?.message} className="sm:col-span-2">
+      <Field label="Notes" error={form.formState.errors.notes?.message} span="full">
         {(controlProps) => <Textarea {...controlProps} rows={2} {...form.register('notes')} />}
       </Field>
     </FormDialog>

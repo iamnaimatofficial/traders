@@ -1,6 +1,7 @@
 import { forwardRef, useId } from 'react';
 import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes, TextareaHTMLAttributes } from 'react';
 import { cn } from '@/lib/cn';
+import { Callout } from './callout';
 
 /**
  * Form primitives.
@@ -13,7 +14,7 @@ import { cn } from '@/lib/cn';
 
 const CONTROL_BASE =
   'w-full rounded-md border border-input bg-card px-3 text-sm text-foreground transition ' +
-  'placeholder:text-muted-foreground focus:border-ring disabled:cursor-not-allowed disabled:bg-muted ' +
+  'placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:bg-muted ' +
   'aria-[invalid=true]:border-destructive';
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input(
@@ -44,24 +45,46 @@ export interface FieldProps {
     id: string;
     'aria-describedby': string | undefined;
     'aria-invalid': boolean | undefined;
+    required: boolean | undefined;
   }) => ReactNode;
   error?: string;
   description?: string;
   required?: boolean;
+  /**
+   * Hides the label visually while keeping it as the control's accessible name.
+   * For controls whose meaning is already carried by a column header — the
+   * per-line inputs on the sale screen — where a repeated visible label is noise
+   * on screen but still required by a screen reader.
+   */
+  labelHidden?: boolean;
+  /** Column span inside a two-column form grid. */
+  span?: 1 | 'full';
   className?: string;
 }
 
-export function Field({ label, children, error, description, required, className }: FieldProps) {
+export function Field({
+  label,
+  children,
+  error,
+  description,
+  required,
+  labelHidden,
+  span,
+  className,
+}: FieldProps) {
   const id = useId();
   const descriptionId = description ? `${id}-description` : undefined;
   const errorId = error ? `${id}-error` : undefined;
-  const describedBy = [descriptionId, errorId].filter(Boolean).join(' ') || undefined;
+  // The description is not rendered while an error is showing, so it must not be
+  // referenced either. Pointing `aria-describedby` at an id that is absent from
+  // the document leaves a screen reader announcing nothing for that reference.
+  const describedBy = [error ? undefined : descriptionId, errorId].filter(Boolean).join(' ') || undefined;
 
   return (
-    <div className={cn('grid gap-1.5', className)}>
+    <div className={cn('grid gap-1.5', span === 'full' && 'sm:col-span-2', className)}>
       {/* The required marker sits outside the <label> so the control's
           accessible name stays exactly the label text, with no stray asterisk. */}
-      <div className="flex items-center gap-0.5">
+      <div className={cn('flex items-center gap-0.5', labelHidden && 'sr-only')}>
         <label htmlFor={id} className="text-sm font-medium text-foreground">
           {label}
         </label>
@@ -72,7 +95,15 @@ export function Field({ label, children, error, description, required, className
         )}
       </div>
 
-      {children({ id, 'aria-describedby': describedBy, 'aria-invalid': error ? true : undefined })}
+      {/* `required` is forwarded rather than only drawn as an asterisk: the
+          marker is aria-hidden, so without this a screen reader is never told
+          the field is mandatory. */}
+      {children({
+        id,
+        'aria-describedby': describedBy,
+        'aria-invalid': error ? true : undefined,
+        required: required || undefined,
+      })}
 
       {description && !error && (
         <p id={descriptionId} className="text-xs text-muted-foreground">
@@ -89,11 +120,17 @@ export function Field({ label, children, error, description, required, className
   );
 }
 
-/** Inline form-level message, used for errors that belong to no single field. */
+/**
+ * Inline form-level message, for errors that belong to no single field.
+ *
+ * Kept as its own export, with its own name and alert role, because roughly ten
+ * call sites depend on both. It is now a thin wrapper so its tint comes from the
+ * same tokens as every other status surface in the app.
+ */
 export function FormAlert({ children }: { children: ReactNode }) {
   return (
-    <div role="alert" className="rounded-md bg-destructive/10 px-4 py-3 text-sm font-medium text-destructive">
+    <Callout tone="danger" size="md" icon={false} role="alert">
       {children}
-    </div>
+    </Callout>
   );
 }

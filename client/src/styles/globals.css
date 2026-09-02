@@ -2,57 +2,288 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ---------------------------------------------------------------------------
+   Self-hosted Inter.
+   Declared before @layer base so the font request starts as soon as the
+   stylesheet parses rather than after the cascade is resolved.
+   --------------------------------------------------------------------------- */
+@font-face {
+  font-family: 'InterVariable';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/inter-latin-var-4.1.woff2') format('woff2');
+  /* The stock latin range plus U+20A0-20BF: this is a point-of-sale app and the
+     currency block must not fall through to a second font mid-figure. */
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308,
+    U+0329, U+2000-206F, U+2074, U+20A0-20BF, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Metric-matched fallback. This, not `font-display`, is what removes layout
+   shift: glyph shapes change when Inter arrives, but no box changes size.
+   The source is pinned to Arial because the override values are Arial-derived —
+   applying them to Segoe UI would reintroduce the shift on the very platform
+   this app is deployed to. */
+@font-face {
+  font-family: 'InterFallback';
+  src: local('Arial');
+  ascent-override: 90.2%;
+  descent-override: 22.48%;
+  line-gap-override: 0%;
+  size-adjust: 107.4%;
+}
+
 /**
  * Design tokens.
  *
- * The palette is anchored on two brand colours: #FCFCFC as the light surface and
- * #131624 as the deep navy. Everything else is derived from them, so the app
- * reads as one system. Values are bare HSL triplets because Tailwind wraps them
- * as `hsl(var(--token))`, which lets utilities like `bg-primary/10` apply
- * opacity correctly.
+ * Three layers, in dependency order:
+ *   1. SEMANTIC — what a colour *means* (surface, ink, line, focus, status).
+ *      Components may only reference this layer.
+ *   2. SCOPED   — sidebar and chart groups, so those surfaces participate in
+ *      the system instead of using raw `opacity-*` and hard-coded hex.
+ *   3. LEGACY   — the original 24 names, redefined as aliases of layer 1. They
+ *      exist so no existing screen breaks. New code must not use them.
+ *
+ * A dark palette is a swap of layers 1 and 2 only; no component file changes.
+ * Contrast figures in the comments are measured WCAG 2.x ratios.
  */
 @layer base {
   :root {
-    /* #FCFCFC */
-    --background: 0 0% 99%;
-    /* #131624 — also the text colour, which keeps body copy on-brand */
-    --foreground: 229 31% 11%;
+    color-scheme: light;
 
-    --card: 0 0% 100%;
-    --card-foreground: 229 31% 11%;
+    /* -- SURFACES ------------------------------------------------------- */
+    --canvas: 0 0% 99%; /* #FCFCFC — the app background */
+    --surface: 0 0% 100%; /* cards, inputs, table body */
+    --surface-sunken: 229 20% 97%; /* wells, hovered rows, disabled fills */
+    --surface-raised: 0 0% 100%; /* dialogs and popovers; differs under dark */
+    --overlay: 229 31% 11%; /* scrim — always used with alpha */
 
-    /* Primary actions use the brand navy with near-white text. */
-    --primary: 229 31% 11%;
-    --primary-foreground: 0 0% 99%;
+    /* -- INK ------------------------------------------------------------ */
+    --ink: 229 31% 11%; /* #131624 · 17.5:1 on surface */
+    --ink-muted: 229 12% 38%; /* 6.87:1 on surface · 6.38:1 on sunken */
+    --ink-subtle: 229 11% 48%; /* 4.77:1 on surface — the AA floor */
+    --ink-inverse: 0 0% 99%;
 
-    --secondary: 0 0% 100%;
-    --secondary-foreground: 229 24% 20%;
+    /* -- BRAND ---------------------------------------------------------- */
+    /* An 11%-lightness navy has no room to darken, which is why the previous
+       `hover:brightness-105` was invisible. Hover goes lighter, press goes
+       darker: a real, perceptible step in both directions. */
+    --brand: 229 31% 11%; /* 17.5:1 with --brand-ink */
+    --brand-hover: 229 30% 18%; /* 13.8:1 with --brand-ink */
+    --brand-active: 229 33% 8%;
+    --brand-ink: 0 0% 99%;
+    --brand-surface: 229 24% 96%;
 
-    --accent: 229 31% 11%;
-    --accent-foreground: 0 0% 99%;
+    /* -- ACCENT (the one chromatic hue) --------------------------------- */
+    /* #3449B0 — the value the charts already hard-coded, promoted into the
+       system. Links, selected rows, the single chart hue and the sidebar mark
+       all draw from here, so the charts stop being outside the theme. */
+    --accent: 230 54% 45%; /* 7.49:1 on surface */
+    --accent-hover: 230 54% 39%;
+    --accent-active: 230 56% 34%;
+    --accent-ink: 0 0% 100%; /* 7.49:1 on --accent */
+    --accent-surface: 230 54% 96%; /* 6.66:1 with --accent as text */
+    --accent-line: 230 40% 87%;
 
-    --muted: 229 16% 96%;
-    --muted-foreground: 229 10% 44%;
+    /* -- FOCUS ---------------------------------------------------------- */
+    /* Deliberately neither the brand navy nor any line colour. A focus ring
+       sharing a value with the resting border is exactly what made inputs look
+       double-bordered, and a navy ring on the navy sidebar was invisible. The
+       hue is pulled off-brand so "focused" reads as a system state.
+       5.09:1 on --canvas · 3.44:1 on a --brand fill (SC 1.4.11 needs 3:1). */
+    --focus: 214 92% 46%;
+    --focus-halo: 214 92% 46%; /* same hue; alpha applied at the use site */
 
-    --destructive: 2 62% 47%;
-    --destructive-foreground: 0 0% 99%;
+    /* -- LINES ---------------------------------------------------------- */
+    --line-subtle: 229 18% 95%; /* row dividers — decorative only */
+    --line: 229 16% 90%; /* card and panel edges */
+    /* A control border carries meaning (it identifies the control), so it must
+       clear SC 1.4.11's 3:1. The previous value measured ~1.5:1 — a real
+       failure, not a matter of taste. 60% lightness is the accessible floor at
+       this hue; 66% (~2.6:1) is softer but non-conformant. */
+    --line-strong: 229 14% 60%; /* 3.16:1 on --surface */
+    --line-inverse: 0 0% 100%; /* used with alpha on dark surfaces */
 
-    --success: 152 48% 30%;
-    --success-foreground: 0 0% 99%;
+    /* -- STATUS --------------------------------------------------------- */
+    /* Each status is a triple: solid (marks and fills), ink (text), surface
+       (tint). Making the tint a real token rather than an alpha of the ink is
+       what retires the old /10-versus-/12 inconsistency. */
+    --danger: 2 66% 40%; /* 6.98:1 on surface */
+    --danger-solid: 2 62% 47%; /* 5.53:1 — icons, chart marks */
+    --danger-surface: 2 78% 96%; /* 6.16:1 with --danger as text */
+    --danger-line: 2 60% 88%;
 
-    --warning: 33 74% 34%;
-    --warning-foreground: 0 0% 99%;
+    --success: 152 56% 25%; /* 7.17:1 on surface */
+    --success-solid: 152 52% 30%; /* 5.68:1 */
+    --success-surface: 152 45% 95%; /* 6.59:1 with --success as text */
+    --success-line: 152 35% 84%;
 
-    --border: 229 16% 90%;
-    --input: 229 16% 84%;
-    --ring: 229 31% 11%;
+    /* Amber cannot carry white text (2.45:1) — the previous config only got
+       away with `--warning-foreground: 99%` because its warning was a muddy
+       brown rather than a real amber. Split: ink for text, solid for the mark,
+       and navy rather than white as the ink *on* the amber. */
+    --warning: 30 88% 30%; /* 6.49:1 on surface */
+    --warning-solid: 36 92% 48%; /* true amber · 7.31:1 with --ink on it */
+    --warning-surface: 40 90% 95%; /* 6.04:1 with --warning as text */
+    --warning-line: 38 70% 82%;
+    --warning-solid-ink: 229 31% 11%;
 
-    --sidebar: 229 31% 11%;
-    --sidebar-foreground: 0 0% 99%;
+    --info: 230 54% 45%; /* the accent family, named so the status API is symmetric */
+    --info-solid: 230 54% 45%;
+    --info-surface: 230 54% 96%;
+    --info-line: 230 40% 87%;
 
-    --radius: 0.625rem;
+    /* -- SIDEBAR (fully scoped) ----------------------------------------- */
+    /* Replaces every raw `bg-white/15`, `opacity-65` and `border-white/10`.
+       Opacity on text is the specific thing that makes a navy sidebar
+       unmeasurable in a contrast audit; named ink tokens are measurable.
+       Ratios below are against --sidebar-surface. */
+    --sidebar-surface: 229 31% 11%;
+    --sidebar-raised: 229 28% 15%;
+    --sidebar-item-hover: 229 27% 16%;
+    --sidebar-item-active: 229 26% 20%;
+    --sidebar-ink: 0 0% 99%; /* 17.5:1 — active items, user name */
+    --sidebar-ink-muted: 229 18% 72%; /* 8.26:1 — idle nav labels */
+    --sidebar-ink-subtle: 229 16% 58%; /* 5.18:1 — group labels */
+    --sidebar-line: 229 22% 22%;
+    --sidebar-brand: 230 60% 55%; /* the brand tile — 5.40:1 with white */
+    --sidebar-marker: 214 90% 66%; /* active-item indicator */
+    --sidebar-focus: 210 96% 72%; /* 8.49:1 — fixes the invisible navy ring */
+
+    /* -- CHARTS --------------------------------------------------------- */
+    /* Chart hues live apart from UI hues so they can be retuned without moving
+       a button. --chart-1 is the accent: one hue per single-measure chart is a
+       deliberate rule. Grid and axis are never the series colour. */
+    --chart-1: 230 54% 45%;
+    --chart-2: 190 68% 34%;
+    --chart-3: 36 92% 48%;
+    --chart-4: 340 58% 48%;
+    --chart-5: 152 52% 30%;
+    --chart-grid: 229 18% 92%;
+    --chart-axis: 229 11% 48%; /* 4.77:1 — 11px tick labels pass AA */
+    --chart-surface: 0 0% 100%;
+
+    /* -- ELEVATION ------------------------------------------------------ */
+    --shadow-color: 229 31% 11%;
+
+    /* -- RADIUS --------------------------------------------------------- */
+    --radius: 0.5rem;
+
+    /* -- SHELL GEOMETRY ------------------------------------------------- */
+    --shell-sidebar-w: 16rem;
+    --shell-rail-w: 4.25rem;
+    --shell-header-h: 3.5rem;
+    --shell-max: 1480px;
+
+    /* -- LEGACY ALIASES ------------------------------------------------- */
+    /* Existing call sites resolve through these. Every one is equal to or
+       better than its previous value. New code must not use these names. */
+    --background: var(--canvas);
+    --foreground: var(--ink);
+    --card: var(--surface);
+    --card-foreground: var(--ink);
+    --primary: var(--brand);
+    --primary-foreground: var(--brand-ink);
+    --secondary: var(--surface);
+    --secondary-foreground: var(--ink);
+    --accent-foreground: var(--accent-ink);
+    --muted: var(--surface-sunken);
+    --muted-foreground: var(--ink-muted);
+    --destructive: var(--danger);
+    --destructive-foreground: 0 0% 100%;
+    --success-foreground: 0 0% 100%;
+    --warning-foreground: 0 0% 100%;
+    --border: var(--line);
+    --input: var(--line-strong);
+    --ring: var(--focus);
+    --sidebar: var(--sidebar-surface);
+    --sidebar-foreground: var(--sidebar-ink);
   }
 
+  /**
+   * Dark scaffold — structure only, deliberately not activated.
+   *
+   * Nothing selects `.dark` today and no toggle exists. It is here so the shape
+   * of the swap is fixed now: the semantic and scoped layers are overridden
+   * wholesale, the legacy aliases are untouched, and no component changes.
+   * Values are placeholders to be validated against AA before the class is ever
+   * applied.
+   */
+  .dark {
+    color-scheme: dark;
+
+    --canvas: 229 28% 8%;
+    --surface: 229 25% 11%;
+    --surface-sunken: 229 27% 9%;
+    --surface-raised: 229 22% 14%;
+    --overlay: 229 40% 3%;
+
+    --ink: 229 20% 96%;
+    --ink-muted: 229 12% 70%;
+    --ink-subtle: 229 10% 58%;
+    --ink-inverse: 229 31% 11%;
+
+    --brand: 229 20% 92%; /* the brand inverts: a light chip on a dark ground */
+    --brand-hover: 229 20% 85%;
+    --brand-active: 229 20% 98%;
+    --brand-ink: 229 31% 11%;
+    --brand-surface: 229 24% 16%;
+
+    --accent: 228 78% 70%;
+    --accent-hover: 228 78% 76%;
+    --accent-active: 228 78% 64%;
+    --accent-ink: 229 40% 10%;
+    --accent-surface: 228 40% 18%;
+    --accent-line: 228 35% 28%;
+
+    --focus: 210 96% 66%;
+    --focus-halo: 210 96% 66%;
+
+    --line-subtle: 229 18% 15%;
+    --line: 229 16% 19%;
+    --line-strong: 229 14% 38%;
+    --line-inverse: 229 31% 11%;
+
+    --danger: 2 80% 70%;
+    --danger-solid: 2 72% 58%;
+    --danger-surface: 2 40% 18%;
+    --danger-line: 2 35% 30%;
+    --success: 152 50% 62%;
+    --success-solid: 152 45% 46%;
+    --success-surface: 152 30% 15%;
+    --success-line: 152 25% 26%;
+    --warning: 38 88% 66%;
+    --warning-solid: 36 92% 55%;
+    --warning-surface: 36 40% 16%;
+    --warning-line: 36 30% 28%;
+    --warning-solid-ink: 30 60% 10%;
+    --info: 228 78% 70%;
+    --info-solid: 228 70% 58%;
+    --info-surface: 228 40% 18%;
+    --info-line: 228 35% 28%;
+
+    /* The sidebar is already dark, so under a dark theme it separates by going
+       lighter than the canvas rather than darker. */
+    --sidebar-surface: 229 25% 12%;
+    --sidebar-raised: 229 22% 16%;
+    --sidebar-item-hover: 229 22% 17%;
+    --sidebar-item-active: 229 22% 22%;
+    --sidebar-ink: 229 20% 96%;
+    --sidebar-ink-muted: 229 14% 70%;
+    --sidebar-ink-subtle: 229 12% 55%;
+    --sidebar-line: 229 20% 22%;
+    --sidebar-brand: 228 70% 62%;
+    --sidebar-marker: 210 96% 66%;
+    --sidebar-focus: 210 96% 70%;
+
+    --chart-grid: 229 18% 20%;
+    --chart-axis: 229 10% 58%;
+    --chart-surface: 229 25% 11%;
+    --shadow-color: 0 0% 0%;
+  }
+
+  /* Kept deliberately: without it a bare `border` utility falls back to
+     currentColor, which would silently repaint every border in the app. */
   * {
     @apply border-border;
   }
@@ -63,18 +294,102 @@
 
   body {
     @apply bg-background text-foreground antialiased;
-    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
-  }
-
-  /* A visible focus ring is a requirement, not a preference: this app is
-     operated at speed with a keyboard during a working day. */
-  :focus-visible {
-    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+    /* Live now that Inter is actually loaded; these were inert against
+       system-ui. cv02/03/04 open the 4, 6 and 9, and ss01 disambiguates 1/l/I.
+       In an invoicing app a misread digit is the costliest rendering bug there
+       is, so the disambiguating set is not optional. */
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'ss01';
+    font-synthesis-weight: none;
   }
 
   /* Numeric columns only line up with tabular figures. */
   .tabular {
     font-variant-numeric: tabular-nums;
+  }
+
+  /* Applied automatically where content is always or mostly numeric.
+     `tabular-nums` affects digits only — letters are byte-identical — so this
+     is free for text while fixing alignment for every embedded number the
+     per-column `.tabular` call sites miss: dates, SKU digits, page counts.
+     Deliberately not on `body`, where tabular figures make prose look
+     mechanical. */
+  :where(.data-table, dl, time) {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* On controls this stops a quantity field reflowing character positions as
+     it is typed — worth having in a POS, where numbers are entered at speed. */
+  :where(input, select, textarea) {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* -------------------------------------------------------------------------
+     FOCUS
+     A visible focus ring is a requirement, not a preference: this app is
+     operated at speed with a keyboard during a working day.
+
+     Two treatments, and only two:
+       - Unbordered interactives (button, link, tab, nav item, row action) get a
+         detached outline, because it needs somewhere to live.
+       - Bordered controls (input, select, textarea) recolour the border they
+         already have and add a soft halo, with NO gap. Drawing a second ring
+         outside an existing 1px border is what made inputs look
+         double-bordered.
+
+     `:where()` holds the default at zero specificity, so any element-level rule
+     below — or any `focus-visible:` utility at a call site — overrides it
+     without !important.
+     ------------------------------------------------------------------------- */
+  :where(:focus-visible) {
+    outline: 2px solid hsl(var(--focus));
+    outline-offset: 2px;
+  }
+
+  /* Never leave an element with no indicator at all: without this, `:focus`
+     that is not `:focus-visible` would fall through to the UA ring. */
+  :where(:focus:not(:focus-visible)) {
+    outline: none;
+  }
+
+  /* Bordered controls. */
+  :where(input, select, textarea):not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):focus-visible {
+    /* A transparent outline rather than `outline: none`: forced-colors mode
+       discards box-shadow, and a control with no visible focus there is a
+       defect. The forced-colors block below repaints it. */
+    outline: 2px solid transparent;
+    outline-offset: 0;
+    border-color: hsl(var(--focus));
+    box-shadow: 0 0 0 3px hsl(var(--focus-halo) / 0.24);
+  }
+
+  /* Focus must not erase the error. The border stays danger and the halo turns
+     focus, so both facts remain legible at once. */
+  :where(input, select, textarea)[aria-invalid='true']:focus-visible {
+    border-color: hsl(var(--danger));
+    box-shadow: 0 0 0 3px hsl(var(--focus-halo) / 0.24);
+  }
+
+  /* Small controls. A 2px ring plus a 2px gap around a 16px box is 8px of
+     chrome on a 16px target. Tight outline, no halo. */
+  :where(input[type='checkbox'], input[type='radio']):focus-visible {
+    outline: 2px solid hsl(var(--focus));
+    outline-offset: 1px;
+    box-shadow: none;
+  }
+
+  /* Sidebar. Scoping on the shell's data attribute is (0,1,1), so it beats the
+     :where() default without needing a class on any individual item. */
+  [data-surface='sidebar'] :where(:focus-visible) {
+    outline-color: hsl(var(--sidebar-focus));
+  }
+
+  @media (forced-colors: active) {
+    :where(:focus-visible),
+    :where(input, select, textarea):focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+      box-shadow: none;
+    }
   }
 }
 
@@ -95,8 +410,49 @@
     @apply border-b-0;
   }
 
+  /* Dense variant for panels and in-dialog tables, where the comfortable
+     row height wastes the little vertical space those surfaces have. */
+  .data-table--compact th,
+  .data-table--compact td {
+    @apply px-3 py-2;
+  }
+
   .data-table tbody tr:hover {
     @apply bg-muted/60;
+  }
+
+  /* The repeated label treatment: uppercase, tracked, subdued. Retires the
+     ad-hoc `text-[10px]` and `text-[11px]` call sites. */
+  .overline {
+    @apply text-overline uppercase text-ink-subtle;
+  }
+
+  /* Focus opt-outs. Both are rare and both must carry a reason at the call
+     site: removing an indicator without providing another is a bug. */
+
+  /* For a control clipped by an `overflow` ancestor — a row action inside a
+     horizontally scrolling table, where an outward 2px gap is cut off. */
+  .focus-inset:focus-visible {
+    outline-offset: -2px;
+  }
+
+  /* For an element that paints its own focus affordance, such as a segmented
+     control that highlights its whole track. The replacement must exist. */
+  .focus-none:focus-visible {
+    outline: none;
+    box-shadow: none;
+  }
+
+  /* Skip link. Transform rather than `sr-only`/`not-sr-only`, which would
+     reflow the header the instant it is focused. */
+  .skip-link {
+    @apply absolute left-4 top-4 z-toast rounded-md bg-brand px-4 py-2 text-body-sm font-semibold text-brand-ink shadow-lg;
+    transform: translateY(calc(-100% - 1.5rem));
+    transition: transform 140ms ease-out;
+  }
+
+  .skip-link:focus-visible {
+    transform: translateY(0);
   }
 }
 

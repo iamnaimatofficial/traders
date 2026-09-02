@@ -6,7 +6,7 @@ import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
-import { cn } from '@/lib/cn';
+import { StatGrid, StatTile } from '@/components/ui/stat-tile';
 import { formatDate, formatMoney, formatQuantity } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
 import {
@@ -64,7 +64,7 @@ export function DashboardPage() {
 
       {/* Four headline figures. Each is a number, so it is a stat tile rather
           than a chart. */}
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <StatGrid>
         <StatTile
           label="Today's sales"
           value={formatMoney(data.sales.todayTotal, currency)}
@@ -87,26 +87,30 @@ export function DashboardPage() {
           detail={`${data.payables.parties} supplier${data.payables.parties === 1 ? '' : 's'} owed`}
           to="/payments"
         />
-      </div>
+      </StatGrid>
 
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <CountTile icon={Users} label="Customers" value={data.counts.customers} to="/customers" />
-        <CountTile icon={Boxes} label="Products" value={data.counts.products} to="/products" />
-        <CountTile
+      {/* Counts rather than money, rendered at secondary emphasis so the band
+          above stays the thing the eye lands on first. */}
+      <StatGrid>
+        <StatTile icon={Users} label="Customers" value={data.counts.customers} to="/customers" emphasis="secondary" />
+        <StatTile icon={Boxes} label="Products" value={data.counts.products} to="/products" emphasis="secondary" />
+        <StatTile
           icon={AlertTriangle}
           label="Low stock"
           value={data.stock.lowStock}
           to="/stock"
-          tone={data.stock.lowStock > 0 ? 'warning' : undefined}
+          emphasis="secondary"
+          tone={data.stock.lowStock > 0 ? 'warning' : 'default'}
         />
-        <CountTile
+        <StatTile
           icon={PackageX}
           label="Out of stock"
           value={data.stock.outOfStock}
           to="/stock"
-          tone={data.stock.outOfStock > 0 ? 'danger' : undefined}
+          emphasis="secondary"
+          tone={data.stock.outOfStock > 0 ? 'danger' : 'default'}
         />
-      </div>
+      </StatGrid>
 
       <Card className="mb-6">
         <CardHeader
@@ -164,63 +168,6 @@ export function DashboardPage() {
         </div>
       </div>
     </>
-  );
-}
-
-function StatTile({ label, value, detail, to }: { label: string; value: string; detail: string; to?: string }) {
-  const body = (
-    <>
-      <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{label}</p>
-      <p className="tabular mt-1 text-2xl font-semibold">{value}</p>
-      <p className="mt-0.5 text-xs text-muted-foreground">{detail}</p>
-    </>
-  );
-
-  return (
-    <Card className={cn('px-5 py-4', to && 'transition hover:border-input')}>
-      {to ? (
-        <Link to={to} className="block">
-          {body}
-        </Link>
-      ) : (
-        body
-      )}
-    </Card>
-  );
-}
-
-function CountTile({
-  icon: Icon,
-  label,
-  value,
-  to,
-  tone,
-}: {
-  icon: typeof Users;
-  label: string;
-  value: number;
-  to: string;
-  tone?: 'warning' | 'danger';
-}) {
-  return (
-    <Card className="px-5 py-4 transition hover:border-input">
-      <Link to={to} className="flex items-center gap-3">
-        <span
-          className={cn(
-            'grid h-10 w-10 shrink-0 place-items-center rounded-md',
-            tone === 'warning' && 'bg-warning/12 text-warning',
-            tone === 'danger' && 'bg-destructive/12 text-destructive',
-            !tone && 'bg-muted text-muted-foreground',
-          )}
-        >
-          <Icon aria-hidden className="h-5 w-5" />
-        </span>
-        <span>
-          <span className="block text-xs font-medium uppercase tracking-wider text-muted-foreground">{label}</span>
-          <span className="tabular block text-xl font-semibold">{value}</span>
-        </span>
-      </Link>
-    </Card>
   );
 }
 

@@ -1,135 +1,231 @@
-import { useEffect, useState } from 'react';
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import {
-  BarChart3,
-  Boxes,
-  CircleDollarSign,
-  LayoutDashboard,
-  LogOut,
-  Menu,
-  Package,
-  ReceiptText,
-  Settings,
-  Truck,
-  Users,
-  X,
-} from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, Search, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { initials } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
-import type { UserRole } from '@/features/auth/auth.api';
+import { CommandPalette } from './command-palette';
+import { NAV_GROUPS, crumbsFor } from './nav-model';
+import type { NavItem } from './nav-model';
 
 /**
- * Authenticated application shell: sidebar navigation, header and content area.
+ * The authenticated application shell.
  *
- * `available: false` marks destinations whose backend arrives in a later phase.
- * They are listed but not clickable rather than linking to an empty screen —
- * the plan forbids exposing actions with no implemented behaviour.
+ * Three surfaces share one nav model (`nav-model.ts`): the sidebar, the header
+ * breadcrumb and the command palette. The sidebar draws entirely from
+ * `--sidebar-*` tokens rather than `opacity-*` over raw white — opacity on text
+ * composites to a value that cannot be measured at authoring time, which is the
+ * usual reason a dark sidebar quietly fails a contrast audit.
  */
-interface NavItem {
-  to: string;
-  label: string;
-  icon: LucideIcon;
-  roles?: UserRole[];
-  available: boolean;
+
+const RAIL_PREFERENCE = 'nt.sidebar.collapsed';
+
+/**
+ * Read once, synchronously, when the component first mounts.
+ *
+ * Doing this in an effect instead would render the expanded sidebar and then
+ * collapse it, so a user who prefers the rail sees a flash of the wrong layout
+ * on every single page load. Storage throws in private mode and when site data
+ * is blocked, so the read is guarded and simply falls back to expanded.
+ */
+function readRailPreference(): boolean {
+  try {
+    return window.localStorage.getItem(RAIL_PREFERENCE) === '1';
+  } catch {
+    return false;
+  }
 }
 
-const NAV_ITEMS: NavItem[] = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, available: true },
-  { to: '/sales-invoices', label: 'Sales invoices', icon: ReceiptText, available: true },
-  { to: '/customers', label: 'Customers', icon: Users, available: true },
-  { to: '/products', label: 'Products', icon: Package, available: true },
-  { to: '/stock', label: 'Stock', icon: Boxes, available: true },
-  { to: '/suppliers', label: 'Suppliers', icon: Truck, available: true },
-  { to: '/payments', label: 'Payments & credits', icon: CircleDollarSign, available: true },
-  { to: '/reports', label: 'Reports', icon: BarChart3, available: true },
-  { to: '/settings', label: 'Settings', icon: Settings, roles: ['ADMIN'], available: true },
-];
+function writeRailPreference(collapsed: boolean): void {
+  try {
+    window.localStorage.setItem(RAIL_PREFERENCE, collapsed ? '1' : '0');
+  } catch {
+    // A stored preference is a convenience, never a requirement.
+  }
+}
 
 export function AppShell() {
   const { user, hasRole, signOut } = useSession();
   const navigate = useNavigate();
   const location = useLocation();
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(readRailPreference);
 
   // Navigating on a small screen should dismiss the drawer.
-  useEffect(() => setMobileNavOpen(false), [location.pathname]);
+  useEffect(() => setDrawerOpen(false), [location.pathname]);
+
+  // The palette is a global affordance, so its shortcut is the one listener the
+  // shell owns. Bound to the document because it must work regardless of what
+  // holds focus, and it deliberately does nothing while a text field is being
+  // typed into unless the modifier is held.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const canSee = useCallback((item: NavItem) => !item.roles || hasRole(...item.roles), [hasRole]);
 
   if (!user) return null;
-
-  const items = NAV_ITEMS.filter((item) => !item.roles || hasRole(...item.roles));
 
   const handleSignOut = async () => {
     await signOut();
     navigate('/login', { replace: true });
   };
 
+  const toggleRail = () => {
+    setCollapsed((current) => {
+      writeRailPreference(!current);
+      return !current;
+    });
+  };
+
+  const crumbs = crumbsFor(location.pathname);
+
   const sidebar = (
     <div className="flex h-full flex-col">
-      <div className="flex h-20 shrink-0 items-center justify-between px-5">
-        <NavLink to="/" className="flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-lg bg-primary font-bold text-primary-foreground">NT</span>
-          <span>
-            <span className="block font-semibold tracking-tight">Naimat Traders</span>
-            <span className="block text-xs opacity-55">Store management</span>
+      <div className={cn('flex h-header shrink-0 items-center gap-3 px-4', collapsed && 'lg:justify-center lg:px-2')}>
+        <NavLink to="/" className="flex min-w-0 items-center gap-2.5 rounded-md">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-sidebar-brand text-body-sm font-bold text-white">
+            NT
+          </span>
+          <span className={cn('min-w-0', collapsed && 'lg:hidden')}>
+            <span className="block truncate text-body font-semibold tracking-tight text-sidebar-ink">Naimat Traders</span>
           </span>
         </NavLink>
         <button
           type="button"
-          onClick={() => setMobileNavOpen(false)}
-          className="opacity-60 hover:opacity-100 lg:hidden"
+          onClick={() => setDrawerOpen(false)}
+          className="ml-auto rounded-md p-1 text-sidebar-ink-muted transition hover:text-sidebar-ink lg:hidden"
           aria-label="Close navigation"
         >
           <X aria-hidden className="h-5 w-5" />
         </button>
       </div>
 
-      <nav aria-label="Primary" className="flex-1 space-y-1 overflow-y-auto px-4 pb-4">
-        {items.map(({ to, label, icon: Icon, available }) =>
-          available ? (
-            <NavLink
-              key={to}
-              to={to}
-              end={to === '/'}
-              className={({ isActive }) =>
-                cn(
-                  'flex items-center gap-3 rounded-md px-3.5 py-2.5 text-sm font-medium transition',
-                  isActive ? 'bg-white/15' : 'opacity-65 hover:bg-white/10 hover:opacity-100',
-                )
-              }
-            >
-              <Icon aria-hidden className="h-[18px] w-[18px]" />
-              {label}
-            </NavLink>
-          ) : (
-            <span
-              key={to}
-              aria-disabled
-              title="Available in a later release"
-              className="flex cursor-not-allowed items-center gap-3 rounded-md px-3.5 py-2.5 text-sm font-medium opacity-35"
-            >
-              <Icon aria-hidden className="h-[18px] w-[18px]" />
-              {label}
-              <span className="ml-auto text-[10px] font-semibold uppercase tracking-wider">Soon</span>
-            </span>
-          ),
-        )}
+      <nav id="primary-nav" aria-label="Primary" className="flex-1 overflow-y-auto px-3 pb-4">
+        {NAV_GROUPS.map((group) => {
+          const items = group.items.filter(canSee);
+          if (items.length === 0) return null;
+          const headingId = `nav-group-${group.id}`;
+
+          return (
+            <div key={group.id} className="mb-4 last:mb-0">
+              {group.label && (
+                <p
+                  id={headingId}
+                  className={cn(
+                    'px-3 pb-1.5 pt-2 text-overline uppercase text-sidebar-ink-subtle',
+                    // In rail mode the heading is kept for screen readers and
+                    // replaced visually by the divider above the group.
+                    collapsed && 'lg:sr-only',
+                  )}
+                >
+                  {group.label}
+                </p>
+              )}
+              {group.label && collapsed && <hr className="mx-3 mb-2 hidden border-sidebar-line lg:block" />}
+
+              <ul aria-labelledby={group.label ? headingId : undefined} className="space-y-0.5">
+                {items.map(({ to, label, icon: Icon, available }) => (
+                  <li key={to}>
+                    {available ? (
+                      <NavLink
+                        to={to}
+                        end={to === '/'}
+                        title={collapsed ? label : undefined}
+                        className={({ isActive }) =>
+                          cn(
+                            'relative flex items-center gap-3 rounded-md px-3 py-2.5 text-body font-medium transition',
+                            collapsed && 'lg:justify-center lg:px-0',
+                            isActive
+                              ? 'bg-sidebar-active text-sidebar-ink'
+                              : 'text-sidebar-ink-muted hover:bg-sidebar-hover hover:text-sidebar-ink',
+                          )
+                        }
+                      >
+                        {({ isActive }) => (
+                          <>
+                            {isActive && (
+                              <span
+                                aria-hidden
+                                className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-sidebar-marker"
+                              />
+                            )}
+                            <Icon aria-hidden className="h-[18px] w-[18px] shrink-0" />
+                            <span className={cn('truncate', collapsed && 'lg:sr-only')}>{label}</span>
+                          </>
+                        )}
+                      </NavLink>
+                    ) : (
+                      <span
+                        aria-disabled
+                        title="Available in a later release"
+                        className={cn(
+                          'flex cursor-not-allowed items-center gap-3 rounded-md px-3 py-2.5 text-body font-medium text-sidebar-ink-subtle',
+                          collapsed && 'lg:justify-center lg:px-0',
+                        )}
+                      >
+                        <Icon aria-hidden className="h-[18px] w-[18px] shrink-0" />
+                        <span className={cn('truncate', collapsed && 'lg:sr-only')}>{label}</span>
+                        <span className={cn('ml-auto text-overline uppercase', collapsed && 'lg:hidden')}>Soon</span>
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          );
+        })}
       </nav>
 
-      <div className="m-4 mt-0 shrink-0 rounded-lg border border-white/10 bg-white/5 p-3.5">
-        <div className="flex items-center gap-3">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/15 text-sm font-bold">
+      <div className="shrink-0 border-t border-sidebar-line p-3">
+        <button
+          type="button"
+          onClick={toggleRail}
+          aria-expanded={!collapsed}
+          aria-controls="primary-nav"
+          className={cn(
+            'mb-2 hidden w-full items-center gap-3 rounded-md px-3 py-2 text-body-sm font-medium text-sidebar-ink-muted transition hover:bg-sidebar-hover hover:text-sidebar-ink lg:flex',
+            collapsed && 'lg:justify-center lg:px-0',
+          )}
+        >
+          {collapsed ? (
+            <PanelLeftOpen aria-hidden className="h-[18px] w-[18px] shrink-0" />
+          ) : (
+            <PanelLeftClose aria-hidden className="h-[18px] w-[18px] shrink-0" />
+          )}
+          <span className={cn(collapsed && 'lg:sr-only')}>{collapsed ? 'Expand navigation' : 'Collapse navigation'}</span>
+        </button>
+
+        <div className={cn('flex items-center gap-3 rounded-md bg-sidebar-raised p-2.5', collapsed && 'lg:justify-center lg:p-1.5')}>
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-sidebar-active text-body-sm font-bold text-sidebar-ink">
             {initials(user.name)}
           </span>
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-medium">{user.name}</span>
-            <span className="block text-xs opacity-55">{user.role === 'ADMIN' ? 'Administrator' : 'Staff'}</span>
+          <span className={cn('min-w-0 flex-1', collapsed && 'lg:hidden')}>
+            {/* `title` gives the truncated name an accessible full-value path. */}
+            <span className="block truncate text-body-sm font-medium text-sidebar-ink" title={user.name}>
+              {user.name}
+            </span>
+            <span className="block text-caption text-sidebar-ink-subtle">
+              {user.role === 'ADMIN' ? 'Administrator' : 'Staff'}
+            </span>
           </span>
           <button
             type="button"
             onClick={() => void handleSignOut()}
-            className="opacity-55 transition hover:opacity-100"
+            className={cn(
+              'rounded-md p-1.5 text-sidebar-ink-subtle transition hover:bg-sidebar-hover hover:text-sidebar-ink',
+              collapsed && 'lg:hidden',
+            )}
             aria-label="Sign out"
           >
             <LogOut aria-hidden className="h-4 w-4" />
@@ -140,39 +236,142 @@ export function AppShell() {
   );
 
   return (
-    <div className="min-h-screen bg-background">
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 bg-sidebar text-sidebar-foreground lg:block">{sidebar}</aside>
+    <div
+      className="min-h-screen bg-canvas"
+      style={{ '--shell-sidebar-w': collapsed ? 'var(--shell-rail-w)' : '16rem' } as CSSProperties}
+    >
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
 
-      {mobileNavOpen && (
-        <div className="fixed inset-0 z-40 lg:hidden">
+      <aside
+        data-surface="sidebar"
+        className="fixed inset-y-0 left-0 z-sidebar hidden w-sidebar bg-sidebar-surface transition-[width] lg:block"
+      >
+        {sidebar}
+      </aside>
+
+      <NavDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)}>
+        {sidebar}
+      </NavDrawer>
+
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} canSee={canSee} />
+
+      <div className="transition-[padding] lg:pl-sidebar">
+        <header className="sticky top-0 z-header flex h-header items-center gap-3 border-b border-line bg-canvas/85 px-4 backdrop-blur md:px-6">
           <button
             type="button"
-            className="absolute inset-0 bg-foreground/40"
-            onClick={() => setMobileNavOpen(false)}
-            aria-label="Close navigation overlay"
-          />
-          <aside className="absolute inset-y-0 left-0 w-72 animate-fade-in bg-sidebar text-sidebar-foreground">{sidebar}</aside>
-        </div>
-      )}
-
-      <div className="lg:pl-64">
-        <header className="sticky top-0 z-20 flex min-h-20 items-center gap-3 border-b border-border bg-background/90 px-4 py-4 backdrop-blur md:px-8">
-          <button
-            type="button"
-            onClick={() => setMobileNavOpen(true)}
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-input bg-card lg:hidden"
+            onClick={() => setDrawerOpen(true)}
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-line text-ink-muted transition hover:bg-surface-sunken hover:text-ink lg:hidden"
             aria-label="Open navigation"
           >
             <Menu aria-hidden className="h-5 w-5" />
           </button>
-          <span className="text-sm font-semibold tracking-tight lg:hidden">Naimat Traders</span>
+
+          {crumbs.length > 0 && (
+            <nav aria-label="Breadcrumb" className="hidden min-w-0 sm:block">
+              <ol className="flex items-center gap-1.5 text-body-sm">
+                {crumbs.map((crumb, index) => (
+                  <li key={crumb.label} className="flex min-w-0 items-center gap-1.5">
+                    {index > 0 && <ChevronRight aria-hidden className="h-3.5 w-3.5 shrink-0 text-ink-subtle" />}
+                    {crumb.to ? (
+                      <Link to={crumb.to} className="truncate rounded text-ink-muted transition hover:text-ink">
+                        {crumb.label}
+                      </Link>
+                    ) : (
+                      <span
+                        className={cn('truncate', index === crumbs.length - 1 ? 'font-medium text-ink' : 'text-ink-muted')}
+                        aria-current={index === crumbs.length - 1 ? 'page' : undefined}
+                      >
+                        {crumb.label}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            </nav>
+          )}
+
+          <span className="text-body font-semibold tracking-tight sm:hidden">Naimat Traders</span>
+
+          <div className="ml-auto flex shrink-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="flex h-9 items-center gap-2 rounded-md border border-line px-2.5 text-body-sm text-ink-subtle transition hover:bg-surface-sunken hover:text-ink"
+              aria-label="Search screens and invoices"
+            >
+              <Search aria-hidden className="h-4 w-4" />
+              <span className="hidden lg:inline">Search…</span>
+              <kbd className="hidden rounded border border-line px-1 py-0.5 text-overline lg:inline">Ctrl K</kbd>
+            </button>
+
+            <Link
+              to="/sales-invoices/new"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3 text-body-sm font-semibold text-brand-ink transition hover:bg-brand-hover active:bg-brand-active"
+            >
+              <Plus aria-hidden className="h-4 w-4" />
+              <span className="hidden sm:inline">New sale</span>
+            </Link>
+          </div>
         </header>
 
-        <main className="mx-auto max-w-[1480px] px-4 py-6 md:px-8 md:py-8">
+        {/*
+          `tabIndex={-1}` is required for the skip link: without it Safari and
+          Firefox move the scroll position but leave focus at the top of the
+          document, so the next Tab starts over.
+        */}
+        <main id="main-content" tabIndex={-1} className="mx-auto max-w-shell px-4 py-6 md:px-6 md:py-8">
           <Outlet />
         </main>
       </div>
     </div>
+  );
+}
+
+/**
+ * The mobile navigation drawer.
+ *
+ * Built on the native `<dialog>` element, which supplies the focus trap, the top
+ * layer, an inert background, Escape handling and focus restoration on close.
+ * The previous implementation had none of those, and its backdrop was a
+ * focusable button placed before the drawer in DOM order, so the first Tab after
+ * opening landed on the backdrop rather than on the navigation.
+ */
+function NavDrawer({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    if (open && !element.open) element.showModal();
+    if (!open && element.open) element.close();
+  }, [open]);
+
+  return (
+    <dialog
+      ref={ref}
+      data-surface="sidebar"
+      aria-label="Navigation"
+      onCancel={(event) => {
+        // Prevented so React remains the owner of `open`; the element must not
+        // close itself out from under our state.
+        event.preventDefault();
+        onClose();
+      }}
+      onClose={onClose}
+      onClick={(event) => {
+        if (event.target === ref.current) onClose();
+      }}
+      className={cn(
+        'm-0 mr-auto h-dvh max-h-none w-72 max-w-none rounded-none border-0 bg-sidebar-surface p-0 text-sidebar-ink',
+        'backdrop:bg-overlay/50 open:animate-slide-in-left lg:hidden',
+      )}
+    >
+      {/* Children are mounted only while open, so the drawer holds no stale
+          focus target and no duplicate nav landmark in the accessibility tree. */}
+      {open && children}
+    </dialog>
   );
 }
 
@@ -184,13 +383,15 @@ export function PageHeading({
 }: {
   title: string;
   description?: string;
-  actions?: React.ReactNode;
+  actions?: ReactNode;
 }) {
   return (
     <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
       <div className="min-w-0">
-        <h1 className="truncate text-2xl font-semibold tracking-tight">{title}</h1>
-        {description && <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{description}</p>}
+        {/* Wraps rather than truncates: a clipped page title has no accessible
+            full-value path, and the heading is the primary orientation cue. */}
+        <h1 className="text-h1 text-balance">{title}</h1>
+        {description && <p className="mt-1 max-w-2xl text-body text-ink-muted">{description}</p>}
       </div>
       {actions && <div className="shrink-0">{actions}</div>}
     </div>

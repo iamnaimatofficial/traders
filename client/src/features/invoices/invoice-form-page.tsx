@@ -3,10 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, TriangleAlert, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { z } from 'zod';
 import { PageHeading } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
+import { Callout } from '@/components/ui/callout';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Field, FormAlert, Input, Select, Textarea } from '@/components/ui/field';
 import { ErrorState, LoadingState } from '@/components/ui/states';
@@ -365,10 +366,9 @@ export function InvoiceFormPage() {
                 so the sale is allowed and the operator is told. */}
             {credit.data?.creditLimit &&
               Number(credit.data.currentBalance) + Number(totals.creditAmount) > Number(credit.data.creditLimit) && (
-                <p className="flex items-start gap-2 rounded-md bg-warning/10 px-3 py-2 text-xs font-medium text-warning">
-                  <TriangleAlert aria-hidden className="mt-0.5 h-4 w-4 shrink-0" />
+                <Callout tone="warning">
                   This sale takes the customer past their credit limit of {formatMoney(credit.data.creditLimit, currency)}.
-                </p>
+                </Callout>
               )}
 
             {formError && <FormAlert>{formError}</FormAlert>}

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Ban, Printer } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardBody, CardHeader } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
+import { Button, ButtonLink } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Field, FormAlert, Textarea } from '@/components/ui/field';
 import { ErrorState, LoadingState } from '@/components/ui/states';
@@ -62,15 +62,10 @@ export function InvoiceDetailPage() {
             {/* A link rather than a button: the server renders the document and
                 sets the disposition, so the browser previews it in a new tab
                 where the user prints. Nothing is assembled in the browser. */}
-            <a
-              href={invoicePdfUrl(data.id)}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-secondary px-3 text-xs font-semibold text-secondary-foreground transition hover:bg-muted"
-            >
+            <ButtonLink href={invoicePdfUrl(data.id)} target="_blank" rel="noreferrer">
               <Printer aria-hidden className="h-4 w-4" />
               Print
-            </a>
+            </ButtonLink>
             {isAdmin && !cancelled && (
               <Button size="sm" variant="destructive" onClick={() => setCancelOpen(true)}>
                 <Ban aria-hidden className="h-4 w-4" />

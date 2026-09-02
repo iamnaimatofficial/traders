@@ -154,11 +154,11 @@ export function BusinessSettingsForm() {
           })}
         >
           <CardBody className="grid gap-5 sm:grid-cols-2">
-            <Field label="Business name" required error={form.formState.errors.name?.message} className="sm:col-span-2">
+            <Field label="Business name" required error={form.formState.errors.name?.message} span="full">
               {(controlProps) => <Input {...controlProps} autoComplete="organization" {...form.register('name')} />}
             </Field>
 
-            <Field label="Address" error={form.formState.errors.address?.message} className="sm:col-span-2">
+            <Field label="Address" error={form.formState.errors.address?.message} span="full">
               {(controlProps) => <Textarea {...controlProps} rows={3} {...form.register('address')} />}
             </Field>
 

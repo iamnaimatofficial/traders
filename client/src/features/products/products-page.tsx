@@ -3,8 +3,9 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Pencil, Plus } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
+import { FilterSelect } from '@/components/ui/toolbar';
 import { Button } from '@/components/ui/button';
-import { Select } from '@/components/ui/field';
+
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
@@ -158,11 +159,9 @@ export function ProductsPage() {
           searchLabel="Search products"
           placeholder="Search by name, SKU or barcode…"
         >
-          <Select
+          <FilterSelect label="Filter by category"
             value={filters.categoryId}
             onChange={(event) => setFilter('categoryId', event.target.value)}
-            className="h-9 w-auto text-sm"
-            aria-label="Filter by category"
           >
             <option value="all">All categories</option>
             {(categories.data ?? []).map((category) => (
@@ -170,18 +169,16 @@ export function ProductsPage() {
                 {category.name}
               </option>
             ))}
-          </Select>
+          </FilterSelect>
 
-          <Select
+          <FilterSelect label="Filter by status"
             value={filters.status}
             onChange={(event) => setFilter('status', event.target.value as ProductsQuery['status'])}
-            className="h-9 w-auto text-sm"
-            aria-label="Filter by status"
           >
             <option value="all">All statuses</option>
             <option value="active">Active only</option>
             <option value="inactive">Inactive only</option>
-          </Select>
+          </FilterSelect>
         </ListToolbar>
 
         <DataTable

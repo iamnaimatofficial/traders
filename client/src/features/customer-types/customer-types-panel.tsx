@@ -5,8 +5,10 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Pencil, Plus } from 'lucide-react';
 import { z } from 'zod';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
+import { Field, Input } from '@/components/ui/field';
+import { FilterSelect } from '@/components/ui/toolbar';
 import { Button } from '@/components/ui/button';
-import { Field, Input, Select } from '@/components/ui/field';
+
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
@@ -105,16 +107,14 @@ export function CustomerTypesPanel() {
         searchLabel="Search customer types"
         placeholder="Search customer types…"
       >
-        <Select
+        <FilterSelect label="Filter by status"
           value={filters.status}
           onChange={(event) => setFilter('status', event.target.value as CustomerTypesQuery['status'])}
-          className="h-9 w-auto text-sm"
-          aria-label="Filter by status"
         >
           <option value="all">All statuses</option>
           <option value="active">Active only</option>
           <option value="inactive">Inactive only</option>
-        </Select>
+        </FilterSelect>
       </ListToolbar>
 
       <DataTable
@@ -216,7 +216,7 @@ function CustomerTypeFormDialog({
       submitDisabled={customerType !== null && !form.formState.isDirty}
       formError={formError}
     >
-      <Field label="Type name" required error={form.formState.errors.name?.message} className="sm:col-span-2">
+      <Field label="Type name" required error={form.formState.errors.name?.message} span="full">
         {(controlProps) => <Input {...controlProps} autoComplete="off" placeholder="Wholesale" {...form.register('name')} />}
       </Field>
 

@@ -2,8 +2,9 @@ import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Pencil, Plus } from 'lucide-react';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
+import { FilterSelect } from '@/components/ui/toolbar';
 import { Button } from '@/components/ui/button';
-import { Select } from '@/components/ui/field';
+
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
@@ -104,16 +105,14 @@ export function UsersPanel() {
         searchLabel="Search users"
         placeholder="Search by name or email…"
       >
-        <Select
+        <FilterSelect label="Filter by status"
           value={filters.status}
           onChange={(event) => setFilter('status', event.target.value as UsersQuery['status'])}
-          className="h-9 w-auto text-sm"
-          aria-label="Filter by status"
         >
           <option value="all">All statuses</option>
           <option value="active">Active only</option>
           <option value="inactive">Inactive only</option>
-        </Select>
+        </FilterSelect>
       </ListToolbar>
 
       <DataTable

@@ -180,7 +180,7 @@ export function ProductFormDialog({
           : formError
       }
     >
-      <Field label="Product name" required error={form.formState.errors.name?.message} className="sm:col-span-2">
+      <Field label="Product name" required error={form.formState.errors.name?.message} span="full">
         {(controlProps) => <Input {...controlProps} autoComplete="off" {...form.register('name')} />}
       </Field>
 
@@ -238,7 +238,7 @@ export function ProductFormDialog({
         {(controlProps) => <Input {...controlProps} inputMode="decimal" placeholder="0" {...form.register('minimumStock')} />}
       </Field>
 
-      <Field label="Description" error={form.formState.errors.description?.message} className="sm:col-span-2">
+      <Field label="Description" error={form.formState.errors.description?.message} span="full">
         {(controlProps) => <Textarea {...controlProps} rows={2} {...form.register('description')} />}
       </Field>
 

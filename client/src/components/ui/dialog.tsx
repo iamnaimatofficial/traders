@@ -9,17 +9,33 @@ import { cn } from '@/lib/cn';
  * Built on the native `<dialog>` element so focus trapping, the top layer and
  * inert background content come from the platform rather than a hand-rolled
  * implementation. Escape and backdrop clicks both close it.
+ *
+ * The body scrolls; the header and footer do not. Previously the footer was
+ * passed in as part of `children` and therefore lived inside the scrolling
+ * region, so on a long form the submit button scrolled out of sight — the one
+ * control the user was looking for.
  */
+
+const SIZES = {
+  sm: 'w-[min(26rem,calc(100vw-2rem))]',
+  md: 'w-[min(42rem,calc(100vw-2rem))]',
+  lg: 'w-[min(56rem,calc(100vw-2rem))]',
+  xl: 'w-[min(72rem,calc(100vw-2rem))]',
+} as const;
+
 export interface DialogProps {
   open: boolean;
   onClose: () => void;
   title: string;
   description?: string;
   children: ReactNode;
+  /** Rendered outside the scrolling body, so it is always reachable. */
+  footer?: ReactNode;
+  size?: keyof typeof SIZES;
   className?: string;
 }
 
-export function Dialog({ open, onClose, title, description, children, className }: DialogProps) {
+export function Dialog({ open, onClose, title, description, children, footer, size = 'md', className }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -51,8 +67,13 @@ export function Dialog({ open, onClose, title, description, children, className 
       onClose={onClose}
       aria-label={title}
       className={cn(
-        'w-[min(42rem,calc(100vw-2rem))] max-w-none rounded-lg border border-border bg-background p-0 text-foreground shadow-2xl',
-        'backdrop:bg-foreground/40 open:animate-scale-in',
+        // `open:flex` rather than a bare `flex`: author styles outrank the user
+        // agent's `dialog:not([open]) { display: none }`, so an unconditional
+        // display would render the dialog for the frame before `showModal()`
+        // runs.
+        'max-h-[calc(100dvh-2rem)] max-w-none flex-col rounded-lg border border-line bg-canvas p-0 text-ink shadow-2xl open:flex',
+        'backdrop:bg-overlay/40 open:animate-scale-in',
+        SIZES[size],
         className,
       )}
       onClick={(event) => {
@@ -61,21 +82,53 @@ export function Dialog({ open, onClose, title, description, children, className 
         if (event.target === ref.current) onClose();
       }}
     >
-      <div className="flex items-start justify-between gap-4 border-b border-border bg-card px-5 py-4">
+      <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line bg-surface px-5 py-4">
         <div className="min-w-0">
-          <h2 className="font-semibold tracking-tight">{title}</h2>
-          {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
+          <h2 className="text-h2">{title}</h2>
+          {description && <p className="mt-0.5 text-body-sm text-ink-muted">{description}</p>}
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label="Close dialog"
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
+          className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-ink-muted transition hover:bg-surface-sunken hover:text-ink"
         >
           <X aria-hidden className="h-5 w-5" />
         </button>
       </div>
-      <div className="max-h-[70vh] overflow-y-auto">{children}</div>
+
+      {/* `min-h-0` is what allows this to shrink inside the flex column; without
+          it the body refuses to scroll and the dialog overflows the viewport. */}
+      <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+
+      {footer && <div className="shrink-0 border-t border-line bg-surface px-5 py-4">{footer}</div>}
     </dialog>
+  );
+}
+
+/**
+ * The summary strip at the top of a ledger or history dialog.
+ *
+ * Deliberately not a table: the payments screen locates its ledger table with
+ * `closest('table')` specifically to exclude this strip, so making it tabular
+ * would capture the wrong element.
+ */
+export function DialogStatStrip({
+  items,
+  extra,
+}: {
+  items: { label: string; value: ReactNode }[];
+  extra?: ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-8 gap-y-3 border-b border-line bg-surface-sunken px-5 py-4 text-body-sm">
+      {items.map((item) => (
+        <span key={item.label} className="grid gap-0.5">
+          <span className="overline">{item.label}</span>
+          <span className="tabular font-semibold text-ink">{item.value}</span>
+        </span>
+      ))}
+      {extra}
+    </div>
   );
 }

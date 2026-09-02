@@ -6,8 +6,10 @@ import { BookOpen, Pencil, Plus } from 'lucide-react';
 import { z } from 'zod';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
+import { Field, Input, Textarea } from '@/components/ui/field';
+import { FilterSelect } from '@/components/ui/toolbar';
 import { Button } from '@/components/ui/button';
-import { Field, Input, Select, Textarea } from '@/components/ui/field';
+
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
@@ -151,16 +153,14 @@ export function SuppliersPage() {
           searchLabel="Search suppliers"
           placeholder="Search by company, contact or phone…"
         >
-          <Select
+          <FilterSelect label="Filter by status"
             value={filters.status}
             onChange={(event) => setFilter('status', event.target.value as SuppliersQuery['status'])}
-            className="h-9 w-auto text-sm"
-            aria-label="Filter by status"
           >
             <option value="all">All statuses</option>
             <option value="active">Active only</option>
             <option value="inactive">Inactive only</option>
-          </Select>
+          </FilterSelect>
         </ListToolbar>
 
         <DataTable
@@ -322,7 +322,7 @@ function SupplierFormDialog({
       submitDisabled={isEdit && !form.formState.isDirty}
       formError={formError}
     >
-      <Field label="Company name" required error={form.formState.errors.companyName?.message} className="sm:col-span-2">
+      <Field label="Company name" required error={form.formState.errors.companyName?.message} span="full">
         {(controlProps) => <Input {...controlProps} autoComplete="organization" {...form.register('companyName')} />}
       </Field>
 
@@ -347,11 +347,11 @@ function SupplierFormDialog({
         </Field>
       )}
 
-      <Field label="Address" error={form.formState.errors.address?.message} className="sm:col-span-2">
+      <Field label="Address" error={form.formState.errors.address?.message} span="full">
         {(controlProps) => <Textarea {...controlProps} rows={2} {...form.register('address')} />}
       </Field>
 
-      <Field label="Notes" error={form.formState.errors.notes?.message} className="sm:col-span-2">
+      <Field label="Notes" error={form.formState.errors.notes?.message} span="full">
         {(controlProps) => <Textarea {...controlProps} rows={2} {...form.register('notes')} />}
       </Field>
 

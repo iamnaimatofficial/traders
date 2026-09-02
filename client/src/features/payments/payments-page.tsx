@@ -3,13 +3,15 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { BookOpen, HandCoins, SlidersHorizontal } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
+import { FilterSelect } from '@/components/ui/toolbar';
+import { Tabs } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
-import { Select } from '@/components/ui/field';
+
 import { DataTable } from '@/components/ui/data-table';
+import { StatGrid, StatTile } from '@/components/ui/stat-tile';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { useListFilters } from '@/lib/use-list-filters';
-import { cn } from '@/lib/cn';
 import { formatDate, formatMoney } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
@@ -51,31 +53,11 @@ export function PaymentsPage() {
         description="Receivables, payables and the payments that settle them — all derived from ledger history."
       />
 
-      <div role="tablist" aria-label="Credit sections" className="mb-6 flex gap-1 border-b border-border">
-        {TABS.map(({ id, label }) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            id={`tab-${id}`}
-            aria-selected={tab === id}
-            aria-controls={`panel-${id}`}
-            onClick={() => setTab(id)}
-            className={cn(
-              '-mb-px border-b-2 px-4 py-2.5 text-sm font-medium transition',
-              tab === id ? 'border-primary text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground',
-            )}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
-
-      <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
+      <Tabs label="Credit sections" tabs={TABS} value={tab} onChange={setTab}>
         {tab === 'customers' && <OutstandingPanel partyType="CUSTOMER" currency={currency} />}
         {tab === 'suppliers' && <OutstandingPanel partyType="SUPPLIER" currency={currency} />}
         {tab === 'payments' && <PaymentLogPanel currency={currency} />}
-      </div>
+      </Tabs>
     </>
   );
 }
@@ -190,24 +172,26 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
 
   return (
     <>
-      <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <SummaryTile
+      <StatGrid>
+        <StatTile
           label={isCustomer ? 'Total receivable' : 'Total payable'}
           value={summary ? formatMoney(summary.totalOutstanding, currency) : undefined}
         />
-        <SummaryTile
+        <StatTile
           label={isCustomer ? 'Customers owing' : 'Suppliers owed'}
           value={summary ? String(summary.partiesOwing) : undefined}
+          emphasis="secondary"
         />
-        <SummaryTile
+        <StatTile
           label="Advances held"
           value={summary ? formatMoney(summary.totalAdvance, currency) : undefined}
         />
-        <SummaryTile
+        <StatTile
           label={isCustomer ? 'Customers in advance' : 'Suppliers in advance'}
           value={summary ? String(summary.partiesInAdvance) : undefined}
+          emphasis="secondary"
         />
-      </div>
+      </StatGrid>
 
       <Card>
         <CardHeader
@@ -225,28 +209,24 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
           searchLabel={isCustomer ? 'Search customers' : 'Search suppliers'}
           placeholder={isCustomer ? 'Search by name or phone…' : 'Search by company or contact…'}
         >
-          <Select
+          <FilterSelect label="Filter by balance"
             value={filters.balance}
             onChange={(event) => setFilter('balance', event.target.value as OutstandingQuery['balance'])}
-            className="h-9 w-auto text-sm"
-            aria-label="Filter by balance"
           >
             <option value="owing">Outstanding only</option>
             <option value="settled">Settled</option>
             <option value="advance">In advance</option>
             <option value="all">All balances</option>
-          </Select>
+          </FilterSelect>
 
-          <Select
+          <FilterSelect label="Filter by status"
             value={filters.status}
             onChange={(event) => setFilter('status', event.target.value as OutstandingQuery['status'])}
-            className="h-9 w-auto text-sm"
-            aria-label="Filter by status"
           >
             <option value="active">Active only</option>
             <option value="inactive">Inactive only</option>
             <option value="all">All statuses</option>
-          </Select>
+          </FilterSelect>
         </ListToolbar>
 
         <DataTable
@@ -365,16 +345,14 @@ function PaymentLogPanel({ currency }: { currency: string }) {
         searchLabel="Search payments"
         placeholder="Search by party, reference or method…"
       >
-        <Select
+        <FilterSelect label="Filter by party kind"
           value={filters.partyType}
           onChange={(event) => setFilter('partyType', event.target.value as PaymentsQuery['partyType'])}
-          className="h-9 w-auto text-sm"
-          aria-label="Filter by party kind"
         >
           <option value="all">Customers and suppliers</option>
           <option value="CUSTOMER">From customers</option>
           <option value="SUPPLIER">To suppliers</option>
-        </Select>
+        </FilterSelect>
       </ListToolbar>
 
       <DataTable
@@ -400,13 +378,3 @@ function PaymentLogPanel({ currency }: { currency: string }) {
   );
 }
 
-function SummaryTile({ label, value }: { label: string; value: string | undefined }) {
-  return (
-    <Card className="px-5 py-4">
-      <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{label}</p>
-      <p className="tabular mt-1 text-2xl font-semibold" aria-live="polite">
-        {value ?? <span className="text-base font-normal text-muted-foreground">—</span>}
-      </p>
-    </Card>
-  );
-}
