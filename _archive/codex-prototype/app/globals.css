@@ -1,0 +1,35 @@
+@import 'tailwindcss';
+
+:root {
+  --background: #f4f6f2;
+  --foreground: #18352d;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --font-sans: var(--font-manrope);
+}
+
+* { box-sizing: border-box; }
+
+html { background: var(--background); }
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-manrope), Arial, Helvetica, sans-serif;
+}
+
+a { text-decoration: none; }
+
+button, input, select, textarea { font: inherit; }
+
+::selection { background: #e6c576; color: #123d32; }
+
+table { border-collapse: collapse; }
+
+.data-table th { padding: 0.75rem 1rem; text-align: left; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: #71847c; background: #f8faf8; }
+.data-table td { padding: 0.9rem 1rem; border-top: 1px solid #e7ece8; font-size: 0.875rem; vertical-align: middle; }
+.data-table tbody tr:hover { background: #fbfcfb; }

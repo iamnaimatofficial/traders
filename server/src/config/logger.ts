@@ -1,0 +1,38 @@
+import { pino } from 'pino';
+import { env } from './env.js';
+
+/**
+ * Application logger.
+ *
+ * Production emits newline-delimited JSON so PM2 log files stay machine
+ * readable; development uses pino-pretty when it is installed. Sensitive
+ * request fields are redacted centrally so no call site has to remember.
+ */
+export const logger = pino({
+  level: env.isTest ? 'silent' : env.LOG_LEVEL,
+  base: { service: 'naimat-api' },
+  redact: {
+    paths: [
+      'req.headers.cookie',
+      'req.headers.authorization',
+      'res.headers["set-cookie"]',
+      'password',
+      'passwordHash',
+      '*.password',
+      '*.passwordHash',
+      'token',
+      '*.token',
+    ],
+    censor: '[redacted]',
+  },
+  ...(env.isProduction
+    ? {}
+    : {
+        transport: {
+          target: 'pino-pretty',
+          options: { colorize: true, translateTime: 'HH:MM:ss', ignore: 'pid,hostname,service' },
+        },
+      }),
+});
+
+export type Logger = typeof logger;

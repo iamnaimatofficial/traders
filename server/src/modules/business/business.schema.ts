@@ -1,0 +1,53 @@
+import { z } from 'zod';
+
+/** Trims a string and converts blank input to `null` so optional text columns stay clean. */
+const optionalText = (max: number, label: string) =>
+  z
+    .string()
+    .trim()
+    .max(max, `${label} must be ${max} characters or fewer.`)
+    .transform((value) => (value.length === 0 ? null : value))
+    .nullable()
+    .optional();
+
+export const updateBusinessSchema = z.object({
+  name: z
+    .string({ required_error: 'Business name is required.' })
+    .trim()
+    .min(2, 'Business name must be at least 2 characters.')
+    .max(150, 'Business name must be 150 characters or fewer.'),
+  address: optionalText(500, 'Address'),
+  phone: optionalText(50, 'Phone number'),
+
+  // Used to build invoice numbers in Phase 4. Restricted to characters that are
+  // safe in a document reference and in a filename.
+  invoicePrefix: z
+    .string({ required_error: 'Invoice prefix is required.' })
+    .trim()
+    .min(1, 'Invoice prefix is required.')
+    .max(12, 'Invoice prefix must be 12 characters or fewer.')
+    .regex(/^[A-Za-z0-9-/]+$/, 'Invoice prefix may contain letters, numbers, hyphens and slashes only.'),
+
+  currency: z
+    .string({ required_error: 'Currency is required.' })
+    .trim()
+    .min(1, 'Currency is required.')
+    .max(8, 'Currency must be 8 characters or fewer.'),
+
+  // Nullable rather than defaulted: customer types are configurable data, so
+  // there is no hardcoded fallback type in business logic.
+  defaultCustomerTypeId: z.string().uuid('Choose a valid customer type.').nullable().optional(),
+
+  defaultPaymentMethod: z
+    .string({ required_error: 'Default payment method is required.' })
+    .trim()
+    .min(2, 'Default payment method must be at least 2 characters.')
+    .max(30, 'Default payment method must be 30 characters or fewer.'),
+
+  lowStockThreshold: z.coerce
+    .number({ invalid_type_error: 'Low stock threshold must be a number.' })
+    .nonnegative('Low stock threshold cannot be negative.')
+    .max(1_000_000, 'Low stock threshold is unrealistically large.'),
+});
+
+export type UpdateBusinessInput = z.infer<typeof updateBusinessSchema>;

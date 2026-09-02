@@ -1,0 +1,58 @@
+import { UserRole } from '@prisma/client';
+import { prisma } from '../src/config/prisma.js';
+import { env } from '../src/config/env.js';
+import { hashPassword } from '../src/modules/auth/auth.service.js';
+
+/**
+ * Development seed.
+ *
+ * Creates only what the application cannot start without: one administrator and
+ * the singleton business record. It deliberately creates NO customers,
+ * products, invoices or balances — fabricated operational data would make
+ * dashboards and reports untrustworthy, and the plan forbids it.
+ *
+ * Refuses to run against NODE_ENV=production. In production the first
+ * administrator is created through the application's own first-run setup screen
+ * so the password is chosen by the operator and never written to a file.
+ */
+
+const SEED_ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL ?? 'admin@naimat.local';
+const SEED_ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD ?? 'ChangeMe123!';
+const SEED_ADMIN_NAME = process.env.SEED_ADMIN_NAME ?? 'System Administrator';
+
+async function main(): Promise<void> {
+  if (env.isProduction) {
+    throw new Error('Refusing to seed a production database. Use the first-run setup screen instead.');
+  }
+
+  const existingUsers = await prisma.user.count();
+  if (existingUsers > 0) {
+    console.log(`Seed skipped: ${existingUsers} user(s) already exist.`);
+  } else {
+    const admin = await prisma.user.create({
+      data: {
+        name: SEED_ADMIN_NAME,
+        email: SEED_ADMIN_EMAIL.toLowerCase(),
+        passwordHash: await hashPassword(SEED_ADMIN_PASSWORD),
+        role: UserRole.ADMIN,
+      },
+      select: { id: true, email: true },
+    });
+    console.log(`Created administrator ${admin.email} (password: ${SEED_ADMIN_PASSWORD} — change it after signing in).`);
+  }
+
+  const business = await prisma.business.findFirst({ select: { id: true } });
+  if (business) {
+    console.log('Seed skipped: business settings already exist.');
+  } else {
+    await prisma.business.create({ data: { name: 'Naimat Traders' } });
+    console.log('Created the business settings record.');
+  }
+}
+
+main()
+  .catch((error: unknown) => {
+    console.error('Seed failed:', error);
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());

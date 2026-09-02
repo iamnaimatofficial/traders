@@ -1,0 +1,144 @@
+import { Prisma } from '@prisma/client';
+import { prisma } from '../../config/prisma.js';
+import { logger } from '../../config/logger.js';
+import { conflict, unprocessable } from '../../utils/app-error.js';
+import { IMAGE_TYPES, deleteFile, keyFromUrl, storeFile } from '../storage/storage.service.js';
+import type { UpdateBusinessInput } from './business.schema.js';
+
+/**
+ * Business identity and configuration.
+ *
+ * Exactly one Business row exists; it is created during first-run setup. Later
+ * phases read invoice prefix, currency, default payment method and low-stock
+ * threshold from here rather than hardcoding them.
+ */
+
+const LOGO_MAX_BYTES = 2 * 1024 * 1024;
+
+const businessSelect = {
+  id: true,
+  name: true,
+  logoPath: true,
+  address: true,
+  phone: true,
+  invoicePrefix: true,
+  currency: true,
+  defaultCustomerTypeId: true,
+  defaultPaymentMethod: true,
+  lowStockThreshold: true,
+  updatedAt: true,
+} satisfies Prisma.BusinessSelect;
+
+type BusinessRow = Prisma.BusinessGetPayload<{ select: typeof businessSelect }>;
+
+export interface BusinessView extends Omit<BusinessRow, 'lowStockThreshold'> {
+  /** Serialised as a string: JSON numbers cannot represent decimals exactly. */
+  lowStockThreshold: string;
+}
+
+function toView(row: BusinessRow): BusinessView {
+  return { ...row, lowStockThreshold: row.lowStockThreshold.toString() };
+}
+
+async function requireBusinessRow(client: Prisma.TransactionClient | typeof prisma = prisma): Promise<BusinessRow> {
+  const business = await client.business.findFirst({ select: businessSelect, orderBy: { createdAt: 'asc' } });
+  if (!business) {
+    // Only reachable if the Business row was deleted outside the application;
+    // setup always creates it alongside the first administrator.
+    throw conflict('Business settings have not been initialised. Complete first-run setup.');
+  }
+  return business;
+}
+
+export async function getBusiness(): Promise<BusinessView> {
+  return toView(await requireBusinessRow());
+}
+
+export async function updateBusiness(input: UpdateBusinessInput): Promise<BusinessView> {
+  return prisma.$transaction(async (tx) => {
+    const current = await requireBusinessRow(tx);
+
+    // A configurable default must point at a real, active customer type; the
+    // alternative would be a dangling reference surfacing during invoicing.
+    if (input.defaultCustomerTypeId) {
+      const customerType = await tx.customerType.findUnique({
+        where: { id: input.defaultCustomerTypeId },
+        select: { id: true, active: true },
+      });
+      if (!customerType || !customerType.active) {
+        throw unprocessable('The selected default customer type is not available.', {
+          fieldErrors: { defaultCustomerTypeId: ['Choose an active customer type.'] },
+        });
+      }
+    }
+
+    const updated = await tx.business.update({
+      where: { id: current.id },
+      data: {
+        name: input.name,
+        address: input.address ?? null,
+        phone: input.phone ?? null,
+        invoicePrefix: input.invoicePrefix,
+        currency: input.currency,
+        defaultCustomerTypeId: input.defaultCustomerTypeId ?? null,
+        defaultPaymentMethod: input.defaultPaymentMethod,
+        lowStockThreshold: new Prisma.Decimal(input.lowStockThreshold),
+      },
+      select: businessSelect,
+    });
+
+    logger.info({ businessId: updated.id }, 'Business settings updated');
+    return toView(updated);
+  });
+}
+
+/**
+ * Replaces the business logo. The previous file is removed only after the new
+ * path is committed, so a failed write can never leave the record pointing at a
+ * file that no longer exists.
+ */
+export async function updateBusinessLogo(file: { buffer: Buffer; mimetype: string }): Promise<BusinessView> {
+  const current = await requireBusinessRow();
+
+  const stored = await storeFile({
+    bucket: 'business',
+    buffer: file.buffer,
+    mimeType: file.mimetype,
+    maxBytes: LOGO_MAX_BYTES,
+    allowedTypes: IMAGE_TYPES,
+  });
+
+  try {
+    const updated = await prisma.business.update({
+      where: { id: current.id },
+      data: { logoPath: stored.url },
+      select: businessSelect,
+    });
+
+    const previousKey = keyFromUrl('business', current.logoPath);
+    if (previousKey && previousKey !== stored.key) {
+      await deleteFile('business', previousKey);
+    }
+
+    logger.info({ businessId: updated.id, bytes: stored.bytes }, 'Business logo updated');
+    return toView(updated);
+  } catch (error) {
+    // Roll the filesystem back so a failed update does not orphan the upload.
+    await deleteFile('business', stored.key);
+    throw error;
+  }
+}
+
+export async function removeBusinessLogo(): Promise<BusinessView> {
+  const current = await requireBusinessRow();
+  const updated = await prisma.business.update({
+    where: { id: current.id },
+    data: { logoPath: null },
+    select: businessSelect,
+  });
+
+  const key = keyFromUrl('business', current.logoPath);
+  if (key) await deleteFile('business', key);
+
+  return toView(updated);
+}

@@ -1,0 +1,128 @@
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { PrismaClient, UserRole } from '@prisma/client';
+import request from 'supertest';
+import type { Express } from 'express';
+import { prisma } from '../../src/config/prisma.js';
+import { createApp } from '../../src/app.js';
+import { hashPassword } from '../../src/modules/auth/auth.service.js';
+
+/**
+ * Integration test harness.
+ *
+ * Integration tests exercise real HTTP through supertest against a real
+ * PostgreSQL database — mocking Prisma would not prove that transactions,
+ * constraints or cascades behave correctly, which is the whole point of these
+ * tests. When TEST_DATABASE_URL is absent the suites skip rather than fail, so
+ * a machine without PostgreSQL can still run the unit tests and the build.
+ */
+
+const serverRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+
+export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
+
+/**
+ * Reachability probe.
+ *
+ * Configuration alone is not enough — a developer machine may have the variable
+ * set but no server running. The probe opens a throwaway connection so the
+ * suites can skip cleanly instead of failing with a connection error that looks
+ * like a broken test.
+ */
+async function probeDatabase(): Promise<boolean> {
+  if (!TEST_DATABASE_URL) return false;
+
+  const client = new PrismaClient({ datasources: { db: { url: TEST_DATABASE_URL } } });
+  try {
+    await client.$queryRaw`SELECT 1`;
+    return true;
+  } catch {
+    return false;
+  } finally {
+    await client.$disconnect();
+  }
+}
+
+export const databaseAvailable = await probeDatabase();
+
+/** Printed when a suite is skipped, so a green run is never misread as verified. */
+export const SKIP_REASON = TEST_DATABASE_URL
+  ? `Integration tests skipped: cannot reach the test database at ${TEST_DATABASE_URL.replace(/:[^:@]*@/, ':***@')}.`
+  : 'Integration tests skipped: TEST_DATABASE_URL is not set.';
+
+let migrated = false;
+
+/** Applies migrations to the test database once per process. */
+export function migrateTestDatabase(): void {
+  if (migrated || !databaseAvailable) return;
+  execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
+    cwd: serverRoot,
+    env: { ...process.env, DATABASE_URL: TEST_DATABASE_URL },
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+  });
+  migrated = true;
+}
+
+/**
+ * Empties every table between tests. TRUNCATE ... CASCADE resets the whole graph
+ * in one statement, and RESTART IDENTITY keeps sequences predictable.
+ */
+export async function resetDatabase(): Promise<void> {
+  await prisma.$executeRawUnsafe(`
+    TRUNCATE TABLE
+      "CustomerTransaction", "SupplierTransaction", "StockTransaction",
+      "InvoiceItem", "Invoice", "Payment",
+      "Product", "Category", "Customer", "CustomerType", "Supplier",
+      "Business", "User"
+    RESTART IDENTITY CASCADE
+  `);
+}
+
+export interface SeededUser {
+  id: string;
+  email: string;
+  password: string;
+  role: UserRole;
+}
+
+/** Creates a user directly, bypassing HTTP, so tests can arrange preconditions. */
+export async function createTestUser(overrides: Partial<{ name: string; email: string; password: string; role: UserRole; active: boolean }> = {}): Promise<SeededUser> {
+  const password = overrides.password ?? 'CorrectHorse1!';
+  const email = (overrides.email ?? `user-${Math.random().toString(36).slice(2, 10)}@naimat.test`).toLowerCase();
+  const user = await prisma.user.create({
+    data: {
+      name: overrides.name ?? 'Test User',
+      email,
+      passwordHash: await hashPassword(password),
+      role: overrides.role ?? UserRole.STAFF,
+      active: overrides.active ?? true,
+    },
+    select: { id: true, email: true, role: true },
+  });
+  return { ...user, password };
+}
+
+export async function createBusinessRecord(name = 'Naimat Traders'): Promise<void> {
+  await prisma.business.create({ data: { name } });
+}
+
+export function testApp(): Express {
+  return createApp();
+}
+
+/**
+ * Signs in over HTTP and returns the Set-Cookie values, so authenticated
+ * requests in tests travel the same path a browser would.
+ */
+export async function signIn(app: Express, user: { email: string; password: string }): Promise<string[]> {
+  const response = await request(app)
+    .post('/api/auth/login')
+    .send({ email: user.email, password: user.password })
+    .expect(200);
+
+  const cookies = response.headers['set-cookie'];
+  if (!cookies) throw new Error('Sign-in did not return a session cookie.');
+  return Array.isArray(cookies) ? cookies : [cookies];
+}

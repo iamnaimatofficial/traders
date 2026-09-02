@@ -1,0 +1,56 @@
+import { Link, Route, Routes } from 'react-router-dom';
+import { AppShell } from '@/components/app-shell';
+import { Button } from '@/components/ui/button';
+import { EmptyState } from '@/components/ui/states';
+import { RedirectIfAuthenticated, RequireAuth, RequireRole } from '@/features/auth/route-guards';
+import { LoginPage } from '@/features/auth/login-page';
+import { SetupPage } from '@/features/auth/setup-page';
+import { HomePage } from '@/features/home/home-page';
+import { SettingsPage } from '@/features/business/settings-page';
+
+/**
+ * Route configuration.
+ *
+ * Public routes are wrapped in `RedirectIfAuthenticated`; everything else sits
+ * behind `RequireAuth`, with `RequireRole` for administrator-only areas. These
+ * guards control what is rendered — the API independently enforces access on
+ * every request.
+ */
+export function AppRoutes() {
+  return (
+    <Routes>
+      <Route element={<RedirectIfAuthenticated />}>
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/setup" element={<SetupPage />} />
+      </Route>
+
+      <Route element={<RequireAuth />}>
+        <Route element={<AppShell />}>
+          <Route index element={<HomePage />} />
+
+          <Route element={<RequireRole roles={['ADMIN']} />}>
+            <Route path="/settings" element={<SettingsPage />} />
+          </Route>
+
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
+      </Route>
+    </Routes>
+  );
+}
+
+function NotFoundPage() {
+  return (
+    <EmptyState
+      title="Page not found"
+      description="That page does not exist, or the module it belongs to has not been released yet."
+      action={
+        <Link to="/">
+          <Button size="sm" variant="secondary">
+            Back to dashboard
+          </Button>
+        </Link>
+      }
+    />
+  );
+}

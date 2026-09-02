@@ -1,0 +1,235 @@
+import { readdir, rm } from 'node:fs/promises';
+import path from 'node:path';
+import type { Express } from 'express';
+import request from 'supertest';
+import { UserRole } from '@prisma/client';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { prisma } from '../../src/config/prisma.js';
+import { env } from '../../src/config/env.js';
+import {
+  SKIP_REASON,
+  createBusinessRecord,
+  createTestUser,
+  databaseAvailable,
+  migrateTestDatabase,
+  resetDatabase,
+  signIn,
+  testApp,
+} from '../helpers/database.js';
+
+const suite = databaseAvailable ? describe : describe.skip;
+if (!databaseAvailable) console.warn(SKIP_REASON);
+
+const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+
+const validSettings = {
+  name: 'Naimat Traders',
+  address: '12 Market Road, Lahore',
+  phone: '+92 300 1234567',
+  invoicePrefix: 'NT-',
+  currency: 'PKR',
+  defaultPaymentMethod: 'Cash',
+  lowStockThreshold: 5,
+};
+
+suite('/api/business — settings', () => {
+  let app: Express;
+  let adminCookies: string[];
+  let staffCookies: string[];
+
+  beforeAll(() => {
+    migrateTestDatabase();
+    app = testApp();
+  });
+
+  afterAll(async () => {
+    await rm(env.UPLOAD_ROOT, { recursive: true, force: true });
+    await prisma.$disconnect();
+  });
+
+  beforeEach(async () => {
+    await resetDatabase();
+    await createBusinessRecord();
+    adminCookies = await signIn(app, await createTestUser({ role: UserRole.ADMIN }));
+    staffCookies = await signIn(app, await createTestUser({ role: UserRole.STAFF }));
+  });
+
+  describe('reading', () => {
+    it('requires a session', async () => {
+      await request(app).get('/api/business').expect(401);
+    });
+
+    it('is readable by Staff — invoices and reports need currency and branding', async () => {
+      const response = await request(app).get('/api/business').set('Cookie', staffCookies).expect(200);
+      expect(response.body.data.name).toBe('Naimat Traders');
+    });
+
+    it('serialises the decimal threshold as a string so precision is not lost', async () => {
+      const response = await request(app).get('/api/business').set('Cookie', adminCookies).expect(200);
+      expect(typeof response.body.data.lowStockThreshold).toBe('string');
+    });
+  });
+
+  describe('updating', () => {
+    it('persists a full settings payload', async () => {
+      const response = await request(app)
+        .put('/api/business')
+        .set('Cookie', adminCookies)
+        .send({ ...validSettings, name: 'Naimat Traders & Sons', currency: 'PKR', lowStockThreshold: 12.5 })
+        .expect(200);
+
+      expect(response.body.data).toMatchObject({ name: 'Naimat Traders & Sons', invoicePrefix: 'NT-' });
+      expect(response.body.data.lowStockThreshold).toBe('12.5');
+
+      const stored = await prisma.business.findFirstOrThrow();
+      expect(stored.name).toBe('Naimat Traders & Sons');
+      expect(stored.lowStockThreshold.toString()).toBe('12.5');
+    });
+
+    it('rejects Staff — the write is blocked on the server', async () => {
+      await request(app).put('/api/business').set('Cookie', staffCookies).send(validSettings).expect(403);
+      const stored = await prisma.business.findFirstOrThrow();
+      expect(stored.name).toBe('Naimat Traders');
+    });
+
+    it('rejects an invoice prefix containing traversal characters', async () => {
+      const response = await request(app)
+        .put('/api/business')
+        .set('Cookie', adminCookies)
+        .send({ ...validSettings, invoicePrefix: '../../etc' })
+        .expect(422);
+
+      expect(response.body.error.details.fieldErrors.invoicePrefix).toBeDefined();
+    });
+
+    it('stores blank optional text as null rather than an empty string', async () => {
+      await request(app)
+        .put('/api/business')
+        .set('Cookie', adminCookies)
+        .send({ ...validSettings, address: '   ', phone: '' })
+        .expect(200);
+
+      const stored = await prisma.business.findFirstOrThrow();
+      expect(stored.address).toBeNull();
+      expect(stored.phone).toBeNull();
+    });
+
+    it('accepts a default customer type that exists and is active', async () => {
+      const type = await prisma.customerType.create({ data: { name: 'Wholesale' } });
+      const response = await request(app)
+        .put('/api/business')
+        .set('Cookie', adminCookies)
+        .send({ ...validSettings, defaultCustomerTypeId: type.id })
+        .expect(200);
+
+      expect(response.body.data.defaultCustomerTypeId).toBe(type.id);
+    });
+
+    it('rejects a default customer type that is unknown or inactive', async () => {
+      await request(app)
+        .put('/api/business')
+        .set('Cookie', adminCookies)
+        .send({ ...validSettings, defaultCustomerTypeId: '11111111-1111-4111-8111-111111111111' })
+        .expect(422);
+
+      const inactive = await prisma.customerType.create({ data: { name: 'Retired', active: false } });
+      await request(app)
+        .put('/api/business')
+        .set('Cookie', adminCookies)
+        .send({ ...validSettings, defaultCustomerTypeId: inactive.id })
+        .expect(422);
+
+      const stored = await prisma.business.findFirstOrThrow();
+      expect(stored.defaultCustomerTypeId).toBeNull();
+    });
+  });
+
+  describe('logo upload', () => {
+    it('stores the logo and records its public path', async () => {
+      const response = await request(app)
+        .post('/api/business/logo')
+        .set('Cookie', adminCookies)
+        .attach('logo', PNG, { filename: 'logo.png', contentType: 'image/png' })
+        .expect(200);
+
+      expect(response.body.data.logoPath).toMatch(/^\/uploads\/business\/[0-9a-f-]{36}\.png$/);
+
+      const files = await readdir(path.join(env.UPLOAD_ROOT, 'business'));
+      expect(files.length).toBeGreaterThan(0);
+    });
+
+    it('serves the stored logo over HTTP', async () => {
+      const upload = await request(app)
+        .post('/api/business/logo')
+        .set('Cookie', adminCookies)
+        .attach('logo', PNG, { filename: 'logo.png', contentType: 'image/png' })
+        .expect(200);
+
+      await request(app).get(upload.body.data.logoPath).expect(200);
+    });
+
+    it('removes the previous file when the logo is replaced', async () => {
+      await request(app)
+        .post('/api/business/logo')
+        .set('Cookie', adminCookies)
+        .attach('logo', PNG, { filename: 'first.png', contentType: 'image/png' })
+        .expect(200);
+
+      await request(app)
+        .post('/api/business/logo')
+        .set('Cookie', adminCookies)
+        .attach('logo', PNG, { filename: 'second.png', contentType: 'image/png' })
+        .expect(200);
+
+      const files = await readdir(path.join(env.UPLOAD_ROOT, 'business'));
+      expect(files).toHaveLength(1);
+    });
+
+    it('rejects a non-image file type', async () => {
+      const response = await request(app)
+        .post('/api/business/logo')
+        .set('Cookie', adminCookies)
+        .attach('logo', Buffer.from('#!/bin/sh\nrm -rf /'), { filename: 'payload.sh', contentType: 'application/x-sh' })
+        .expect(422);
+
+      expect(response.body.error.message).toMatch(/unsupported file type/i);
+    });
+
+    it('rejects a request with no file attached', async () => {
+      await request(app).post('/api/business/logo').set('Cookie', adminCookies).expect(422);
+    });
+
+    it('rejects Staff', async () => {
+      await request(app)
+        .post('/api/business/logo')
+        .set('Cookie', staffCookies)
+        .attach('logo', PNG, { filename: 'logo.png', contentType: 'image/png' })
+        .expect(403);
+    });
+
+    it('clears the logo and deletes the file', async () => {
+      await request(app)
+        .post('/api/business/logo')
+        .set('Cookie', adminCookies)
+        .attach('logo', PNG, { filename: 'logo.png', contentType: 'image/png' })
+        .expect(200);
+
+      const response = await request(app).delete('/api/business/logo').set('Cookie', adminCookies).expect(200);
+      expect(response.body.data.logoPath).toBeNull();
+
+      const files = await readdir(path.join(env.UPLOAD_ROOT, 'business'));
+      expect(files).toHaveLength(0);
+    });
+  });
+
+  describe('upload directory', () => {
+    it('does not expose a directory listing', async () => {
+      await request(app).get('/uploads/business/').expect(404);
+    });
+
+    it('does not serve files outside the upload root', async () => {
+      await request(app).get('/uploads/../.env').expect(404);
+      await request(app).get('/uploads/%2e%2e/%2e%2e/.env').expect(404);
+    });
+  });
+});

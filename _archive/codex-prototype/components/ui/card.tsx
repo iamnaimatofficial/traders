@@ -1,0 +1,3 @@
+import { cn } from '@/lib/utils';
+export function Card({ className, children }: { className?: string; children: React.ReactNode }) { return <section className={cn('rounded-2xl border border-[#dce4dd] bg-white shadow-[0_10px_35px_rgba(20,61,50,0.04)]', className)}>{children}</section>; }
+export function Badge({ children, tone = 'neutral' }: { children: React.ReactNode; tone?: 'neutral' | 'success' | 'warning' | 'danger' }) { return <span className={cn('inline-flex rounded-full px-2.5 py-1 text-xs font-semibold', tone === 'neutral' && 'bg-[#edf2ee] text-[#526b61]', tone === 'success' && 'bg-[#dcf4e6] text-[#237348]', tone === 'warning' && 'bg-[#fff0c7] text-[#876515]', tone === 'danger' && 'bg-[#fde0dd] text-[#a13d35]')}>{children}</span>; }

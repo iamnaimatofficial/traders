@@ -1,0 +1,309 @@
+// ---------------------------------------------------------------------------
+// Naimat Traders — data model
+//
+// Conventions used throughout:
+//   - UUID primary keys, so identifiers are safe to expose in URLs.
+//   - `createdAt` / `updatedAt` on every mutable record.
+//   - `active` flags instead of destructive deletes: invoices, stock movements
+//     and ledger entries reference these rows and must stay traceable.
+//   - Money uses Decimal(14,2) and quantities Decimal(14,3) — never floats.
+//   - Every balance and stock figure is reproducible from its transaction
+//     history; cached columns exist for read performance only.
+// ---------------------------------------------------------------------------
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  STAFF
+}
+
+enum InvoiceStatus {
+  POSTED
+  CANCELLED
+}
+
+enum StockDirection {
+  IN
+  OUT
+}
+
+enum StockMovementType {
+  OPENING
+  ENTRY
+  SALE
+  RETURN
+  ADJUSTMENT
+  REVERSAL
+}
+
+enum LedgerEntryType {
+  OPENING_BALANCE
+  INVOICE
+  PAYMENT
+  RETURN
+  ADJUSTMENT
+  REVERSAL
+}
+
+enum PaymentPartyType {
+  CUSTOMER
+  SUPPLIER
+}
+
+model User {
+  id           String   @id @default(uuid()) @db.Uuid
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         UserRole @default(STAFF)
+  active       Boolean  @default(true)
+
+  /// Incremented whenever access changes (password reset, role change,
+  /// deactivation). The value is embedded in the session JWT and compared on
+  /// every request, which revokes outstanding sessions without a session store.
+  tokenVersion Int       @default(0)
+  lastLoginAt  DateTime?
+
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  stockTransactions    StockTransaction[]
+  invoices             Invoice[]
+  payments             Payment[]
+  customerTransactions CustomerTransaction[]
+  supplierTransactions SupplierTransaction[]
+
+  @@index([active, role])
+}
+
+/// Singleton record holding business identity and system-wide defaults.
+/// Created during first-run setup; invoices, documents and reports read their
+/// prefix, currency and branding from here rather than from constants.
+model Business {
+  id            String  @id @default(uuid()) @db.Uuid
+  name          String  @default("Naimat Traders")
+  logoPath      String?
+  address       String?
+  phone         String?
+  invoicePrefix String  @default("NT-")
+  currency      String  @default("PKR")
+
+  defaultCustomerTypeId String?       @db.Uuid
+  defaultCustomerType   CustomerType? @relation(fields: [defaultCustomerTypeId], references: [id], onDelete: SetNull)
+
+  defaultPaymentMethod String  @default("Cash")
+  lowStockThreshold    Decimal @default(5) @db.Decimal(14, 3)
+
+  /// Monotonic counter behind invoice numbering (Phase 4). Incremented inside
+  /// the invoice transaction so concurrent sales cannot reuse a number.
+  nextInvoiceNumber Int @default(1)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model CustomerType {
+  id                String     @id @default(uuid()) @db.Uuid
+  name              String     @unique
+  active            Boolean    @default(true)
+  createdAt         DateTime   @default(now())
+  updatedAt         DateTime   @updatedAt
+  customers         Customer[]
+  defaultForBusiness Business[]
+}
+
+model Customer {
+  id           String                @id @default(uuid()) @db.Uuid
+  name         String
+  phone        String?
+  address      String?
+  typeId       String                @db.Uuid
+  openingBalance Decimal             @default(0) @db.Decimal(14, 2)
+  creditLimit  Decimal?              @db.Decimal(14, 2)
+  notes        String?
+  active       Boolean               @default(true)
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+  type         CustomerType          @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  invoices     Invoice[]
+  payments     Payment[]
+  transactions CustomerTransaction[]
+
+  @@index([name])
+  @@index([typeId, active])
+}
+
+model Category {
+  id          String    @id @default(uuid()) @db.Uuid
+  name        String    @unique
+  description String?
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  products    Product[]
+}
+
+model Product {
+  id             String             @id @default(uuid()) @db.Uuid
+  name           String
+  sku            String             @unique
+  barcode        String?            @unique
+  categoryId     String             @db.Uuid
+  unit           String             @default("pcs")
+  purchasePrice  Decimal            @db.Decimal(14, 2)
+  sellingPrice   Decimal            @db.Decimal(14, 2)
+  wholesalePrice Decimal?           @db.Decimal(14, 2)
+  currentStock   Decimal            @default(0) @db.Decimal(14, 3)
+  minimumStock   Decimal            @default(0) @db.Decimal(14, 3)
+  imagePath      String?
+  description    String?
+  active         Boolean            @default(true)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  category       Category           @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  invoiceItems   InvoiceItem[]
+  stockTransactions StockTransaction[]
+
+  @@index([name])
+  @@index([categoryId, active])
+  @@index([currentStock, minimumStock])
+}
+
+model Supplier {
+  id              String                @id @default(uuid()) @db.Uuid
+  companyName     String
+  contactPerson   String?
+  phone           String?
+  address         String?
+  openingBalance  Decimal               @default(0) @db.Decimal(14, 2)
+  notes           String?
+  active          Boolean               @default(true)
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+  payments        Payment[]
+  transactions    SupplierTransaction[]
+
+  @@index([companyName])
+  @@index([active])
+}
+
+model Invoice {
+  id             String                 @id @default(uuid()) @db.Uuid
+  invoiceNumber  String                 @unique
+  date           DateTime               @default(now())
+  customerId     String                 @db.Uuid
+  subtotal       Decimal                @db.Decimal(14, 2)
+  discount       Decimal                @default(0) @db.Decimal(14, 2)
+  total          Decimal                @db.Decimal(14, 2)
+  paidAmount     Decimal                @default(0) @db.Decimal(14, 2)
+  creditAmount   Decimal                @default(0) @db.Decimal(14, 2)
+  notes          String?
+  status         InvoiceStatus          @default(POSTED)
+  createdById    String                 @db.Uuid
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+  customer       Customer               @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdBy      User                   @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  items          InvoiceItem[]
+  customerTransactions CustomerTransaction[]
+
+  @@index([date, status])
+  @@index([customerId, date])
+}
+
+model InvoiceItem {
+  id                String   @id @default(uuid()) @db.Uuid
+  invoiceId         String   @db.Uuid
+  productId         String   @db.Uuid
+  productName       String
+  sku               String
+  quantity          Decimal  @db.Decimal(14, 3)
+  unitPrice         Decimal  @db.Decimal(14, 2)
+  purchasePrice     Decimal  @db.Decimal(14, 2)
+  lineTotal         Decimal  @db.Decimal(14, 2)
+  invoice           Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  product           Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([invoiceId])
+  @@index([productId])
+}
+
+model StockTransaction {
+  id             String            @id @default(uuid()) @db.Uuid
+  productId      String            @db.Uuid
+  movementType   StockMovementType
+  direction      StockDirection
+  quantity       Decimal           @db.Decimal(14, 3)
+  resultingStock Decimal           @db.Decimal(14, 3)
+  referenceType  String?
+  referenceId    String?           @db.Uuid
+  notes          String?
+  createdById    String            @db.Uuid
+  createdAt      DateTime          @default(now())
+  product        Product           @relation(fields: [productId], references: [id], onDelete: Restrict)
+  createdBy      User              @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([productId, createdAt])
+  @@index([referenceType, referenceId])
+}
+
+model CustomerTransaction {
+  id            String          @id @default(uuid()) @db.Uuid
+  customerId    String          @db.Uuid
+  type          LedgerEntryType
+  amount        Decimal         @db.Decimal(14, 2)
+  referenceType String?
+  referenceId   String?         @db.Uuid
+  notes         String?
+  invoiceId     String?         @db.Uuid
+  createdById   String          @db.Uuid
+  createdAt     DateTime        @default(now())
+  customer      Customer        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  invoice       Invoice?        @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  createdBy     User            @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([customerId, createdAt])
+}
+
+model SupplierTransaction {
+  id            String          @id @default(uuid()) @db.Uuid
+  supplierId    String          @db.Uuid
+  type          LedgerEntryType
+  amount        Decimal         @db.Decimal(14, 2)
+  referenceType String?
+  referenceId   String?         @db.Uuid
+  notes         String?
+  createdById   String          @db.Uuid
+  createdAt     DateTime        @default(now())
+  supplier      Supplier        @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  createdBy     User            @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([supplierId, createdAt])
+}
+
+model Payment {
+  id            String           @id @default(uuid()) @db.Uuid
+  partyType     PaymentPartyType
+  customerId    String?          @db.Uuid
+  supplierId    String?          @db.Uuid
+  amount        Decimal          @db.Decimal(14, 2)
+  date          DateTime         @default(now())
+  paymentMethod String
+  reference     String?
+  notes         String?
+  createdById   String           @db.Uuid
+  createdAt     DateTime         @default(now())
+  customer      Customer?        @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  supplier      Supplier?        @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  createdBy     User             @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([customerId, date])
+  @@index([supplierId, date])
+}

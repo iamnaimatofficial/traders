@@ -1,0 +1,72 @@
+import type { Server } from 'node:http';
+import { createApp } from './app.js';
+import { assertProductionSafety, env } from './config/env.js';
+import { logger } from './config/logger.js';
+import { connectDatabase, disconnectDatabase } from './config/prisma.js';
+import { ensureStorageReady } from './modules/storage/storage.service.js';
+
+/**
+ * Process entry point.
+ *
+ * Fails fast: unsafe production configuration, an unreachable database or an
+ * unwritable upload directory stop the process before it accepts traffic, so
+ * PM2 reports a failed start instead of the app serving broken requests.
+ */
+
+let server: Server | undefined;
+let shuttingDown = false;
+
+async function start(): Promise<void> {
+  assertProductionSafety();
+  await connectDatabase();
+  await ensureStorageReady();
+
+  const app = createApp();
+  server = app.listen(env.PORT, () => {
+    logger.info({ port: env.PORT, env: env.NODE_ENV, origin: env.APP_ORIGIN }, 'Naimat Traders API started');
+  });
+}
+
+/** Drains in-flight requests, then releases the database pool. */
+async function shutdown(signal: string, exitCode = 0): Promise<void> {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  logger.info({ signal }, 'Shutting down');
+
+  const forceExit = setTimeout(() => {
+    logger.error('Graceful shutdown timed out; forcing exit');
+    process.exit(1);
+  }, 10_000);
+  forceExit.unref();
+
+  try {
+    if (server) await new Promise<void>((resolve) => server?.close(() => resolve()));
+    await disconnectDatabase();
+  } catch (error) {
+    logger.error({ err: error }, 'Error during shutdown');
+    process.exit(1);
+  }
+
+  clearTimeout(forceExit);
+  process.exit(exitCode);
+}
+
+process.on('SIGINT', () => void shutdown('SIGINT'));
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+
+// An unhandled rejection means an await was missed somewhere; the process state
+// is no longer trustworthy, so it is logged and the process is replaced by PM2.
+process.on('unhandledRejection', (reason) => {
+  logger.fatal({ err: reason }, 'Unhandled promise rejection');
+  void shutdown('unhandledRejection', 1);
+});
+
+process.on('uncaughtException', (error) => {
+  logger.fatal({ err: error }, 'Uncaught exception');
+  void shutdown('uncaughtException', 1);
+});
+
+start().catch((error: unknown) => {
+  logger.fatal({ err: error }, 'Failed to start the API');
+  process.exit(1);
+});

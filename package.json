@@ -1,0 +1,36 @@
+{
+  "name": "naimat-traders",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Naimat Traders — Store Management System (client + server workspaces)",
+  "engines": {
+    "node": ">=20.11.0"
+  },
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c blue,green \"npm:dev -w server\" \"npm:dev -w client\"",
+    "build": "npm run build -w server && npm run build -w client",
+    "start": "npm run start -w server",
+    "lint": "npm run lint -w server && npm run lint -w client",
+    "typecheck": "npm run typecheck -w server && npm run typecheck -w client",
+    "test": "npm run test -w server && npm run test -w client",
+    "test:unit": "npm run test:unit -w server && npm run test -w client",
+    "verify": "npm run lint && npm run typecheck && npm run test && npm run build",
+    "db:generate": "npm run db:generate -w server",
+    "db:migrate": "npm run db:migrate -w server",
+    "db:deploy": "npm run db:deploy -w server",
+    "db:seed": "npm run db:seed -w server",
+    "db:provision": "node server/scripts/provision-databases.mjs"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  },
+  "overridesRationale": "The API runs on Express 4. @types/cookie-parser pulls Express 5 typings transitively, which puts two incompatible copies of @types/express-serve-static-core in the tree and breaks every router signature. The overrides below keep one set of Express typings across the workspace.",
+  "overrides": {
+    "@types/express": "^4.17.21",
+    "@types/express-serve-static-core": "^4.19.6"
+  }
+}

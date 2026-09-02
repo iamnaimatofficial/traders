@@ -1,0 +1,91 @@
+import express, { type Express, Router } from 'express';
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import helmet from 'helmet';
+import { pinoHttp } from 'pino-http';
+import { env } from './config/env.js';
+import { logger } from './config/logger.js';
+import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
+import { healthRouter } from './modules/health/health.routes.js';
+import { authRouter } from './modules/auth/auth.routes.js';
+import { usersRouter } from './modules/users/users.routes.js';
+import { businessRouter } from './modules/business/business.routes.js';
+
+/**
+ * Express application assembly.
+ *
+ * Kept free of `listen` so integration tests can drive it with supertest
+ * without binding a port. Middleware order matters and is the reason this file
+ * is deliberately linear: security headers, CORS, logging, body parsing,
+ * static uploads, routes, then the terminal 404 and error handlers.
+ */
+
+/** All API routes live under this prefix; the SPA owns every other path. */
+export const API_PREFIX = '/api';
+
+export function createApp(): Express {
+  const app = express();
+
+  app.disable('x-powered-by');
+  // Behind Nginx, so client IPs (used by the rate limiter) come from
+  // X-Forwarded-For. Trusting exactly one hop avoids header spoofing.
+  app.set('trust proxy', 1);
+
+  app.use(
+    helmet({
+      // The API serves JSON and uploaded images, never HTML, so the default
+      // CSP would only produce noise. Nginx sets the document CSP for the SPA.
+      contentSecurityPolicy: false,
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+      referrerPolicy: { policy: 'no-referrer' },
+    }),
+  );
+
+  app.use(
+    cors({
+      origin: env.APP_ORIGIN,
+      credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    }),
+  );
+
+  app.use(
+    pinoHttp({
+      logger,
+      autoLogging: { ignore: (req) => req.url === `${API_PREFIX}/health` },
+      customLogLevel: (_req, res, error) => {
+        if (error || res.statusCode >= 500) return 'error';
+        if (res.statusCode >= 400) return 'warn';
+        return 'info';
+      },
+    }),
+  );
+
+  app.use(express.json({ limit: '1mb' }));
+  app.use(express.urlencoded({ extended: false, limit: '1mb' }));
+  app.use(cookieParser());
+
+  // Uploaded files are served read-only. `index: false` and `dotfiles: 'deny'`
+  // stop directory listings and hidden files from being exposed.
+  app.use(
+    '/uploads',
+    express.static(env.UPLOAD_ROOT, {
+      index: false,
+      dotfiles: 'deny',
+      fallthrough: true,
+      maxAge: env.isProduction ? '7d' : 0,
+    }),
+  );
+
+  const api = Router();
+  api.use('/health', healthRouter);
+  api.use('/auth', authRouter);
+  api.use('/users', usersRouter);
+  api.use('/business', businessRouter);
+  app.use(API_PREFIX, api);
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}

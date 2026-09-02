@@ -1,0 +1,108 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/**
+ * Design tokens.
+ *
+ * Every colour used by a component resolves through one of these variables, so
+ * the palette is changed here rather than across the component tree. Values are
+ * bare HSL triplets because Tailwind wraps them as `hsl(var(--token))`, which
+ * lets utilities like `bg-primary/10` apply opacity correctly.
+ */
+@layer base {
+  :root {
+    --background: 96 12% 96%;
+    --foreground: 164 34% 15%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 164 34% 15%;
+
+    /* Brand: deep green with a warm gold accent. */
+    --primary: 41 66% 56%;
+    --primary-foreground: 164 42% 14%;
+
+    --secondary: 0 0% 100%;
+    --secondary-foreground: 166 32% 21%;
+
+    --accent: 164 54% 15%;
+    --accent-foreground: 0 0% 100%;
+
+    --muted: 140 12% 93%;
+    --muted-foreground: 160 8% 48%;
+
+    --destructive: 5 49% 48%;
+    --destructive-foreground: 0 0% 100%;
+
+    --success: 152 53% 30%;
+    --success-foreground: 0 0% 100%;
+
+    --warning: 39 72% 30%;
+    --warning-foreground: 0 0% 100%;
+
+    --border: 140 12% 87%;
+    --input: 140 12% 82%;
+    --ring: 41 66% 56%;
+
+    --sidebar: 164 54% 15%;
+    --sidebar-foreground: 0 0% 100%;
+
+    --radius: 0.75rem;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  /* A visible focus ring is a requirement, not a preference: this app is
+     operated at speed with a keyboard during a working day. */
+  :focus-visible {
+    @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
+  }
+
+  /* Numeric columns line up only with tabular figures. */
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@layer components {
+  .data-table {
+    @apply w-full border-collapse text-sm;
+  }
+
+  .data-table th {
+    @apply whitespace-nowrap border-b border-border px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground;
+  }
+
+  .data-table td {
+    @apply border-b border-border/60 px-4 py-3 align-middle;
+  }
+
+  .data-table tbody tr:last-child td {
+    @apply border-b-0;
+  }
+
+  .data-table tbody tr:hover {
+    @apply bg-muted/50;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
