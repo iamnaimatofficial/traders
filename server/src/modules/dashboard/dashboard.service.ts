@@ -3,6 +3,7 @@ import { prisma } from '../../config/prisma.js';
 import { conflict } from '../../utils/app-error.js';
 import { decimalToString, normaliseDecimalString } from '../../utils/numeric.js';
 import { dayRange, enumerateDateKeys, monthRange, trailingDaysRange } from '../../utils/date-range.js';
+import { utcInstant } from '../../utils/sql.js';
 import type { ChartsQuery } from './dashboard.schema.js';
 
 /**
@@ -253,8 +254,8 @@ export async function getCharts(query: ChartsQuery, now: Date = new Date()): Pro
         COUNT(*)::int      AS "invoices"
       FROM "Invoice" i
       WHERE i.status = 'POSTED'::"InvoiceStatus"
-        AND i.date >= ${window.start}
-        AND i.date <  ${window.end}
+        AND i.date >= ${utcInstant(window.start)}
+        AND i.date <  ${utcInstant(window.end)}
       GROUP BY 1
       ORDER BY 1
     `,
@@ -272,8 +273,8 @@ export async function getCharts(query: ChartsQuery, now: Date = new Date()): Pro
       JOIN "Invoice" i ON i.id = item."invoiceId"
       JOIN "Product" p ON p.id = item."productId"
       WHERE i.status = 'POSTED'::"InvoiceStatus"
-        AND i.date >= ${window.start}
-        AND i.date <  ${window.end}
+        AND i.date >= ${utcInstant(window.start)}
+        AND i.date <  ${utcInstant(window.end)}
       GROUP BY p.id, p.name, p.sku
       ORDER BY SUM(item."lineTotal") DESC, p.name ASC
       LIMIT ${query.topProducts}

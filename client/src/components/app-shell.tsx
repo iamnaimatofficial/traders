@@ -43,7 +43,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/stock', label: 'Stock', icon: Boxes, available: true },
   { to: '/suppliers', label: 'Suppliers', icon: Truck, available: true },
   { to: '/payments', label: 'Payments & credits', icon: CircleDollarSign, available: true },
-  { to: '/reports', label: 'Reports', icon: BarChart3, roles: ['ADMIN'], available: false },
+  { to: '/reports', label: 'Reports', icon: BarChart3, available: true },
   { to: '/settings', label: 'Settings', icon: Settings, roles: ['ADMIN'], available: true },
 ];
 

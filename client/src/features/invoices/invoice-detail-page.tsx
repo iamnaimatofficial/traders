@@ -11,6 +11,7 @@ import { ErrorState, LoadingState } from '@/components/ui/states';
 import { formatDate, formatDateTime, formatMoney, formatQuantity } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
+import { invoicePdfUrl } from '@/features/reports/reports.api';
 import { cancelInvoice, fetchInvoice, invoiceQueryKey, updateInvoiceNotes } from './invoices.api';
 
 /**
@@ -58,13 +59,18 @@ export function InvoiceDetailPage() {
               <ArrowLeft aria-hidden className="h-4 w-4" />
               All invoices
             </Button>
-            {/* Printing and PDF download are Phase 7. The control is shown as
-                unavailable rather than hidden, so the route is discoverable
-                without pretending it works. */}
-            <Button size="sm" variant="ghost" disabled title="Available in a later release">
+            {/* A link rather than a button: the server renders the document and
+                sets the disposition, so the browser previews it in a new tab
+                where the user prints. Nothing is assembled in the browser. */}
+            <a
+              href={invoicePdfUrl(data.id)}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-secondary px-3 text-xs font-semibold text-secondary-foreground transition hover:bg-muted"
+            >
               <Printer aria-hidden className="h-4 w-4" />
               Print
-            </Button>
+            </a>
             {isAdmin && !cancelled && (
               <Button size="sm" variant="destructive" onClick={() => setCancelOpen(true)}>
                 <Ban aria-hidden className="h-4 w-4" />

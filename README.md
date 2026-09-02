@@ -30,7 +30,7 @@ implemented, integrated, tested and verified against its acceptance criteria.
 | 4 | Sales invoices and customer credit | **Complete** |
 | 5 | Payments, customer and supplier ledgers | **Complete** |
 | 6 | Dashboard | **Complete** |
-| 7 | Reports, PDF invoice, Excel export | Not started |
+| 7 | Reports, PDF invoice, Excel export | **Complete** |
 | 8 | Hardening, QA and deployment | Not started |
 
 Modules from later phases appear in the sidebar marked "Soon" and are not
@@ -215,4 +215,4 @@ choices in more detail.
 scaffolded all eight phases thinly on a different stack (Next.js on Cloudflare
 Workers). It is excluded from the build, lint and test runs and is kept only as a
 reference while the remaining phases are implemented properly. It can be deleted
-once Phase 7 is complete.
+once Phase 8 is complete.

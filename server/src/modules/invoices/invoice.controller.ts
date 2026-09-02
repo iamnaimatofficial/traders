@@ -1,7 +1,9 @@
 import type { Request, Response } from 'express';
 import { validated } from '../../middleware/validate.js';
-import { created, ok, paginationMeta } from '../../utils/http.js';
+import { CONTENT_TYPES, created, ok, paginationMeta, sendDocument } from '../../utils/http.js';
 import { unauthenticated } from '../../utils/app-error.js';
+import { buildInvoiceDocument } from '../documents/invoice-document.service.js';
+import { renderInvoicePdf } from '../documents/invoice-pdf.js';
 import * as service from './invoice.service.js';
 import type {
   cancelInvoiceSchema,
@@ -49,4 +51,22 @@ export async function cancel(req: Request, res: Response): Promise<void> {
 export async function customerCredit(req: Request, res: Response): Promise<void> {
   const { params } = validated<{ params: typeof idParamSchema }>(req);
   ok(res, await service.getCustomerCreditStatus(params.id));
+}
+
+/**
+ * The printable invoice.
+ *
+ * Sent inline rather than as an attachment: the common action is to open it and
+ * hit print, and forcing a download adds a step to every sale. The document is
+ * built by the document service from this same invoice — the controller neither
+ * formats nor totals anything.
+ */
+export async function pdf(req: Request, res: Response): Promise<void> {
+  const { params } = validated<{ params: typeof idParamSchema }>(req);
+  const document = await buildInvoiceDocument(params.id);
+  sendDocument(res, await renderInvoicePdf(document), {
+    filename: document.filename,
+    contentType: CONTENT_TYPES.pdf,
+    inline: true,
+  });
 }

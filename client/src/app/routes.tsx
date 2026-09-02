@@ -15,6 +15,7 @@ import { InvoicesPage } from '@/features/invoices/invoices-page';
 import { InvoiceFormPage } from '@/features/invoices/invoice-form-page';
 import { InvoiceDetailPage } from '@/features/invoices/invoice-detail-page';
 import { PaymentsPage } from '@/features/payments/payments-page';
+import { ReportsPage } from '@/features/reports/reports-page';
 
 /**
  * Route configuration.
@@ -55,6 +56,10 @@ export function AppRoutes() {
           {/* Receiving a customer payment is a Staff capability; paying a
               supplier and adjusting a balance are administrator-only. */}
           <Route path="/payments" element={<PaymentsPage />} />
+
+          {/* Every report is a shaped view of a screen Staff can already open,
+              so reporting follows the same access rule the API applies. */}
+          <Route path="/reports" element={<ReportsPage />} />
 
           <Route element={<RequireRole roles={['ADMIN']} />}>
             <Route path="/settings" element={<SettingsPage />} />

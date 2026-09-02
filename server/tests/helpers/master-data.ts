@@ -34,17 +34,26 @@ export async function createCategoryRecord(
 
 export async function createProductRecord(
   categoryId: string,
-  overrides: Partial<{ name: string; sku: string; active: boolean; currentStock: string }> = {},
+  overrides: Partial<{
+    name: string;
+    sku: string;
+    active: boolean;
+    currentStock: string;
+    purchasePrice: string;
+    sellingPrice: string;
+    minimumStock: string;
+  }> = {},
 ): Promise<{ id: string; sku: string }> {
   return prisma.product.create({
     data: {
       name: overrides.name ?? `Product ${Math.random().toString(36).slice(2, 8)}`,
       sku: overrides.sku ?? `SKU-${Math.random().toString(36).slice(2, 8).toUpperCase()}`,
       categoryId,
-      purchasePrice: '100',
-      sellingPrice: '150',
+      purchasePrice: overrides.purchasePrice ?? '100',
+      sellingPrice: overrides.sellingPrice ?? '150',
       active: overrides.active ?? true,
       ...(overrides.currentStock ? { currentStock: overrides.currentStock } : {}),
+      ...(overrides.minimumStock ? { minimumStock: overrides.minimumStock } : {}),
     },
     select: { id: true, sku: true },
   });

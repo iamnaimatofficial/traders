@@ -44,7 +44,8 @@ server/src/
 │   └── *.schema.ts           Zod schemas, shared with error messages
 └── utils/
     ├── app-error.ts          Error model thrown by services
-    └── http.ts               Response envelope and async handler
+    ├── http.ts               Response envelope, async handler, document responses
+    └── sql.ts                Fragments shared by the hand-written queries
 ```
 
 A request flows in exactly one direction:
@@ -523,3 +524,48 @@ whole book and deliberately ignores the balance filter and pagination.
 Receiving customer payments is an explicit Staff capability; the others are not.
 The payment role check lives in the controller rather than in route middleware,
 because which permission applies depends on `partyType` in the request body.
+
+## Phase 7 notes — reports, invoice PDF, Excel export
+
+Full reasoning is in [`phase-7-notes.md`](./phase-7-notes.md). The decisions that
+affect the rest of the system:
+
+### The documents module renders; it never derives
+
+`server/src/modules/documents/` holds the renderers and nothing else. A renderer
+receives a finished DTO — an `InvoiceDocument` or a `ReportResult` — and turns it
+into bytes. It has no Prisma import, performs no arithmetic on money, and can be
+tested from a literal without a sale existing.
+
+```
+modules/documents/
+├── format.ts                    Decimal-string → display string, shared by all outputs
+├── pdf.ts                       pdfkit primitives: palette, page, rules, pagination
+├── invoice-document.service.ts  Invoice DTO — the middle step of the plan's pipeline
+├── invoice-pdf.ts               The one invoice template
+├── report-pdf.ts                Generic report renderer, driven by column definitions
+└── report-excel.ts              Generic spreadsheet renderer, same definitions
+```
+
+### A report carries its own shape
+
+`ReportResult` includes `columns`, so the browser table, the PDF and the
+spreadsheet are all generic over the same definitions. Adding a report adds a
+query, not three renderings that can drift apart. The client never reconstructs a
+financial figure — the plan requires that, and the way it is enforced is that the
+client does not know how any figure was derived.
+
+### `utcInstant` is required for every raw date bound
+
+Prisma stores `DateTime` as `timestamp` without a zone but binds a `Date`
+parameter as `timestamptz`, so a raw comparison is resolved against the database
+session's `TimeZone`. `utils/sql.ts` exposes `utcInstant(date)`; every raw date
+comparison in the reports and the dashboard goes through it. Comparing a bound
+`Date` directly in `$queryRaw` is a bug, not a style choice.
+
+### Documents go out through `sendDocument`
+
+`utils/http.ts` gained `sendDocument`, which sets the content type, an explicit
+`Content-Length`, `Cache-Control: no-store` and a `Content-Disposition` carrying
+the filename both plainly and RFC 5987-encoded. Generated documents are never
+cached: a stale copy would show yesterday's figures.

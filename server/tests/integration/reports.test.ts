@@ -1,0 +1,775 @@
+import type { Express } from 'express';
+import request from 'supertest';
+import { loadSheet } from '../helpers/spreadsheet.js';
+import { UserRole } from '@prisma/client';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { prisma } from '../../src/config/prisma.js';
+import {
+  SKIP_REASON,
+  createBusinessRecord,
+  createTestUser,
+  databaseAvailable,
+  migrateTestDatabase,
+  resetDatabase,
+  signIn,
+  testApp,
+} from '../helpers/database.js';
+import { createCategoryRecord, createCustomerTypeRecord, createProductRecord } from '../helpers/master-data.js';
+
+const suite = databaseAvailable ? describe : describe.skip;
+if (!databaseAvailable) console.warn(SKIP_REASON);
+
+/**
+ * Reports — Phase 7.
+ *
+ * The phase gate is that a report agrees with the data behind it for the same
+ * filter range, and that an exported document agrees with the report. So these
+ * tests rarely assert a hard-coded number: they compare a report against the
+ * screen endpoint that owns the same figure, and compare a spreadsheet against
+ * the report it was generated from. A shared bug would have to corrupt both
+ * derivations identically to pass.
+ */
+
+/** UTC+5, no daylight saving — the fixture zone. */
+const KARACHI = 'Asia/Karachi';
+
+interface ReportBody {
+  key: string;
+  title: string;
+  columns: { key: string; header: string; format: string; total?: boolean }[];
+  rows: Record<string, string | number | null>[];
+  totals: Record<string, string>;
+  rangeLabel: string;
+  timezone: string;
+  truncated: boolean;
+}
+
+suite('/api/reports', () => {
+  let app: Express;
+  let adminCookies: string[];
+  let staffCookies: string[];
+  let adminId: string;
+  let customerId: string;
+  let otherCustomerId: string;
+  let supplierId: string;
+  let riceId: string;
+  let flourId: string;
+  let categoryId: string;
+
+  beforeAll(() => {
+    migrateTestDatabase();
+    app = testApp();
+  });
+
+  afterAll(() => prisma.$disconnect());
+
+  beforeEach(async () => {
+    await resetDatabase();
+    await createBusinessRecord();
+    await prisma.business.updateMany({ data: { timezone: KARACHI, currency: 'PKR', lowStockThreshold: '5' } });
+
+    const admin = await createTestUser({ role: UserRole.ADMIN });
+    adminId = admin.id;
+    adminCookies = await signIn(app, admin);
+    staffCookies = await signIn(app, await createTestUser({ role: UserRole.STAFF }));
+
+    const typeId = (await createCustomerTypeRecord({ name: 'Regular' })).id;
+    customerId = (await prisma.customer.create({ data: { name: 'Ali Traders', phone: '+92 300 1', typeId } })).id;
+    otherCustomerId = (await prisma.customer.create({ data: { name: 'Bilal Stores', typeId } })).id;
+    supplierId = (await prisma.supplier.create({ data: { companyName: 'Punjab Mills', contactPerson: 'Usman' } })).id;
+
+    categoryId = (await createCategoryRecord({ name: 'Grains' })).id;
+    riceId = (
+      await createProductRecord(categoryId, {
+        name: 'Basmati Rice 5kg',
+        sku: 'RICE-5KG',
+        purchasePrice: '2000',
+        sellingPrice: '2500',
+      })
+    ).id;
+    flourId = (
+      await createProductRecord(categoryId, {
+        name: 'Wheat Flour 10kg',
+        sku: 'FLOUR-10KG',
+        purchasePrice: '800',
+        sellingPrice: '1000',
+        minimumStock: '10',
+      })
+    ).id;
+  });
+
+  const stockUp = (productId: string, quantity: string) =>
+    request(app)
+      .post('/api/stock/movements')
+      .set('Cookie', adminCookies)
+      .send({ productId, movementType: 'OPENING', quantity })
+      .expect(201);
+
+  const sell = (items: [string, string, string][], extra: Record<string, unknown> = {}) =>
+    request(app)
+      .post('/api/invoices')
+      .set('Cookie', adminCookies)
+      .send({
+        customerId,
+        items: items.map(([productId, quantity, unitPrice]) => ({ productId, quantity, unitPrice })),
+        ...extra,
+      })
+      .expect(201);
+
+  const report = async (key: string, query = ''): Promise<ReportBody> => {
+    const response = await request(app)
+      .get(`/api/reports/${key}${query ? `?${query}` : ''}`)
+      .set('Cookie', adminCookies)
+      .expect(200);
+    return response.body.data as ReportBody;
+  };
+
+  /**
+   * Fetches a generated document.
+   *
+   * `responseType('blob')` is required: supertest has no parser for a PDF or a
+   * spreadsheet and leaves such a body as an empty object, so every assertion
+   * about the bytes would silently be checking `{}`.
+   */
+  const download = (url: string, cookies: string[] = adminCookies) =>
+    request(app).get(url).set('Cookie', cookies).responseType('blob');
+
+  /** Sums a numeric column across the returned rows, as a plain number. */
+  const columnSum = (body: ReportBody, key: string): number =>
+    body.rows.reduce((total, row) => total + Number(row[key] ?? 0), 0);
+
+  describe('the catalogue', () => {
+    it('requires a session', async () => {
+      await request(app).get('/api/reports').expect(401);
+      await request(app).get('/api/reports/sales-daily').expect(401);
+    });
+
+    it('is readable by Staff — every report is a view of a screen Staff can open', async () => {
+      await request(app).get('/api/reports').set('Cookie', staffCookies).expect(200);
+      await request(app).get('/api/reports/stock-current').set('Cookie', staffCookies).expect(200);
+    });
+
+    it('lists the fixed set of reports, each with a group and a description', async () => {
+      const response = await request(app).get('/api/reports').set('Cookie', adminCookies).expect(200);
+
+      const keys = response.body.data.map((entry: { key: string }) => entry.key);
+      expect(keys).toEqual([
+        'sales-daily',
+        'sales-monthly',
+        'sales-by-customer',
+        'sales-by-product',
+        'stock-current',
+        'stock-low',
+        'stock-movement',
+        'credit-customers',
+        'credit-suppliers',
+        'profit',
+      ]);
+
+      for (const entry of response.body.data) {
+        expect(entry.title).toBeTruthy();
+        expect(entry.description).toBeTruthy();
+        expect(entry.group).toBeTruthy();
+      }
+    });
+
+    it('rejects a report key that does not exist rather than returning an empty table', async () => {
+      const response = await request(app)
+        .get('/api/reports/everything-ever')
+        .set('Cookie', adminCookies)
+        .expect(422);
+
+      expect(response.body.error.details.fieldErrors.report.join(` `)).toMatch(/unknown report/i);
+    });
+
+    it('rejects a malformed date instead of silently ignoring the filter', async () => {
+      await request(app).get('/api/reports/sales-daily?dateFrom=01-09-2026').set('Cookie', adminCookies).expect(422);
+    });
+
+    it('rejects a row limit beyond the ceiling', async () => {
+      await request(app).get('/api/reports/sales-daily?limit=50000').set('Cookie', adminCookies).expect(422);
+    });
+  });
+
+  describe('an empty system', () => {
+    it('returns an empty table with its column definitions and zero totals', async () => {
+      const body = await report('sales-daily');
+
+      expect(body.rows).toEqual([]);
+      expect(body.columns.length).toBeGreaterThan(0);
+      expect(body.totals.total).toBe('0');
+      expect(body.rangeLabel).toBe('All time');
+      expect(body.timezone).toBe(KARACHI);
+      expect(body.truncated).toBe(false);
+    });
+  });
+
+  describe('sales reports', () => {
+    beforeEach(async () => {
+      await stockUp(riceId, '500');
+      await stockUp(flourId, '500');
+      await sell([[riceId, '3', '2500']], { paidAmount: '5000' });
+      await sell([
+        [riceId, '2', '2500'],
+        [flourId, '4', '1000'],
+      ]);
+    });
+
+    it('reconciles daily sales with the invoices behind them', async () => {
+      const invoices = await request(app).get('/api/invoices?pageSize=100').set('Cookie', adminCookies).expect(200);
+      const expected = invoices.body.data.reduce(
+        (total: number, invoice: { total: string }) => total + Number(invoice.total),
+        0,
+      );
+
+      const body = await report('sales-daily');
+
+      expect(Number(body.totals.total)).toBe(expected);
+      expect(Number(body.totals.invoices)).toBe(invoices.body.data.length);
+      // Paid and credit must account for the whole total, with nothing missing.
+      expect(Number(body.totals.paid) + Number(body.totals.credit)).toBe(expected);
+    });
+
+    it('groups by the local day, so a late-evening sale is not pushed to tomorrow', async () => {
+      // 2026-06-10T19:30:00Z is 2026-06-11 00:30 in Karachi. Grouped in UTC this
+      // sale would land on the 10th and the day's takings would be wrong.
+      const late = await sell([[riceId, '1', '2500']]);
+      await prisma.invoice.update({
+        where: { id: late.body.data.invoice.id },
+        data: { date: new Date('2026-06-10T19:30:00Z') },
+      });
+
+      const body = await report('sales-daily', 'dateFrom=2026-06-11&dateTo=2026-06-11');
+
+      expect(body.rows).toHaveLength(1);
+      expect(body.rows[0]!.date).toBe('2026-06-11');
+      expect(Number(body.totals.total)).toBe(2500);
+
+      // And the UTC day it would have been filed under holds nothing.
+      const previous = await report('sales-daily', 'dateFrom=2026-06-10&dateTo=2026-06-10');
+      expect(previous.rows).toEqual([]);
+    });
+
+    it('includes the closing day of a range, not everything up to its midnight', async () => {
+      const evening = await sell([[riceId, '1', '2500']]);
+      await prisma.invoice.update({
+        where: { id: evening.body.data.invoice.id },
+        // 18:45 in Karachi on the 15th — inside the day, late in it.
+        data: { date: new Date('2026-06-15T13:45:00Z') },
+      });
+
+      const body = await report('sales-daily', 'dateFrom=2026-06-01&dateTo=2026-06-15');
+      expect(Number(body.totals.total)).toBe(2500);
+    });
+
+    it('excludes a cancelled invoice, because the sale did not happen', async () => {
+      const before = await report('sales-daily');
+      const cancelled = await sell([[riceId, '1', '2500']]);
+
+      await request(app)
+        .post(`/api/invoices/${cancelled.body.data.invoice.id}/cancel`)
+        .set('Cookie', adminCookies)
+        .send({ reason: 'Customer changed their mind' })
+        .expect(200);
+
+      const after = await report('sales-daily');
+      expect(after.totals.total).toBe(before.totals.total);
+    });
+
+    it('reconciles sales by customer with each customer’s own invoices', async () => {
+      const body = await report('sales-by-customer');
+
+      expect(body.rows).toHaveLength(1);
+      expect(body.rows[0]!.customer).toBe('Ali Traders');
+
+      const invoices = await request(app)
+        .get(`/api/invoices?customerId=${customerId}&pageSize=100`)
+        .set('Cookie', adminCookies)
+        .expect(200);
+
+      const expected = invoices.body.data.reduce(
+        (total: number, invoice: { total: string }) => total + Number(invoice.total),
+        0,
+      );
+      expect(Number(body.rows[0]!.total)).toBe(expected);
+      expect(Number(body.rows[0]!.invoices)).toBe(invoices.body.data.length);
+    });
+
+    it('filters sales by customer to the customer asked for', async () => {
+      const body = await report('sales-by-customer', `customerId=${otherCustomerId}`);
+      expect(body.rows).toEqual([]);
+    });
+
+    it('searches by customer name', async () => {
+      expect((await report('sales-by-customer', 'search=Ali')).rows).toHaveLength(1);
+      expect((await report('sales-by-customer', 'search=Nobody')).rows).toEqual([]);
+    });
+
+    it('reconciles sales by product with the stock that left the shelf', async () => {
+      const body = await report('sales-by-product');
+      const rice = body.rows.find((row) => row.sku === 'RICE-5KG');
+
+      // Five bags were sold across the two invoices; the stock report must have
+      // moved by the same five.
+      expect(Number(rice?.quantity)).toBe(5);
+      expect(Number(rice?.revenue)).toBe(12_500);
+
+      const levels = await request(app).get('/api/stock?pageSize=100').set('Cookie', adminCookies).expect(200);
+      const riceLevel = levels.body.data.find((row: { sku: string }) => row.sku === 'RICE-5KG');
+      expect(Number(riceLevel.currentStock)).toBe(500 - 5);
+    });
+
+    it('sums by product to the same figure the daily report reports', async () => {
+      const byProduct = await report('sales-by-product');
+      const daily = await report('sales-daily');
+
+      // Line revenue sums to the invoice subtotal, so the difference is exactly
+      // the discount — here, none.
+      expect(Number(byProduct.totals.revenue)).toBe(Number(daily.totals.subtotal));
+    });
+
+    it('groups monthly sales into one row per calendar month', async () => {
+      const body = await report('sales-monthly');
+      expect(body.rows).toHaveLength(1);
+      expect(String(body.rows[0]!.month)).toMatch(/^\d{4}-\d{2}$/);
+
+      const daily = await report('sales-daily');
+      expect(Number(body.totals.total)).toBe(Number(daily.totals.total));
+    });
+  });
+
+  describe('stock reports', () => {
+    beforeEach(async () => {
+      await stockUp(riceId, '40');
+      await stockUp(flourId, '4');
+    });
+
+    it('reconciles current stock with the stock screen', async () => {
+      const body = await report('stock-current');
+      const levels = await request(app).get('/api/stock?pageSize=100').set('Cookie', adminCookies).expect(200);
+
+      expect(body.rows).toHaveLength(levels.body.data.length);
+
+      for (const row of body.rows) {
+        const level = levels.body.data.find((entry: { sku: string }) => entry.sku === row.sku);
+        expect(Number(row.currentStock)).toBe(Number(level.currentStock));
+      }
+    });
+
+    it('values stock at cost, product by product', async () => {
+      const body = await report('stock-current');
+      const rice = body.rows.find((row) => row.sku === 'RICE-5KG');
+
+      expect(Number(rice?.stockValue)).toBe(40 * 2000);
+      expect(Number(body.totals.stockValue)).toBe(40 * 2000 + 4 * 800);
+    });
+
+    it('lists only products at or below their threshold, and says by how much', async () => {
+      const body = await report('stock-low');
+
+      // Flour has its own minimum of 10 and sits at 4; rice at 40 is above the
+      // business fallback of 5, so only flour belongs here.
+      expect(body.rows).toHaveLength(1);
+      expect(body.rows[0]!.sku).toBe('FLOUR-10KG');
+      expect(Number(body.rows[0]!.threshold)).toBe(10);
+      expect(Number(body.rows[0]!.shortfall)).toBe(6);
+      expect(body.rows[0]!.status).toBe('Low stock');
+    });
+
+    it('agrees with the stock screen about which products are low', async () => {
+      const body = await report('stock-low');
+      const levels = await request(app)
+        .get('/api/stock?stockStatus=LOW_STOCK&pageSize=100')
+        .set('Cookie', adminCookies)
+        .expect(200);
+
+      expect(body.rows.map((row) => row.sku).sort()).toEqual(
+        levels.body.data.map((row: { sku: string }) => row.sku).sort(),
+      );
+    });
+
+    it('reports a product at zero as out of stock', async () => {
+      const empty = await createProductRecord(categoryId, { name: 'Sugar 1kg', sku: 'SUGAR-1KG' });
+      const body = await report('stock-low');
+
+      const row = body.rows.find((entry) => entry.sku === 'SUGAR-1KG');
+      expect(row?.status).toBe('Out of stock');
+      expect(empty.id).toBeTruthy();
+    });
+
+    it('reconciles the movement log with the movements endpoint', async () => {
+      await sell([[riceId, '2', '2500']]);
+
+      const body = await report('stock-movement');
+      const movements = await request(app)
+        .get('/api/stock/movements?pageSize=100')
+        .set('Cookie', adminCookies)
+        .expect(200);
+
+      expect(body.rows).toHaveLength(movements.body.meta.total);
+
+      // Everything in minus everything out is the stock now on hand.
+      const net = columnSum(body, 'inQuantity') - columnSum(body, 'outQuantity');
+      const levels = await request(app).get('/api/stock?pageSize=100').set('Cookie', adminCookies).expect(200);
+      const onHand = levels.body.data.reduce(
+        (total: number, row: { currentStock: string }) => total + Number(row.currentStock),
+        0,
+      );
+      expect(net).toBe(onHand);
+    });
+
+    it('filters the movement log by product', async () => {
+      const body = await report('stock-movement', `productId=${flourId}`);
+      expect(body.rows).toHaveLength(1);
+      expect(body.rows[0]!.sku).toBe('FLOUR-10KG');
+    });
+
+    it('filters stock reports by category', async () => {
+      const otherCategory = await createCategoryRecord({ name: 'Spices' });
+      await createProductRecord(otherCategory.id, { name: 'Turmeric 200g', sku: 'TURM-200G' });
+
+      const all = await report('stock-current');
+      const grains = await report('stock-current', `categoryId=${categoryId}`);
+
+      expect(all.rows).toHaveLength(3);
+      expect(grains.rows).toHaveLength(2);
+    });
+  });
+
+  describe('credit reports', () => {
+    beforeEach(async () => {
+      await stockUp(riceId, '100');
+      await sell([[riceId, '4', '2500']], { paidAmount: '4000' });
+
+      await request(app)
+        .post(`/api/credits/suppliers/${supplierId}/adjustments`)
+        .set('Cookie', adminCookies)
+        .send({ direction: 'increase', amount: '15000', reason: 'Opening balance for goods received' })
+        .expect(201);
+    });
+
+    it('reconciles customer outstanding with the credit screen', async () => {
+      const body = await report('credit-customers');
+      // `balance=all` because the report lists every non-zero balance, an
+      // advance included; the screen defaults to those who owe.
+      const outstanding = await request(app)
+        .get('/api/credits/customers?balance=all&pageSize=100')
+        .set('Cookie', adminCookies)
+        .expect(200);
+
+      expect(body.rows).toHaveLength(
+        outstanding.body.data.filter((entry: { balance: string }) => Number(entry.balance) !== 0).length,
+      );
+      expect(Number(body.totals.balance)).toBe(Number(outstanding.body.meta.summary.totalOutstanding));
+
+      const row = body.rows.find((entry) => entry.customer === 'Ali Traders');
+      const screen = outstanding.body.data.find((entry: { name: string }) => entry.name === 'Ali Traders');
+      expect(Number(row?.balance)).toBe(Number(screen.balance));
+      expect(Number(row?.balance)).toBe(10_000 - 4_000);
+    });
+
+    it('omits a customer who owes nothing', async () => {
+      const body = await report('credit-customers');
+      expect(body.rows.some((row) => row.customer === 'Bilal Stores')).toBe(false);
+    });
+
+    it('reconciles supplier outstanding with the supplier ledger', async () => {
+      const body = await report('credit-suppliers');
+      const outstanding = await request(app)
+        .get('/api/credits/suppliers?pageSize=100')
+        .set('Cookie', adminCookies)
+        .expect(200);
+
+      expect(body.rows).toHaveLength(1);
+      expect(body.rows[0]!.supplier).toBe('Punjab Mills');
+
+      const screen = outstanding.body.data[0];
+      expect(Number(body.rows[0]!.balance)).toBe(Number(screen.balance));
+      expect(Number(body.totals.balance)).toBe(15_000);
+    });
+
+    it('falls to zero rows once a payment settles the balance', async () => {
+      await request(app)
+        .post('/api/payments')
+        .set('Cookie', adminCookies)
+        .send({ partyType: 'CUSTOMER', customerId, amount: '6000', paymentMethod: 'Cash' })
+        .expect(201);
+
+      const body = await report('credit-customers');
+      expect(body.rows.some((row) => row.customer === 'Ali Traders')).toBe(false);
+    });
+  });
+
+  describe('the profit report', () => {
+    beforeEach(async () => {
+      await stockUp(riceId, '100');
+      await sell([[riceId, '3', '2500']]);
+    });
+
+    it('derives gross profit from the cost captured on the invoice line', async () => {
+      const body = await report('profit');
+      const rice = body.rows.find((row) => row.sku === 'RICE-5KG');
+
+      expect(Number(rice?.revenue)).toBe(7_500);
+      expect(Number(rice?.cost)).toBe(6_000);
+      expect(Number(rice?.grossProfit)).toBe(1_500);
+      expect(Number(body.totals.grossProfit)).toBe(1_500);
+    });
+
+    it('does not rewrite history when the product’s cost later changes', async () => {
+      const before = await report('profit');
+
+      await prisma.product.update({ where: { id: riceId }, data: { purchasePrice: '2400' } });
+
+      const after = await report('profit');
+      // The sale was made at the old cost; a report that used today's cost would
+      // quietly restate every past month's profit.
+      expect(after.totals.grossProfit).toBe(before.totals.grossProfit);
+    });
+
+    it('agrees with the sales-by-product report on revenue', async () => {
+      const profit = await report('profit');
+      const byProduct = await report('sales-by-product');
+
+      expect(Number(profit.totals.revenue)).toBe(Number(byProduct.totals.revenue));
+      expect(Number(profit.totals.quantity)).toBe(Number(byProduct.totals.quantity));
+    });
+
+    it('excludes a cancelled sale from profit', async () => {
+      const extra = await sell([[riceId, '2', '2500']]);
+      await request(app)
+        .post(`/api/invoices/${extra.body.data.invoice.id}/cancel`)
+        .set('Cookie', adminCookies)
+        .send({ reason: 'Returned' })
+        .expect(200);
+
+      const body = await report('profit');
+      expect(Number(body.totals.grossProfit)).toBe(1_500);
+    });
+  });
+
+  describe('totals', () => {
+    beforeEach(async () => {
+      await stockUp(riceId, '100');
+      await sell([[riceId, '3', '2500']]);
+      await sell([[riceId, '1', '2500']], { customerId: otherCustomerId });
+    });
+
+    it('sums exactly the rows returned, for every report that declares a total', async () => {
+      const catalogue = await request(app).get('/api/reports').set('Cookie', adminCookies).expect(200);
+
+      for (const entry of catalogue.body.data as { key: string }[]) {
+        const body = await report(entry.key);
+        for (const column of body.columns.filter((candidate) => candidate.total)) {
+          expect(Number(body.totals[column.key]), `${entry.key}.${column.key}`).toBeCloseTo(
+            columnSum(body, column.key),
+            2,
+          );
+        }
+      }
+    });
+  });
+
+  describe('exports', () => {
+    beforeEach(async () => {
+      await stockUp(riceId, '100');
+      await sell([[riceId, '3', '2500']], { paidAmount: '2000' });
+      await sell([[riceId, '2', '2500']], { customerId: otherCustomerId });
+    });
+
+    it('requires a session', async () => {
+      await request(app).get('/api/reports/sales-daily/export?format=xlsx').expect(401);
+    });
+
+    it('rejects a format that is neither xlsx nor pdf', async () => {
+      await request(app)
+        .get('/api/reports/sales-daily/export?format=csv')
+        .set('Cookie', adminCookies)
+        .expect(422);
+    });
+
+    it('sends a PDF as a download, named after the report and the day', async () => {
+      const response = await download('/api/reports/sales-by-customer/export?format=pdf').expect(200);
+
+      expect(response.headers['content-type']).toBe('application/pdf');
+      expect(response.headers['content-disposition']).toMatch(
+        /^attachment; filename="sales-by-customer-\d{4}-\d{2}-\d{2}\.pdf"/,
+      );
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(Buffer.from(response.body).subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    });
+
+    it('sends the same PDF inline when it is going to be printed', async () => {
+      const response = await download('/api/reports/sales-by-customer/export?format=pdf&inline=true').expect(200);
+
+      expect(response.headers['content-disposition']).toMatch(/^inline; /);
+      expect(Buffer.from(response.body).subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    });
+
+    it('sends a spreadsheet as an attachment', async () => {
+      const response = await download('/api/reports/sales-by-customer/export?format=xlsx').expect(200);
+
+      expect(response.headers['content-type']).toBe(
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+      expect(response.headers['content-disposition']).toMatch(/^attachment; filename="sales-by-customer-/);
+      // A .xlsx is a zip; anything else here is a renderer that failed quietly.
+      expect(Buffer.from(response.body).subarray(0, 2).toString('latin1')).toBe('PK');
+    });
+
+    /**
+     * The phase gate, stated directly: the numbers in the exported file are the
+     * numbers in the report, for the same filters.
+     */
+    it('exports exactly the figures the report returned for the same filters', async () => {
+      const query = 'search=Ali';
+      const body = await report('sales-by-customer', query);
+
+      const response = await download(`/api/reports/sales-by-customer/export?format=xlsx&${query}`).expect(200);
+
+      const sheet = await loadSheet(Buffer.from(response.body));
+
+      // Row 4 is the header; data starts at 5.
+      body.columns.forEach((column, index) => {
+        expect(sheet.getRow(4).getCell(index + 1).value).toBe(column.header);
+      });
+
+      expect(body.rows).toHaveLength(1);
+      body.rows.forEach((row, rowIndex) => {
+        body.columns.forEach((column, columnIndex) => {
+          const cell = sheet.getRow(5 + rowIndex).getCell(columnIndex + 1);
+          const expected = row[column.key];
+
+          if (expected === null || expected === undefined) {
+            expect(cell.value, column.key).toBeNull();
+          } else if (column.format === 'money' || column.format === 'quantity' || column.format === 'number') {
+            expect(Number(cell.value), column.key).toBeCloseTo(Number(expected), 2);
+          } else if (column.format === 'datetime' || column.format === 'date') {
+            expect(new Date(cell.value as Date).toISOString(), column.key).toBe(String(expected));
+          } else {
+            expect(String(cell.value), column.key).toBe(String(expected));
+          }
+        });
+      });
+
+      const totalsRow = sheet.getRow(5 + body.rows.length);
+      body.columns.forEach((column, index) => {
+        const total = body.totals[column.key];
+        if (total !== undefined) {
+          expect(Number(totalsRow.getCell(index + 1).value), column.key).toBeCloseTo(Number(total), 2);
+        }
+      });
+    });
+
+    it('applies the date filter to the export as well as the table', async () => {
+      // A range in the past holds nothing, so the export must be the empty
+      // report — not the unfiltered one.
+      const empty = await report('sales-by-customer', 'dateFrom=2020-01-01&dateTo=2020-01-31');
+      expect(empty.rows).toEqual([]);
+
+      const response = await download(
+        '/api/reports/sales-by-customer/export?format=xlsx&dateFrom=2020-01-01&dateTo=2020-01-31',
+      ).expect(200);
+
+      const sheet = await loadSheet(Buffer.from(response.body));
+
+      // With no data rows, row 5 is the totals row — reading zero, not the
+      // unfiltered figures.
+      expect(sheet.getRow(5).getCell(1).value).toBe('Total');
+      expect(Number(sheet.getRow(5).getCell(4).value)).toBe(0);
+      expect(sheet.getRow(6).getCell(1).value).toBeNull();
+      expect(String(sheet.getCell(3, 1).value)).toContain('2020-01-01 to 2020-01-31');
+    });
+
+    it('exports every report in both formats', async () => {
+      const catalogue = await request(app).get('/api/reports').set('Cookie', adminCookies).expect(200);
+
+      for (const entry of catalogue.body.data as { key: string }[]) {
+        for (const format of ['pdf', 'xlsx']) {
+          const response = await download(`/api/reports/${entry.key}/export?format=${format}`).expect(200);
+
+          const magic = Buffer.from(response.body).subarray(0, format === 'pdf' ? 5 : 2).toString('latin1');
+          expect(magic, `${entry.key}.${format}`).toBe(format === 'pdf' ? '%PDF-' : 'PK');
+        }
+      }
+    }, 60_000);
+  });
+
+  describe('the invoice document', () => {
+    let invoiceId: string;
+    let invoiceNumber: string;
+
+    beforeEach(async () => {
+      await stockUp(riceId, '100');
+      const sale = await sell([[riceId, '3', '2500']], { paidAmount: '2000', notes: 'Deliver on Tuesday' });
+      invoiceId = sale.body.data.invoice.id;
+      invoiceNumber = sale.body.data.invoice.invoiceNumber;
+    });
+
+    it('requires a session', async () => {
+      await request(app).get(`/api/invoices/${invoiceId}/pdf`).expect(401);
+    });
+
+    it('is printable by Staff, who raise the sales', async () => {
+      await request(app).get(`/api/invoices/${invoiceId}/pdf`).set('Cookie', staffCookies).expect(200);
+    });
+
+    it('renders a PDF named after the invoice', async () => {
+      const response = await download(`/api/invoices/${invoiceId}/pdf`).expect(200);
+
+      expect(response.headers['content-type']).toBe('application/pdf');
+      expect(response.headers['content-disposition']).toContain(`filename="invoice-${invoiceNumber}.pdf"`);
+      expect(Number(response.headers['content-length'])).toBe(response.body.length);
+      expect(Buffer.from(response.body).subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    });
+
+    it('returns 404 for an invoice that does not exist', async () => {
+      await request(app)
+        .get('/api/invoices/11111111-1111-4111-8111-111111111111/pdf')
+        .set('Cookie', adminCookies)
+        .expect(404);
+    });
+
+    it('rejects an identifier that is not a UUID', async () => {
+      await request(app).get('/api/invoices/not-a-uuid/pdf').set('Cookie', adminCookies).expect(422);
+    });
+
+    it('renders a cancelled invoice too, so the record can still be reprinted', async () => {
+      await request(app)
+        .post(`/api/invoices/${invoiceId}/cancel`)
+        .set('Cookie', adminCookies)
+        .send({ reason: 'Returned' })
+        .expect(200);
+
+      const response = await download(`/api/invoices/${invoiceId}/pdf`).expect(200);
+
+      expect(Buffer.from(response.body).subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    });
+
+    it('renders with a stored logo', async () => {
+      const PNG = Buffer.from(
+        '89504e470d0a1a0a0000000d49484452000000010000000108020000009077' +
+          '53de0000000c49444154789c631016530100008d004e36db73f3' +
+          '0000000049454e44ae426082',
+        'hex',
+      );
+
+      await request(app)
+        .post('/api/business/logo')
+        .set('Cookie', adminCookies)
+        .attach('logo', PNG, { filename: 'logo.png', contentType: 'image/png' })
+        .expect(200);
+
+      const response = await download(`/api/invoices/${invoiceId}/pdf`).expect(200);
+
+      expect(Buffer.from(response.body).subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    });
+
+    it('does not depend on the user who raised the sale still being active', async () => {
+      await prisma.user.update({ where: { id: adminId }, data: { active: false } });
+
+      // Signed in as Staff, because deactivating the admin revokes its session.
+      await request(app).get(`/api/invoices/${invoiceId}/pdf`).set('Cookie', staffCookies).expect(200);
+    });
+  });
+});
