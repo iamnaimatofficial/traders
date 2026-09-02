@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Pencil, Plus } from 'lucide-react';
+import { BookOpen, Pencil, Plus } from 'lucide-react';
 import { z } from 'zod';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
@@ -18,6 +18,8 @@ import { blankToNull, moneyInput, optionalTextInput, requiredText } from '@/lib/
 import { useServerErrors } from '@/lib/use-server-errors';
 import { useSession } from '@/features/auth/session';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
+import { LedgerDialog } from '@/features/payments/ledger-dialog';
+import type { OutstandingRow } from '@/features/payments/payments.api';
 import { createSupplier, fetchSuppliers, suppliersQueryKey, updateSupplier } from './suppliers.api';
 import type { Supplier, SuppliersQuery } from './suppliers.api';
 
@@ -31,6 +33,20 @@ export function SuppliersPage() {
 
   const [editing, setEditing] = useState<Supplier | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [ledgerFor, setLedgerFor] = useState<OutstandingRow | null>(null);
+
+  /** Adapts a supplier record to the shape the shared ledger dialog expects. */
+  const openLedger = (supplier: Supplier) =>
+    setLedgerFor({
+      partyId: supplier.id,
+      name: supplier.companyName,
+      contact: supplier.contactPerson,
+      // Header only; the dialog fetches the authoritative balance itself.
+      balance: '0',
+      creditLimit: null,
+      active: supplier.active,
+      lastMovementAt: null,
+    });
 
   const query: SuppliersQuery = { search: debouncedSearch, status: filters.status, page, pageSize: PAGE_SIZE };
 
@@ -76,31 +92,36 @@ export function SuppliersPage() {
       header: 'Status',
       render: (row) => <Badge tone={row.active ? 'success' : 'neutral'}>{row.active ? 'Active' : 'Inactive'}</Badge>,
     },
-    // Editing is administrator-only on the server, so the button is not offered
-    // to Staff. The server rejects the request regardless of what the UI shows.
-    ...(isAdmin
-      ? [
-          {
-            key: 'actions',
-            header: 'Actions',
-            srOnlyHeader: true,
-            align: 'right' as const,
-            render: (row: Supplier) => (
-              <Button
-                size="sm"
-                variant="ghost"
-                onClick={() => {
-                  setEditing(row);
-                  setDialogOpen(true);
-                }}
-              >
-                <Pencil aria-hidden className="h-3.5 w-3.5" />
-                Edit
-              </Button>
-            ),
-          },
-        ]
-      : []),
+    {
+      key: 'actions',
+      header: 'Actions',
+      srOnlyHeader: true,
+      align: 'right',
+      // Reading a ledger is open to any signed-in user; editing a supplier is
+      // administrator-only on the server, so that button is not offered to
+      // Staff. The server rejects the request regardless of what the UI shows.
+      render: (row) => (
+        <div className="flex justify-end gap-1">
+          <Button size="sm" variant="ghost" onClick={() => openLedger(row)}>
+            <BookOpen aria-hidden className="h-3.5 w-3.5" />
+            Ledger
+          </Button>
+          {isAdmin && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setEditing(row);
+                setDialogOpen(true);
+              }}
+            >
+              <Pencil aria-hidden className="h-3.5 w-3.5" />
+              Edit
+            </Button>
+          )}
+        </div>
+      ),
+    },
   ];
 
   return (
@@ -119,7 +140,10 @@ export function SuppliersPage() {
       />
 
       <Card>
-        <CardHeader title="All suppliers" description="Payments and ledgers become available in a later release." />
+        <CardHeader
+          title="All suppliers"
+          description="Open a ledger to see the charges and payments behind a balance, or record a payment against it."
+        />
 
         <ListToolbar
           search={search}
@@ -170,6 +194,14 @@ export function SuppliersPage() {
       </Card>
 
       <SupplierFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} supplier={editing} />
+
+      <LedgerDialog
+        open={ledgerFor !== null}
+        onClose={() => setLedgerFor(null)}
+        partyType="SUPPLIER"
+        party={ledgerFor}
+        currency={currency}
+      />
     </>
   );
 }

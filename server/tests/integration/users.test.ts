@@ -184,27 +184,23 @@ suite('/api/users — administration', () => {
     });
 
     it('refuses to remove the last active administrator', async () => {
-      const secondAdmin = await createTestUser({ role: UserRole.ADMIN });
-      const secondCookies = await signIn(app, secondAdmin);
+      // Reachable only when the actor is not the target: an administrator acting
+      // on themselves is stopped earlier by the self-protection guard, and an
+      // administrator acting on someone else always leaves themselves behind.
+      // Driven at the service boundary for that reason.
+      const { updateUser } = await import('../../src/modules/users/users.service.js');
+      const staff = await createTestUser({ role: UserRole.STAFF });
 
-      // Two admins exist, so demoting one is allowed…
-      await request(app)
-        .patch(`/api/users/${adminId}`)
-        .set('Cookie', secondCookies)
-        .send({ role: UserRole.STAFF })
-        .expect(200);
+      await expect(updateUser(adminId, { active: false }, staff.id)).rejects.toThrowError(
+        /at least one active administrator/i,
+      );
+      await expect(updateUser(adminId, { role: UserRole.STAFF }, staff.id)).rejects.toThrowError(
+        /at least one active administrator/i,
+      );
 
-      // …but the survivor cannot then be removed by anyone.
-      const promoted = await createTestUser({ role: UserRole.ADMIN });
-      await prisma.user.update({ where: { id: promoted.id }, data: { active: false } });
-
-      const response = await request(app)
-        .patch(`/api/users/${secondAdmin.id}`)
-        .set('Cookie', secondCookies)
-        .send({ active: false })
-        .expect(422);
-
-      expect(response.body.error.message).toMatch(/at least one active administrator/i);
+      const stored = await prisma.user.findUniqueOrThrow({ where: { id: adminId } });
+      expect(stored.active).toBe(true);
+      expect(stored.role).toBe(UserRole.ADMIN);
     });
 
     it('rejects an unknown or malformed identifier', async () => {

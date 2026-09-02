@@ -72,3 +72,14 @@ export function searchFilter<T extends string>(search: string, fields: readonly 
 export function skipFor(query: Pick<ListQuery, 'page' | 'pageSize'>): number {
   return (query.page - 1) * query.pageSize;
 }
+
+/**
+ * Guard for partial-update schemas.
+ *
+ * Counts fields that carry a value rather than keys that happen to be present:
+ * a schema whose transform emits an `undefined` key would otherwise defeat a
+ * plain `Object.keys(...).length > 0` check and let an empty body through.
+ */
+export function hasAnyChange(value: Record<string, unknown>): boolean {
+  return Object.values(value).some((entry) => entry !== undefined);
+}

@@ -55,11 +55,15 @@ describe('moneyField', () => {
 });
 
 describe('optionalMoneyField', () => {
-  it('treats blank, null and undefined as "not set"', () => {
+  it('distinguishes an amount that was omitted from one explicitly cleared', () => {
+    // Absent means "leave the stored value alone"; blank or null means "clear
+    // it". Collapsing the two let a partial update wipe a column the caller
+    // never mentioned — a customer edit that only changed a phone number was
+    // silently erasing the credit limit.
+    expect(optionalMoney.parse(undefined)).toBeUndefined();
+    expect(optionalMoney.parse(null)).toBeNull();
     expect(optionalMoney.parse('')).toBeNull();
     expect(optionalMoney.parse('   ')).toBeNull();
-    expect(optionalMoney.parse(null)).toBeNull();
-    expect(optionalMoney.parse(undefined)).toBeNull();
   });
 
   it('still validates a supplied amount', () => {

@@ -11,7 +11,7 @@ dotenv.config({ path: path.join(repositoryRoot, '.env'), override: false });
 
 process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET ??= 'test-only-jwt-secret-value-at-least-32-chars';
-process.env.APP_ORIGIN ??= 'http://localhost:5173';
+process.env.APP_ORIGIN ??= 'http://localhost:5180';
 process.env.LOG_LEVEL = 'silent';
 process.env.COOKIE_SECURE = 'false';
 

@@ -1,7 +1,7 @@
 import { UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { emailField, nameField, passwordField } from '../auth/auth.schema.js';
-import { listQuerySchemaWith } from '../../utils/query.js';
+import { hasAnyChange, listQuerySchemaWith } from '../../utils/query.js';
 
 // Re-exported so route files in this module keep a single import for their
 // schemas; the definition itself is shared across every resource.
@@ -32,7 +32,7 @@ export const updateUserSchema = z
     role: z.nativeEnum(UserRole).optional(),
     active: z.boolean().optional(),
   })
-  .refine((value) => Object.keys(value).length > 0, { message: 'No changes were supplied.' });
+  .refine(hasAnyChange, { message: 'No changes were supplied.' });
 
 export type ListUsersQuery = z.infer<typeof listUsersQuerySchema>;
 export type CreateUserInput = z.infer<typeof createUserSchema>;

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { nameField } from '../../utils/query.js';
+import { hasAnyChange, nameField } from '../../utils/query.js';
 
 /**
  * Customer types are configurable data, not an enum.
@@ -18,7 +18,7 @@ export const updateCustomerTypeSchema = z
     name: nameField('Customer type name', { min: 2, max: 60 }).optional(),
     active: z.boolean().optional(),
   })
-  .refine((value) => Object.keys(value).length > 0, { message: 'No changes were supplied.' });
+  .refine(hasAnyChange, { message: 'No changes were supplied.' });
 
 export type CreateCustomerTypeInput = z.infer<typeof createCustomerTypeSchema>;
 export type UpdateCustomerTypeInput = z.infer<typeof updateCustomerTypeSchema>;

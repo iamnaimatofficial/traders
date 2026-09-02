@@ -28,7 +28,7 @@ implemented, integrated, tested and verified against its acceptance criteria.
 | 2 | Customer types, customers, categories, products, suppliers | **Complete** |
 | 3 | Stock management | **Complete** |
 | 4 | Sales invoices and customer credit | **Complete** |
-| 5 | Payments, customer and supplier ledgers | Not started |
+| 5 | Payments, customer and supplier ledgers | **Complete** |
 | 6 | Dashboard | Not started |
 | 7 | Reports, PDF invoice, Excel export | Not started |
 | 8 | Hardening, QA and deployment | Not started |
@@ -76,12 +76,12 @@ npm run db:migrate
 npm run dev
 ```
 
-The web app runs on <http://localhost:5173> and the API on
-<http://localhost:4000>. The Vite dev server proxies `/api` and `/uploads` to the
+The web app runs on <http://localhost:5180> and the API on
+<http://localhost:4010>. The Vite dev server proxies `/api` and `/uploads` to the
 API, so the browser sees a single origin and the session cookie behaves exactly
 as it will in production.
 
-Open <http://localhost:5173> and the app will offer first-run setup, where you
+Open <http://localhost:5180> and the app will offer first-run setup, where you
 create the initial administrator and the business record.
 
 ### Alternative: seed a development administrator
@@ -113,9 +113,51 @@ Run from the repository root.
 | `npm run db:migrate` | Create and apply a migration in development |
 | `npm run db:deploy` | Apply pending migrations (production) |
 | `npm run db:seed` | Create the first administrator and business record |
+| `npm run db:seed:demo` | Load realistic demo data for manual testing |
+| `npm run db:clean` | Empty the local databases (see below) |
 
 Workspace-scoped commands take `-w server` or `-w client`, for example
 `npm run test:integration -w server`.
+
+## Resetting and seeding local data
+
+```bash
+# Empty both local databases, keeping the schema and migration history
+npm run db:clean -- --yes
+
+# Only one of them
+npm run db:clean -- --dev-only --yes
+npm run db:clean -- --test-only --yes
+
+# Drop and recreate from nothing (needs the superuser password)
+PGPASSWORD=<postgres-password> npm run db:clean -- --drop --yes
+npm run db:migrate
+
+# Load demo data: users, catalogue, stock, sales, payments and ledgers
+npm run db:seed:demo
+npm run db:seed:demo -- --force    # replace whatever is already there
+```
+
+`db:clean` refuses to run when `NODE_ENV=production`, refuses any database whose
+name does not begin with `naimat`, and asks for confirmation unless `--yes` is
+given. It also removes uploaded logos and product images, whose rows no longer
+exist — pass `--keep-uploads` to leave them.
+
+`db:seed:demo` builds its data by calling the same services the API calls, so a
+seeded sale genuinely deducts stock, writes movements and posts ledger entries.
+Every figure on every screen therefore reconciles the way a real one would. It
+refuses to run against a database that already holds business records unless
+`--force` is passed, and never runs in production.
+
+After seeding, sign in as:
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Administrator | `admin@naimat.local` | `ChangeMe123!` |
+| Staff | `sara@naimat.local` | `ChangeMe123!` |
+
+`docs/LOCAL-DATABASE.md` covers the full workflow, including what the demo data
+contains and why each guard exists.
 
 ## Environment
 

@@ -1,0 +1,372 @@
+import { PaymentPartyType, StockMovementType, UserRole } from '@prisma/client';
+import { prisma } from '../src/config/prisma.js';
+import { env } from '../src/config/env.js';
+import { hashPassword } from '../src/modules/auth/auth.service.js';
+import { createCustomer } from '../src/modules/customers/customer.service.js';
+import { createSupplier } from '../src/modules/suppliers/supplier.service.js';
+import { createProduct } from '../src/modules/products/product.service.js';
+import { recordManualMovement } from '../src/modules/stock/stock.service.js';
+import { createInvoice } from '../src/modules/invoices/invoice.service.js';
+import { recordPayment } from '../src/modules/payments/payment.service.js';
+import { createAdjustment } from '../src/modules/credits/credit.service.js';
+
+/**
+ * Demo data for manual testing.
+ *
+ * Everything is created by calling the same services the API calls, never by
+ * inserting rows directly. That matters: a sale seeded this way really does
+ * deduct stock, write movements and post ledger entries, so the dashboards and
+ * reports you are about to look at are showing genuinely consistent data rather
+ * than a hand-built illusion.
+ *
+ * It refuses to run against production, and refuses to run on a database that
+ * already holds business records — so it can never quietly double a shop's
+ * real figures.
+ *
+ *   npm run db:seed:demo
+ *   npm run db:seed:demo -- --force   # wipe existing demo data first
+ */
+
+const FORCE = process.argv.includes('--force');
+
+const ADMIN = { name: 'System Administrator', email: 'admin@naimat.local', password: 'ChangeMe123!' };
+const STAFF = { name: 'Sara Iqbal', email: 'sara@naimat.local', password: 'ChangeMe123!' };
+
+/** Dates spread over the last few weeks so reports and charts have a shape. */
+function daysAgo(days: number): Date {
+  const date = new Date();
+  date.setDate(date.getDate() - days);
+  date.setHours(10, 30, 0, 0);
+  return date;
+}
+
+async function main(): Promise<void> {
+  if (env.isProduction) {
+    throw new Error('Refusing to seed demo data into a production database.');
+  }
+
+  const existingInvoices = await prisma.invoice.count();
+  const existingCustomers = await prisma.customer.count();
+
+  if ((existingInvoices > 0 || existingCustomers > 0) && !FORCE) {
+    console.error(
+      `This database already holds ${existingCustomers} customer(s) and ${existingInvoices} invoice(s).\n` +
+        'Re-run with --force to clear them first, or use `npm run db:clean`.',
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  if (FORCE) {
+    console.log('Clearing existing data…');
+    await prisma.$executeRawUnsafe(`
+      TRUNCATE TABLE
+        "CustomerTransaction", "SupplierTransaction", "StockTransaction",
+        "InvoiceItem", "Invoice", "Payment",
+        "Product", "Category", "Customer", "CustomerType", "Supplier",
+        "Business", "User"
+      RESTART IDENTITY CASCADE
+    `);
+  }
+
+  // --- Users and business ------------------------------------------------
+  const admin = await prisma.user.create({
+    data: { name: ADMIN.name, email: ADMIN.email, passwordHash: await hashPassword(ADMIN.password), role: UserRole.ADMIN },
+    select: { id: true },
+  });
+  const staff = await prisma.user.create({
+    data: { name: STAFF.name, email: STAFF.email, passwordHash: await hashPassword(STAFF.password), role: UserRole.STAFF },
+    select: { id: true },
+  });
+
+  await prisma.business.create({
+    data: {
+      name: 'Naimat Traders',
+      address: '12 Market Road, Lahore',
+      phone: '+92 300 1234567',
+      invoicePrefix: 'NT-',
+      currency: 'PKR',
+      defaultPaymentMethod: 'Cash',
+      lowStockThreshold: '5',
+    },
+  });
+
+  const [regular, wholesale] = await Promise.all([
+    prisma.customerType.create({ data: { name: 'Regular' }, select: { id: true } }),
+    prisma.customerType.create({ data: { name: 'Wholesale' }, select: { id: true } }),
+  ]);
+  console.log('Created users, business settings and customer types.');
+
+  // --- Categories --------------------------------------------------------
+  const categories = await Promise.all(
+    [
+      { name: 'Grains & Pulses', description: 'Rice, flour, lentils' },
+      { name: 'Dairy', description: 'Milk, butter, yoghurt' },
+      { name: 'Beverages', description: 'Tea, soft drinks, water' },
+      { name: 'Household', description: 'Cleaning and paper goods' },
+    ].map((data) => prisma.category.create({ data, select: { id: true, name: true } })),
+  );
+  const categoryByName = new Map(categories.map((category) => [category.name, category.id]));
+  console.log(`Created ${categories.length} categories.`);
+
+  // --- Products ----------------------------------------------------------
+  const productSpecs = [
+    { name: 'Basmati Rice 5kg', sku: 'RICE-BAS-5', category: 'Grains & Pulses', unit: 'bag', purchase: '1850', selling: '2200', wholesale: '2050', minimum: '10', opening: '120' },
+    { name: 'Wheat Flour 10kg', sku: 'FLOUR-10', category: 'Grains & Pulses', unit: 'bag', purchase: '1150', selling: '1400', wholesale: '1300', minimum: '15', opening: '80' },
+    { name: 'Red Lentils 1kg', sku: 'DAAL-MSR-1', category: 'Grains & Pulses', unit: 'pkt', purchase: '260', selling: '320', wholesale: null, minimum: '25', opening: '200' },
+    { name: 'Full Cream Milk 1L', sku: 'MILK-FC-1', category: 'Dairy', unit: 'pkt', purchase: '210', selling: '250', wholesale: null, minimum: '40', opening: '150' },
+    { name: 'Butter 500g', sku: 'BUTTER-500', category: 'Dairy', unit: 'pkt', purchase: '780', selling: '950', wholesale: null, minimum: '10', opening: '35' },
+    { name: 'Tea Leaves 900g', sku: 'TEA-900', category: 'Beverages', unit: 'pkt', purchase: '1420', selling: '1750', wholesale: '1620', minimum: '8', opening: '60' },
+    { name: 'Mineral Water 1.5L', sku: 'WATER-15', category: 'Beverages', unit: 'btl', purchase: '55', selling: '80', wholesale: null, minimum: '60', opening: '240' },
+    // Deliberately left low and empty so the low-stock and out-of-stock states
+    // are visible without anyone having to construct them.
+    { name: 'Cooking Oil 5L', sku: 'OIL-5L', category: 'Household', unit: 'can', purchase: '3100', selling: '3600', wholesale: '3400', minimum: '12', opening: '6' },
+    { name: 'Dishwash Liquid 1L', sku: 'DISH-1L', category: 'Household', unit: 'btl', purchase: '290', selling: '380', wholesale: null, minimum: '10', opening: '0' },
+  ];
+
+  const productIds = new Map<string, string>();
+  for (const spec of productSpecs) {
+    const product = await createProduct({
+      name: spec.name,
+      sku: spec.sku,
+      barcode: null,
+      categoryId: categoryByName.get(spec.category) as string,
+      unit: spec.unit,
+      purchasePrice: spec.purchase,
+      sellingPrice: spec.selling,
+      wholesalePrice: spec.wholesale,
+      minimumStock: spec.minimum,
+      description: null,
+      active: true,
+    });
+    productIds.set(spec.sku, product.id);
+
+    // Opening stock goes through the stock service, so each product gets a real
+    // OPENING movement and its cached quantity reconciles with its history.
+    if (Number(spec.opening) > 0) {
+      await recordManualMovement(
+        {
+          productId: product.id,
+          movementType: StockMovementType.OPENING,
+          quantity: spec.opening,
+          notes: 'Carried in from previous records',
+        },
+        admin.id,
+      );
+    }
+  }
+  console.log(`Created ${productSpecs.length} products with opening stock.`);
+
+  // A later delivery and a breakage, so the movement history is not uniform.
+  await recordManualMovement(
+    { productId: productIds.get('MILK-FC-1') as string, movementType: StockMovementType.ENTRY, quantity: '60', notes: 'Weekly delivery' },
+    admin.id,
+  );
+  await recordManualMovement(
+    {
+      productId: productIds.get('BUTTER-500') as string,
+      movementType: StockMovementType.ADJUSTMENT,
+      direction: 'OUT',
+      quantity: '3',
+      notes: 'Damaged in storage',
+    },
+    admin.id,
+  );
+
+  // --- Customers ---------------------------------------------------------
+  const customerSpecs = [
+    { name: 'Ali Traders', phone: '0300 1234567', type: wholesale.id, opening: '25000', limit: '100000' },
+    { name: 'Bilal General Store', phone: '0321 9876543', type: wholesale.id, opening: '12500', limit: '50000' },
+    { name: 'Ayesha Khan', phone: '0333 5551234', type: regular.id, opening: '0', limit: null },
+    { name: 'Hassan Mart', phone: '0345 7778888', type: wholesale.id, opening: '0', limit: '75000' },
+    { name: 'Walk-in Customer', phone: null, type: regular.id, opening: '0', limit: null },
+  ];
+
+  const customerIds = new Map<string, string>();
+  for (const spec of customerSpecs) {
+    const customer = await createCustomer(
+      {
+        name: spec.name,
+        phone: spec.phone,
+        address: null,
+        typeId: spec.type,
+        openingBalance: spec.opening,
+        creditLimit: spec.limit,
+        notes: null,
+        active: true,
+      },
+      admin.id,
+    );
+    customerIds.set(spec.name, customer.id);
+  }
+  console.log(`Created ${customerSpecs.length} customers.`);
+
+  // --- Suppliers ---------------------------------------------------------
+  const supplierSpecs = [
+    { companyName: 'Metro Wholesale', contact: 'Imran Sheikh', phone: '042 111 2222', opening: '85000' },
+    { companyName: 'Sunrise Foods', contact: 'Nadia Aslam', phone: '042 333 4444', opening: '0' },
+    { companyName: 'Punjab Dairy Supply', contact: 'Kamran Ali', phone: '042 555 6666', opening: '32000' },
+  ];
+
+  const supplierIds = new Map<string, string>();
+  for (const spec of supplierSpecs) {
+    const supplier = await createSupplier(
+      {
+        companyName: spec.companyName,
+        contactPerson: spec.contact,
+        phone: spec.phone,
+        address: null,
+        openingBalance: spec.opening,
+        notes: null,
+        active: true,
+      },
+      admin.id,
+    );
+    supplierIds.set(spec.companyName, supplier.id);
+  }
+  console.log(`Created ${supplierSpecs.length} suppliers.`);
+
+  // --- Sales -------------------------------------------------------------
+  // A spread of fully paid, partly paid and pure credit sales across recent
+  // days. Each one deducts stock and posts ledger entries for real.
+  const saleSpecs = [
+    { customer: 'Ali Traders', daysAgo: 12, paid: 'full', items: [['RICE-BAS-5', '10', '2050'], ['FLOUR-10', '6', '1300']] },
+    { customer: 'Bilal General Store', daysAgo: 10, paid: 'partial', items: [['TEA-900', '8', '1620'], ['MILK-FC-1', '24', '250']] },
+    { customer: 'Ayesha Khan', daysAgo: 8, paid: 'full', items: [['DAAL-MSR-1', '3', '320'], ['WATER-15', '6', '80']] },
+    { customer: 'Hassan Mart', daysAgo: 6, paid: 'credit', items: [['RICE-BAS-5', '15', '2050'], ['OIL-5L', '2', '3400']] },
+    { customer: 'Ali Traders', daysAgo: 4, paid: 'partial', items: [['BUTTER-500', '5', '950'], ['MILK-FC-1', '30', '250']] },
+    { customer: 'Walk-in Customer', daysAgo: 2, paid: 'full', items: [['WATER-15', '12', '80'], ['DAAL-MSR-1', '2', '320']] },
+    { customer: 'Bilal General Store', daysAgo: 1, paid: 'credit', items: [['FLOUR-10', '10', '1300']] },
+    { customer: 'Ayesha Khan', daysAgo: 0, paid: 'full', items: [['MILK-FC-1', '4', '250'], ['TEA-900', '1', '1750']] },
+  ] as const;
+
+  let invoiceCount = 0;
+  for (const sale of saleSpecs) {
+    const items = sale.items.map(([sku, quantity, unitPrice]) => ({
+      productId: productIds.get(sku) as string,
+      quantity,
+      unitPrice,
+    }));
+
+    // Totals are computed by the invoice service; this only decides how much of
+    // it was settled at the counter.
+    const gross = sale.items.reduce((sum, [, quantity, price]) => sum + Number(quantity) * Number(price), 0);
+    const paidAmount =
+      sale.paid === 'full' ? gross.toFixed(2) : sale.paid === 'partial' ? (gross * 0.4).toFixed(2) : '0';
+
+    const result = await createInvoice(
+      {
+        customerId: customerIds.get(sale.customer) as string,
+        date: daysAgo(sale.daysAgo),
+        items,
+        discount: '0',
+        paidAmount,
+        notes: null,
+      },
+      // Alternating so "recorded by" is not uniformly one person.
+      invoiceCount % 2 === 0 ? staff.id : admin.id,
+    );
+    invoiceCount += 1;
+
+    if (result.credit.exceedsLimit) {
+      console.log(`  · ${result.invoice.invoiceNumber} takes ${sale.customer} past their credit limit (advisory).`);
+    }
+  }
+  console.log(`Created ${invoiceCount} invoices with stock deductions and ledger entries.`);
+
+  // --- Payments and adjustments -----------------------------------------
+  await recordPayment(
+    {
+      partyType: PaymentPartyType.CUSTOMER,
+      customerId: customerIds.get('Ali Traders') as string,
+      amount: '20000',
+      date: daysAgo(3),
+      paymentMethod: 'Bank',
+      reference: 'TRF-99120',
+      notes: 'Part settlement of outstanding balance',
+    },
+    admin.id,
+  );
+
+  await recordPayment(
+    {
+      partyType: PaymentPartyType.CUSTOMER,
+      customerId: customerIds.get('Bilal General Store') as string,
+      amount: '5000',
+      date: daysAgo(1),
+      paymentMethod: 'Cash',
+      reference: null,
+      notes: null,
+    },
+    staff.id,
+  );
+
+  await recordPayment(
+    {
+      partyType: PaymentPartyType.SUPPLIER,
+      supplierId: supplierIds.get('Metro Wholesale') as string,
+      amount: '40000',
+      date: daysAgo(5),
+      paymentMethod: 'Bank',
+      reference: 'CHQ-40118',
+      notes: null,
+    },
+    admin.id,
+  );
+
+  // Goods received on credit. The MVP has no purchase module, so this is an
+  // explicit, explained ledger adjustment rather than an invented document.
+  await createAdjustment(
+    'supplier',
+    supplierIds.get('Sunrise Foods') as string,
+    {
+      direction: 'increase',
+      amount: '46500',
+      date: daysAgo(7),
+      reason: 'Goods received on credit, delivery note SF-2291',
+      notes: null,
+    },
+    admin.id,
+  );
+
+  await createAdjustment(
+    'customer',
+    customerIds.get('Hassan Mart') as string,
+    { direction: 'decrease', amount: '1200', reason: 'Goodwill allowance for damaged carton', notes: null },
+    admin.id,
+  );
+  console.log('Recorded payments and ledger adjustments.');
+
+  // --- Summary -----------------------------------------------------------
+  const [invoices, movements, customerEntries, supplierEntries, payments] = await Promise.all([
+    prisma.invoice.count(),
+    prisma.stockTransaction.count(),
+    prisma.customerTransaction.count(),
+    prisma.supplierTransaction.count(),
+    prisma.payment.count(),
+  ]);
+
+  const receivable = await prisma.customerTransaction.aggregate({ _sum: { amount: true } });
+  const payable = await prisma.supplierTransaction.aggregate({ _sum: { amount: true } });
+
+  console.log('\n─────────────────────────────────────────────');
+  console.log('Demo data ready.\n');
+  console.log(`  Invoices             ${invoices}`);
+  console.log(`  Stock movements      ${movements}`);
+  console.log(`  Customer ledger      ${customerEntries} entries`);
+  console.log(`  Supplier ledger      ${supplierEntries} entries`);
+  console.log(`  Payments             ${payments}`);
+  console.log(`  Total receivable     ${receivable._sum.amount?.toString() ?? '0'}`);
+  console.log(`  Total payable        ${payable._sum.amount?.toString() ?? '0'}`);
+  console.log('\nSign in with:');
+  console.log(`  Administrator   ${ADMIN.email} / ${ADMIN.password}`);
+  console.log(`  Staff           ${STAFF.email} / ${STAFF.password}`);
+  console.log('─────────────────────────────────────────────\n');
+}
+
+main()
+  .catch((error: unknown) => {
+    console.error('Demo seed failed:', error);
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());

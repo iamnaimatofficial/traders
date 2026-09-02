@@ -30,7 +30,8 @@ export default tseslint.config(
   {
     // Tests, the seed and the provisioning script are operator-facing tools:
     // printing to the console is their whole point.
-    files: ['tests/**/*.ts', 'prisma/seed.ts', 'scripts/**/*.mjs'],
+    // Seeds and operational scripts report progress to whoever runs them.
+    files: ['tests/**/*.ts', 'prisma/seed*.ts', 'scripts/**/*.{mjs,ts}'],
     rules: { 'no-console': 'off' },
   },
   {

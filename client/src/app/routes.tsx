@@ -14,6 +14,7 @@ import { StockPage } from '@/features/stock/stock-page';
 import { InvoicesPage } from '@/features/invoices/invoices-page';
 import { InvoiceFormPage } from '@/features/invoices/invoice-form-page';
 import { InvoiceDetailPage } from '@/features/invoices/invoice-detail-page';
+import { PaymentsPage } from '@/features/payments/payments-page';
 
 /**
  * Route configuration.
@@ -50,6 +51,10 @@ export function AppRoutes() {
           <Route path="/sales-invoices" element={<InvoicesPage />} />
           <Route path="/sales-invoices/new" element={<InvoiceFormPage />} />
           <Route path="/sales-invoices/:id" element={<InvoiceDetailPage />} />
+
+          {/* Receiving a customer payment is a Staff capability; paying a
+              supplier and adjusting a balance are administrator-only. */}
+          <Route path="/payments" element={<PaymentsPage />} />
 
           <Route element={<RequireRole roles={['ADMIN']} />}>
             <Route path="/settings" element={<SettingsPage />} />

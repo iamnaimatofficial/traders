@@ -333,8 +333,8 @@ suite('/api/stock', () => {
         ]),
       );
 
-      expect(byId.get(productId)).toMatchObject({ status: 'IN_STOCK', effectiveThreshold: '20.000' });
-      expect(byId.get(lowId)).toMatchObject({ status: 'LOW_STOCK', effectiveThreshold: '5.000' });
+      expect(byId.get(productId)).toMatchObject({ status: 'IN_STOCK', effectiveThreshold: '20' });
+      expect(byId.get(lowId)).toMatchObject({ status: 'LOW_STOCK', effectiveThreshold: '5' });
       expect(byId.get(outId)).toMatchObject({ status: 'OUT_OF_STOCK' });
     });
 

@@ -9,7 +9,7 @@ const manrope = Manrope({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:5173'),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:5175'),
   title: 'Naimat Traders — Store Management',
   description: 'Sales, stock, customers, suppliers, payments, and reports in one reliable workspace.',
   openGraph: { title: 'Naimat Traders', description: 'Store management, made reliable.', images: ['/og.png'] },
