@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
@@ -114,6 +114,24 @@ export function keyFromUrl(bucket: StorageBucket, url: string | null | undefined
   if (!url.startsWith(prefix)) return null;
   const key = url.slice(prefix.length);
   return key.includes('/') || key.includes('\\') ? null : key;
+}
+
+/**
+ * Reads a previously stored file back into memory.
+ *
+ * Document rendering needs the business logo as bytes, and going through the
+ * abstraction keeps the renderer free of filesystem paths — the same call works
+ * unchanged when this bucket moves to object storage. A missing file returns
+ * null rather than throwing: a logo deleted from disk should degrade to a
+ * document without a logo, not to a failed download.
+ */
+export async function readStoredFile(bucket: StorageBucket, key: string): Promise<Buffer | null> {
+  try {
+    return await readFile(resolveInsideBucket(bucket, key));
+  } catch (error) {
+    logger.warn({ err: error, bucket, key }, 'Could not read stored file');
+    return null;
+  }
 }
 
 export async function ensureStorageReady(): Promise<void> {

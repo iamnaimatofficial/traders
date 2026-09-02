@@ -1,0 +1,617 @@
+import { Prisma } from '@prisma/client';
+import { prisma } from '../../config/prisma.js';
+import { conflict, notFound } from '../../utils/app-error.js';
+import { normaliseDecimalString } from '../../utils/numeric.js';
+import { startOfDayUtc } from '../../utils/date-range.js';
+import { utcInstant } from '../../utils/sql.js';
+import type { ReportKey, ReportQuery } from './report.schema.js';
+
+/**
+ * Reports.
+ *
+ * Every report is a shaped query against the same rows the screens read. None of
+ * them recompute a financial figure a different way: sales come from posted
+ * invoices, balances from ledger transactions, stock from the product cache that
+ * the stock service keeps reconciled. The phase gate is that a report and the
+ * screen behind it agree for the same filter range, and the way to keep that
+ * true is to have one derivation, not two.
+ *
+ * A report is described rather than just returned: `columns` carries the shape,
+ * so the table, the Excel sheet and the PDF all render from one definition
+ * instead of three that can drift.
+ */
+
+export type ColumnFormat = 'text' | 'money' | 'quantity' | 'number' | 'date' | 'datetime';
+
+export interface ReportColumn {
+  key: string;
+  header: string;
+  format: ColumnFormat;
+  /** Included in the totals row of the table, the sheet and the document. */
+  total?: boolean;
+}
+
+export interface ReportResult {
+  key: ReportKey;
+  title: string;
+  description: string;
+  /** Which filters this report actually honours, so the UI shows only those. */
+  filters: ('dateRange' | 'search' | 'customer' | 'supplier' | 'product' | 'category')[];
+  columns: ReportColumn[];
+  rows: Record<string, string | number | null>[];
+  /** Keyed by column, for the columns marked `total`. */
+  totals: Record<string, string>;
+  /** Human summary of the range actually applied, for the document header. */
+  rangeLabel: string;
+  currency: string;
+  timezone: string;
+  generatedAt: Date;
+  truncated: boolean;
+}
+
+interface BusinessContext {
+  currency: string;
+  timezone: string;
+  lowStockThreshold: string;
+}
+
+async function businessContext(): Promise<BusinessContext> {
+  const business = await prisma.business.findFirst({
+    select: { currency: true, timezone: true, lowStockThreshold: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  if (!business) {
+    throw conflict('Business settings have not been initialised. Complete first-run setup.');
+  }
+  return {
+    currency: business.currency,
+    timezone: business.timezone,
+    lowStockThreshold: business.lowStockThreshold.toString(),
+  };
+}
+
+/**
+ * Turns the requested local dates into the UTC instants a query can compare.
+ *
+ * The upper bound is the start of the day *after* `dateTo`, so the range is
+ * half-open and a sale at 23:59 on the closing day is included — an inclusive
+ * end date implemented as `<= dateTo` silently drops the last day's trade.
+ */
+function resolveRange(query: ReportQuery, timezone: string): { start?: Date; end?: Date; label: string } {
+  const parse = (value: string) => value.split('-').map(Number) as [number, number, number];
+
+  const start = query.dateFrom
+    ? startOfDayUtc(...parse(query.dateFrom), timezone)
+    : undefined;
+
+  let end: Date | undefined;
+  if (query.dateTo) {
+    const [year, month, day] = parse(query.dateTo);
+    end = startOfDayUtc(year, month, day + 1, timezone);
+  }
+
+  const label =
+    query.dateFrom && query.dateTo
+      ? `${query.dateFrom} to ${query.dateTo}`
+      : query.dateFrom
+        ? `From ${query.dateFrom}`
+        : query.dateTo
+          ? `Up to ${query.dateTo}`
+          : 'All time';
+
+  return { start, end, label };
+}
+
+/** Date conditions for a column, as SQL fragments. */
+function dateConditions(column: Prisma.Sql, range: { start?: Date; end?: Date }): Prisma.Sql[] {
+  const conditions: Prisma.Sql[] = [];
+  if (range.start) conditions.push(Prisma.sql`${column} >= ${utcInstant(range.start)}`);
+  if (range.end) conditions.push(Prisma.sql`${column} < ${utcInstant(range.end)}`);
+  return conditions;
+}
+
+function and(conditions: Prisma.Sql[]): Prisma.Sql {
+  return conditions.length > 0 ? Prisma.join(conditions, ' AND ') : Prisma.sql`TRUE`;
+}
+
+/** Sums the numeric columns marked `total` across every returned row. */
+function computeTotals(columns: ReportColumn[], rows: Record<string, unknown>[]): Record<string, string> {
+  const totals: Record<string, string> = {};
+
+  for (const column of columns) {
+    if (!column.total) continue;
+    const sum = rows.reduce(
+      (accumulator, row) => accumulator.add(new Prisma.Decimal(String(row[column.key] ?? '0'))),
+      new Prisma.Decimal(0),
+    );
+    totals[column.key] = sum.toString();
+  }
+
+  return totals;
+}
+
+/** Normalises every decimal-typed column of a raw SQL row. */
+function normaliseRows(
+  columns: ReportColumn[],
+  rows: Record<string, unknown>[],
+): Record<string, string | number | null>[] {
+  const decimalKeys = columns.filter((c) => c.format === 'money' || c.format === 'quantity').map((c) => c.key);
+
+  return rows.map((row) => {
+    const output: Record<string, string | number | null> = {};
+    for (const [key, value] of Object.entries(row)) {
+      if (value === null || value === undefined) {
+        output[key] = null;
+      } else if (decimalKeys.includes(key)) {
+        output[key] = normaliseDecimalString(String(value));
+      } else if (value instanceof Date) {
+        output[key] = value.toISOString();
+      } else {
+        output[key] = value as string | number;
+      }
+    }
+    return output;
+  });
+}
+
+type ReportBuilder = (
+  query: ReportQuery,
+  context: BusinessContext,
+  range: { start?: Date; end?: Date; label: string },
+) => Promise<{ columns: ReportColumn[]; rows: Record<string, unknown>[] }>;
+
+const POSTED = Prisma.sql`i.status = 'POSTED'::"InvoiceStatus"`;
+
+const BUILDERS: Record<ReportKey, { title: string; description: string; filters: ReportResult['filters']; build: ReportBuilder }> = {
+  'sales-daily': {
+    title: 'Daily sales',
+    description: 'Posted invoices grouped by the day they were raised, in the business time zone.',
+    filters: ['dateRange'],
+    build: async (query, context, range) => {
+      const columns: ReportColumn[] = [
+        { key: 'date', header: 'Date', format: 'text' },
+        { key: 'invoices', header: 'Invoices', format: 'number', total: true },
+        { key: 'subtotal', header: 'Subtotal', format: 'money', total: true },
+        { key: 'discount', header: 'Discount', format: 'money', total: true },
+        { key: 'total', header: 'Total', format: 'money', total: true },
+        { key: 'paid', header: 'Paid', format: 'money', total: true },
+        { key: 'credit', header: 'On credit', format: 'money', total: true },
+      ];
+
+      const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
+        SELECT
+          to_char((i.date AT TIME ZONE 'UTC' AT TIME ZONE ${context.timezone})::date, 'YYYY-MM-DD') AS "date",
+          COUNT(*)::int              AS "invoices",
+          SUM(i.subtotal)::text      AS "subtotal",
+          SUM(i.discount)::text      AS "discount",
+          SUM(i.total)::text         AS "total",
+          SUM(i."paidAmount")::text  AS "paid",
+          SUM(i."creditAmount")::text AS "credit"
+        FROM "Invoice" i
+        WHERE ${and([POSTED, ...dateConditions(Prisma.sql`i.date`, range)])}
+        GROUP BY 1
+        ORDER BY 1 DESC
+        LIMIT ${query.limit}
+      `;
+
+      return { columns, rows };
+    },
+  },
+
+  'sales-monthly': {
+    title: 'Monthly sales',
+    description: 'Posted invoices grouped by calendar month, in the business time zone.',
+    filters: ['dateRange'],
+    build: async (query, context, range) => {
+      const columns: ReportColumn[] = [
+        { key: 'month', header: 'Month', format: 'text' },
+        { key: 'invoices', header: 'Invoices', format: 'number', total: true },
+        { key: 'total', header: 'Total', format: 'money', total: true },
+        { key: 'paid', header: 'Paid', format: 'money', total: true },
+        { key: 'credit', header: 'On credit', format: 'money', total: true },
+      ];
+
+      const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
+        SELECT
+          to_char(date_trunc('month', (i.date AT TIME ZONE 'UTC' AT TIME ZONE ${context.timezone})), 'YYYY-MM') AS "month",
+          COUNT(*)::int              AS "invoices",
+          SUM(i.total)::text         AS "total",
+          SUM(i."paidAmount")::text  AS "paid",
+          SUM(i."creditAmount")::text AS "credit"
+        FROM "Invoice" i
+        WHERE ${and([POSTED, ...dateConditions(Prisma.sql`i.date`, range)])}
+        GROUP BY 1
+        ORDER BY 1 DESC
+        LIMIT ${query.limit}
+      `;
+
+      return { columns, rows };
+    },
+  },
+
+  'sales-by-customer': {
+    title: 'Sales by customer',
+    description: 'What each customer bought in the period, and how much of it is still owed.',
+    filters: ['dateRange', 'search', 'customer'],
+    build: async (query, _context, range) => {
+      const columns: ReportColumn[] = [
+        { key: 'customer', header: 'Customer', format: 'text' },
+        { key: 'phone', header: 'Phone', format: 'text' },
+        { key: 'invoices', header: 'Invoices', format: 'number', total: true },
+        { key: 'total', header: 'Total', format: 'money', total: true },
+        { key: 'paid', header: 'Paid', format: 'money', total: true },
+        { key: 'credit', header: 'On credit', format: 'money', total: true },
+      ];
+
+      const conditions = [POSTED, ...dateConditions(Prisma.sql`i.date`, range)];
+      if (query.customerId !== 'all') conditions.push(Prisma.sql`c.id = ${query.customerId}::uuid`);
+      if (query.search) conditions.push(Prisma.sql`c.name ILIKE ${`%${query.search}%`}`);
+
+      const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
+        SELECT
+          c.name                     AS "customer",
+          c.phone                    AS "phone",
+          COUNT(*)::int              AS "invoices",
+          SUM(i.total)::text         AS "total",
+          SUM(i."paidAmount")::text  AS "paid",
+          SUM(i."creditAmount")::text AS "credit"
+        FROM "Invoice" i
+        JOIN "Customer" c ON c.id = i."customerId"
+        WHERE ${and(conditions)}
+        GROUP BY c.id, c.name, c.phone
+        ORDER BY SUM(i.total) DESC, c.name ASC
+        LIMIT ${query.limit}
+      `;
+
+      return { columns, rows };
+    },
+  },
+
+  'sales-by-product': {
+    title: 'Sales by product',
+    description: 'Quantity and revenue per product, taken from the invoice lines themselves.',
+    filters: ['dateRange', 'search', 'product', 'category'],
+    build: async (query, _context, range) => {
+      const columns: ReportColumn[] = [
+        { key: 'product', header: 'Product', format: 'text' },
+        { key: 'sku', header: 'SKU', format: 'text' },
+        { key: 'category', header: 'Category', format: 'text' },
+        { key: 'quantity', header: 'Quantity', format: 'quantity', total: true },
+        { key: 'revenue', header: 'Revenue', format: 'money', total: true },
+      ];
+
+      const conditions = [POSTED, ...dateConditions(Prisma.sql`i.date`, range)];
+      if (query.productId !== 'all') conditions.push(Prisma.sql`p.id = ${query.productId}::uuid`);
+      if (query.categoryId !== 'all') conditions.push(Prisma.sql`p."categoryId" = ${query.categoryId}::uuid`);
+      if (query.search) {
+        const term = `%${query.search}%`;
+        conditions.push(Prisma.sql`(p.name ILIKE ${term} OR p.sku ILIKE ${term})`);
+      }
+
+      const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
+        SELECT
+          p.name                        AS "product",
+          p.sku                         AS "sku",
+          cat.name                      AS "category",
+          SUM(item.quantity)::text      AS "quantity",
+          SUM(item."lineTotal")::text   AS "revenue"
+        FROM "InvoiceItem" item
+        JOIN "Invoice" i ON i.id = item."invoiceId"
+        JOIN "Product" p ON p.id = item."productId"
+        JOIN "Category" cat ON cat.id = p."categoryId"
+        WHERE ${and(conditions)}
+        GROUP BY p.id, p.name, p.sku, cat.name
+        ORDER BY SUM(item."lineTotal") DESC, p.name ASC
+        LIMIT ${query.limit}
+      `;
+
+      return { columns, rows };
+    },
+  },
+
+  'stock-current': {
+    title: 'Current stock',
+    description: 'Quantity on hand for every product, with the value it represents at cost.',
+    filters: ['search', 'category'],
+    build: async (query, _context) => {
+      const columns: ReportColumn[] = [
+        { key: 'product', header: 'Product', format: 'text' },
+        { key: 'sku', header: 'SKU', format: 'text' },
+        { key: 'category', header: 'Category', format: 'text' },
+        { key: 'unit', header: 'Unit', format: 'text' },
+        { key: 'currentStock', header: 'On hand', format: 'quantity', total: true },
+        { key: 'purchasePrice', header: 'Cost', format: 'money' },
+        { key: 'stockValue', header: 'Stock value', format: 'money', total: true },
+      ];
+
+      const conditions: Prisma.Sql[] = [Prisma.sql`p.active = true`];
+      if (query.categoryId !== 'all') conditions.push(Prisma.sql`p."categoryId" = ${query.categoryId}::uuid`);
+      if (query.search) {
+        const term = `%${query.search}%`;
+        conditions.push(Prisma.sql`(p.name ILIKE ${term} OR p.sku ILIKE ${term})`);
+      }
+
+      const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
+        SELECT
+          p.name                 AS "product",
+          p.sku                  AS "sku",
+          cat.name               AS "category",
+          p.unit                 AS "unit",
+          p."currentStock"::text AS "currentStock",
+          p."purchasePrice"::text AS "purchasePrice",
+          (p."currentStock" * p."purchasePrice")::text AS "stockValue"
+        FROM "Product" p
+        JOIN "Category" cat ON cat.id = p."categoryId"
+        WHERE ${and(conditions)}
+        ORDER BY p.name ASC
+        LIMIT ${query.limit}
+      `;
+
+      return { columns, rows };
+    },
+  },
+
+  'stock-low': {
+    title: 'Low stock',
+    description: 'Products at or below their threshold — their own minimum, or the business fallback.',
+    filters: ['search', 'category'],
+    build: async (query, context) => {
+      const columns: ReportColumn[] = [
+        { key: 'product', header: 'Product', format: 'text' },
+        { key: 'sku', header: 'SKU', format: 'text' },
+        { key: 'category', header: 'Category', format: 'text' },
+        { key: 'currentStock', header: 'On hand', format: 'quantity' },
+        { key: 'threshold', header: 'Threshold', format: 'quantity' },
+        { key: 'shortfall', header: 'Shortfall', format: 'quantity', total: true },
+        { key: 'status', header: 'Status', format: 'text' },
+      ];
+
+      const threshold = Prisma.sql`CASE WHEN p."minimumStock" > 0 THEN p."minimumStock" ELSE ${context.lowStockThreshold}::numeric END`;
+      const conditions: Prisma.Sql[] = [Prisma.sql`p.active = true`, Prisma.sql`p."currentStock" <= ${threshold}`];
+      if (query.categoryId !== 'all') conditions.push(Prisma.sql`p."categoryId" = ${query.categoryId}::uuid`);
+      if (query.search) {
+        const term = `%${query.search}%`;
+        conditions.push(Prisma.sql`(p.name ILIKE ${term} OR p.sku ILIKE ${term})`);
+      }
+
+      const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
+        SELECT
+          p.name                 AS "product",
+          p.sku                  AS "sku",
+          cat.name               AS "category",
+          p."currentStock"::text AS "currentStock",
+          (${threshold})::text   AS "threshold",
+          GREATEST(${threshold} - p."currentStock", 0)::text AS "shortfall",
+          CASE WHEN p."currentStock" <= 0 THEN 'Out of stock' ELSE 'Low stock' END AS "status"
+        FROM "Product" p
+        JOIN "Category" cat ON cat.id = p."categoryId"
+        WHERE ${and(conditions)}
+        ORDER BY p."currentStock" ASC, p.name ASC
+        LIMIT ${query.limit}
+      `;
+
+      return { columns, rows };
+    },
+  },
+
+  'stock-movement': {
+    title: 'Stock movement',
+    description: 'Every recorded inventory change, with the balance it left behind.',
+    filters: ['dateRange', 'search', 'product', 'category'],
+    build: async (query, _context, range) => {
+      const columns: ReportColumn[] = [
+        { key: 'recordedAt', header: 'Recorded', format: 'datetime' },
+        { key: 'product', header: 'Product', format: 'text' },
+        { key: 'sku', header: 'SKU', format: 'text' },
+        { key: 'movement', header: 'Movement', format: 'text' },
+        { key: 'inQuantity', header: 'In', format: 'quantity', total: true },
+        { key: 'outQuantity', header: 'Out', format: 'quantity', total: true },
+        { key: 'resultingStock', header: 'Balance', format: 'quantity' },
+        { key: 'reference', header: 'Reference', format: 'text' },
+        { key: 'recordedBy', header: 'Recorded by', format: 'text' },
+      ];
+
+      const conditions = dateConditions(Prisma.sql`t."createdAt"`, range);
+      if (query.productId !== 'all') conditions.push(Prisma.sql`t."productId" = ${query.productId}::uuid`);
+      if (query.categoryId !== 'all') conditions.push(Prisma.sql`p."categoryId" = ${query.categoryId}::uuid`);
+      if (query.search) {
+        const term = `%${query.search}%`;
+        conditions.push(Prisma.sql`(p.name ILIKE ${term} OR p.sku ILIKE ${term})`);
+      }
+
+      const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
+        SELECT
+          t."createdAt"           AS "recordedAt",
+          p.name                  AS "product",
+          p.sku                   AS "sku",
+          t."movementType"::text  AS "movement",
+          CASE WHEN t.direction = 'IN'  THEN t.quantity ELSE 0 END::text AS "inQuantity",
+          CASE WHEN t.direction = 'OUT' THEN t.quantity ELSE 0 END::text AS "outQuantity",
+          t."resultingStock"::text AS "resultingStock",
+          COALESCE(t.notes, t."referenceType") AS "reference",
+          u.name                  AS "recordedBy"
+        FROM "StockTransaction" t
+        JOIN "Product" p ON p.id = t."productId"
+        JOIN "User" u ON u.id = t."createdById"
+        WHERE ${and(conditions)}
+        ORDER BY t."createdAt" DESC, t.id DESC
+        LIMIT ${query.limit}
+      `;
+
+      return { columns, rows };
+    },
+  },
+
+  'credit-customers': {
+    title: 'Customer outstanding',
+    description: 'What each customer owes, summed from their ledger.',
+    filters: ['search', 'customer'],
+    build: async (query) => {
+      const columns: ReportColumn[] = [
+        { key: 'customer', header: 'Customer', format: 'text' },
+        { key: 'phone', header: 'Phone', format: 'text' },
+        { key: 'creditLimit', header: 'Credit limit', format: 'money' },
+        { key: 'balance', header: 'Outstanding', format: 'money', total: true },
+        { key: 'lastMovementAt', header: 'Last movement', format: 'datetime' },
+      ];
+
+      const conditions: Prisma.Sql[] = [];
+      if (query.customerId !== 'all') conditions.push(Prisma.sql`c.id = ${query.customerId}::uuid`);
+      if (query.search) conditions.push(Prisma.sql`c.name ILIKE ${`%${query.search}%`}`);
+
+      const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
+        SELECT
+          c.name                          AS "customer",
+          c.phone                         AS "phone",
+          c."creditLimit"::text           AS "creditLimit",
+          COALESCE(SUM(t.amount), 0)::text AS "balance",
+          MAX(t."createdAt")              AS "lastMovementAt"
+        FROM "Customer" c
+        LEFT JOIN "CustomerTransaction" t ON t."customerId" = c.id
+        WHERE ${and(conditions)}
+        GROUP BY c.id, c.name, c.phone, c."creditLimit"
+        HAVING COALESCE(SUM(t.amount), 0) <> 0
+        ORDER BY COALESCE(SUM(t.amount), 0) DESC, c.name ASC
+        LIMIT ${query.limit}
+      `;
+
+      return { columns, rows };
+    },
+  },
+
+  'credit-suppliers': {
+    title: 'Supplier outstanding',
+    description: 'What is owed to each supplier, summed from their ledger.',
+    filters: ['search', 'supplier'],
+    build: async (query) => {
+      const columns: ReportColumn[] = [
+        { key: 'supplier', header: 'Supplier', format: 'text' },
+        { key: 'contact', header: 'Contact', format: 'text' },
+        { key: 'balance', header: 'Outstanding', format: 'money', total: true },
+        { key: 'lastMovementAt', header: 'Last movement', format: 'datetime' },
+      ];
+
+      const conditions: Prisma.Sql[] = [];
+      if (query.supplierId !== 'all') conditions.push(Prisma.sql`s.id = ${query.supplierId}::uuid`);
+      if (query.search) conditions.push(Prisma.sql`s."companyName" ILIKE ${`%${query.search}%`}`);
+
+      const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
+        SELECT
+          s."companyName"                 AS "supplier",
+          s."contactPerson"               AS "contact",
+          COALESCE(SUM(t.amount), 0)::text AS "balance",
+          MAX(t."createdAt")              AS "lastMovementAt"
+        FROM "Supplier" s
+        LEFT JOIN "SupplierTransaction" t ON t."supplierId" = s.id
+        WHERE ${and(conditions)}
+        GROUP BY s.id, s."companyName", s."contactPerson"
+        HAVING COALESCE(SUM(t.amount), 0) <> 0
+        ORDER BY COALESCE(SUM(t.amount), 0) DESC, s."companyName" ASC
+        LIMIT ${query.limit}
+      `;
+
+      return { columns, rows };
+    },
+  },
+
+  profit: {
+    title: 'Gross profit',
+    description:
+      'Revenue against cost of goods sold, using the purchase price captured on each invoice line at the time of sale.',
+    filters: ['dateRange', 'search', 'product', 'category'],
+    build: async (query, _context, range) => {
+      const columns: ReportColumn[] = [
+        { key: 'product', header: 'Product', format: 'text' },
+        { key: 'sku', header: 'SKU', format: 'text' },
+        { key: 'quantity', header: 'Quantity sold', format: 'quantity', total: true },
+        { key: 'revenue', header: 'Total sales', format: 'money', total: true },
+        { key: 'cost', header: 'Cost of goods sold', format: 'money', total: true },
+        { key: 'grossProfit', header: 'Gross profit', format: 'money', total: true },
+      ];
+
+      const conditions = [POSTED, ...dateConditions(Prisma.sql`i.date`, range)];
+      if (query.productId !== 'all') conditions.push(Prisma.sql`p.id = ${query.productId}::uuid`);
+      if (query.categoryId !== 'all') conditions.push(Prisma.sql`p."categoryId" = ${query.categoryId}::uuid`);
+      if (query.search) {
+        const term = `%${query.search}%`;
+        conditions.push(Prisma.sql`(p.name ILIKE ${term} OR p.sku ILIKE ${term})`);
+      }
+
+      // Cost comes from `InvoiceItem.purchasePrice`, snapshotted when the sale
+      // was made — not the product's current cost. Using today's cost would
+      // rewrite the profit of every historical sale whenever a price changed.
+      // The invoice-level discount is deliberately not apportioned across lines:
+      // the plan says not to invent accounting rules, and there is no captured
+      // basis for splitting it.
+      const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
+        SELECT
+          p.name                     AS "product",
+          p.sku                      AS "sku",
+          SUM(item.quantity)::text   AS "quantity",
+          SUM(item."lineTotal")::text AS "revenue",
+          SUM(item.quantity * item."purchasePrice")::text AS "cost",
+          (SUM(item."lineTotal") - SUM(item.quantity * item."purchasePrice"))::text AS "grossProfit"
+        FROM "InvoiceItem" item
+        JOIN "Invoice" i ON i.id = item."invoiceId"
+        JOIN "Product" p ON p.id = item."productId"
+        WHERE ${and(conditions)}
+        GROUP BY p.id, p.name, p.sku
+        ORDER BY (SUM(item."lineTotal") - SUM(item.quantity * item."purchasePrice")) DESC, p.name ASC
+        LIMIT ${query.limit}
+      `;
+
+      return { columns, rows };
+    },
+  },
+};
+
+export async function runReport(key: ReportKey, query: ReportQuery): Promise<ReportResult> {
+  const definition = BUILDERS[key];
+  if (!definition) throw notFound('That report does not exist.');
+
+  const context = await businessContext();
+  const range = resolveRange(query, context.timezone);
+  const { columns, rows } = await definition.build(query, context, range);
+
+  const normalised = normaliseRows(columns, rows);
+
+  return {
+    key,
+    title: definition.title,
+    description: definition.description,
+    filters: definition.filters,
+    columns,
+    rows: normalised,
+    totals: computeTotals(columns, normalised),
+    rangeLabel: range.label,
+    currency: context.currency,
+    timezone: context.timezone,
+    generatedAt: new Date(),
+    // Surfaced so a document can say so rather than quietly presenting a partial
+    // total as a complete one.
+    truncated: rows.length >= query.limit,
+  };
+}
+
+/** The catalogue, for the report picker. */
+export function listReports(): { key: ReportKey; title: string; description: string; group: string }[] {
+  const groups: Record<ReportKey, string> = {
+    'sales-daily': 'Sales',
+    'sales-monthly': 'Sales',
+    'sales-by-customer': 'Sales',
+    'sales-by-product': 'Sales',
+    'stock-current': 'Stock',
+    'stock-low': 'Stock',
+    'stock-movement': 'Stock',
+    'credit-customers': 'Credit',
+    'credit-suppliers': 'Credit',
+    profit: 'Profit',
+  };
+
+  return (Object.keys(BUILDERS) as ReportKey[]).map((key) => ({
+    key,
+    title: BUILDERS[key].title,
+    description: BUILDERS[key].description,
+    group: groups[key],
+  }));
+}

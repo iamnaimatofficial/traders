@@ -143,8 +143,12 @@ describe('InvoiceDetailPage', () => {
 
     await screen.findByText('Items');
     expect(screen.queryByRole('button', { name: /cancel invoice/i })).not.toBeInTheDocument();
-    // Printing arrives in Phase 7; the control is shown disabled rather than faked.
-    expect(screen.getByRole('button', { name: /print/i })).toBeDisabled();
+    // Staff raise the sales, so Staff may print them. It is a link because the
+    // server renders the document; the browser only opens it.
+    expect(screen.getByRole('link', { name: /print/i })).toHaveAttribute(
+      'href',
+      `/api/invoices/${INVOICE_ID}/pdf`,
+    );
   });
 
   it('sends the cancellation reason and refreshes the invoice', async () => {

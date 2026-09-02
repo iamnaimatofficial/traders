@@ -1,0 +1,231 @@
+import { loadSheet } from '../helpers/spreadsheet.js';
+import { describe, expect, it } from 'vitest';
+import { renderInvoicePdf } from '../../src/modules/documents/invoice-pdf.js';
+import { renderReportPdf } from '../../src/modules/documents/report-pdf.js';
+import { renderReportExcel } from '../../src/modules/documents/report-excel.js';
+import type { InvoiceDocument } from '../../src/modules/documents/invoice-document.service.js';
+import type { ReportResult } from '../../src/modules/reports/report.service.js';
+
+/**
+ * Renderer tests.
+ *
+ * These exist because the renderers take a DTO and nothing else — no database,
+ * no request — so a full document can be produced from a literal. What is
+ * asserted is what can be asserted honestly about binary output: that it is a
+ * well-formed file of the right type, that it survives the awkward inputs (many
+ * pages, no rows, a logo that is not really an image), and, for the spreadsheet,
+ * that every cell holds the value the report gave it.
+ */
+
+function invoiceDocument(overrides: Partial<InvoiceDocument> = {}): InvoiceDocument {
+  return {
+    business: {
+      name: 'Naimat Traders',
+      address: '12 Market Road, Lahore',
+      phone: '+92 300 1234567',
+      currency: 'PKR',
+      timezone: 'Asia/Karachi',
+      logo: null,
+    },
+    invoiceNumber: 'NT-000012',
+    date: new Date('2026-09-01T09:30:00Z'),
+    status: 'POSTED',
+    voidLabel: null,
+    customer: { name: 'Ali Hassan', phone: '+92 301 9999999', address: 'Shop 4, Anarkali', typeName: 'Retail' },
+    lines: [
+      {
+        index: 1,
+        productName: 'Basmati Rice 5kg',
+        sku: 'RICE-5KG',
+        unit: 'bag',
+        quantity: '3',
+        unitPrice: '2500.00',
+        lineTotal: '7500.00',
+      },
+    ],
+    subtotal: '7500.00',
+    discount: '500.00',
+    total: '7000.00',
+    paidAmount: '3000.00',
+    creditAmount: '4000.00',
+    customerBalance: '4000.00',
+    amountInWords: 'Seven Thousand',
+    notes: 'Delivery on Tuesday.',
+    preparedBy: 'Admin User',
+    generatedAt: new Date('2026-09-01T10:00:00Z'),
+    filename: 'invoice-NT-000012.pdf',
+    ...overrides,
+  };
+}
+
+function reportResult(overrides: Partial<ReportResult> = {}): ReportResult {
+  return {
+    key: 'sales-by-customer',
+    title: 'Sales by customer',
+    description: 'What each customer bought in the period.',
+    filters: ['dateRange', 'search', 'customer'],
+    columns: [
+      { key: 'customer', header: 'Customer', format: 'text' },
+      { key: 'invoices', header: 'Invoices', format: 'number', total: true },
+      { key: 'total', header: 'Total', format: 'money', total: true },
+      { key: 'lastMovementAt', header: 'Last movement', format: 'datetime' },
+    ],
+    rows: [
+      { customer: 'Ali Hassan', invoices: 2, total: '7000.00', lastMovementAt: '2026-09-01T09:30:00.000Z' },
+      { customer: 'Sara Khan', invoices: 1, total: '2500.50', lastMovementAt: null },
+    ],
+    totals: { invoices: '3', total: '9500.5' },
+    rangeLabel: '2026-08-01 to 2026-08-31',
+    currency: 'PKR',
+    timezone: 'Asia/Karachi',
+    generatedAt: new Date('2026-09-01T10:00:00Z'),
+    truncated: false,
+    ...overrides,
+  };
+}
+
+/** A PDF is only complete if it carries its trailer. */
+function expectCompletePdf(bytes: Buffer): void {
+  expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+  expect(bytes.subarray(-8).toString('latin1')).toContain('%%EOF');
+  expect(bytes.byteLength).toBeGreaterThan(800);
+}
+
+describe('renderInvoicePdf', () => {
+  it('produces a complete PDF', async () => {
+    expectCompletePdf(await renderInvoicePdf(invoiceDocument()));
+  });
+
+  it('paginates a long invoice instead of overflowing one page', async () => {
+    const lines = Array.from({ length: 80 }, (_, index) => ({
+      index: index + 1,
+      productName: `Product with a deliberately long name number ${index + 1}`,
+      sku: `SKU-${1000 + index}`,
+      unit: 'pcs',
+      quantity: '3.5',
+      unitPrice: '1250.00',
+      lineTotal: '4375.00',
+    }));
+
+    const single = await renderInvoicePdf(invoiceDocument());
+    const long = await renderInvoicePdf(invoiceDocument({ lines }));
+
+    expectCompletePdf(long);
+    // A renderer that silently drew all 80 rows off the bottom of page one would
+    // produce a file barely larger than the single-line one.
+    expect(long.byteLength).toBeGreaterThan(single.byteLength * 2);
+  });
+
+  it('renders a cancelled invoice, so a reprint cannot pass as valid', async () => {
+    expectCompletePdf(await renderInvoicePdf(invoiceDocument({ status: 'CANCELLED', voidLabel: 'CANCELLED' })));
+  });
+
+  it('renders without the optional blocks', async () => {
+    const bare = invoiceDocument({
+      notes: null,
+      customer: { name: 'Walk-in', phone: null, address: null, typeName: 'Retail' },
+      business: {
+        name: 'Naimat Traders',
+        address: null,
+        phone: null,
+        currency: 'PKR',
+        timezone: 'Asia/Karachi',
+        logo: null,
+      },
+    });
+    expectCompletePdf(await renderInvoicePdf(bare));
+  });
+
+  it('still prints when the stored logo is not an image pdfkit can embed', async () => {
+    // A WebP logo is accepted by the uploader but cannot be embedded. The
+    // invoice must lose the logo, not fail to render.
+    const document = invoiceDocument();
+    document.business.logo = Buffer.from('RIFF????WEBPVP8 ', 'latin1');
+    expectCompletePdf(await renderInvoicePdf(document));
+  });
+});
+
+describe('renderReportPdf', () => {
+  it('produces a complete PDF', async () => {
+    expectCompletePdf(await renderReportPdf(reportResult()));
+  });
+
+  it('renders an empty report rather than a blank page', async () => {
+    const bytes = await renderReportPdf(reportResult({ rows: [], totals: {} }));
+    expectCompletePdf(bytes);
+  });
+
+  it('paginates a long report', async () => {
+    const rows = Array.from({ length: 200 }, (_, index) => ({
+      customer: `Customer ${index + 1}`,
+      invoices: 3,
+      total: '19600.00',
+      lastMovementAt: '2026-09-01T09:30:00.000Z',
+    }));
+
+    const long = await renderReportPdf(reportResult({ rows }));
+    expectCompletePdf(long);
+    expect(long.byteLength).toBeGreaterThan((await renderReportPdf(reportResult())).byteLength * 2);
+  });
+
+  it('renders a truncated report, which must say so on the page', async () => {
+    expectCompletePdf(await renderReportPdf(reportResult({ truncated: true })));
+  });
+});
+
+describe('renderReportExcel', () => {
+  const readBack = async (result: ReportResult) => loadSheet(await renderReportExcel(result));
+
+  it('produces a workbook whose sheet is named after the report', async () => {
+    const sheet = await readBack(reportResult());
+    expect(sheet.name).toBe('Sales by customer');
+  });
+
+  it('writes the header row where the freeze pane expects it', async () => {
+    const sheet = await readBack(reportResult());
+    expect(sheet.getRow(4).getCell(1).value).toBe('Customer');
+    expect(sheet.getRow(4).getCell(3).value).toBe('Total');
+  });
+
+  it('writes money as a number, so the user can sum it in the sheet', async () => {
+    const sheet = await readBack(reportResult());
+    const cell = sheet.getRow(5).getCell(3);
+    expect(cell.value).toBe(7000);
+    expect(cell.numFmt).toBe('#,##0.00');
+  });
+
+  it('writes the totals row with the totals the report computed', async () => {
+    const sheet = await readBack(reportResult());
+    const totals = sheet.getRow(7);
+    expect(totals.getCell(1).value).toBe('Total');
+    expect(totals.getCell(2).value).toBe(3);
+    expect(totals.getCell(3).value).toBe(9500.5);
+  });
+
+  it('leaves a null cell empty rather than writing the word "null"', async () => {
+    const sheet = await readBack(reportResult());
+    expect(sheet.getRow(6).getCell(4).value).toBeNull();
+  });
+
+  it('writes a timestamp as a real date, not text', async () => {
+    const sheet = await readBack(reportResult());
+    expect(sheet.getRow(5).getCell(4).value).toBeInstanceOf(Date);
+  });
+
+  it('records the period and time zone in the sheet, so the file explains itself', async () => {
+    const sheet = await readBack(reportResult());
+    expect(String(sheet.getCell(3, 1).value)).toContain('2026-08-01 to 2026-08-31');
+    expect(String(sheet.getCell(3, 1).value)).toContain('Asia/Karachi');
+  });
+
+  it('sanitises a title Excel would refuse as a sheet name', async () => {
+    const sheet = await readBack(reportResult({ title: 'Sales / stock [2026] — a very long report title indeed' }));
+    expect(sheet.name.length).toBeLessThanOrEqual(31);
+    expect(sheet.name).not.toMatch(/[[\]*?/\\:]/);
+  });
+
+  it('produces a valid workbook with no rows', async () => {
+    const sheet = await readBack(reportResult({ rows: [], totals: {} }));
+    expect(sheet.getRow(4).getCell(1).value).toBe('Customer');
+  });
+});

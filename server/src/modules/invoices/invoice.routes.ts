@@ -31,6 +31,10 @@ invoicesRouter.get(
 
 invoicesRouter.get('/:id', validate({ params: idParamSchema }), asyncHandler(controller.detail));
 
+// Anyone who may view an invoice may print it: the PDF carries nothing the
+// detail response does not already return.
+invoicesRouter.get('/:id/pdf', validate({ params: idParamSchema }), asyncHandler(controller.pdf));
+
 invoicesRouter.patch(
   '/:id',
   validate({ params: idParamSchema, body: updateInvoiceSchema }),
