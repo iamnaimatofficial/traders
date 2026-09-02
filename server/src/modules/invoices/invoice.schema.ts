@@ -1,0 +1,101 @@
+import { InvoiceStatus } from '@prisma/client';
+import { z } from 'zod';
+import { listQuerySchemaWith, optionalText } from '../../utils/query.js';
+import { moneyField, quantityField } from '../../utils/numeric.js';
+
+/**
+ * Invoice request shapes.
+ *
+ * Prices and quantities arrive from the browser because an operator may
+ * negotiate a price at the counter, but nothing derived from them is trusted:
+ * the service recomputes every total from these figures and ignores any totals
+ * the client sends.
+ */
+
+export const invoiceItemSchema = z.object({
+  productId: z.string({ required_error: 'Product is required.' }).uuid('Choose a valid product.'),
+  quantity: quantityField('Quantity'),
+  /** Unit price at the moment of sale; snapshotted onto the invoice item. */
+  unitPrice: moneyField('Price'),
+});
+
+export const createInvoiceSchema = z
+  .object({
+    customerId: z.string({ required_error: 'Customer is required.' }).uuid('Choose a valid customer.'),
+
+    /**
+     * Optional; defaults to now. Backdating is allowed because stock is often
+     * written up after the fact, but a future date is refused — it would place
+     * a sale in a reporting period that has not happened.
+     */
+    date: z.coerce.date().optional(),
+
+    items: z
+      .array(invoiceItemSchema)
+      .min(1, 'Add at least one item to the invoice.')
+      .max(200, 'An invoice may hold at most 200 items.'),
+
+    discount: moneyField('Discount').default('0'),
+    paidAmount: moneyField('Paid amount').default('0'),
+
+    /** Only meaningful when money changed hands; defaults to the business setting. */
+    paymentMethod: z
+      .string()
+      .trim()
+      .min(2, 'Payment method must be at least 2 characters.')
+      .max(30, 'Payment method must be 30 characters or fewer.')
+      .optional(),
+
+    notes: optionalText(1000, 'Notes'),
+
+    /**
+     * Idempotency key. The browser generates one per invoice being drafted, so a
+     * retry or a double submit returns the invoice already posted rather than
+     * selling the same stock twice.
+     */
+    clientRequestId: z.string().uuid('That request identifier is not valid.').optional(),
+  })
+  .refine((value) => value.items.every((item) => Number(item.quantity) > 0), {
+    path: ['items'],
+    message: 'Every item must have a quantity greater than zero.',
+  })
+  .refine(
+    (value) => new Set(value.items.map((item) => item.productId)).size === value.items.length,
+    { path: ['items'], message: 'Each product may appear only once on an invoice. Combine the duplicate lines.' },
+  )
+  .refine((value) => !value.date || value.date.getTime() <= Date.now() + 60_000, {
+    path: ['date'],
+    message: 'The invoice date cannot be in the future.',
+  });
+
+/**
+ * Editing is deliberately limited to fields with no financial or stock effect.
+ *
+ * Changing items, prices, discount or payment would have to unwind stock
+ * movements and ledger entries that other records already reference. The safe
+ * route is to cancel the invoice — which posts explicit reversals — and issue a
+ * new one.
+ */
+export const updateInvoiceSchema = z
+  .object({
+    notes: optionalText(1000, 'Notes'),
+  })
+  .refine((value) => Object.keys(value).length > 0, { message: 'No changes were supplied.' });
+
+export const cancelInvoiceSchema = z.object({
+  reason: optionalText(500, 'Reason'),
+});
+
+export const listInvoicesQuerySchema = listQuerySchemaWith({
+  customerId: z.union([z.string().uuid('That customer is not valid.'), z.literal('all')]).default('all'),
+  invoiceStatus: z.union([z.nativeEnum(InvoiceStatus), z.literal('all')]).default('all'),
+  /** Inclusive date range over the invoice date, not the creation timestamp. */
+  dateFrom: z.coerce.date().optional(),
+  dateTo: z.coerce.date().optional(),
+});
+
+export type InvoiceItemInput = z.infer<typeof invoiceItemSchema>;
+export type CreateInvoiceInput = z.infer<typeof createInvoiceSchema>;
+export type UpdateInvoiceInput = z.infer<typeof updateInvoiceSchema>;
+export type CancelInvoiceInput = z.infer<typeof cancelInvoiceSchema>;
+export type ListInvoicesQuery = z.infer<typeof listInvoicesQuerySchema>;

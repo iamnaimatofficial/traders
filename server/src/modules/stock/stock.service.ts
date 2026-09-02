@@ -1,0 +1,498 @@
+import { Prisma, StockDirection, StockMovementType } from '@prisma/client';
+import { prisma } from '../../config/prisma.js';
+import { logger } from '../../config/logger.js';
+import { conflict, notFound, unprocessable } from '../../utils/app-error.js';
+import { decimalToString, toDecimal } from '../../utils/numeric.js';
+import { FIXED_DIRECTIONS } from './stock.schema.js';
+import type { CreateMovementInput, ListMovementsQuery, ListStockQuery } from './stock.schema.js';
+
+/**
+ * Stock service — the only place in the system that changes inventory.
+ *
+ * Two rules hold everywhere below:
+ *
+ *  1. Every quantity change writes a `StockTransaction`. `Product.currentStock`
+ *     is a cache; the movements are the record. `resultingStock` is captured on
+ *     each row so history can be read back without re-deriving a running total.
+ *
+ *  2. A product row is locked with `SELECT … FOR UPDATE` before it is read and
+ *     written. Two concurrent sales of the last unit therefore serialise, and
+ *     the second one sees the first one's result rather than a stale figure.
+ *     Row locks under READ COMMITTED are used deliberately in preference to a
+ *     SERIALIZABLE transaction, which would push spurious retry handling onto
+ *     every caller for no extra safety here.
+ *
+ * Invoices, returns and reversals in later phases call `postStockTransaction`
+ * inside their own transaction. No other module may write `currentStock`.
+ */
+
+type Tx = Prisma.TransactionClient;
+
+export type StockStatus = 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK';
+
+export interface PostStockInput {
+  productId: string;
+  /** Canonical decimal string; must be greater than zero. */
+  quantity: string;
+  direction: StockDirection;
+  movementType: StockMovementType;
+  /** What caused the movement, e.g. `INVOICE`, `MANUAL`. */
+  referenceType: string;
+  /** Identifier of the causing record, when there is one. */
+  referenceId?: string | null;
+  notes?: string | null;
+  createdById: string;
+  /**
+   * Reversals may need to restore stock to a product deactivated after the
+   * original sale. Nothing user-initiated sets this.
+   */
+  allowInactiveProduct?: boolean;
+}
+
+export interface StockMovementResult {
+  movementId: string;
+  productId: string;
+  resultingStock: string;
+}
+
+/**
+ * Locks product rows for update, in a stable order.
+ *
+ * Sorting matters: an invoice touching products A and B must take the locks in
+ * the same order as one touching B and A, or the two can deadlock. Callers that
+ * move several products should lock them all up front through this function.
+ */
+export async function lockProducts(tx: Tx, productIds: readonly string[]): Promise<void> {
+  const ordered = [...new Set(productIds)].sort();
+  if (ordered.length === 0) return;
+
+  await tx.$queryRaw`
+    SELECT id FROM "Product"
+    WHERE id IN (${Prisma.join(ordered.map((id) => Prisma.sql`${id}::uuid`))})
+    ORDER BY id
+    FOR UPDATE
+  `;
+}
+
+/**
+ * Applies one stock movement inside an existing database transaction.
+ *
+ * This is the primitive every other operation is built from. It never opens its
+ * own transaction, so a caller can compose it with invoice and ledger writes and
+ * have the whole set roll back together.
+ */
+export async function postStockTransaction(tx: Tx, input: PostStockInput): Promise<StockMovementResult> {
+  const quantity = toDecimal(input.quantity);
+  if (quantity.lte(0)) {
+    throw unprocessable('Stock quantity must be greater than zero.', {
+      fieldErrors: { quantity: ['Quantity must be greater than zero.'] },
+    });
+  }
+
+  await lockProducts(tx, [input.productId]);
+
+  const product = await tx.product.findUnique({
+    where: { id: input.productId },
+    select: { id: true, name: true, unit: true, active: true, currentStock: true },
+  });
+  if (!product) throw notFound('That product was not found.');
+  if (!product.active && !input.allowInactiveProduct) {
+    throw unprocessable('That product is inactive, so its stock cannot be changed.', {
+      fieldErrors: { productId: ['Choose an active product.'] },
+    });
+  }
+
+  const resultingStock =
+    input.direction === StockDirection.IN ? product.currentStock.add(quantity) : product.currentStock.sub(quantity);
+
+  // Stock may never go negative. This is the invariant the row lock exists to
+  // protect: without it, two concurrent requests could each pass this check
+  // against the same stale figure.
+  if (resultingStock.lt(0)) {
+    throw conflict(
+      `Only ${decimalToString(product.currentStock)} ${product.unit} of ${product.name} is available.`,
+      'CONFLICT',
+      { fieldErrors: { quantity: ['There is not enough stock for this movement.'] } },
+    );
+  }
+
+  await tx.product.update({ where: { id: product.id }, data: { currentStock: resultingStock } });
+
+  const movement = await tx.stockTransaction.create({
+    data: {
+      productId: product.id,
+      movementType: input.movementType,
+      direction: input.direction,
+      quantity,
+      resultingStock,
+      referenceType: input.referenceType,
+      referenceId: input.referenceId ?? null,
+      notes: input.notes ?? null,
+      createdById: input.createdById,
+    },
+    select: { id: true },
+  });
+
+  return {
+    movementId: movement.id,
+    productId: product.id,
+    resultingStock: decimalToString(resultingStock),
+  };
+}
+
+/** Convenience wrapper for an inbound movement. */
+export function increaseStock(
+  tx: Tx,
+  input: Omit<PostStockInput, 'direction'>,
+): Promise<StockMovementResult> {
+  return postStockTransaction(tx, { ...input, direction: StockDirection.IN });
+}
+
+/** Convenience wrapper for an outbound movement. */
+export function decreaseStock(
+  tx: Tx,
+  input: Omit<PostStockInput, 'direction'>,
+): Promise<StockMovementResult> {
+  return postStockTransaction(tx, { ...input, direction: StockDirection.OUT });
+}
+
+/** Current cached quantity for a product. */
+export async function getCurrentStock(productId: string, client: Tx | typeof prisma = prisma): Promise<string> {
+  const product = await client.product.findUnique({ where: { id: productId }, select: { currentStock: true } });
+  if (!product) throw notFound('That product was not found.');
+  return decimalToString(product.currentStock);
+}
+
+/**
+ * Checks availability without changing anything.
+ *
+ * Useful for pre-flight feedback, but it is never the safeguard: only
+ * `postStockTransaction`, holding the row lock, can decide that a movement is
+ * allowed. A check made before the lock is advisory by definition.
+ */
+export async function validateAvailableStock(
+  productId: string,
+  quantity: string,
+  client: Tx | typeof prisma = prisma,
+): Promise<{ available: string; sufficient: boolean }> {
+  const available = await getCurrentStock(productId, client);
+  return { available, sufficient: toDecimal(available).gte(toDecimal(quantity)) };
+}
+
+/**
+ * Records a movement entered by a person, in its own transaction.
+ *
+ * The direction is derived from the movement type rather than taken from the
+ * request, except for adjustments where both directions are legitimate.
+ */
+export async function recordManualMovement(
+  input: CreateMovementInput,
+  actorId: string,
+): Promise<StockMovementResult & { movementType: StockMovementType; direction: StockDirection }> {
+  const fixed = FIXED_DIRECTIONS[input.movementType];
+  const direction = fixed ?? input.direction;
+  if (!direction) {
+    throw unprocessable('Choose whether this adjustment increases or decreases stock.', {
+      fieldErrors: { direction: ['Choose a direction.'] },
+    });
+  }
+
+  // Opening stock is a one-off: allowing a second one would let a product's
+  // history claim two different starting points.
+  if (input.movementType === StockMovementType.OPENING) {
+    const existing = await prisma.stockTransaction.count({
+      where: { productId: input.productId, movementType: StockMovementType.OPENING },
+    });
+    if (existing > 0) {
+      throw conflict('This product already has an opening stock entry. Use a stock entry or adjustment instead.', 'CONFLICT', {
+        fieldErrors: { movementType: ['Opening stock has already been recorded for this product.'] },
+      });
+    }
+  }
+
+  const result = await prisma.$transaction(async (tx) =>
+    postStockTransaction(tx, {
+      productId: input.productId,
+      quantity: input.quantity,
+      direction,
+      movementType: input.movementType,
+      referenceType: 'MANUAL',
+      referenceId: null,
+      notes: input.notes ?? null,
+      createdById: actorId,
+    }),
+  );
+
+  logger.info(
+    { productId: input.productId, movementType: input.movementType, direction, quantity: input.quantity, by: actorId },
+    'Stock movement recorded',
+  );
+
+  return { ...result, movementType: input.movementType, direction };
+}
+
+/**
+ * Derives the display status for a product.
+ *
+ * The threshold is the product's own minimum stock when it has one, otherwise
+ * the business-wide fallback. The SQL in `listStockLevels` mirrors this exactly;
+ * an integration test asserts the two agree so they cannot drift apart.
+ */
+export function deriveStockStatus(
+  currentStock: Prisma.Decimal | string,
+  minimumStock: Prisma.Decimal | string,
+  businessThreshold: Prisma.Decimal | string,
+): StockStatus {
+  const current = toDecimal(String(currentStock));
+  const minimum = toDecimal(String(minimumStock));
+  const fallback = toDecimal(String(businessThreshold));
+
+  if (current.lte(0)) return 'OUT_OF_STOCK';
+  const threshold = minimum.gt(0) ? minimum : fallback;
+  return current.lte(threshold) ? 'LOW_STOCK' : 'IN_STOCK';
+}
+
+async function businessLowStockThreshold(): Promise<string> {
+  const business = await prisma.business.findFirst({ select: { lowStockThreshold: true } });
+  return decimalToString(business?.lowStockThreshold ?? new Prisma.Decimal(0));
+}
+
+export interface StockLevelView {
+  productId: string;
+  name: string;
+  sku: string;
+  unit: string;
+  categoryName: string;
+  currentStock: string;
+  minimumStock: string;
+  /** The threshold actually applied, so the UI can explain the status. */
+  effectiveThreshold: string;
+  status: StockStatus;
+  active: boolean;
+}
+
+interface RawStockLevelRow {
+  productId: string;
+  name: string;
+  sku: string;
+  unit: string;
+  categoryName: string;
+  currentStock: string;
+  minimumStock: string;
+  effectiveThreshold: string;
+  status: StockStatus;
+  active: boolean;
+}
+
+/**
+ * Stock levels, filtered and paginated in PostgreSQL.
+ *
+ * Raw SQL is used because the status compares two columns against each other
+ * with a fallback, which Prisma's query API cannot express. Doing it in the
+ * database keeps filtering and pagination consistent — the alternative, loading
+ * every product to classify it in Node, is exactly what the plan forbids.
+ * Decimals are cast to text in the query so nothing is re-parsed as a float.
+ */
+export async function listStockLevels(query: ListStockQuery): Promise<{ rows: StockLevelView[]; total: number }> {
+  const threshold = await businessLowStockThreshold();
+
+  const effectiveThreshold = Prisma.sql`CASE WHEN p."minimumStock" > 0 THEN p."minimumStock" ELSE ${threshold}::numeric END`;
+  const status = Prisma.sql`
+    CASE
+      WHEN p."currentStock" <= 0 THEN 'OUT_OF_STOCK'
+      WHEN p."currentStock" <= ${effectiveThreshold} THEN 'LOW_STOCK'
+      ELSE 'IN_STOCK'
+    END`;
+
+  const conditions: Prisma.Sql[] = [Prisma.sql`TRUE`];
+  if (query.search) {
+    const term = `%${query.search}%`;
+    conditions.push(Prisma.sql`(p.name ILIKE ${term} OR p.sku ILIKE ${term})`);
+  }
+  if (query.status !== 'all') conditions.push(Prisma.sql`p.active = ${query.status === 'active'}`);
+  if (query.categoryId !== 'all') conditions.push(Prisma.sql`p."categoryId" = ${query.categoryId}::uuid`);
+  if (query.stockStatus !== 'all') conditions.push(Prisma.sql`${status} = ${query.stockStatus}`);
+  const where = Prisma.join(conditions, ' AND ');
+
+  const rows = await prisma.$queryRaw<RawStockLevelRow[]>`
+    SELECT
+      p.id::text            AS "productId",
+      p.name                AS "name",
+      p.sku                 AS "sku",
+      p.unit                AS "unit",
+      c.name                AS "categoryName",
+      p."currentStock"::text AS "currentStock",
+      p."minimumStock"::text AS "minimumStock",
+      (${effectiveThreshold})::text AS "effectiveThreshold",
+      ${status}             AS "status",
+      p.active              AS "active"
+    FROM "Product" p
+    JOIN "Category" c ON c.id = p."categoryId"
+    WHERE ${where}
+    ORDER BY p.active DESC, p.name ASC
+    LIMIT ${query.pageSize} OFFSET ${(query.page - 1) * query.pageSize}
+  `;
+
+  const [{ count }] = await prisma.$queryRaw<[{ count: number }]>`
+    SELECT COUNT(*)::int AS "count"
+    FROM "Product" p
+    JOIN "Category" c ON c.id = p."categoryId"
+    WHERE ${where}
+  `;
+
+  return { rows, total: count };
+}
+
+export interface StockSummary {
+  totalProducts: number;
+  inStock: number;
+  lowStock: number;
+  outOfStock: number;
+}
+
+/** Counts by status across active products. Aggregated in the database. */
+export async function getStockSummary(): Promise<StockSummary> {
+  const threshold = await businessLowStockThreshold();
+  const effectiveThreshold = Prisma.sql`CASE WHEN p."minimumStock" > 0 THEN p."minimumStock" ELSE ${threshold}::numeric END`;
+
+  const [summary] = await prisma.$queryRaw<[StockSummary]>`
+    SELECT
+      COUNT(*)::int AS "totalProducts",
+      COUNT(*) FILTER (WHERE p."currentStock" > ${effectiveThreshold})::int AS "inStock",
+      COUNT(*) FILTER (WHERE p."currentStock" > 0 AND p."currentStock" <= ${effectiveThreshold})::int AS "lowStock",
+      COUNT(*) FILTER (WHERE p."currentStock" <= 0)::int AS "outOfStock"
+    FROM "Product" p
+    WHERE p.active = true
+  `;
+
+  return summary;
+}
+
+export interface ProductStockDetail extends StockLevelView {
+  /** Sum of every recorded movement, used to prove the cache is trustworthy. */
+  movementsTotal: string;
+  reconciles: boolean;
+}
+
+/**
+ * Stock for one product, together with a reconciliation of the cached figure
+ * against its movement history. If these ever disagree, the cache is wrong and
+ * the movements are the truth.
+ */
+export async function getProductStock(productId: string): Promise<ProductStockDetail> {
+  const product = await prisma.product.findUnique({
+    where: { id: productId },
+    select: {
+      id: true,
+      name: true,
+      sku: true,
+      unit: true,
+      active: true,
+      currentStock: true,
+      minimumStock: true,
+      category: { select: { name: true } },
+    },
+  });
+  if (!product) throw notFound('That product was not found.');
+
+  const threshold = await businessLowStockThreshold();
+  const effective = product.minimumStock.gt(0) ? product.minimumStock : toDecimal(threshold);
+
+  const [totals] = await prisma.$queryRaw<[{ total: string }]>`
+    SELECT COALESCE(SUM(CASE WHEN direction = 'IN' THEN quantity ELSE -quantity END), 0)::text AS "total"
+    FROM "StockTransaction"
+    WHERE "productId" = ${productId}::uuid
+  `;
+
+  const movementsTotal = toDecimal(totals.total);
+
+  return {
+    productId: product.id,
+    name: product.name,
+    sku: product.sku,
+    unit: product.unit,
+    categoryName: product.category.name,
+    currentStock: decimalToString(product.currentStock),
+    minimumStock: decimalToString(product.minimumStock),
+    effectiveThreshold: decimalToString(effective),
+    status: deriveStockStatus(product.currentStock, product.minimumStock, threshold),
+    active: product.active,
+    movementsTotal: decimalToString(movementsTotal),
+    reconciles: movementsTotal.equals(product.currentStock),
+  };
+}
+
+export interface StockMovementView {
+  id: string;
+  productId: string;
+  productName: string;
+  sku: string;
+  unit: string;
+  movementType: StockMovementType;
+  direction: StockDirection;
+  quantity: string;
+  /** Balance immediately after this movement, captured when it was written. */
+  resultingStock: string;
+  referenceType: string | null;
+  referenceId: string | null;
+  notes: string | null;
+  createdByName: string;
+  createdAt: Date;
+}
+
+/**
+ * Movement history, newest first. Serves both the per-product view and the
+ * whole-catalogue log by making `productId` an optional filter.
+ */
+export async function listMovements(
+  query: ListMovementsQuery,
+): Promise<{ rows: StockMovementView[]; total: number }> {
+  const where: Prisma.StockTransactionWhereInput = {
+    ...(query.productId === 'all' ? {} : { productId: query.productId }),
+    ...(query.movementType === 'all' ? {} : { movementType: query.movementType }),
+  };
+
+  const [rows, total] = await prisma.$transaction([
+    prisma.stockTransaction.findMany({
+      where,
+      select: {
+        id: true,
+        productId: true,
+        movementType: true,
+        direction: true,
+        quantity: true,
+        resultingStock: true,
+        referenceType: true,
+        referenceId: true,
+        notes: true,
+        createdAt: true,
+        product: { select: { name: true, sku: true, unit: true } },
+        createdBy: { select: { name: true } },
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: (query.page - 1) * query.pageSize,
+      take: query.pageSize,
+    }),
+    prisma.stockTransaction.count({ where }),
+  ]);
+
+  return {
+    rows: rows.map((row) => ({
+      id: row.id,
+      productId: row.productId,
+      productName: row.product.name,
+      sku: row.product.sku,
+      unit: row.product.unit,
+      movementType: row.movementType,
+      direction: row.direction,
+      quantity: decimalToString(row.quantity),
+      resultingStock: decimalToString(row.resultingStock),
+      referenceType: row.referenceType,
+      referenceId: row.referenceId,
+      notes: row.notes,
+      createdByName: row.createdBy.name,
+      createdAt: row.createdAt,
+    })),
+    total,
+  };
+}

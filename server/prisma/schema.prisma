@@ -206,6 +206,11 @@ model Invoice {
   creditAmount   Decimal                @default(0) @db.Decimal(14, 2)
   notes          String?
   status         InvoiceStatus          @default(POSTED)
+
+  /// Idempotency key supplied by the browser. A retried or double-submitted
+  /// request carrying the same value returns the invoice already created
+  /// instead of posting a second sale.
+  clientRequestId String?               @unique @db.Uuid
   createdById    String                 @db.Uuid
   createdAt      DateTime               @default(now())
   updatedAt      DateTime               @updatedAt
@@ -252,6 +257,8 @@ model StockTransaction {
 
   @@index([productId, createdAt])
   @@index([referenceType, referenceId])
+  /// Supports the whole-catalogue movement log, which is ordered by time alone.
+  @@index([createdAt])
 }
 
 model CustomerTransaction {

@@ -39,6 +39,11 @@ export function Dialog({ open, onClose, title, description, children, className 
     [onClose],
   );
 
+  // Children are mounted only while the dialog is open. A closed native dialog
+  // is hidden by the browser, but leaving its form fields and options in the DOM
+  // duplicates labels for anything that reads the tree directly.
+  if (!open) return <dialog ref={ref} aria-label={title} className="hidden" />;
+
   return (
     <dialog
       ref={ref}

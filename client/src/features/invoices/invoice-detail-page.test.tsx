@@ -1,0 +1,218 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { Route, Routes } from 'react-router-dom';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { renderWithProviders } from '@/test/render';
+import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
+import type { FetchStub } from '@/test/api-mock';
+import { InvoiceDetailPage } from './invoice-detail-page';
+
+let stub: FetchStub | undefined;
+
+afterEach(() => {
+  stub?.restore();
+  stub = undefined;
+});
+
+const admin = { id: 'u1', name: 'Owner', email: 'owner@naimat.test', role: 'ADMIN' as const };
+const staff = { id: 'u2', name: 'Sara', email: 'sara@naimat.test', role: 'STAFF' as const };
+
+const INVOICE_ID = '99999999-9999-4999-8999-999999999999';
+
+const invoice = {
+  id: INVOICE_ID,
+  invoiceNumber: 'NT-000001',
+  date: '2026-09-02T10:00:00.000Z',
+  customerId: '11111111-1111-4111-8111-111111111111',
+  customerName: 'Ali Traders',
+  customerPhone: '03001234567',
+  customerAddress: '12 Market Road',
+  customerTypeName: 'Regular',
+  subtotal: '475.00',
+  discount: '25.00',
+  total: '450.00',
+  paidAmount: '200.00',
+  creditAmount: '250.00',
+  status: 'POSTED' as const,
+  itemCount: 2,
+  notes: 'Delivered on Tuesday',
+  items: [
+    {
+      id: 'i1',
+      productId: '55555555-5555-4555-8555-555555555555',
+      productName: 'Basmati Rice 5kg',
+      sku: 'RICE-5KG',
+      unit: 'bag',
+      quantity: '3',
+      unitPrice: '125.50',
+      lineTotal: '376.50',
+    },
+    {
+      id: 'i2',
+      productId: '66666666-6666-4666-8666-666666666666',
+      productName: 'Wheat Flour 10kg',
+      sku: 'FLOUR-10KG',
+      unit: 'bag',
+      quantity: '2',
+      unitPrice: '49.25',
+      lineTotal: '98.50',
+    },
+  ],
+  createdByName: 'Owner',
+  createdAt: '2026-09-02T10:00:00.000Z',
+  updatedAt: '2026-09-02T10:00:00.000Z',
+};
+
+const business = dataResponse({
+  id: 'b1',
+  name: 'Naimat Traders',
+  currency: 'PKR',
+  defaultPaymentMethod: 'Cash',
+  invoicePrefix: 'NT-',
+});
+
+/** The page reads its id from the route, so it needs a real match. */
+function renderDetail(user: typeof admin | typeof staff) {
+  return renderWithProviders(
+    <Routes>
+      <Route path="/sales-invoices/:id" element={<InvoiceDetailPage />} />
+    </Routes>,
+    { user, route: `/sales-invoices/${INVOICE_ID}` },
+  );
+}
+
+describe('InvoiceDetailPage', () => {
+  it('shows the items as they were recorded at sale time', async () => {
+    stub = stubFetch({
+      'GET /api/auth/me': dataResponse(admin),
+      'GET /api/business': business,
+      [`GET /api/invoices/${INVOICE_ID}`]: dataResponse(invoice),
+    });
+    renderDetail(admin);
+
+    const row = (await screen.findByText('Basmati Rice 5kg')).closest('tr') as HTMLElement;
+    expect(within(row).getByText('RICE-5KG')).toBeInTheDocument();
+    expect(within(row).getByText(/376\.50/)).toBeInTheDocument();
+    expect(within(row).getByText('bag')).toBeInTheDocument();
+  });
+
+  it('shows the totals the server calculated, not a recomputation', async () => {
+    stub = stubFetch({
+      'GET /api/auth/me': dataResponse(admin),
+      'GET /api/business': business,
+      [`GET /api/invoices/${INVOICE_ID}`]: dataResponse(invoice),
+    });
+    renderDetail(admin);
+
+    await screen.findByText('Totals');
+    expect(screen.getByText(/475\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/450\.00/)).toBeInTheDocument();
+    expect(screen.getByText(/250\.00/)).toBeInTheDocument();
+  });
+
+  it('surfaces a load failure with a retry', async () => {
+    stub = stubFetch({
+      'GET /api/auth/me': dataResponse(admin),
+      'GET /api/business': business,
+      [`GET /api/invoices/${INVOICE_ID}`]: errorResponse(404, 'NOT_FOUND', 'That invoice was not found.'),
+    });
+    renderDetail(admin);
+
+    expect(await screen.findByText('That invoice was not found.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
+  });
+
+  it('offers cancellation to an administrator', async () => {
+    stub = stubFetch({
+      'GET /api/auth/me': dataResponse(admin),
+      'GET /api/business': business,
+      [`GET /api/invoices/${INVOICE_ID}`]: dataResponse(invoice),
+    });
+    renderDetail(admin);
+
+    expect(await screen.findByRole('button', { name: /cancel invoice/i })).toBeInTheDocument();
+  });
+
+  it('hides cancellation from Staff and marks print as not yet available', async () => {
+    stub = stubFetch({
+      'GET /api/auth/me': dataResponse(staff),
+      'GET /api/business': business,
+      [`GET /api/invoices/${INVOICE_ID}`]: dataResponse(invoice),
+    });
+    renderDetail(staff);
+
+    await screen.findByText('Items');
+    expect(screen.queryByRole('button', { name: /cancel invoice/i })).not.toBeInTheDocument();
+    // Printing arrives in Phase 7; the control is shown disabled rather than faked.
+    expect(screen.getByRole('button', { name: /print/i })).toBeDisabled();
+  });
+
+  it('sends the cancellation reason and refreshes the invoice', async () => {
+    stub = stubFetch({
+      'GET /api/auth/me': dataResponse(admin),
+      'GET /api/business': business,
+      [`GET /api/invoices/${INVOICE_ID}`]: dataResponse(invoice),
+      [`POST /api/invoices/${INVOICE_ID}/cancel`]: dataResponse({ ...invoice, status: 'CANCELLED' }),
+    });
+    renderDetail(admin);
+
+    await userEvent.click(await screen.findByRole('button', { name: /cancel invoice/i }));
+    await userEvent.type(await screen.findByLabelText(/reason/i), 'Customer changed their mind');
+
+    const confirm = screen.getAllByRole('button', { name: /cancel invoice/i }).at(-1) as HTMLElement;
+    await userEvent.click(confirm);
+
+    await waitFor(() => {
+      const post = stub?.calls.find((call) => call.key === `POST /api/invoices/${INVOICE_ID}/cancel`);
+      expect(post?.body).toEqual({ reason: 'Customer changed their mind' });
+    });
+  });
+
+  it('explains a cancelled invoice rather than hiding it', async () => {
+    stub = stubFetch({
+      'GET /api/auth/me': dataResponse(admin),
+      'GET /api/business': business,
+      [`GET /api/invoices/${INVOICE_ID}`]: dataResponse({ ...invoice, status: 'CANCELLED' }),
+    });
+    renderDetail(admin);
+
+    expect(await screen.findByText(/reversed by opposing records; nothing was deleted/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /cancel invoice/i })).not.toBeInTheDocument();
+    // Its items are still listed — the sale is history, not erased.
+    expect(screen.getByText('Basmati Rice 5kg')).toBeInTheDocument();
+  });
+
+  it('saves a note, the only field an invoice allows to be edited', async () => {
+    stub = stubFetch({
+      'GET /api/auth/me': dataResponse(admin),
+      'GET /api/business': business,
+      [`GET /api/invoices/${INVOICE_ID}`]: dataResponse(invoice),
+      [`PATCH /api/invoices/${INVOICE_ID}`]: dataResponse({ ...invoice, notes: 'Collected in person' }),
+    });
+    renderDetail(admin);
+
+    const notes = await screen.findByLabelText(/^notes$/i);
+    expect(screen.getByRole('button', { name: /save notes/i })).toBeDisabled();
+
+    await userEvent.clear(notes);
+    await userEvent.type(notes, 'Collected in person');
+    await userEvent.click(screen.getByRole('button', { name: /save notes/i }));
+
+    await waitFor(() => {
+      const patch = stub?.calls.find((call) => call.key === `PATCH /api/invoices/${INVOICE_ID}`);
+      expect(patch?.body).toEqual({ notes: 'Collected in person' });
+    });
+  });
+
+  it('locks the note on a cancelled invoice', async () => {
+    stub = stubFetch({
+      'GET /api/auth/me': dataResponse(admin),
+      'GET /api/business': business,
+      [`GET /api/invoices/${INVOICE_ID}`]: dataResponse({ ...invoice, status: 'CANCELLED' }),
+    });
+    renderDetail(admin);
+
+    expect(await screen.findByLabelText(/^notes$/i)).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /save notes/i })).not.toBeInTheDocument();
+  });
+});

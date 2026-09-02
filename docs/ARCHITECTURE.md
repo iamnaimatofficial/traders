@@ -247,3 +247,194 @@ One exception is enforced: a customer type that is the current business default
 cannot be deactivated. Clearing the default automatically would silently change
 configuration the administrator did not ask to change, so the server refuses and
 says which setting to move first.
+
+## Phase 3 notes — stock management
+
+### One service owns every inventory change
+
+`postStockTransaction` is the only code path that writes `Product.currentStock`,
+and it always writes a `StockTransaction` alongside it. Invoices, returns and
+reversals in later phases call it inside their own transaction rather than
+touching the column, which is what keeps the cache and the movement history from
+diverging. `increaseStock` and `decreaseStock` are thin wrappers over the same
+primitive.
+
+Each movement stores `resultingStock` — the balance immediately after it was
+applied. History is therefore read back exactly as it happened rather than
+re-derived by summing, and a corrupted cache shows up as a mismatch instead of
+being quietly recomputed away.
+
+### Concurrency: row locks, not SERIALIZABLE
+
+`lockProducts` issues `SELECT … FOR UPDATE` before the product is read, so two
+requests racing for the last unit serialise: the second sees the first one's
+result and is rejected. Product ids are locked in sorted order, because an
+invoice touching A then B must not deadlock against one touching B then A.
+
+READ COMMITTED with explicit row locks is used in preference to a SERIALIZABLE
+transaction. Serializable would push retry-on-conflict handling onto every
+caller and add nothing here — the contended row is known up front, so locking it
+is both cheaper and easier to reason about. An integration test fires ten
+concurrent withdrawals against a stock of ten and asserts that exactly five
+succeed and the balance lands on zero.
+
+### Stock may never go negative
+
+The check happens after the lock is held, inside the same transaction as the
+write. A pre-flight check (`validateAvailableStock`) exists for user feedback and
+is documented as advisory: only the locked path can decide.
+
+### Movement types a person may post
+
+| Type | Direction | Posted by |
+| --- | --- | --- |
+| `OPENING` | In | A person, once per product |
+| `ENTRY` | In | A person |
+| `RETURN` | In | A person |
+| `ADJUSTMENT` | In or out | A person |
+| `SALE` | Out | Invoice service (Phase 4) |
+| `REVERSAL` | In | Invoice cancellation (Phase 4) |
+
+`SALE` and `REVERSAL` are rejected by the manual endpoint's schema, so no
+hand-crafted request can fabricate a sale that no invoice accounts for. Direction
+is derived from the type rather than trusted from the client, except for
+`ADJUSTMENT`.
+
+Two deliberate deviations from the plan text, both documented rather than
+silent:
+
+- The plan lists adjustments only under "Stock Out". A physical count can find a
+  surplus as easily as a shortfall, so `ADJUSTMENT` accepts either direction.
+- `RETURN` records the inventory effect only. The matching ledger entry belongs
+  to Phase 5; until then a manual return moves stock without touching a balance,
+  and the dialog says so.
+
+### Status derivation lives in two places, checked against each other
+
+The effective low-stock threshold is the product's own `minimumStock` when it is
+greater than zero, otherwise the business-wide `lowStockThreshold`. Comparing two
+columns with a fallback is not expressible in Prisma's query API, so the stock
+list uses raw SQL — filtering and paginating in PostgreSQL rather than loading
+the catalogue to classify it in Node.
+
+That leaves a TypeScript implementation (`deriveStockStatus`, used for single
+records) and a SQL `CASE` (used for lists and counts). An integration test reads
+every row through both and asserts they agree, so the two cannot drift apart
+unnoticed. Decimal columns are cast to `text` in the raw queries so no value is
+re-parsed as a float on the way out.
+
+### Reconciliation is exposed, not assumed
+
+`GET /api/stock/:productId` returns `movementsTotal` beside `currentStock` and a
+`reconciles` flag. The history dialog shows a "Reconciled" badge when they agree
+and a warning when they do not. This is the plan's "cached stock can be
+reconciled" checklist item made visible to the operator rather than left as an
+untested claim.
+
+### Role split
+
+Viewing stock is a Staff capability in the approved role rules; changing it by
+hand is not, so `POST /api/stock/movements` is administrator-only. Staff still
+cause stock movements — through the sales flow they are authorised for, which
+posts them via the invoice service in Phase 4.
+
+## Phase 4 notes — sales invoices and customer credit
+
+### One transaction, six kinds of record
+
+Creating an invoice writes the invoice, its items, a stock movement per line,
+the product stock cache, a customer ledger entry, and — when money changed hands
+— a payment and a second ledger entry. All of it runs inside a single
+`prisma.$transaction`, so a line that exceeds available stock takes the whole
+sale with it and leaves nothing behind. An integration test posts a two-line
+invoice whose second line is short and asserts that neither line's stock moved,
+no movement rows exist, and no invoice was created.
+
+Stock is deducted through `postStockTransaction`, never by touching
+`currentStock` directly. The invoice service is a caller of the stock service,
+not a second implementation of it.
+
+### Lock ordering is fixed
+
+Products first, sorted, via `lockProducts`; then the business row for
+numbering. Two concurrent sales therefore queue in the same order and cannot
+deadlock. Locking products before the global business row also means a sale that
+fails validation never holds the numbering lock while doing per-product work.
+
+### Invoice numbering cannot collide
+
+`business.update({ data: { nextInvoiceNumber: { increment: 1 } } })` returns the
+value *after* the increment and holds a row lock for the rest of the
+transaction. Reading the counter and writing it back as two statements — which
+is the obvious implementation — lets two transactions read the same value and
+produce the same number. A test fires eight concurrent sales and asserts eight
+distinct numbers.
+
+Because the increment is inside the transaction, a rejected sale rolls it back
+and consumes no number.
+
+### Totals are recalculated, never accepted
+
+`calculateInvoiceTotals` is pure and has no database access, so it is tested
+exhaustively on its own. Each line is rounded to two places and the subtotal is
+the sum of those rounded figures — so the document adds up exactly as printed,
+rather than showing lines that do not reconcile with their own total.
+
+The browser runs the same shape of calculation for the live totals panel, and an
+integration test posts `subtotal`, `total` and `creditAmount` fields in the
+request body to confirm they are ignored.
+
+Overpayment is refused rather than silently becoming customer credit: the plan
+defines no advance-payment policy, so none is invented.
+
+### Payment taken at the counter is posted now
+
+The plan defers "payment-side ledger entries" to Phase 5. That refers to the
+standalone Receive Payment workflow. Money taken *with* the invoice is part of
+the same sale, and posting the receivable without it would leave the ledger
+claiming the customer owes the gross amount the moment the invoice is saved. So
+a paid invoice writes two ledger entries — `INVOICE +total` and
+`PAYMENT −paid` — plus a `Payment` record, and the balance is correct from the
+first sale onward.
+
+### Editing is deliberately narrow
+
+Only `notes` can be changed. Editing items, prices, discount or payment would
+have to unwind stock movements and ledger entries that other records already
+reference, which is exactly the "silently corrupts stock or ledger history" the
+plan forbids. The safe route is to cancel and re-issue.
+
+### Cancellation reverses, never deletes
+
+Cancelling posts `REVERSAL` stock movements returning the goods, a
+`REVERSAL −total` ledger entry, and — where money was taken — a
+`REVERSAL +paid` entry. The invoice, its items, its original `SALE` movements
+and its original ledger entries all remain. `allowInactiveProduct` is set on the
+reversal so a product deactivated after the sale does not block undoing it.
+
+The `Payment` row is left alone: cash really was received. If it was refunded,
+that is a separate outgoing payment in Phase 5, not a rewrite of this one.
+
+Cancellation is administrator-only — it reverses money and stock, which the
+approved Staff capabilities do not cover.
+
+### Duplicate request safety
+
+`Invoice.clientRequestId` is a unique, nullable idempotency key. The browser
+generates one per visit to the sale form; a retry or a double submit carries the
+same value and returns the invoice already posted, with `replayed: true` and a
+200 instead of a 201.
+
+The pre-check outside the transaction keeps the common replay cheap; the unique
+index is what actually guarantees correctness, and the `P2002` catch turns the
+loser of a genuine race into a replay rather than an error the operator cannot
+act on. A test fires two identical requests concurrently and asserts one invoice
+and one stock deduction.
+
+### Credit limit stays advisory
+
+The plan records a credit limit but does not say whether exceeding it blocks a
+sale, so no policy is invented. `evaluateCreditLimit` reports the current and
+projected balance and whether the limit is exceeded; the enforcement decision is
+isolated to a single constant, `CREDIT_LIMIT_ENFORCEMENT`, with both branches
+implemented. The sale form warns the operator and proceeds.

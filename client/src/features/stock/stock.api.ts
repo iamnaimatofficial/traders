@@ -1,0 +1,116 @@
+import { apiList, apiRequest } from '@/lib/api';
+import type { Paginated } from '@/lib/api';
+
+export type StockStatus = 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK';
+
+/** Types a person may post. Sales and reversals come from invoices only. */
+export type ManualMovementType = 'OPENING' | 'ENTRY' | 'RETURN' | 'ADJUSTMENT';
+export type MovementType = ManualMovementType | 'SALE' | 'REVERSAL';
+export type MovementDirection = 'IN' | 'OUT';
+
+export interface StockLevel {
+  productId: string;
+  name: string;
+  sku: string;
+  unit: string;
+  categoryName: string;
+  /** Decimal strings from the server; never re-derived in the browser. */
+  currentStock: string;
+  minimumStock: string;
+  /** The threshold actually applied, so the UI can explain the status. */
+  effectiveThreshold: string;
+  status: StockStatus;
+  active: boolean;
+}
+
+export interface StockSummary {
+  totalProducts: number;
+  inStock: number;
+  lowStock: number;
+  outOfStock: number;
+}
+
+export interface ProductStockDetail extends StockLevel {
+  movementsTotal: string;
+  reconciles: boolean;
+}
+
+export interface StockMovement {
+  id: string;
+  productId: string;
+  productName: string;
+  sku: string;
+  unit: string;
+  movementType: MovementType;
+  direction: MovementDirection;
+  quantity: string;
+  /** Balance immediately after this movement, recorded when it was written. */
+  resultingStock: string;
+  referenceType: string | null;
+  referenceId: string | null;
+  notes: string | null;
+  createdByName: string;
+  createdAt: string;
+}
+
+export interface StockQuery {
+  search: string;
+  status: 'active' | 'inactive' | 'all';
+  categoryId: string;
+  stockStatus: StockStatus | 'all';
+  page: number;
+  pageSize: number;
+}
+
+export interface MovementsQuery {
+  productId: string;
+  movementType: MovementType | 'all';
+  page: number;
+  pageSize: number;
+}
+
+export interface CreateMovementPayload {
+  productId: string;
+  movementType: ManualMovementType;
+  direction?: MovementDirection;
+  quantity: string;
+  notes: string | null;
+}
+
+export const stockQueryKey = (query?: Partial<StockQuery>) => ['stock', 'levels', query ?? {}] as const;
+export const stockSummaryQueryKey = ['stock', 'summary'] as const;
+export const movementsQueryKey = (query?: Partial<MovementsQuery>) => ['stock', 'movements', query ?? {}] as const;
+export const productStockQueryKey = (productId: string) => ['stock', 'product', productId] as const;
+
+export const fetchStockLevels = (query: StockQuery, signal?: AbortSignal): Promise<Paginated<StockLevel>> =>
+  apiList<StockLevel>('/stock', { signal, query: { ...query } });
+
+export const fetchStockSummary = (signal?: AbortSignal) => apiRequest<StockSummary>('/stock/summary', { signal });
+
+export const fetchMovements = (query: MovementsQuery, signal?: AbortSignal): Promise<Paginated<StockMovement>> =>
+  apiList<StockMovement>('/stock/movements', { signal, query: { ...query } });
+
+export const fetchProductStock = (productId: string, signal?: AbortSignal) =>
+  apiRequest<ProductStockDetail>(`/stock/${productId}`, { signal });
+
+export const createMovement = (payload: CreateMovementPayload) =>
+  apiRequest<{ movementId: string; productId: string; resultingStock: string }>('/stock/movements', {
+    method: 'POST',
+    body: payload,
+  });
+
+/** Human labels, kept in one place so the list and the history agree. */
+export const MOVEMENT_LABELS: Record<MovementType, string> = {
+  OPENING: 'Opening stock',
+  ENTRY: 'Stock entry',
+  RETURN: 'Customer return',
+  ADJUSTMENT: 'Adjustment',
+  SALE: 'Sale',
+  REVERSAL: 'Reversal',
+};
+
+export const STATUS_LABELS: Record<StockStatus, string> = {
+  IN_STOCK: 'In stock',
+  LOW_STOCK: 'Low stock',
+  OUT_OF_STOCK: 'Out of stock',
+};

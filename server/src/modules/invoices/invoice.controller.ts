@@ -1,0 +1,52 @@
+import type { Request, Response } from 'express';
+import { validated } from '../../middleware/validate.js';
+import { created, ok, paginationMeta } from '../../utils/http.js';
+import { unauthenticated } from '../../utils/app-error.js';
+import * as service from './invoice.service.js';
+import type {
+  cancelInvoiceSchema,
+  createInvoiceSchema,
+  listInvoicesQuerySchema,
+  updateInvoiceSchema,
+} from './invoice.schema.js';
+import type { idParamSchema } from '../../utils/query.js';
+
+export async function list(req: Request, res: Response): Promise<void> {
+  const { query } = validated<{ query: typeof listInvoicesQuerySchema }>(req);
+  const { rows, total } = await service.listInvoices(query);
+  ok(res, rows, paginationMeta(total, query.page, query.pageSize));
+}
+
+export async function detail(req: Request, res: Response): Promise<void> {
+  const { params } = validated<{ params: typeof idParamSchema }>(req);
+  ok(res, await service.getInvoice(params.id));
+}
+
+export async function create(req: Request, res: Response): Promise<void> {
+  if (!req.user) throw unauthenticated();
+  const { body } = validated<{ body: typeof createInvoiceSchema }>(req);
+  const result = await service.createInvoice(body, req.user.id);
+
+  // A replayed request returns 200 rather than 201: nothing new was created.
+  if (result.replayed) {
+    ok(res, result);
+    return;
+  }
+  created(res, result);
+}
+
+export async function update(req: Request, res: Response): Promise<void> {
+  const { params, body } = validated<{ params: typeof idParamSchema; body: typeof updateInvoiceSchema }>(req);
+  ok(res, await service.updateInvoice(params.id, body));
+}
+
+export async function cancel(req: Request, res: Response): Promise<void> {
+  if (!req.user) throw unauthenticated();
+  const { params, body } = validated<{ params: typeof idParamSchema; body: typeof cancelInvoiceSchema }>(req);
+  ok(res, await service.cancelInvoice(params.id, body.reason ?? null, req.user.id));
+}
+
+export async function customerCredit(req: Request, res: Response): Promise<void> {
+  const { params } = validated<{ params: typeof idParamSchema }>(req);
+  ok(res, await service.getCustomerCreditStatus(params.id));
+}

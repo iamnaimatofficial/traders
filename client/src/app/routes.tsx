@@ -10,6 +10,10 @@ import { SettingsPage } from '@/features/business/settings-page';
 import { CustomersPage } from '@/features/customers/customers-page';
 import { ProductsPage } from '@/features/products/products-page';
 import { SuppliersPage } from '@/features/suppliers/suppliers-page';
+import { StockPage } from '@/features/stock/stock-page';
+import { InvoicesPage } from '@/features/invoices/invoices-page';
+import { InvoiceFormPage } from '@/features/invoices/invoice-form-page';
+import { InvoiceDetailPage } from '@/features/invoices/invoice-detail-page';
 
 /**
  * Route configuration.
@@ -37,6 +41,15 @@ export function AppRoutes() {
           <Route path="/customers" element={<CustomersPage />} />
           <Route path="/products" element={<ProductsPage />} />
           <Route path="/suppliers" element={<SuppliersPage />} />
+          {/* Viewing stock is a Staff capability; recording a movement by hand
+              is administrator-only, which the API enforces. */}
+          <Route path="/stock" element={<StockPage />} />
+
+          {/* Creating invoices is an explicit Staff capability; cancelling one
+              reverses money and stock and is administrator-only on the API. */}
+          <Route path="/sales-invoices" element={<InvoicesPage />} />
+          <Route path="/sales-invoices/new" element={<InvoiceFormPage />} />
+          <Route path="/sales-invoices/:id" element={<InvoiceDetailPage />} />
 
           <Route element={<RequireRole roles={['ADMIN']} />}>
             <Route path="/settings" element={<SettingsPage />} />
