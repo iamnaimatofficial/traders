@@ -29,7 +29,7 @@ implemented, integrated, tested and verified against its acceptance criteria.
 | 3 | Stock management | **Complete** |
 | 4 | Sales invoices and customer credit | **Complete** |
 | 5 | Payments, customer and supplier ledgers | **Complete** |
-| 6 | Dashboard | Not started |
+| 6 | Dashboard | **Complete** |
 | 7 | Reports, PDF invoice, Excel export | Not started |
 | 8 | Hardening, QA and deployment | Not started |
 
@@ -70,7 +70,7 @@ cp .env.example .env
 PGPASSWORD=<postgres-password> npm run db:provision
 
 # 4. Apply migrations
-npm run db:migrate
+npm run db:deploy
 
 # 5. Start the API and the web app together
 npm run dev
@@ -111,7 +111,8 @@ Run from the repository root.
 | `npm run verify` | lint → typecheck → test → build |
 | `npm run db:provision` | Create the local role and databases |
 | `npm run db:migrate` | Create and apply a migration in development |
-| `npm run db:deploy` | Apply pending migrations (production) |
+| `npm run db:deploy` | Apply pending migrations (no shadow database needed) |
+| `npm run db:status` | Show which migrations are applied |
 | `npm run db:seed` | Create the first administrator and business record |
 | `npm run db:seed:demo` | Load realistic demo data for manual testing |
 | `npm run db:clean` | Empty the local databases (see below) |

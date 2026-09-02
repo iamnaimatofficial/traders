@@ -16,6 +16,11 @@ export const businessFormSchema = z.object({
     .max(12, 'Invoice prefix must be 12 characters or fewer.')
     .regex(/^[A-Za-z0-9-/]+$/, 'Invoice prefix may contain letters, numbers, hyphens and slashes only.'),
   currency: z.string().trim().min(1, 'Currency is required.').max(8, 'Currency must be 8 characters or fewer.'),
+  timezone: z
+    .string()
+    .trim()
+    .min(1, 'Time zone is required.')
+    .max(64, 'Time zone must be 64 characters or fewer.'),
   defaultPaymentMethod: z
     .string()
     .trim()

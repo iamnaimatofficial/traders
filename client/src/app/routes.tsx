@@ -5,7 +5,7 @@ import { EmptyState } from '@/components/ui/states';
 import { RedirectIfAuthenticated, RequireAuth, RequireRole } from '@/features/auth/route-guards';
 import { LoginPage } from '@/features/auth/login-page';
 import { SetupPage } from '@/features/auth/setup-page';
-import { HomePage } from '@/features/home/home-page';
+import { DashboardPage } from '@/features/dashboard/dashboard-page';
 import { SettingsPage } from '@/features/business/settings-page';
 import { CustomersPage } from '@/features/customers/customers-page';
 import { ProductsPage } from '@/features/products/products-page';
@@ -34,7 +34,7 @@ export function AppRoutes() {
 
       <Route element={<RequireAuth />}>
         <Route element={<AppShell />}>
-          <Route index element={<HomePage />} />
+          <Route index element={<DashboardPage />} />
 
           {/* Master data. Managing customers and products is an explicit Staff
               capability; suppliers are readable by Staff and writable by

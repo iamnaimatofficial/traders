@@ -23,6 +23,7 @@ const settings = {
   phone: '+92 300 1234567',
   invoicePrefix: 'NT-',
   currency: 'PKR',
+  timezone: 'Asia/Karachi',
   defaultCustomerTypeId: null,
   defaultPaymentMethod: 'Cash',
   lowStockThreshold: '5',

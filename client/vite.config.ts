@@ -58,6 +58,10 @@ export default defineConfig(({ mode }) => {
             react: ['react', 'react-dom', 'react-router-dom'],
             query: ['@tanstack/react-query'],
             forms: ['react-hook-form', '@hookform/resolvers', 'zod'],
+            // Recharts is large and used only by the dashboard's two charts.
+            // Left in the main chunk it more than doubles the entry bundle that
+            // every screen has to download.
+            charts: ['recharts'],
           },
         },
       },

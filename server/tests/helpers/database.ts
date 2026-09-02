@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PrismaClient, UserRole } from '@prisma/client';
@@ -53,14 +53,22 @@ export const SKIP_REASON = TEST_DATABASE_URL
 
 let migrated = false;
 
-/** Applies migrations to the test database once per process. */
+/**
+ * Applies migrations to the test database once per process.
+ *
+ * `DATABASE_URL` is set explicitly rather than relying on the root `.env`, so
+ * the CLI can only ever reach the test database — pointing it at development
+ * data by accident would destroy it.
+ *
+ * Passed as a single command string: a shell is needed on Windows, where `npx`
+ * is a `.cmd` shim, and Node warns when a shell is combined with an args array.
+ */
 export function migrateTestDatabase(): void {
   if (migrated || !databaseAvailable) return;
-  execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
+  execSync('npx prisma migrate deploy', {
     cwd: serverRoot,
     env: { ...process.env, DATABASE_URL: TEST_DATABASE_URL },
     stdio: 'inherit',
-    shell: process.platform === 'win32',
   });
   migrated = true;
 }

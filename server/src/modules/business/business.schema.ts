@@ -38,6 +38,16 @@ export const updateBusinessSchema = z.object({
   // there is no hardcoded fallback type in business logic.
   defaultCustomerTypeId: z.string().uuid('Choose a valid customer type.').nullable().optional(),
 
+  /**
+   * IANA zone the shop trades in. Validated against the runtime's own zone
+   * database rather than a hand-maintained list, so it cannot drift.
+   */
+  timezone: z
+    .string({ required_error: 'Time zone is required.' })
+    .trim()
+    .min(1, 'Time zone is required.')
+    .max(64, 'Time zone must be 64 characters or fewer.'),
+
   defaultPaymentMethod: z
     .string({ required_error: 'Default payment method is required.' })
     .trim()

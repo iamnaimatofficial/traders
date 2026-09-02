@@ -70,6 +70,7 @@ describe('business settings schema', () => {
     name: 'Naimat Traders',
     invoicePrefix: 'NT-',
     currency: 'PKR',
+    timezone: 'Asia/Karachi',
     defaultPaymentMethod: 'Cash',
     lowStockThreshold: 5,
   };

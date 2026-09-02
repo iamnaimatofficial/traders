@@ -109,12 +109,16 @@ if (!dev) {
 // Role — created if missing, password synchronised either way so the value in
 // .env is always the one that works.
 const roleExists = run(`SELECT 1 FROM pg_roles WHERE rolname = ${literal(dev.user)}`) === '1';
+// CREATEDB is required by `prisma migrate dev`, which builds a throwaway shadow
+// database to diff the schema against. Without it, creating a migration fails
+// with "permission denied to create database". Applying existing migrations
+// (`db:deploy`) does not need it, but a developer machine does.
 if (roleExists) {
-  run(`ALTER ROLE ${ident(dev.user)} WITH LOGIN PASSWORD ${literal(dev.password)}`);
-  console.log(`Role "${dev.user}" already existed; password synchronised with .env.`);
+  run(`ALTER ROLE ${ident(dev.user)} WITH LOGIN CREATEDB PASSWORD ${literal(dev.password)}`);
+  console.log(`Role "${dev.user}" already existed; password and CREATEDB synchronised.`);
 } else {
-  run(`CREATE ROLE ${ident(dev.user)} WITH LOGIN PASSWORD ${literal(dev.password)}`);
-  console.log(`Created role "${dev.user}".`);
+  run(`CREATE ROLE ${ident(dev.user)} WITH LOGIN CREATEDB PASSWORD ${literal(dev.password)}`);
+  console.log(`Created role "${dev.user}" with CREATEDB.`);
 }
 
 for (const target of [dev, test].filter(Boolean)) {

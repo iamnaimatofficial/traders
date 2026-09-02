@@ -23,6 +23,18 @@ Object.defineProperty(window, 'matchMedia', {
   }),
 });
 
+// Recharts measures its container with ResizeObserver, which jsdom does not
+// implement. The stub reports a fixed size so charts render and their markup can
+// be asserted; the visual result is verified in a real browser, not here.
+if (!('ResizeObserver' in globalThis)) {
+  class ResizeObserverStub {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  Object.defineProperty(globalThis, 'ResizeObserver', { writable: true, value: ResizeObserverStub });
+}
+
 if (!HTMLDialogElement.prototype.showModal) {
   HTMLDialogElement.prototype.showModal = function showModal(this: HTMLDialogElement) {
     this.open = true;

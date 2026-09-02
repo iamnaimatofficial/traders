@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
 import { conflict, unprocessable } from '../../utils/app-error.js';
+import { assertValidTimeZone } from '../../utils/date-range.js';
 import { IMAGE_TYPES, deleteFile, keyFromUrl, storeFile } from '../storage/storage.service.js';
 import type { UpdateBusinessInput } from './business.schema.js';
 
@@ -23,6 +24,7 @@ const businessSelect = {
   phone: true,
   invoicePrefix: true,
   currency: true,
+  timezone: true,
   defaultCustomerTypeId: true,
   defaultPaymentMethod: true,
   lowStockThreshold: true,
@@ -58,6 +60,10 @@ export async function updateBusiness(input: UpdateBusinessInput): Promise<Busine
   return prisma.$transaction(async (tx) => {
     const current = await requireBusinessRow(tx);
 
+    // Rejected here rather than at the schema, because the check needs the
+    // runtime zone database and belongs with the other business rules.
+    assertValidTimeZone(input.timezone);
+
     // A configurable default must point at a real, active customer type; the
     // alternative would be a dangling reference surfacing during invoicing.
     if (input.defaultCustomerTypeId) {
@@ -80,6 +86,7 @@ export async function updateBusiness(input: UpdateBusinessInput): Promise<Busine
         phone: input.phone ?? null,
         invoicePrefix: input.invoicePrefix,
         currency: input.currency,
+        timezone: input.timezone,
         defaultCustomerTypeId: input.defaultCustomerTypeId ?? null,
         defaultPaymentMethod: input.defaultPaymentMethod,
         lowStockThreshold: new Prisma.Decimal(input.lowStockThreshold),

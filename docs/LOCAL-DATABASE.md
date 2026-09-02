@@ -10,8 +10,8 @@ Everything below targets a developer machine. None of it will run when
 #    Needs the PostgreSQL superuser password; it is never stored.
 PGPASSWORD=<postgres-password> npm run db:provision
 
-# 2. Create the schema.
-npm run db:migrate
+# 2. Create the schema. db:deploy applies what is committed and never prompts.
+npm run db:deploy
 
 # 3. Load data to work with (see below for the two options).
 npm run db:seed:demo
@@ -81,7 +81,7 @@ npm run db:clean -- --test-only --yes
 # Drop and recreate from nothing. Needs the superuser password, and the
 # schema has to be rebuilt afterwards.
 PGPASSWORD=<postgres-password> npm run db:clean -- --drop --yes
-npm run db:migrate
+npm run db:deploy
 
 # Leave uploaded logos and product images in place.
 npm run db:clean -- --yes --keep-uploads
@@ -115,7 +115,7 @@ npm run db:seed:demo
 
 ```bash
 PGPASSWORD=<postgres-password> npm run db:clean -- --drop --yes
-npm run db:migrate
+npm run db:deploy
 npm run db:seed:demo
 ```
 
@@ -143,3 +143,57 @@ that have nothing to do with the code.
 If the test database is unreachable, the integration suites **skip** with a
 printed reason rather than passing quietly — a green run is never mistaken for a
 verified one.
+
+## Troubleshooting
+
+### `Environment variable not found: DATABASE_URL`
+
+Two different causes, and the message is the same for both.
+
+**There is no `.env`.** It is git-ignored, so it never arrives with a clone or
+a copy of the folder. Create it:
+
+```bash
+cp .env.example .env
+```
+
+**The Prisma CLI could not find it.** The application loads the root `.env`
+itself, but the Prisma CLI is a separate process that walks up from its own
+working directory — which is `server/` when npm runs it with `-w server`.
+Every Prisma script therefore goes through `server/scripts/with-env.mjs`,
+which loads the root file first. If you invoke `prisma` directly, either run it
+from the repository root or use that wrapper:
+
+```bash
+node server/scripts/with-env.mjs prisma migrate status
+```
+
+### `permission denied to create database`
+
+`prisma migrate dev` builds a temporary shadow database to diff the schema
+against, so the application role needs `CREATEDB`. `npm run db:provision`
+grants it; re-run that script if the role predates this change.
+
+Applying existing migrations does not need it:
+
+```bash
+npm run db:deploy      # apply what is already committed
+npm run db:migrate     # create a new migration (needs CREATEDB)
+```
+
+### `db:migrate` appears to hang
+
+It is waiting for you. `prisma migrate dev` is **interactive** — it prompts for
+a migration name, and for confirmation if it thinks the database has drifted.
+Run from a script, a CI job or a background shell it has no stdin to read, so it
+sits there forever.
+
+Use the right command for the job:
+
+| Goal | Command | Prompts? |
+| --- | --- | --- |
+| Apply migrations that are already committed | `npm run db:deploy` | No |
+| Check what is applied | `npm run db:status` | No |
+| Author a new migration after changing the schema | `npm run db:migrate` | **Yes** |
+
+Only the last one belongs in an interactive terminal.

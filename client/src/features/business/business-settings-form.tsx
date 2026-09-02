@@ -30,10 +30,31 @@ const FIELDS = [
   'defaultPaymentMethod',
   'lowStockThreshold',
   'defaultCustomerTypeId',
+  'timezone',
 ] as const;
 
 const LOGO_MAX_BYTES = 2 * 1024 * 1024;
 const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+
+/**
+ * Time zones offered in the picker.
+ *
+ * Read from the browser's own zone database where it is exposed, so the list
+ * cannot drift out of date. Older browsers without `supportedValuesOf` fall back
+ * to a short regional list; the server validates whatever is submitted either
+ * way, so an unusual zone typed by hand is still checked properly.
+ */
+const TIME_ZONES: string[] = (() => {
+  const supported = (Intl as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf;
+  if (typeof supported === 'function') {
+    try {
+      return supported('timeZone');
+    } catch {
+      // Fall through to the short list.
+    }
+  }
+  return ['Asia/Karachi', 'Asia/Dubai', 'Asia/Kolkata', 'Europe/London', 'America/New_York', 'UTC'];
+})();
 
 function toFormValues(settings: BusinessSettings): BusinessFormValues {
   return {
@@ -42,6 +63,7 @@ function toFormValues(settings: BusinessSettings): BusinessFormValues {
     phone: settings.phone ?? '',
     invoicePrefix: settings.invoicePrefix,
     currency: settings.currency,
+    timezone: settings.timezone,
     defaultPaymentMethod: settings.defaultPaymentMethod,
     lowStockThreshold: Number(settings.lowStockThreshold),
     defaultCustomerTypeId: settings.defaultCustomerTypeId ?? '',
@@ -74,6 +96,7 @@ export function BusinessSettingsForm() {
       phone: '',
       invoicePrefix: '',
       currency: '',
+      timezone: '',
       defaultPaymentMethod: '',
       lowStockThreshold: 0,
       defaultCustomerTypeId: '',
@@ -97,6 +120,7 @@ export function BusinessSettingsForm() {
         phone: values.phone.trim() === '' ? null : values.phone,
         invoicePrefix: values.invoicePrefix,
         currency: values.currency,
+        timezone: values.timezone,
         defaultCustomerTypeId: values.defaultCustomerTypeId === '' ? null : values.defaultCustomerTypeId,
         defaultPaymentMethod: values.defaultPaymentMethod,
         lowStockThreshold: values.lowStockThreshold,
@@ -166,6 +190,23 @@ export function BusinessSettingsForm() {
               error={form.formState.errors.defaultPaymentMethod?.message}
             >
               {(controlProps) => <Input {...controlProps} placeholder="Cash" {...form.register('defaultPaymentMethod')} />}
+            </Field>
+
+            <Field
+              label="Time zone"
+              required
+              description="Decides where a reporting day starts, so today's sales cover the right hours."
+              error={form.formState.errors.timezone?.message}
+            >
+              {(controlProps) => (
+                <Select {...controlProps} {...form.register('timezone')}>
+                  {TIME_ZONES.map((zone) => (
+                    <option key={zone} value={zone}>
+                      {zone.replace('_', ' ')}
+                    </option>
+                  ))}
+                </Select>
+              )}
             </Field>
 
             <Field

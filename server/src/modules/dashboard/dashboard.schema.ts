@@ -1,0 +1,24 @@
+import { z } from 'zod';
+
+/**
+ * Dashboard request shapes.
+ *
+ * The chart window is a bounded choice rather than an open number, so a client
+ * cannot ask the database to bucket several years of sales into a request that
+ * blocks the connection pool.
+ */
+export const CHART_WINDOWS = [7, 30, 90] as const;
+
+export const chartsQuerySchema = z.object({
+  days: z.coerce
+    .number()
+    .int()
+    .refine((value): value is (typeof CHART_WINDOWS)[number] => CHART_WINDOWS.includes(value as never), {
+      message: `Choose a window of ${CHART_WINDOWS.join(', ')} days.`,
+    })
+    .default(30),
+  /** How many products the "top selling" chart returns. */
+  topProducts: z.coerce.number().int().min(1).max(20, 'At most 20 products.').default(5),
+});
+
+export type ChartsQuery = z.infer<typeof chartsQuerySchema>;

@@ -19,6 +19,7 @@ import { stockRouter } from './modules/stock/stock.routes.js';
 import { invoicesRouter } from './modules/invoices/invoice.routes.js';
 import { paymentsRouter } from './modules/payments/payment.routes.js';
 import { creditsRouter } from './modules/credits/credit.routes.js';
+import { dashboardRouter } from './modules/dashboard/dashboard.routes.js';
 
 /**
  * Express application assembly.
@@ -100,6 +101,7 @@ export function createApp(): Express {
   api.use('/invoices', invoicesRouter);
   api.use('/payments', paymentsRouter);
   api.use('/credits', creditsRouter);
+  api.use('/dashboard', dashboardRouter);
   app.use(API_PREFIX, api);
 
   app.use(notFoundHandler);

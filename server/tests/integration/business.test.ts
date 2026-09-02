@@ -28,6 +28,7 @@ const validSettings = {
   phone: '+92 300 1234567',
   invoicePrefix: 'NT-',
   currency: 'PKR',
+  timezone: 'Asia/Karachi',
   defaultPaymentMethod: 'Cash',
   lowStockThreshold: 5,
 };
@@ -93,6 +94,37 @@ suite('/api/business — settings', () => {
       await request(app).put('/api/business').set('Cookie', staffCookies).send(validSettings).expect(403);
       const stored = await prisma.business.findFirstOrThrow();
       expect(stored.name).toBe('Naimat Traders');
+    });
+
+    it('stores the trading time zone, which decides where a reporting day starts', async () => {
+      const response = await request(app)
+        .put('/api/business')
+        .set('Cookie', adminCookies)
+        .send({ ...validSettings, timezone: 'Europe/London' })
+        .expect(200);
+
+      expect(response.body.data.timezone).toBe('Europe/London');
+      expect((await prisma.business.findFirstOrThrow()).timezone).toBe('Europe/London');
+    });
+
+    it('rejects a time zone the runtime does not recognise', async () => {
+      const response = await request(app)
+        .put('/api/business')
+        .set('Cookie', adminCookies)
+        .send({ ...validSettings, timezone: 'Mars/Olympus_Mons' })
+        .expect(422);
+
+      expect(response.body.error.details.fieldErrors.timezone).toBeDefined();
+      // The stored value is untouched, so a bad edit cannot silently shift
+      // every date-based figure in the system.
+      expect((await prisma.business.findFirstOrThrow()).timezone).toBe('Asia/Karachi');
+    });
+
+    it('requires a time zone rather than falling back to the server clock', async () => {
+      const { timezone, ...withoutTimezone } = validSettings;
+      void timezone;
+
+      await request(app).put('/api/business').set('Cookie', adminCookies).send(withoutTimezone).expect(422);
     });
 
     it('rejects an invoice prefix containing traversal characters', async () => {

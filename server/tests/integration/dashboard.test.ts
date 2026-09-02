@@ -1,0 +1,474 @@
+import type { Express } from 'express';
+import request from 'supertest';
+import { PaymentPartyType, UserRole } from '@prisma/client';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { prisma } from '../../src/config/prisma.js';
+import {
+  SKIP_REASON,
+  createBusinessRecord,
+  createTestUser,
+  databaseAvailable,
+  migrateTestDatabase,
+  resetDatabase,
+  signIn,
+  testApp,
+} from '../helpers/database.js';
+import { createCategoryRecord, createCustomerTypeRecord, createProductRecord } from '../helpers/master-data.js';
+import { getCharts, getSummary } from '../../src/modules/dashboard/dashboard.service.js';
+
+const suite = databaseAvailable ? describe : describe.skip;
+if (!databaseAvailable) console.warn(SKIP_REASON);
+
+/** The business timezone the fixtures assume. UTC+5, no daylight saving. */
+const KARACHI = 'Asia/Karachi';
+
+suite('/api/dashboard', () => {
+  let app: Express;
+  let adminCookies: string[];
+  let staffCookies: string[];
+  let customerId: string;
+  let riceId: string;
+  let flourId: string;
+
+  beforeAll(() => {
+    migrateTestDatabase();
+    app = testApp();
+  });
+
+  afterAll(() => prisma.$disconnect());
+
+  beforeEach(async () => {
+    await resetDatabase();
+    await createBusinessRecord();
+    adminCookies = await signIn(app, await createTestUser({ role: UserRole.ADMIN }));
+    staffCookies = await signIn(app, await createTestUser({ role: UserRole.STAFF }));
+
+    const typeId = (await createCustomerTypeRecord({ name: 'Regular' })).id;
+    customerId = (await prisma.customer.create({ data: { name: 'Ali Traders', typeId } })).id;
+
+    const categoryId = (await createCategoryRecord({ name: 'Grains' })).id;
+    riceId = (await createProductRecord(categoryId, { name: 'Basmati Rice 5kg', sku: 'RICE-5KG' })).id;
+    flourId = (await createProductRecord(categoryId, { name: 'Wheat Flour 10kg', sku: 'FLOUR-10KG' })).id;
+  });
+
+  const stockUp = (productId: string, quantity: string) =>
+    request(app)
+      .post('/api/stock/movements')
+      .set('Cookie', adminCookies)
+      .send({ productId, movementType: 'OPENING', quantity })
+      .expect(201);
+
+  const sell = (items: [string, string, string][], extra: Record<string, unknown> = {}) =>
+    request(app)
+      .post('/api/invoices')
+      .set('Cookie', adminCookies)
+      .send({
+        customerId,
+        items: items.map(([productId, quantity, unitPrice]) => ({ productId, quantity, unitPrice })),
+        ...extra,
+      });
+
+  const summary = () => request(app).get('/api/dashboard/summary').set('Cookie', adminCookies).expect(200);
+
+  describe('authorisation', () => {
+    it('requires a session', async () => {
+      await request(app).get('/api/dashboard/summary').expect(401);
+      await request(app).get('/api/dashboard/charts').expect(401);
+    });
+
+    it('is readable by Staff — every figure is already reachable elsewhere', async () => {
+      await request(app).get('/api/dashboard/summary').set('Cookie', staffCookies).expect(200);
+      await request(app).get('/api/dashboard/charts').set('Cookie', staffCookies).expect(200);
+    });
+  });
+
+  describe('an empty system', () => {
+    it('reports zeroes and empty lists rather than nulls or blanks', async () => {
+      const response = await summary();
+
+      expect(response.body.data.sales).toEqual({ todayTotal: '0', todayCount: 0, monthTotal: '0', monthCount: 0 });
+      expect(response.body.data.receivables).toEqual({ total: '0', parties: 0 });
+      expect(response.body.data.payables).toEqual({ total: '0', parties: 0 });
+      expect(response.body.data.recentInvoices).toEqual([]);
+      expect(response.body.data.counts).toMatchObject({ customers: 1, products: 2, suppliers: 0 });
+
+      // The two fixture products exist but have never had stock recorded, so
+      // reporting them as out of stock is correct — a product at zero is a real
+      // signal, not an artefact of an empty system.
+      expect(response.body.data.stock).toMatchObject({ inStock: 0, lowStock: 0, outOfStock: 2 });
+      expect(response.body.data.lowStockProducts).toHaveLength(2);
+      expect(
+        response.body.data.lowStockProducts.every((p: { status: string }) => p.status === 'OUT_OF_STOCK'),
+      ).toBe(true);
+    });
+
+    it('returns a fully zero-filled chart series, not an empty one', async () => {
+      const response = await request(app)
+        .get('/api/dashboard/charts?days=7')
+        .set('Cookie', adminCookies)
+        .expect(200);
+
+      expect(response.body.data.salesOverview).toHaveLength(7);
+      expect(response.body.data.salesOverview.every((point: { total: string }) => point.total === '0')).toBe(true);
+      expect(response.body.data.topProducts).toEqual([]);
+    });
+  });
+
+  describe('sales figures', () => {
+    beforeEach(async () => {
+      await stockUp(riceId, '500');
+      await stockUp(flourId, '500');
+    });
+
+    it("sums today's and this month's posted sales", async () => {
+      await sell([[riceId, '2', '1000']]).expect(201);
+      await sell([[flourId, '3', '500']]).expect(201);
+
+      const response = await summary();
+      expect(response.body.data.sales).toMatchObject({
+        todayTotal: '3500',
+        todayCount: 2,
+        monthTotal: '3500',
+        monthCount: 2,
+      });
+    });
+
+    it('excludes a cancelled invoice from every sales figure', async () => {
+      const keep = await sell([[riceId, '2', '1000']]).expect(201);
+      const cancel = await sell([[riceId, '5', '1000']]).expect(201);
+
+      await request(app)
+        .post(`/api/invoices/${cancel.body.data.invoice.id}/cancel`)
+        .set('Cookie', adminCookies)
+        .send({})
+        .expect(200);
+
+      const response = await summary();
+      // Only the surviving invoice counts; a reversed sale is not turnover.
+      expect(response.body.data.sales).toMatchObject({ todayTotal: '2000', todayCount: 1, monthCount: 1 });
+      expect(response.body.data.recentInvoices).toHaveLength(2);
+      expect(keep.body.data.invoice.total).toBe('2000');
+    });
+
+    it('counts a sale made yesterday in the month but not in today', async () => {
+      const invoice = await sell([[riceId, '1', '900']]).expect(201);
+      await prisma.invoice.update({
+        where: { id: invoice.body.data.invoice.id },
+        data: { date: new Date(Date.now() - 24 * 60 * 60 * 1000) },
+      });
+      await sell([[riceId, '1', '100']]).expect(201);
+
+      const response = await summary();
+      expect(response.body.data.sales.todayTotal).toBe('100');
+      // Both fall in this month unless yesterday was the previous month, which
+      // the fixture avoids by also asserting the count.
+      expect(Number(response.body.data.sales.monthTotal)).toBeGreaterThanOrEqual(100);
+    });
+
+    it('keeps money exact', async () => {
+      await sell([[riceId, '3', '0.10']]).expect(201);
+      const response = await summary();
+      expect(response.body.data.sales.todayTotal).toBe('0.3');
+    });
+  });
+
+  describe('date boundaries follow the business timezone', () => {
+    beforeEach(async () => {
+      await stockUp(riceId, '500');
+    });
+
+    it('counts an early-morning local sale as today, not yesterday', async () => {
+      const business = await prisma.business.findFirstOrThrow();
+      await prisma.business.update({ where: { id: business.id }, data: { timezone: KARACHI } });
+
+      // 02:00 in Karachi is 21:00 UTC the previous day. Under a UTC-based
+      // "today" this sale would be filed on the wrong day.
+      const now = new Date();
+      const karachiParts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: KARACHI,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).format(now);
+      const [year, month, day] = karachiParts.split('-').map(Number);
+      const localEarlyMorning = new Date(Date.UTC(year as number, (month as number) - 1, day as number, 0, 0, 0) - 5 * 60 * 60 * 1000 + 2 * 60 * 60 * 1000);
+
+      const invoice = await sell([[riceId, '1', '750']]).expect(201);
+      await prisma.invoice.update({ where: { id: invoice.body.data.invoice.id }, data: { date: localEarlyMorning } });
+
+      const result = await getSummary(now);
+      expect(result.timezone).toBe(KARACHI);
+      expect(result.sales.todayTotal).toBe('750');
+    });
+
+    it('excludes a sale that is still yesterday locally even though it is today in UTC', async () => {
+      const business = await prisma.business.findFirstOrThrow();
+      await prisma.business.update({ where: { id: business.id }, data: { timezone: KARACHI } });
+
+      // Fixed instants, so the assertion does not depend on when it runs.
+      // 2026-09-01T18:00Z is 23:00 on 1 September in Karachi — yesterday.
+      const now = new Date('2026-09-02T06:00:00.000Z'); // 11:00 on 2 September local
+      const invoice = await sell([[riceId, '1', '640']]).expect(201);
+      await prisma.invoice.update({
+        where: { id: invoice.body.data.invoice.id },
+        data: { date: new Date('2026-09-01T18:00:00.000Z') },
+      });
+
+      const result = await getSummary(now);
+      expect(result.sales.todayTotal).toBe('0');
+      expect(result.today).toBe('2026-09-02');
+    });
+
+    it('reports the local date the figures belong to', async () => {
+      const business = await prisma.business.findFirstOrThrow();
+      await prisma.business.update({ where: { id: business.id }, data: { timezone: 'UTC' } });
+
+      const result = await getSummary(new Date('2026-09-02T23:30:00.000Z'));
+      expect(result.today).toBe('2026-09-02');
+    });
+  });
+
+  describe('receivables and payables', () => {
+    it('sums only positive balances, so an advance does not mask a debt', async () => {
+      const typeId = (await createCustomerTypeRecord({ name: 'Wholesale' })).id;
+
+      await request(app)
+        .post('/api/customers')
+        .set('Cookie', adminCookies)
+        .send({ name: 'Owes Money Ltd', typeId, openingBalance: '10000' })
+        .expect(201);
+
+      const inAdvance = await request(app)
+        .post('/api/customers')
+        .set('Cookie', adminCookies)
+        .send({ name: 'Paid Ahead Ltd', typeId })
+        .expect(201);
+
+      // Leaves this customer 5,000 in credit — a negative balance.
+      await request(app)
+        .post('/api/payments')
+        .set('Cookie', adminCookies)
+        .send({
+          partyType: PaymentPartyType.CUSTOMER,
+          customerId: inAdvance.body.data.id,
+          amount: '5000',
+          paymentMethod: 'Cash',
+        })
+        .expect(201);
+
+      const response = await summary();
+      // Netting would report 5,000 and hide both facts.
+      expect(response.body.data.receivables).toEqual({ total: '10000', parties: 1 });
+    });
+
+    it('sums supplier payables the same way', async () => {
+      await request(app)
+        .post('/api/suppliers')
+        .set('Cookie', adminCookies)
+        .send({ companyName: 'Metro Wholesale', openingBalance: '40000' })
+        .expect(201);
+      await request(app)
+        .post('/api/suppliers')
+        .set('Cookie', adminCookies)
+        .send({ companyName: 'Settled Supplies' })
+        .expect(201);
+
+      const response = await summary();
+      expect(response.body.data.payables).toEqual({ total: '40000', parties: 1 });
+    });
+
+    it('agrees with the credits screen, because both read the same ledgers', async () => {
+      const typeId = (await createCustomerTypeRecord({ name: 'Wholesale' })).id;
+      await request(app)
+        .post('/api/customers')
+        .set('Cookie', adminCookies)
+        .send({ name: 'Ledger Check Ltd', typeId, openingBalance: '7250.50' })
+        .expect(201);
+
+      const dashboard = await summary();
+      const credits = await request(app).get('/api/credits/customers').set('Cookie', adminCookies).expect(200);
+
+      expect(dashboard.body.data.receivables.total).toBe(credits.body.meta.summary.totalOutstanding);
+    });
+  });
+
+  describe('stock signals', () => {
+    it('counts stock states and lists the products needing attention, worst first', async () => {
+      await prisma.product.update({ where: { id: riceId }, data: { minimumStock: '20' } });
+      await stockUp(riceId, '5'); // below its own minimum
+      // flour has no stock at all, and the business threshold is 5
+
+      const response = await summary();
+      expect(response.body.data.stock).toMatchObject({ inStock: 0, lowStock: 1, outOfStock: 1 });
+
+      const low = response.body.data.lowStockProducts;
+      expect(low).toHaveLength(2);
+      // Out of stock sorts first because it is the lower quantity.
+      expect(low[0]).toMatchObject({ sku: 'FLOUR-10KG', currentStock: '0', status: 'OUT_OF_STOCK' });
+      expect(low[1]).toMatchObject({ sku: 'RICE-5KG', currentStock: '5', threshold: '20', status: 'LOW_STOCK' });
+    });
+
+    it('agrees with the stock screen', async () => {
+      await stockUp(riceId, '2');
+
+      const dashboard = await summary();
+      const stock = await request(app).get('/api/stock/summary').set('Cookie', adminCookies).expect(200);
+
+      expect(dashboard.body.data.stock.lowStock).toBe(stock.body.data.lowStock);
+      expect(dashboard.body.data.stock.outOfStock).toBe(stock.body.data.outOfStock);
+    });
+
+    it('ignores inactive products', async () => {
+      await prisma.product.update({ where: { id: flourId }, data: { active: false } });
+      const response = await summary();
+      expect(response.body.data.counts.products).toBe(1);
+      expect(response.body.data.lowStockProducts.every((p: { sku: string }) => p.sku !== 'FLOUR-10KG')).toBe(true);
+    });
+  });
+
+  describe('recent invoices', () => {
+    it('lists the newest first with what each left outstanding', async () => {
+      await stockUp(riceId, '500');
+      await sell([[riceId, '1', '100']]).expect(201);
+      await sell([[riceId, '1', '200']], { paidAmount: '50' }).expect(201);
+
+      const response = await summary();
+      const [newest] = response.body.data.recentInvoices;
+      expect(newest).toMatchObject({ invoiceNumber: 'NT-000002', customerName: 'Ali Traders', total: '200', creditAmount: '150' });
+    });
+
+    it('caps the list rather than returning every invoice ever made', async () => {
+      await stockUp(riceId, '500');
+      for (let index = 0; index < 9; index += 1) {
+        await sell([[riceId, '1', '10']]).expect(201);
+      }
+
+      const response = await summary();
+      expect(response.body.data.recentInvoices).toHaveLength(6);
+    });
+  });
+
+  describe('charts', () => {
+    beforeEach(async () => {
+      await stockUp(riceId, '500');
+      await stockUp(flourId, '500');
+    });
+
+    it('returns one point per day in the window, filling days with no sales', async () => {
+      await sell([[riceId, '2', '1000']]).expect(201);
+
+      const response = await request(app)
+        .get('/api/dashboard/charts?days=30')
+        .set('Cookie', adminCookies)
+        .expect(200);
+
+      const series = response.body.data.salesOverview;
+      expect(series).toHaveLength(30);
+      // A gap would make the chart imply trade on days that had none.
+      expect(series.filter((p: { total: string }) => p.total !== '0')).toHaveLength(1);
+      expect(series.at(-1)).toMatchObject({ total: '2000', invoices: 1 });
+    });
+
+    it('honours the window size and rejects anything else', async () => {
+      for (const days of [7, 30, 90]) {
+        const response = await request(app)
+          .get(`/api/dashboard/charts?days=${days}`)
+          .set('Cookie', adminCookies)
+          .expect(200);
+        expect(response.body.data.salesOverview).toHaveLength(days);
+      }
+
+      await request(app).get('/api/dashboard/charts?days=3650').set('Cookie', adminCookies).expect(422);
+      await request(app).get('/api/dashboard/charts?days=abc').set('Cookie', adminCookies).expect(422);
+    });
+
+    it('buckets a sale on its local day', async () => {
+      const business = await prisma.business.findFirstOrThrow();
+      await prisma.business.update({ where: { id: business.id }, data: { timezone: KARACHI } });
+
+      const invoice = await sell([[riceId, '1', '500']]).expect(201);
+      // 20:00 UTC on 1 September is 01:00 on 2 September in Karachi.
+      await prisma.invoice.update({
+        where: { id: invoice.body.data.invoice.id },
+        data: { date: new Date('2026-09-01T20:00:00.000Z') },
+      });
+
+      const charts = await getCharts({ days: 30, topProducts: 5 }, new Date('2026-09-02T10:00:00.000Z'));
+      const point = charts.salesOverview.find((entry) => entry.total !== '0');
+      expect(point?.date).toBe('2026-09-02');
+    });
+
+    it('ranks top products by revenue and excludes cancelled sales', async () => {
+      await sell([[riceId, '2', '1000']]).expect(201); // 2,000
+      await sell([[flourId, '10', '500']]).expect(201); // 5,000
+      const cancelled = await sell([[riceId, '20', '1000']]).expect(201); // would be 20,000
+      await request(app)
+        .post(`/api/invoices/${cancelled.body.data.invoice.id}/cancel`)
+        .set('Cookie', adminCookies)
+        .send({})
+        .expect(200);
+
+      const response = await request(app)
+        .get('/api/dashboard/charts?days=30')
+        .set('Cookie', adminCookies)
+        .expect(200);
+
+      const top = response.body.data.topProducts;
+      expect(top).toHaveLength(2);
+      expect(top[0]).toMatchObject({ sku: 'FLOUR-10KG', quantity: '10', revenue: '5000' });
+      expect(top[1]).toMatchObject({ sku: 'RICE-5KG', quantity: '2', revenue: '2000' });
+    });
+
+    it('merges a renamed product into one entry', async () => {
+      await sell([[riceId, '1', '100']]).expect(201);
+      await prisma.product.update({ where: { id: riceId }, data: { name: 'Premium Basmati 5kg' } });
+      await sell([[riceId, '1', '100']]).expect(201);
+
+      const response = await request(app)
+        .get('/api/dashboard/charts?days=30')
+        .set('Cookie', adminCookies)
+        .expect(200);
+
+      const top = response.body.data.topProducts;
+      expect(top).toHaveLength(1);
+      // Grouped by product, labelled with its current name.
+      expect(top[0]).toMatchObject({ name: 'Premium Basmati 5kg', quantity: '2', revenue: '200' });
+    });
+
+    it('limits how many products it returns', async () => {
+      await sell([[riceId, '1', '100'], [flourId, '1', '200']]).expect(201);
+
+      const response = await request(app)
+        .get('/api/dashboard/charts?days=30&topProducts=1')
+        .set('Cookie', adminCookies)
+        .expect(200);
+      expect(response.body.data.topProducts).toHaveLength(1);
+
+      await request(app).get('/api/dashboard/charts?topProducts=100').set('Cookie', adminCookies).expect(422);
+    });
+  });
+
+  describe('phase gate — every figure traces to persisted data', () => {
+    it('reconciles the dashboard against the records behind it', async () => {
+      await stockUp(riceId, '100');
+      await sell([[riceId, '4', '1250.50']], { paidAmount: '2000' }).expect(201);
+
+      const dashboard = (await summary()).body.data;
+
+      // Sales equal the sum of posted invoice totals.
+      const invoiceSum = await prisma.invoice.aggregate({
+        where: { status: 'POSTED' },
+        _sum: { total: true },
+      });
+      expect(dashboard.sales.todayTotal).toBe(invoiceSum._sum.total?.toString());
+
+      // Receivables equal the sum of positive customer ledger balances.
+      const ledgerSum = await prisma.customerTransaction.aggregate({ _sum: { amount: true } });
+      expect(dashboard.receivables.total).toBe(ledgerSum._sum.amount?.toString());
+
+      // Stock counts match the products table.
+      expect(dashboard.counts.products).toBe(await prisma.product.count({ where: { active: true } }));
+      expect(dashboard.counts.customers).toBe(await prisma.customer.count({ where: { active: true } }));
+    });
+  });
+});

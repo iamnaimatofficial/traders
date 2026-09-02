@@ -8,6 +8,8 @@ export interface BusinessSettings {
   phone: string | null;
   invoicePrefix: string;
   currency: string;
+  /** IANA zone the shop trades in; decides where a reporting day starts. */
+  timezone: string;
   defaultCustomerTypeId: string | null;
   defaultPaymentMethod: string;
   /** Decimal, serialised as a string so precision survives the JSON round trip. */
@@ -21,6 +23,7 @@ export interface BusinessSettingsPayload {
   phone: string | null;
   invoicePrefix: string;
   currency: string;
+  timezone: string;
   defaultCustomerTypeId: string | null;
   defaultPaymentMethod: string;
   lowStockThreshold: number;

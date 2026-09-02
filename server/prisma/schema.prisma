@@ -98,6 +98,11 @@ model Business {
   defaultCustomerTypeId String?       @db.Uuid
   defaultCustomerType   CustomerType? @relation(fields: [defaultCustomerTypeId], references: [id], onDelete: SetNull)
 
+  /// IANA zone the shop trades in. Timestamps are stored as UTC instants, so
+  /// this is what decides where a day starts — without it, a sale made early in
+  /// the morning would be counted on the previous day.
+  timezone String @default("Asia/Karachi")
+
   defaultPaymentMethod String  @default("Cash")
   lowStockThreshold    Decimal @default(5) @db.Decimal(14, 3)
 

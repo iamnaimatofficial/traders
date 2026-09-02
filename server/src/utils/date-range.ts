@@ -1,0 +1,140 @@
+import { unprocessable } from './app-error.js';
+
+/**
+ * Timezone-aware date boundaries.
+ *
+ * Every timestamp in the database is a UTC instant. A question like "what did we
+ * sell today" only has an answer once something says which zone the day belongs
+ * to, so these helpers turn a business timezone plus a moment into the pair of
+ * UTC instants that bound it. Queries then compare instants to instants, which
+ * is the only comparison that is unambiguous.
+ *
+ * Deliberately pure and free of database access: the boundary arithmetic is the
+ * part most likely to be subtly wrong, and this way it can be tested directly
+ * against known instants rather than inferred from query results.
+ */
+
+export interface DateRange {
+  /** Inclusive lower bound, as a UTC instant. */
+  start: Date;
+  /** Exclusive upper bound, as a UTC instant. */
+  end: Date;
+}
+
+/** Throws unless the string is a zone this runtime recognises. */
+export function assertValidTimeZone(timeZone: string): void {
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone });
+  } catch {
+    throw unprocessable(`"${timeZone}" is not a recognised time zone.`, {
+      fieldErrors: { timezone: ['Choose a valid time zone, for example Asia/Karachi.'] },
+    });
+  }
+}
+
+/**
+ * The calendar parts of an instant, as seen in a given zone.
+ *
+ * `Intl` is used rather than manual offset arithmetic because it accounts for
+ * daylight saving and for zones whose offset has changed historically.
+ */
+function partsInZone(instant: Date, timeZone: string): { year: number; month: number; day: number } {
+  const formatter = new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  });
+
+  const parts = formatter.formatToParts(instant);
+  const read = (type: string) => Number(parts.find((part) => part.type === type)?.value);
+
+  return { year: read('year'), month: read('month'), day: read('day') };
+}
+
+/** The offset, in minutes, that `timeZone` was at the given instant. */
+function offsetMinutes(instant: Date, timeZone: string): number {
+  // Formatting the instant in the target zone and reading it back as if it were
+  // UTC yields the shifted wall-clock time; the difference is the offset.
+  const asZoned = new Date(instant.toLocaleString('en-US', { timeZone }));
+  const asUtc = new Date(instant.toLocaleString('en-US', { timeZone: 'UTC' }));
+
+  // The project bans Math.round in server code to keep floating point out of
+  // money. This is clock arithmetic, not currency: the difference is always a
+  // whole number of minutes, and rounding only absorbs the sub-second residue
+  // that `toLocaleString` drops.
+  // eslint-disable-next-line no-restricted-syntax
+  return Math.round((asZoned.getTime() - asUtc.getTime()) / 60_000);
+}
+
+/**
+ * The UTC instant at which a given local calendar day begins in `timeZone`.
+ *
+ * Resolved in two passes because the offset itself depends on the instant: the
+ * first guess picks an offset, and the second confirms it against the instant
+ * that guess produced. This is what makes the result correct on the days a zone
+ * changes its offset.
+ */
+export function startOfDayUtc(year: number, month: number, day: number, timeZone: string): Date {
+  const naiveUtc = Date.UTC(year, month - 1, day, 0, 0, 0, 0);
+  const firstGuess = new Date(naiveUtc - offsetMinutes(new Date(naiveUtc), timeZone) * 60_000);
+  return new Date(naiveUtc - offsetMinutes(firstGuess, timeZone) * 60_000);
+}
+
+/** The local day containing `instant`, as a UTC half-open range. */
+export function dayRange(instant: Date, timeZone: string): DateRange {
+  const { year, month, day } = partsInZone(instant, timeZone);
+  const start = startOfDayUtc(year, month, day, timeZone);
+  const end = startOfDayUtc(year, month, day + 1, timeZone);
+  return { start, end };
+}
+
+/** The local calendar month containing `instant`, as a UTC half-open range. */
+export function monthRange(instant: Date, timeZone: string): DateRange {
+  const { year, month } = partsInZone(instant, timeZone);
+  const start = startOfDayUtc(year, month, 1, timeZone);
+  const end = startOfDayUtc(month === 12 ? year + 1 : year, month === 12 ? 1 : month + 1, 1, timeZone);
+  return { start, end };
+}
+
+/**
+ * The last `days` local days ending with the one containing `instant`.
+ *
+ * `days = 1` is today alone, so a 30-day window is 29 days of history plus
+ * today rather than 30 days plus today.
+ */
+export function trailingDaysRange(instant: Date, days: number, timeZone: string): DateRange {
+  const { year, month, day } = partsInZone(instant, timeZone);
+  return {
+    start: startOfDayUtc(year, month, day - (days - 1), timeZone),
+    end: startOfDayUtc(year, month, day + 1, timeZone),
+  };
+}
+
+/**
+ * The local calendar date of an instant, as `YYYY-MM-DD`.
+ *
+ * Used to label chart buckets, so a point sits on the day the shop experienced
+ * rather than the day it was in UTC.
+ */
+export function localDateKey(instant: Date, timeZone: string): string {
+  const { year, month, day } = partsInZone(instant, timeZone);
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+/** Every local date key in a range, in order — used to fill gaps in a series. */
+export function enumerateDateKeys(range: DateRange, timeZone: string): string[] {
+  const keys: string[] = [];
+  const { year, month, day } = partsInZone(range.start, timeZone);
+
+  for (let offset = 0; ; offset += 1) {
+    const dayStart = startOfDayUtc(year, month, day + offset, timeZone);
+    if (dayStart >= range.end) break;
+    keys.push(localDateKey(dayStart, timeZone));
+
+    // Guard against a malformed range spinning forever.
+    if (offset > 1000) break;
+  }
+
+  return keys;
+}
