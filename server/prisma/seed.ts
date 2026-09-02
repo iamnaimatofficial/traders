@@ -48,6 +48,16 @@ async function main(): Promise<void> {
     await prisma.business.create({ data: { name: 'Naimat Traders' } });
     console.log('Created the business settings record.');
   }
+
+  // Starting customer types, matching what first-run setup creates. Customers
+  // cannot exist without a type, so these are required reference data rather
+  // than sample business records. `skipDuplicates` keeps the seed idempotent
+  // and lets it top up an installation created before this step existed.
+  const { count } = await prisma.customerType.createMany({
+    data: [{ name: 'Regular' }, { name: 'Wholesale' }],
+    skipDuplicates: true,
+  });
+  console.log(count > 0 ? `Created ${count} customer type(s).` : 'Seed skipped: customer types already exist.');
 }
 
 main()

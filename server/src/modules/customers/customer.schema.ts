@@ -1,0 +1,49 @@
+import { z } from 'zod';
+import { listQuerySchemaWith, nameField, optionalText } from '../../utils/query.js';
+import { moneyField, optionalMoneyField } from '../../utils/numeric.js';
+
+export const listCustomersQuerySchema = listQuerySchemaWith({
+  /** Filter by customer type; `all` leaves the list unfiltered. */
+  typeId: z.union([z.string().uuid('That customer type is not valid.'), z.literal('all')]).default('all'),
+});
+
+export const createCustomerSchema = z.object({
+  name: nameField('Customer name', { min: 2, max: 150 }),
+  phone: optionalText(50, 'Phone number'),
+  address: optionalText(500, 'Address'),
+  typeId: z.string({ required_error: 'Customer type is required.' }).uuid('Choose a valid customer type.'),
+
+  /**
+   * Balance carried in from the business's previous records. It is recorded as
+   * an opening ledger transaction when the customer is created, which is why it
+   * cannot be edited afterwards — a correction is an adjustment entry, not a
+   * rewrite of history.
+   */
+  openingBalance: moneyField('Opening balance').default('0'),
+
+  /**
+   * Captured but not enforced. The plan does not state whether the limit blocks
+   * a sale or merely informs the user, so no policy is invented here; Phase 4
+   * decides, with the decision isolated in the invoice service.
+   */
+  creditLimit: optionalMoneyField('Credit limit'),
+
+  notes: optionalText(1000, 'Notes'),
+  active: z.boolean().default(true),
+});
+
+export const updateCustomerSchema = z
+  .object({
+    name: nameField('Customer name', { min: 2, max: 150 }).optional(),
+    phone: optionalText(50, 'Phone number'),
+    address: optionalText(500, 'Address'),
+    typeId: z.string().uuid('Choose a valid customer type.').optional(),
+    creditLimit: optionalMoneyField('Credit limit'),
+    notes: optionalText(1000, 'Notes'),
+    active: z.boolean().optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, { message: 'No changes were supplied.' });
+
+export type ListCustomersQuery = z.infer<typeof listCustomersQuerySchema>;
+export type CreateCustomerInput = z.infer<typeof createCustomerSchema>;
+export type UpdateCustomerInput = z.infer<typeof updateCustomerSchema>;

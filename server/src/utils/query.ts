@@ -1,0 +1,74 @@
+import { z } from 'zod';
+import type { ZodRawShape } from 'zod';
+
+/**
+ * Shared request-shape helpers for list and detail endpoints.
+ *
+ * Every list endpoint is paginated and every page size is capped, so no client
+ * can ask the API to load an entire table into memory.
+ */
+
+export const idParamSchema = z.object({
+  id: z.string().uuid('That record identifier is not valid.'),
+});
+
+export type IdParam = z.infer<typeof idParamSchema>;
+
+/** Trims a string and turns blank input into `null`, keeping text columns clean. */
+export function optionalText(max: number, label: string) {
+  return z
+    .string()
+    .trim()
+    .max(max, `${label} must be ${max} characters or fewer.`)
+    .transform((value) => (value.length === 0 ? null : value))
+    .nullable()
+    .optional();
+}
+
+/** A required, trimmed name-like field. */
+export function nameField(label: string, { min = 2, max = 150 }: { min?: number; max?: number } = {}) {
+  return z
+    .string({ required_error: `${label} is required.` })
+    .trim()
+    .min(min, `${label} must be at least ${min} characters.`)
+    .max(max, `${label} must be ${max} characters or fewer.`);
+}
+
+const baseListShape = {
+  search: z.string().trim().max(100, 'Search term is too long.').default(''),
+  /** `all` is the default so a screen decides its own filtering, not the API. */
+  status: z.enum(['active', 'inactive', 'all']).default('all'),
+  page: z.coerce.number().int().positive('Page must be 1 or greater.').default(1),
+  pageSize: z.coerce
+    .number()
+    .int()
+    .min(1, 'Page size must be at least 1.')
+    .max(100, 'Page size may not exceed 100.')
+    .default(25),
+};
+
+export const listQuerySchema = z.object(baseListShape);
+export type ListQuery = z.infer<typeof listQuerySchema>;
+
+/** Extends the standard list query with resource-specific filters. */
+export function listQuerySchemaWith<T extends ZodRawShape>(extra: T) {
+  return z.object({ ...baseListShape, ...extra });
+}
+
+/** Translates the `status` filter into a Prisma `active` condition. */
+export function activeFilter(status: ListQuery['status']): { active?: boolean } {
+  return status === 'all' ? {} : { active: status === 'active' };
+}
+
+/** Builds a case-insensitive OR search across the given columns. */
+export function searchFilter<T extends string>(search: string, fields: readonly T[]) {
+  if (!search) return {};
+  return {
+    OR: fields.map((field) => ({ [field]: { contains: search, mode: 'insensitive' as const } })),
+  };
+}
+
+/** Offset for the requested page. */
+export function skipFor(query: Pick<ListQuery, 'page' | 'pageSize'>): number {
+  return (query.page - 1) * query.pageSize;
+}

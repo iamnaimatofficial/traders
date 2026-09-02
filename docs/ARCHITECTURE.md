@@ -182,3 +182,68 @@ When adding a module in a later phase:
 6. Flip the sidebar entry in `app-shell.tsx` from `available: false` to `true`.
 7. Cover the new behaviour with unit and integration tests, and re-run the
    existing suites.
+
+## Phase 2 notes — master data
+
+### Opening balances are ledger entries, not just columns
+
+Creating a customer or supplier with a non-zero opening balance writes an
+`OPENING_BALANCE` transaction in the same database transaction as the record
+itself. Storing only a column would break the rule that every balance is
+reproducible from transaction history, and would force a data backfill when the
+ledger screens arrive in Phase 5.
+
+Because the figure is now part of the audit trail, it is **create-only**: the
+update schemas do not accept it, and the UI hides the field when editing. A
+correction is an adjustment entry, not a rewrite of history.
+
+### Products carry no stock input
+
+`Product.currentStock` is displayed but never written by the product module. It
+is a cached projection of `StockTransaction` history owned by the stock service
+in Phase 3, where opening stock is an explicit movement type. Accepting a
+quantity at product creation would change inventory outside that service and
+leave a figure with no movement behind it, so the create and update schemas omit
+stock entirely — a client that sends `currentStock` has it silently dropped by
+Zod, and the integration tests assert exactly that.
+
+### Uniqueness is enforced case-insensitively
+
+PostgreSQL unique constraints are case-sensitive, so "Dairy" and "dairy" would
+both be accepted by the database alone. Services therefore pre-check with a
+case-insensitive lookup and throw a field-attributed `DUPLICATE_RECORD`, which
+the form maps back onto the offending input. SKUs go further and are normalised
+to upper case on write, so the constraint itself becomes case-insensitive for
+the catalogue's primary code.
+
+The pre-check leaves a theoretical race between two simultaneous creates of
+"Dairy" and "dairy"; the database constraint still catches the exact-match case,
+and for a single-store MVP the residual window is not worth an expression index
+that Prisma would then report as schema drift.
+
+### Role split for master data
+
+| Resource | Read | Write |
+| --- | --- | --- |
+| Customers | Any signed-in user | Any signed-in user |
+| Products | Any signed-in user | Any signed-in user |
+| Suppliers | Any signed-in user | Administrator |
+| Categories | Any signed-in user | Administrator |
+| Customer types | Any signed-in user | Administrator |
+
+This follows the approved role rules, which name "manage customers" and "manage
+products" as Staff capabilities and do not extend that to suppliers or to the
+configuration tables. Staff still read categories and customer types because the
+product and customer forms need them as options.
+
+### Deactivation semantics
+
+Deactivating a category or customer type never touches the records that already
+reference it — those keep their classification, and their edit forms keep the
+inactive option selectable so an unrelated change is still possible. What
+deactivation prevents is *new* assignment.
+
+One exception is enforced: a customer type that is the current business default
+cannot be deactivated. Clearing the default automatically would silently change
+configuration the administrator did not ask to change, so the server refuses and
+says which setting to move first.

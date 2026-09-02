@@ -45,5 +45,13 @@ export const unauthenticated = (message = 'Please sign in to continue.') => new 
 export const invalidSession = (message = 'Your session has expired. Please sign in again.') => new AppError(401, 'INVALID_SESSION', message);
 export const forbidden = (message = 'You do not have permission to perform this action.') => new AppError(403, 'FORBIDDEN', message);
 export const notFound = (message = 'The requested record was not found.') => new AppError(404, 'NOT_FOUND', message);
-export const conflict = (message: string, code: ErrorCode = 'CONFLICT') => new AppError(409, code, message);
+export const conflict = (message: string, code: ErrorCode = 'CONFLICT', details?: unknown) =>
+  new AppError(409, code, message, details);
+
+/**
+ * A uniqueness violation attributed to the field that caused it, so the form
+ * can highlight the input the user has to change instead of showing a banner.
+ */
+export const duplicateField = (field: string, message: string) =>
+  new AppError(409, 'DUPLICATE_RECORD', message, { fieldErrors: { [field]: [message] } });
 export const unprocessable = (message: string, details?: unknown) => new AppError(422, 'UNPROCESSABLE', message, details);

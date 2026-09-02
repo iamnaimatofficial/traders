@@ -1,0 +1,217 @@
+import { useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { Pencil, Plus } from 'lucide-react';
+import { PageHeading } from '@/components/app-shell';
+import { Badge, Card, CardHeader } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Select } from '@/components/ui/field';
+import { DataTable } from '@/components/ui/data-table';
+import type { Column } from '@/components/ui/data-table';
+import { ListToolbar } from '@/components/ui/list-toolbar';
+import { useListFilters } from '@/lib/use-list-filters';
+import { formatMoney, formatQuantity } from '@/lib/format';
+import { activeCategoriesQueryKey, fetchActiveCategories } from '@/features/categories/categories.api';
+import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
+import { fetchProducts, productsQueryKey } from './products.api';
+import type { Product, ProductsQuery } from './products.api';
+import { ProductFormDialog } from './product-form-dialog';
+
+const PAGE_SIZE = 15;
+
+export function ProductsPage() {
+  const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({
+    status: 'all' as ProductsQuery['status'],
+    categoryId: 'all',
+  });
+
+  const [editing, setEditing] = useState<Product | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+
+  const query: ProductsQuery = {
+    search: debouncedSearch,
+    status: filters.status,
+    categoryId: filters.categoryId,
+    page,
+    pageSize: PAGE_SIZE,
+  };
+
+  const products = useQuery({
+    queryKey: productsQueryKey(query),
+    queryFn: ({ signal }) => fetchProducts(query, signal),
+    placeholderData: keepPreviousData,
+  });
+
+  const categories = useQuery({
+    queryKey: activeCategoriesQueryKey,
+    queryFn: ({ signal }) => fetchActiveCategories(signal),
+    staleTime: 5 * 60_000,
+  });
+
+  const business = useQuery({
+    queryKey: businessQueryKey,
+    queryFn: ({ signal }) => fetchBusiness(signal),
+    staleTime: 5 * 60_000,
+  });
+  const currency = business.data?.currency ?? 'PKR';
+
+  const openCreate = () => {
+    setEditing(null);
+    setDialogOpen(true);
+  };
+
+  const columns: Column<Product>[] = [
+    {
+      key: 'name',
+      header: 'Product',
+      render: (row) => (
+        <div className="flex items-center gap-3">
+          {row.imagePath ? (
+            <img src={row.imagePath} alt="" className="h-9 w-9 shrink-0 rounded border border-border object-contain" />
+          ) : (
+            <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded border border-border bg-muted text-[10px] text-muted-foreground">
+              —
+            </span>
+          )}
+          <span className="min-w-0">
+            <span className="block truncate font-medium">{row.name}</span>
+            <span className="block font-mono text-xs text-muted-foreground">{row.sku}</span>
+          </span>
+        </div>
+      ),
+    },
+    { key: 'category', header: 'Category', render: (row) => row.category.name },
+    {
+      key: 'purchasePrice',
+      header: 'Purchase',
+      align: 'right',
+      className: 'tabular',
+      render: (row) => formatMoney(row.purchasePrice, currency),
+    },
+    {
+      key: 'sellingPrice',
+      header: 'Selling',
+      align: 'right',
+      className: 'tabular',
+      render: (row) => formatMoney(row.sellingPrice, currency),
+    },
+    {
+      key: 'currentStock',
+      header: 'Stock',
+      align: 'right',
+      className: 'tabular',
+      // Displayed from the server's cached figure. It is not editable here:
+      // stock changes only through a recorded movement.
+      render: (row) => (
+        <span>
+          {formatQuantity(row.currentStock)} <span className="text-xs text-muted-foreground">{row.unit}</span>
+        </span>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (row) => <Badge tone={row.active ? 'success' : 'neutral'}>{row.active ? 'Active' : 'Inactive'}</Badge>,
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      srOnlyHeader: true,
+      align: 'right',
+      render: (row) => (
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            setEditing(row);
+            setDialogOpen(true);
+          }}
+        >
+          <Pencil aria-hidden className="h-3.5 w-3.5" />
+          Edit
+        </Button>
+      ),
+    },
+  ];
+
+  return (
+    <>
+      <PageHeading
+        title="Products"
+        description="Catalogue, pricing, units and low-stock thresholds."
+        actions={
+          <Button size="sm" onClick={openCreate}>
+            <Plus aria-hidden className="h-4 w-4" />
+            Add product
+          </Button>
+        }
+      />
+
+      <Card>
+        <CardHeader
+          title="All products"
+          description="Stock quantities are shown here but are changed from the Stock screen, so every movement is recorded."
+        />
+
+        <ListToolbar
+          search={search}
+          onSearchChange={setSearch}
+          searchLabel="Search products"
+          placeholder="Search by name, SKU or barcode…"
+        >
+          <Select
+            value={filters.categoryId}
+            onChange={(event) => setFilter('categoryId', event.target.value)}
+            className="h-9 w-auto text-sm"
+            aria-label="Filter by category"
+          >
+            <option value="all">All categories</option>
+            {(categories.data ?? []).map((category) => (
+              <option key={category.id} value={category.id}>
+                {category.name}
+              </option>
+            ))}
+          </Select>
+
+          <Select
+            value={filters.status}
+            onChange={(event) => setFilter('status', event.target.value as ProductsQuery['status'])}
+            className="h-9 w-auto text-sm"
+            aria-label="Filter by status"
+          >
+            <option value="all">All statuses</option>
+            <option value="active">Active only</option>
+            <option value="inactive">Inactive only</option>
+          </Select>
+        </ListToolbar>
+
+        <DataTable
+          columns={columns}
+          rows={products.data?.data}
+          rowKey={(row) => row.id}
+          isPending={products.isPending}
+          isError={products.isError}
+          error={products.error}
+          onRetry={() => void products.refetch()}
+          loadingLabel="Loading products…"
+          unit="products"
+          meta={products.data?.meta}
+          onPageChange={setPage}
+          empty={{
+            title: isFiltered ? 'No matching products' : 'No products yet',
+            description: isFiltered
+              ? 'Try a different search term or filter.'
+              : 'Add your first product to start building the catalogue.',
+            action: isFiltered ? undefined : (
+              <Button size="sm" onClick={openCreate}>
+                <Plus aria-hidden className="h-4 w-4" />
+                Add product
+              </Button>
+            ),
+          }}
+        />
+      </Card>
+
+      <ProductFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} product={editing} />
+    </>
+  );
+}

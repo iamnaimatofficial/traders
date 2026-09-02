@@ -5,10 +5,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ImageUp, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
-import { Field, FormAlert, Input, Textarea } from '@/components/ui/field';
+import { Field, FormAlert, Input, Select, Textarea } from '@/components/ui/field';
 import { ErrorState, LoadingState } from '@/components/ui/states';
 import { useServerErrors } from '@/lib/use-server-errors';
 import { formatDateTime } from '@/lib/format';
+import { activeCustomerTypesQueryKey, fetchActiveCustomerTypes } from '@/features/customer-types/customer-types.api';
 import {
   businessQueryKey,
   fetchBusiness,
@@ -20,7 +21,16 @@ import type { BusinessSettings } from './business.api';
 import { businessFormSchema } from './business.schema';
 import type { BusinessFormValues } from './business.schema';
 
-const FIELDS = ['name', 'address', 'phone', 'invoicePrefix', 'currency', 'defaultPaymentMethod', 'lowStockThreshold'] as const;
+const FIELDS = [
+  'name',
+  'address',
+  'phone',
+  'invoicePrefix',
+  'currency',
+  'defaultPaymentMethod',
+  'lowStockThreshold',
+  'defaultCustomerTypeId',
+] as const;
 
 const LOGO_MAX_BYTES = 2 * 1024 * 1024;
 const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
@@ -34,6 +44,7 @@ function toFormValues(settings: BusinessSettings): BusinessFormValues {
     currency: settings.currency,
     defaultPaymentMethod: settings.defaultPaymentMethod,
     lowStockThreshold: Number(settings.lowStockThreshold),
+    defaultCustomerTypeId: settings.defaultCustomerTypeId ?? '',
   };
 }
 
@@ -47,6 +58,14 @@ export function BusinessSettingsForm() {
     queryFn: ({ signal }) => fetchBusiness(signal),
   });
 
+  // Only active types can be chosen as the default; the server enforces the same
+  // rule and refuses to deactivate whichever type is currently selected here.
+  const customerTypes = useQuery({
+    queryKey: activeCustomerTypesQueryKey,
+    queryFn: ({ signal }) => fetchActiveCustomerTypes(signal),
+    staleTime: 5 * 60_000,
+  });
+
   const form = useForm<BusinessFormValues>({
     resolver: zodResolver(businessFormSchema),
     defaultValues: {
@@ -57,6 +76,7 @@ export function BusinessSettingsForm() {
       currency: '',
       defaultPaymentMethod: '',
       lowStockThreshold: 0,
+      defaultCustomerTypeId: '',
     },
   });
 
@@ -77,8 +97,7 @@ export function BusinessSettingsForm() {
         phone: values.phone.trim() === '' ? null : values.phone,
         invoicePrefix: values.invoicePrefix,
         currency: values.currency,
-        // Configured from Phase 2 onward, once customer types are manageable.
-        defaultCustomerTypeId: query.data?.defaultCustomerTypeId ?? null,
+        defaultCustomerTypeId: values.defaultCustomerTypeId === '' ? null : values.defaultCustomerTypeId,
         defaultPaymentMethod: values.defaultPaymentMethod,
         lowStockThreshold: values.lowStockThreshold,
       }),
@@ -150,11 +169,27 @@ export function BusinessSettingsForm() {
             </Field>
 
             <Field
+              label="Default customer type"
+              description="Pre-selected when recording a new customer. Optional."
+              error={form.formState.errors.defaultCustomerTypeId?.message}
+            >
+              {(controlProps) => (
+                <Select {...controlProps} disabled={customerTypes.isPending} {...form.register('defaultCustomerTypeId')}>
+                  <option value="">{customerTypes.isPending ? 'Loading…' : 'No default'}</option>
+                  {(customerTypes.data ?? []).map((type) => (
+                    <option key={type.id} value={type.id}>
+                      {type.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+
+            <Field
               label="Low stock threshold"
               required
               description="Fallback used when a product has no minimum stock of its own."
               error={form.formState.errors.lowStockThreshold?.message}
-              className="sm:col-span-2"
             >
               {(controlProps) => (
                 <Input {...controlProps} type="number" min={0} step="0.001" {...form.register('lowStockThreshold')} />

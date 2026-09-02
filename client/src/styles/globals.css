@@ -5,49 +5,52 @@
 /**
  * Design tokens.
  *
- * Every colour used by a component resolves through one of these variables, so
- * the palette is changed here rather than across the component tree. Values are
- * bare HSL triplets because Tailwind wraps them as `hsl(var(--token))`, which
- * lets utilities like `bg-primary/10` apply opacity correctly.
+ * The palette is anchored on two brand colours: #FCFCFC as the light surface and
+ * #131624 as the deep navy. Everything else is derived from them, so the app
+ * reads as one system. Values are bare HSL triplets because Tailwind wraps them
+ * as `hsl(var(--token))`, which lets utilities like `bg-primary/10` apply
+ * opacity correctly.
  */
 @layer base {
   :root {
-    --background: 96 12% 96%;
-    --foreground: 164 34% 15%;
+    /* #FCFCFC */
+    --background: 0 0% 99%;
+    /* #131624 — also the text colour, which keeps body copy on-brand */
+    --foreground: 229 31% 11%;
 
     --card: 0 0% 100%;
-    --card-foreground: 164 34% 15%;
+    --card-foreground: 229 31% 11%;
 
-    /* Brand: deep green with a warm gold accent. */
-    --primary: 41 66% 56%;
-    --primary-foreground: 164 42% 14%;
+    /* Primary actions use the brand navy with near-white text. */
+    --primary: 229 31% 11%;
+    --primary-foreground: 0 0% 99%;
 
     --secondary: 0 0% 100%;
-    --secondary-foreground: 166 32% 21%;
+    --secondary-foreground: 229 24% 20%;
 
-    --accent: 164 54% 15%;
-    --accent-foreground: 0 0% 100%;
+    --accent: 229 31% 11%;
+    --accent-foreground: 0 0% 99%;
 
-    --muted: 140 12% 93%;
-    --muted-foreground: 160 8% 48%;
+    --muted: 229 16% 96%;
+    --muted-foreground: 229 10% 44%;
 
-    --destructive: 5 49% 48%;
-    --destructive-foreground: 0 0% 100%;
+    --destructive: 2 62% 47%;
+    --destructive-foreground: 0 0% 99%;
 
-    --success: 152 53% 30%;
-    --success-foreground: 0 0% 100%;
+    --success: 152 48% 30%;
+    --success-foreground: 0 0% 99%;
 
-    --warning: 39 72% 30%;
-    --warning-foreground: 0 0% 100%;
+    --warning: 33 74% 34%;
+    --warning-foreground: 0 0% 99%;
 
-    --border: 140 12% 87%;
-    --input: 140 12% 82%;
-    --ring: 41 66% 56%;
+    --border: 229 16% 90%;
+    --input: 229 16% 84%;
+    --ring: 229 31% 11%;
 
-    --sidebar: 164 54% 15%;
-    --sidebar-foreground: 0 0% 100%;
+    --sidebar: 229 31% 11%;
+    --sidebar-foreground: 0 0% 99%;
 
-    --radius: 0.75rem;
+    --radius: 0.625rem;
   }
 
   * {
@@ -69,7 +72,7 @@
     @apply outline-none ring-2 ring-ring ring-offset-2 ring-offset-background;
   }
 
-  /* Numeric columns line up only with tabular figures. */
+  /* Numeric columns only line up with tabular figures. */
   .tabular {
     font-variant-numeric: tabular-nums;
   }
@@ -93,7 +96,7 @@
   }
 
   .data-table tbody tr:hover {
-    @apply bg-muted/50;
+    @apply bg-muted/60;
   }
 }
 

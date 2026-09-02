@@ -1,0 +1,220 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { renderWithProviders } from '@/test/render';
+import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
+import type { FetchStub, StubResponse } from '@/test/api-mock';
+import { CustomersPage } from './customers-page';
+
+let stub: FetchStub | undefined;
+
+afterEach(() => {
+  stub?.restore();
+  stub = undefined;
+});
+
+const currentUser = { id: 'u1', name: 'Sara', email: 'sara@naimat.test', role: 'STAFF' as const };
+
+const page = (rows: unknown[], total = rows.length): StubResponse => ({
+  status: 200,
+  body: { data: rows, meta: { total, page: 1, pageSize: 15, pageCount: Math.max(1, Math.ceil(total / 15)) } },
+});
+
+const regularType = { id: '11111111-1111-4111-8111-111111111111', name: 'Regular', active: true, customerCount: 2 };
+
+const ali = {
+  id: '22222222-2222-4222-8222-222222222222',
+  name: 'Ali Traders',
+  phone: '03001234567',
+  address: null,
+  typeId: '11111111-1111-4111-8111-111111111111',
+  type: { id: '11111111-1111-4111-8111-111111111111', name: 'Regular', active: true },
+  openingBalance: '25000.50',
+  creditLimit: '50000',
+  notes: null,
+  active: true,
+  createdAt: '2026-08-01T09:00:00.000Z',
+  updatedAt: '2026-08-01T09:00:00.000Z',
+};
+
+const closed = { ...ali, id: '33333333-3333-4333-8333-333333333333', name: 'Closed Shop', phone: null, creditLimit: null, active: false };
+
+const BASE = {
+  'GET /api/auth/me': dataResponse(currentUser),
+  'GET /api/customer-types': page([regularType]),
+  'GET /api/business': dataResponse({ id: 'b1', currency: 'PKR', name: 'Naimat Traders' }),
+};
+
+describe('CustomersPage', () => {
+  it('lists customers with type, balances and status', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/customers': page([ali, closed]) });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    expect(within(row).getByText('Regular')).toBeInTheDocument();
+    expect(within(row).getByText('Active')).toBeInTheDocument();
+    // Server decimal strings are formatted for display, never recomputed.
+    expect(within(row).getByText(/25,000\.50/)).toBeInTheDocument();
+
+    const inactiveRow = screen.getByText('Closed Shop').closest('tr') as HTMLElement;
+    expect(within(inactiveRow).getByText('Inactive')).toBeInTheDocument();
+    expect(within(inactiveRow).getByText('No phone number')).toBeInTheDocument();
+  });
+
+  it('shows an empty state inviting the first customer', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/customers': page([]) });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    expect(await screen.findByText('No customers yet')).toBeInTheDocument();
+  });
+
+  it('distinguishes "no matches" from "no customers" once a filter is applied', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/customers': page([]) });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    await screen.findByText('No customers yet');
+    await userEvent.type(screen.getByLabelText(/search customers/i), 'zzz');
+
+    expect(await screen.findByText('No matching customers')).toBeInTheDocument();
+  });
+
+  it('surfaces a load failure with a retry', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/customers': errorResponse(500, 'INTERNAL_ERROR', 'Something went wrong. Please try again.'),
+    });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
+  });
+
+  it('creates a customer, sending amounts as strings and blanks as null', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/customers': page([]), 'POST /api/customers': dataResponse(ali) });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    await userEvent.click(await screen.findByRole('button', { name: /add customer/i }));
+
+    await userEvent.type(await screen.findByLabelText(/customer name/i), 'Ali Traders');
+    await userEvent.selectOptions(screen.getByLabelText(/^customer type$/i), '11111111-1111-4111-8111-111111111111');
+    await userEvent.type(screen.getByLabelText(/opening balance/i), '25000.50');
+    await userEvent.click(screen.getByRole('button', { name: /create customer/i }));
+
+    await waitFor(() => {
+      const post = stub?.calls.find((call) => call.key === 'POST /api/customers');
+      expect(post?.body).toEqual({
+        name: 'Ali Traders',
+        phone: null,
+        address: null,
+        typeId: '11111111-1111-4111-8111-111111111111',
+        openingBalance: '25000.50',
+        creditLimit: null,
+        notes: null,
+        active: true,
+      });
+    });
+  });
+
+  it('defaults a blank opening balance to zero rather than sending an empty string', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/customers': page([]), 'POST /api/customers': dataResponse(ali) });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    await userEvent.click(await screen.findByRole('button', { name: /add customer/i }));
+    await userEvent.type(await screen.findByLabelText(/customer name/i), 'Walk-in');
+    await userEvent.selectOptions(screen.getByLabelText(/^customer type$/i), '11111111-1111-4111-8111-111111111111');
+    await userEvent.click(screen.getByRole('button', { name: /create customer/i }));
+
+    await waitFor(() => {
+      const post = stub?.calls.find((call) => call.key === 'POST /api/customers');
+      expect(post?.body).toMatchObject({ openingBalance: '0' });
+    });
+  });
+
+  it('rejects a malformed amount in the browser without calling the API', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/customers': page([]) });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    await userEvent.click(await screen.findByRole('button', { name: /add customer/i }));
+    await userEvent.type(await screen.findByLabelText(/customer name/i), 'Ali Traders');
+    await userEvent.selectOptions(screen.getByLabelText(/^customer type$/i), '11111111-1111-4111-8111-111111111111');
+    await userEvent.type(screen.getByLabelText(/opening balance/i), '25,000');
+    await userEvent.click(screen.getByRole('button', { name: /create customer/i }));
+
+    expect(await screen.findByText(/at most 2 decimal places/i)).toBeInTheDocument();
+    expect(stub.calls.some((call) => call.key === 'POST /api/customers')).toBe(false);
+  });
+
+  it('requires a customer type before submitting', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/customers': page([]) });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    await userEvent.click(await screen.findByRole('button', { name: /add customer/i }));
+    await userEvent.type(await screen.findByLabelText(/customer name/i), 'Ali Traders');
+    await userEvent.click(screen.getByRole('button', { name: /create customer/i }));
+
+    expect(await screen.findByText(/choose a customer type/i)).toBeInTheDocument();
+    expect(stub.calls.some((call) => call.key === 'POST /api/customers')).toBe(false);
+  });
+
+  it('hides the opening balance when editing — it cannot be rewritten', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/customers': page([ali]) });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: /edit/i }));
+
+    expect(await screen.findByLabelText(/customer name/i)).toHaveValue('Ali Traders');
+    expect(screen.queryByLabelText(/opening balance/i)).not.toBeInTheDocument();
+  });
+
+  it('sends only the fields an edit actually changed', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/customers': page([ali]),
+      'PATCH /api/customers/22222222-2222-4222-8222-222222222222': dataResponse({ ...ali, phone: '03119876543' }),
+    });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: /edit/i }));
+
+    const phone = await screen.findByLabelText(/^phone$/i);
+    await userEvent.clear(phone);
+    await userEvent.type(phone, '03119876543');
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => {
+      const patch = stub?.calls.find((call) => call.key === 'PATCH /api/customers/22222222-2222-4222-8222-222222222222');
+      expect(patch?.body).toEqual({ phone: '03119876543' });
+    });
+  });
+
+  it('maps a server field error back onto the input that caused it', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/customers': page([]),
+      'POST /api/customers': errorResponse(422, 'UNPROCESSABLE', 'The selected customer type is not available.', {
+        typeId: ['Choose an active customer type.'],
+      }),
+    });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    await userEvent.click(await screen.findByRole('button', { name: /add customer/i }));
+    await userEvent.type(await screen.findByLabelText(/customer name/i), 'Ali Traders');
+    await userEvent.selectOptions(screen.getByLabelText(/^customer type$/i), '11111111-1111-4111-8111-111111111111');
+    await userEvent.click(screen.getByRole('button', { name: /create customer/i }));
+
+    expect(await screen.findByText('Choose an active customer type.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^customer type$/i)).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('blocks creation and explains why when no customer types exist', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/customer-types': page([]), 'GET /api/customers': page([]) });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    await userEvent.click(await screen.findByRole('button', { name: /add customer/i }));
+
+    expect(await screen.findByText(/no active customer types exist/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /create customer/i })).toBeDisabled();
+  });
+});

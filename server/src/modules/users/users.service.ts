@@ -2,7 +2,7 @@ import { UserRole } from '@prisma/client';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
-import { conflict, notFound, unprocessable } from '../../utils/app-error.js';
+import { duplicateField, notFound, unprocessable } from '../../utils/app-error.js';
 import { hashPassword } from '../auth/auth.service.js';
 import type { CreateUserInput, ListUsersQuery, UpdateUserInput } from './users.schema.js';
 
@@ -70,7 +70,7 @@ export async function getUser(id: string): Promise<UserView> {
 export async function createUser(input: CreateUserInput): Promise<UserView> {
   const existing = await prisma.user.findUnique({ where: { email: input.email }, select: { id: true } });
   if (existing) {
-    throw conflict('A user with this email address already exists.', 'DUPLICATE_RECORD');
+    throw duplicateField('email', 'A user with this email address already exists.');
   }
 
   const user = await prisma.user.create({
@@ -129,7 +129,7 @@ export async function updateUser(id: string, input: UpdateUserInput, actingUserI
       where: { email: input.email, id: { not: id } },
       select: { id: true },
     });
-    if (clash) throw conflict('A user with this email address already exists.', 'DUPLICATE_RECORD');
+    if (clash) throw duplicateField('email', 'A user with this email address already exists.');
   }
 
   // Changing the password or revoking access must end every session that user

@@ -71,6 +71,15 @@ export async function setupFirstAdministrator(input: SetupInput): Promise<Authen
     // the name — no sample or placeholder operational data.
     await tx.business.create({ data: { name: input.businessName } });
 
+    // Starting customer types. These are ordinary configurable rows, not an
+    // enum: they can be renamed, deactivated or added to, and no business logic
+    // anywhere branches on their names. They exist because a customer cannot be
+    // created without a type, so an empty system would otherwise be a dead end.
+    await tx.customerType.createMany({
+      data: [{ name: 'Regular' }, { name: 'Wholesale' }],
+      skipDuplicates: true,
+    });
+
     logger.info({ userId: user.id }, 'Initial administrator created');
     return user;
   });

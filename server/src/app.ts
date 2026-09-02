@@ -10,6 +10,11 @@ import { healthRouter } from './modules/health/health.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
 import { businessRouter } from './modules/business/business.routes.js';
+import { customerTypesRouter } from './modules/customer-types/customer-type.routes.js';
+import { categoriesRouter } from './modules/categories/category.routes.js';
+import { customersRouter } from './modules/customers/customer.routes.js';
+import { productsRouter } from './modules/products/product.routes.js';
+import { suppliersRouter } from './modules/suppliers/supplier.routes.js';
 
 /**
  * Express application assembly.
@@ -82,6 +87,11 @@ export function createApp(): Express {
   api.use('/auth', authRouter);
   api.use('/users', usersRouter);
   api.use('/business', businessRouter);
+  api.use('/customer-types', customerTypesRouter);
+  api.use('/categories', categoriesRouter);
+  api.use('/customers', customersRouter);
+  api.use('/products', productsRouter);
+  api.use('/suppliers', suppliersRouter);
   app.use(API_PREFIX, api);
 
   app.use(notFoundHandler);

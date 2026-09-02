@@ -1,0 +1,67 @@
+import { apiList, apiRequest } from '@/lib/api';
+import type { Paginated } from '@/lib/api';
+
+export interface Product {
+  id: string;
+  name: string;
+  sku: string;
+  barcode: string | null;
+  categoryId: string;
+  category: { id: string; name: string; active: boolean };
+  unit: string;
+  purchasePrice: string;
+  sellingPrice: string;
+  wholesalePrice: string | null;
+  /** Read-only: maintained by the stock service, not by this module. */
+  currentStock: string;
+  minimumStock: string;
+  imagePath: string | null;
+  description: string | null;
+  active: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProductsQuery {
+  search: string;
+  status: 'active' | 'inactive' | 'all';
+  categoryId: string;
+  page: number;
+  pageSize: number;
+}
+
+export interface CreateProductPayload {
+  name: string;
+  sku: string;
+  barcode: string | null;
+  categoryId: string;
+  unit: string;
+  purchasePrice: string;
+  sellingPrice: string;
+  wholesalePrice: string | null;
+  minimumStock: string;
+  description: string | null;
+  active: boolean;
+}
+
+export type UpdateProductPayload = Partial<CreateProductPayload>;
+
+export const productsQueryKey = (query?: Partial<ProductsQuery>) => ['products', query ?? {}] as const;
+
+export const fetchProducts = (query: ProductsQuery, signal?: AbortSignal): Promise<Paginated<Product>> =>
+  apiList<Product>('/products', { signal, query: { ...query } });
+
+export const createProduct = (payload: CreateProductPayload) =>
+  apiRequest<Product>('/products', { method: 'POST', body: payload });
+
+export const updateProduct = (id: string, payload: UpdateProductPayload) =>
+  apiRequest<Product>(`/products/${id}`, { method: 'PATCH', body: payload });
+
+export function uploadProductImage(id: string, file: File) {
+  const body = new FormData();
+  body.append('image', file);
+  return apiRequest<Product>(`/products/${id}/image`, { method: 'POST', body });
+}
+
+export const removeProductImage = (id: string) =>
+  apiRequest<Product>(`/products/${id}/image`, { method: 'DELETE' });

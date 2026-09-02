@@ -24,6 +24,8 @@ export const businessFormSchema = z.object({
   lowStockThreshold: z.coerce
     .number({ invalid_type_error: 'Low stock threshold must be a number.' })
     .nonnegative('Low stock threshold cannot be negative.'),
+  /** Empty string means "no default"; the server stores null. */
+  defaultCustomerTypeId: z.string(),
 });
 
 export type BusinessFormValues = z.infer<typeof businessFormSchema>;

@@ -7,6 +7,9 @@ import { LoginPage } from '@/features/auth/login-page';
 import { SetupPage } from '@/features/auth/setup-page';
 import { HomePage } from '@/features/home/home-page';
 import { SettingsPage } from '@/features/business/settings-page';
+import { CustomersPage } from '@/features/customers/customers-page';
+import { ProductsPage } from '@/features/products/products-page';
+import { SuppliersPage } from '@/features/suppliers/suppliers-page';
 
 /**
  * Route configuration.
@@ -27,6 +30,13 @@ export function AppRoutes() {
       <Route element={<RequireAuth />}>
         <Route element={<AppShell />}>
           <Route index element={<HomePage />} />
+
+          {/* Master data. Managing customers and products is an explicit Staff
+              capability; suppliers are readable by Staff and writable by
+              administrators, which the API enforces. */}
+          <Route path="/customers" element={<CustomersPage />} />
+          <Route path="/products" element={<ProductsPage />} />
+          <Route path="/suppliers" element={<SuppliersPage />} />
 
           <Route element={<RequireRole roles={['ADMIN']} />}>
             <Route path="/settings" element={<SettingsPage />} />

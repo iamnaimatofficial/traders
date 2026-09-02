@@ -38,10 +38,10 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, available: true },
   { to: '/sales-invoices', label: 'Sales invoices', icon: ReceiptText, available: false },
-  { to: '/customers', label: 'Customers', icon: Users, available: false },
-  { to: '/products', label: 'Products', icon: Package, available: false },
+  { to: '/customers', label: 'Customers', icon: Users, available: true },
+  { to: '/products', label: 'Products', icon: Package, available: true },
   { to: '/stock', label: 'Stock', icon: Boxes, available: false },
-  { to: '/suppliers', label: 'Suppliers', icon: Truck, available: false },
+  { to: '/suppliers', label: 'Suppliers', icon: Truck, available: true },
   { to: '/payments', label: 'Payments & credits', icon: CircleDollarSign, available: false },
   { to: '/reports', label: 'Reports', icon: BarChart3, roles: ['ADMIN'], available: false },
   { to: '/settings', label: 'Settings', icon: Settings, roles: ['ADMIN'], available: true },

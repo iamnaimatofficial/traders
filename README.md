@@ -25,7 +25,7 @@ implemented, integrated, tested and verified against its acceptance criteria.
 | --- | --- | --- |
 | 0 | Repository foundation and architecture baseline | **Complete** |
 | 1 | Authentication, users, business settings | **Complete** |
-| 2 | Customer types, customers, categories, products, suppliers | Not started |
+| 2 | Customer types, customers, categories, products, suppliers | **Complete** |
 | 3 | Stock management | Not started |
 | 4 | Sales invoices and customer credit | Not started |
 | 5 | Payments, customer and supplier ledgers | Not started |
@@ -35,6 +35,9 @@ implemented, integrated, tested and verified against its acceptance criteria.
 
 Modules from later phases appear in the sidebar marked "Soon" and are not
 clickable. Nothing in the interface displays placeholder or sample business data.
+
+Stock quantities are visible on the product list but are not editable there:
+changing stock requires a recorded movement, which arrives with Phase 3.
 
 ## Technology
 

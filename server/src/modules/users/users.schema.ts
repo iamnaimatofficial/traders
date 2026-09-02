@@ -1,17 +1,14 @@
 import { UserRole } from '@prisma/client';
 import { z } from 'zod';
 import { emailField, nameField, passwordField } from '../auth/auth.schema.js';
+import { listQuerySchemaWith } from '../../utils/query.js';
 
-export const idParamSchema = z.object({
-  id: z.string().uuid('That record identifier is not valid.'),
-});
+// Re-exported so route files in this module keep a single import for their
+// schemas; the definition itself is shared across every resource.
+export { idParamSchema } from '../../utils/query.js';
 
-export const listUsersQuerySchema = z.object({
-  search: z.string().trim().max(100).default(''),
-  status: z.enum(['active', 'inactive', 'all']).default('all'),
+export const listUsersQuerySchema = listQuerySchemaWith({
   role: z.enum([UserRole.ADMIN, UserRole.STAFF, 'all']).default('all'),
-  page: z.coerce.number().int().positive().default(1),
-  pageSize: z.coerce.number().int().min(1).max(100).default(25),
 });
 
 export const createUserSchema = z.object({

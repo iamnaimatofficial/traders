@@ -13,12 +13,15 @@ import { changePassword } from '@/features/auth/auth.api';
 import { changePasswordFormSchema } from '@/features/auth/auth.schema';
 import type { ChangePasswordFormValues } from '@/features/auth/auth.schema';
 import { UsersPanel } from '@/features/users/users-panel';
+import { CategoriesPanel } from '@/features/categories/categories-panel';
+import { CustomerTypesPanel } from '@/features/customer-types/customer-types-panel';
 import { BusinessSettingsForm } from './business-settings-form';
 
-type Tab = 'business' | 'users' | 'security';
+type Tab = 'business' | 'reference' | 'users' | 'security';
 
 const TABS: { id: Tab; label: string }[] = [
   { id: 'business', label: 'Business' },
+  { id: 'reference', label: 'Reference data' },
   { id: 'users', label: 'Users' },
   { id: 'security', label: 'Your account' },
 ];
@@ -31,7 +34,7 @@ export function SettingsPage() {
     <>
       <PageHeading
         title="Settings"
-        description="Business identity, user access and your own account."
+        description="Business identity, reference data, user access and your own account."
       />
 
       <div role="tablist" aria-label="Settings sections" className="mb-6 flex gap-1 border-b border-border">
@@ -58,6 +61,12 @@ export function SettingsPage() {
 
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {tab === 'business' && <BusinessSettingsForm />}
+        {tab === 'reference' && (
+          <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
+            <CategoriesPanel />
+            <CustomerTypesPanel />
+          </div>
+        )}
         {tab === 'users' && <UsersPanel />}
         {tab === 'security' && <ChangePasswordCard />}
       </div>

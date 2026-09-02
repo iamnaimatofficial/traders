@@ -13,6 +13,8 @@ afterEach(() => {
   stub = undefined;
 });
 
+const customerTypes = { status: 200, body: { data: [{ id: 'ct1', name: 'Regular', active: true, customerCount: 0 }], meta: { total: 1, page: 1, pageSize: 100, pageCount: 1 } } };
+
 const settings = {
   id: 'b1',
   name: 'Naimat Traders',
@@ -29,7 +31,7 @@ const settings = {
 
 describe('BusinessSettingsForm', () => {
   it('shows a loading state, then populates the form from the server', async () => {
-    stub = stubFetch({ 'GET /api/business': dataResponse(settings) });
+    stub = stubFetch({ 'GET /api/business': dataResponse(settings), 'GET /api/customer-types': customerTypes });
     renderWithProviders(<BusinessSettingsForm />, { withSession: false });
 
     expect(screen.getByRole('status')).toHaveTextContent(/loading business settings/i);
@@ -40,7 +42,10 @@ describe('BusinessSettingsForm', () => {
   });
 
   it('renders an error state with a retry when loading fails', async () => {
-    stub = stubFetch({ 'GET /api/business': errorResponse(500, 'INTERNAL_ERROR', 'Something went wrong. Please try again.') });
+    stub = stubFetch({
+      'GET /api/business': errorResponse(500, 'INTERNAL_ERROR', 'Something went wrong. Please try again.'),
+      'GET /api/customer-types': customerTypes,
+    });
     renderWithProviders(<BusinessSettingsForm />, { withSession: false });
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong. Please try again.');
@@ -48,7 +53,7 @@ describe('BusinessSettingsForm', () => {
   });
 
   it('keeps Save disabled until something actually changes', async () => {
-    stub = stubFetch({ 'GET /api/business': dataResponse(settings) });
+    stub = stubFetch({ 'GET /api/business': dataResponse(settings), 'GET /api/customer-types': customerTypes });
     renderWithProviders(<BusinessSettingsForm />, { withSession: false });
 
     const save = await screen.findByRole('button', { name: /save changes/i });
@@ -62,7 +67,7 @@ describe('BusinessSettingsForm', () => {
 
   it('sends blank optional fields as null rather than empty strings', async () => {
     stub = stubFetch({
-      'GET /api/business': dataResponse(settings),
+      'GET /api/business': dataResponse(settings), 'GET /api/customer-types': customerTypes,
       'PUT /api/business': dataResponse({ ...settings, address: null, phone: null }),
     });
     renderWithProviders(<BusinessSettingsForm />, { withSession: false });
@@ -78,7 +83,7 @@ describe('BusinessSettingsForm', () => {
   });
 
   it('rejects an invalid invoice prefix before it reaches the API', async () => {
-    stub = stubFetch({ 'GET /api/business': dataResponse(settings) });
+    stub = stubFetch({ 'GET /api/business': dataResponse(settings), 'GET /api/customer-types': customerTypes });
     renderWithProviders(<BusinessSettingsForm />, { withSession: false });
 
     const prefix = await screen.findByLabelText(/invoice prefix/i);
@@ -92,7 +97,7 @@ describe('BusinessSettingsForm', () => {
 
   it('maps a server field error back onto the input that caused it', async () => {
     stub = stubFetch({
-      'GET /api/business': dataResponse(settings),
+      'GET /api/business': dataResponse(settings), 'GET /api/customer-types': customerTypes,
       'PUT /api/business': errorResponse(422, 'VALIDATION_ERROR', 'Please correct the highlighted fields.', {
         currency: ['Currency is required.'],
       }),
@@ -110,7 +115,7 @@ describe('BusinessSettingsForm', () => {
 
   it('confirms the save and re-disables the button once the form is clean again', async () => {
     stub = stubFetch({
-      'GET /api/business': dataResponse(settings),
+      'GET /api/business': dataResponse(settings), 'GET /api/customer-types': customerTypes,
       'PUT /api/business': dataResponse({ ...settings, name: 'Naimat Traders Limited' }),
     });
     renderWithProviders(<BusinessSettingsForm />, { withSession: false });
@@ -125,7 +130,7 @@ describe('BusinessSettingsForm', () => {
   });
 
   it('rejects an oversized logo in the browser before uploading', async () => {
-    stub = stubFetch({ 'GET /api/business': dataResponse(settings) });
+    stub = stubFetch({ 'GET /api/business': dataResponse(settings), 'GET /api/customer-types': customerTypes });
     renderWithProviders(<BusinessSettingsForm />, { withSession: false });
 
     await screen.findByText('Business logo');
