@@ -3,6 +3,7 @@ import { prisma } from '../src/config/prisma.js';
 import { env } from '../src/config/env.js';
 import { hashPassword } from '../src/modules/auth/auth.service.js';
 import { ensureDefaultUnits } from '../src/modules/units/unit.service.js';
+import { ensureDefaultExpenseCategories } from '../src/modules/expenses/expense-category.service.js';
 
 /**
  * Development seed.
@@ -65,6 +66,15 @@ async function main(): Promise<void> {
   // installation created before units were configurable.
   const units = await ensureDefaultUnits();
   console.log(units > 0 ? `Created ${units} unit(s).` : 'Seed skipped: units already exist.');
+
+  // Expense headings, on the same footing: the expenses screen needs at least
+  // one to record against. Idempotent, so it tops up an older installation.
+  const expenseCategories = await ensureDefaultExpenseCategories();
+  console.log(
+    expenseCategories > 0
+      ? `Created ${expenseCategories} expense category(ies).`
+      : 'Seed skipped: expense categories already exist.',
+  );
 }
 
 main()

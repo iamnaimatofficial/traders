@@ -88,6 +88,7 @@ model User {
   payments             Payment[]
   customerTransactions CustomerTransaction[]
   supplierTransactions SupplierTransaction[]
+  expenses             Expense[]
 
   @@index([active, role])
 }
@@ -404,4 +405,49 @@ model Payment {
   /// Supports the combined payment log, which filters by party kind and orders
   /// by date alone.
   @@index([partyType, date])
+}
+
+/// What a shop spends money on — rent, electricity, salaries, fuel. Configurable
+/// reference data managed in Settings, on the same footing as product categories
+/// and units, because which headings a business uses is its own business.
+/// Deactivated rather than deleted, since recorded expenses refer to them.
+model ExpenseCategory {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  expenses Expense[]
+
+  @@index([active, name])
+}
+
+/// One payment out that is not a supplier settlement: an operating cost.
+///
+/// Deliberately standalone. An expense touches no ledger, no stock and no
+/// customer balance — it is a cost of running the shop, subtracted from gross
+/// profit to give the net figure. Because nothing else derives from it, it may
+/// be edited or removed outright rather than needing a reversing record the way
+/// a payment does.
+model Expense {
+  id            String   @id @default(uuid()) @db.Uuid
+  categoryId    String   @db.Uuid
+  amount        Decimal  @db.Decimal(14, 2)
+  /// The date the money went out, in the business time zone.
+  date          DateTime @default(now())
+  paymentMethod String
+  /// Bill number, receipt number, whatever the business writes on it.
+  reference     String?
+  notes         String?
+  createdById   String   @db.Uuid
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  category  ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  createdBy User            @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  /// The expense list and the monthly summary both order and filter by date.
+  @@index([date])
+  @@index([categoryId, date])
 }

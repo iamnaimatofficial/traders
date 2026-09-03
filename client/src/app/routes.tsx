@@ -17,6 +17,7 @@ import { InvoiceDetailPage } from '@/features/invoices/invoice-detail-page';
 import { PaymentsPage } from '@/features/payments/payments-page';
 import { LedgerPage } from '@/features/payments/ledger-page';
 import { ReportsPage } from '@/features/reports/reports-page';
+import { ExpensesPage } from '@/features/expenses/expenses-page';
 
 /**
  * Route configuration.
@@ -65,6 +66,11 @@ export function AppRoutes() {
           {/* Every report is a shaped view of a screen Staff can already open,
               so reporting follows the same access rule the API applies. */}
           <Route path="/reports" element={<ReportsPage />} />
+
+          {/* Expense figures appear on the profit summary Staff can already
+              read, so the screen is open to any signed-in user; recording,
+              editing and deleting one is administrator-only on the API. */}
+          <Route path="/expenses" element={<ExpensesPage />} />
 
           <Route element={<RequireRole roles={['ADMIN']} />}>
             <Route path="/settings" element={<SettingsPage />} />
