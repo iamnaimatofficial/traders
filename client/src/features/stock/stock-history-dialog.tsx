@@ -130,8 +130,14 @@ export function StockHistoryDialog({
                 </>
               ),
             },
-            { label: 'Sum of movements', value: formatQuantity(detail.data.movementsTotal) },
-            { label: 'Low-stock threshold', value: formatQuantity(detail.data.effectiveThreshold) },
+            {
+              label: 'Sum of movements',
+              value: formatQuantity(detail.data.movementsTotal),
+            },
+            {
+              label: 'Low-stock threshold',
+              value: formatQuantity(detail.data.effectiveThreshold),
+            },
           ]}
           /* Shown only when the cached quantity disagrees with its history — the
              movements are the record, so a mismatch is surfaced, not hidden. */

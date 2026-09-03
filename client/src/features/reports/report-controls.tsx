@@ -107,7 +107,10 @@ export function ReportControls({
       {shows('search') && (
         <label className="relative flex min-w-52 flex-1 flex-col gap-1 text-xs font-medium text-muted-foreground">
           Search
-          <Search aria-hidden className="pointer-events-none absolute bottom-2.5 left-3 h-4 w-4 text-muted-foreground" />
+          <Search
+            aria-hidden
+            className="pointer-events-none absolute bottom-2.5 left-3 h-4 w-4 text-muted-foreground"
+          />
           <Input
             type="search"
             value={search}
@@ -205,12 +208,7 @@ export function ReportControls({
                 competing buttons. They cannot collapse into a dropdown — all
                 three accessible names must remain present. */}
             <div className="flex -space-x-px">
-              <ButtonLink
-                href={exportHref('pdf', true)}
-                target="_blank"
-                rel="noreferrer"
-                className="rounded-r-none"
-              >
+              <ButtonLink href={exportHref('pdf', true)} target="_blank" rel="noreferrer" className="rounded-r-none">
                 <Printer aria-hidden className="h-4 w-4" />
                 Print
               </ButtonLink>

@@ -205,7 +205,7 @@ export function InvoiceFormPage() {
           setFormError(null);
           mutation.mutate(values);
         })}
-        className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] xl:items-start"
+        className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start"
       >
         <div className="grid gap-6">
           <Card>
@@ -258,8 +258,15 @@ export function InvoiceFormPage() {
                 const line = totals.lines[index];
 
                 return (
-                  <div key={field.id} className="grid gap-3 rounded-md border border-border p-4 sm:grid-cols-[minmax(0,2fr)_7rem_9rem_auto]">
-                    <Field label={`Line ${index + 1} product`} required error={form.formState.errors.items?.[index]?.productId?.message}>
+                  <div
+                    key={field.id}
+                    className="grid gap-3 rounded-md border border-border p-4 sm:grid-cols-[minmax(0,2fr)_7rem_9rem_auto]"
+                  >
+                    <Field
+                      label={`Line ${index + 1} product`}
+                      required
+                      error={form.formState.errors.items?.[index]?.productId?.message}
+                    >
                       {(controlProps) => (
                         <Select
                           {...controlProps}
@@ -290,7 +297,12 @@ export function InvoiceFormPage() {
 
                     <Field label="Price" required error={form.formState.errors.items?.[index]?.unitPrice?.message}>
                       {(controlProps) => (
-                        <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register(`items.${index}.unitPrice`)} />
+                        <Input
+                          {...controlProps}
+                          inputMode="decimal"
+                          placeholder="0.00"
+                          {...form.register(`items.${index}.unitPrice`)}
+                        />
                       )}
                     </Field>
 
@@ -326,7 +338,7 @@ export function InvoiceFormPage() {
           </Card>
         </div>
 
-        <Card className="xl:sticky xl:top-24">
+        <Card className="lg:sticky lg:top-20">
           <CardHeader title="Totals" description="Recalculated by the server on save." />
           <CardBody className="grid gap-4">
             <dl className="grid gap-2 text-sm">
@@ -337,7 +349,9 @@ export function InvoiceFormPage() {
             </dl>
 
             <Field label="Discount" error={form.formState.errors.discount?.message}>
-              {(controlProps) => <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('discount')} />}
+              {(controlProps) => (
+                <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('discount')} />
+              )}
             </Field>
 
             <div className="flex justify-between gap-4 border-t border-border pt-3 text-base">
@@ -350,7 +364,9 @@ export function InvoiceFormPage() {
               description="Leave blank for a full credit sale."
               error={form.formState.errors.paidAmount?.message}
             >
-              {(controlProps) => <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('paidAmount')} />}
+              {(controlProps) => (
+                <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('paidAmount')} />
+              )}
             </Field>
 
             <Field label="Payment method" error={form.formState.errors.paymentMethod?.message}>
@@ -367,7 +383,8 @@ export function InvoiceFormPage() {
             {credit.data?.creditLimit &&
               Number(credit.data.currentBalance) + Number(totals.creditAmount) > Number(credit.data.creditLimit) && (
                 <Callout tone="warning">
-                  This sale takes the customer past their credit limit of {formatMoney(credit.data.creditLimit, currency)}.
+                  This sale takes the customer past their credit limit of{' '}
+                  {formatMoney(credit.data.creditLimit, currency)}.
                 </Callout>
               )}
 

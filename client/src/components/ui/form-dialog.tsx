@@ -65,10 +65,10 @@ export function FormDialog({
       }
     >
       <form id={formId} noValidate onSubmit={onSubmit}>
-        <div className="grid gap-5 p-5 sm:grid-cols-2">
+        <div className="grid gap-5 p-5 md:grid-cols-2">
           {children}
           {formError && (
-            <div className="sm:col-span-2">
+            <div className="md:col-span-2">
               <FormAlert>{formError}</FormAlert>
             </div>
           )}
@@ -89,7 +89,7 @@ export function ActiveToggle({
   hint?: string;
 }) {
   return (
-    <label className="flex items-center gap-2.5 text-sm font-medium sm:col-span-2">
+    <label className="flex items-center gap-2.5 text-sm font-medium md:col-span-2">
       <input
         type="checkbox"
         disabled={disabled}

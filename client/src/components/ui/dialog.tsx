@@ -72,6 +72,10 @@ export function Dialog({ open, onClose, title, description, children, footer, si
         // display would render the dialog for the frame before `showModal()`
         // runs.
         'max-h-[calc(100dvh-2rem)] max-w-none flex-col rounded-lg border border-line bg-canvas p-0 text-ink shadow-2xl open:flex',
+        // Below `sm` a centred box wastes the edges of a narrow screen and puts
+        // the footer mid-viewport. Pinned to the bottom instead, full width, so
+        // the primary action sits where a thumb already is.
+        'max-sm:mb-0 max-sm:mt-auto max-sm:max-h-[88dvh] max-sm:w-full max-sm:rounded-b-none',
         'backdrop:bg-overlay/40 open:animate-scale-in',
         SIZES[size],
         className,

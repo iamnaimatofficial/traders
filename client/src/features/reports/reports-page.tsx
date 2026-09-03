@@ -44,10 +44,7 @@ export function ReportsPage() {
     staleTime: 30 * 60_000,
   });
 
-  const effectiveQuery = useMemo<ReportQuery>(
-    () => ({ ...query, search: debouncedSearch }),
-    [query, debouncedSearch],
-  );
+  const effectiveQuery = useMemo<ReportQuery>(() => ({ ...query, search: debouncedSearch }), [query, debouncedSearch]);
 
   const report = useQuery({
     queryKey: reportQueryKey(reportKey, effectiveQuery),
@@ -79,19 +76,27 @@ export function ReportsPage() {
       />
 
       <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
-        <Card className="h-fit">
-          <CardHeader title="Reports" />
-          <nav aria-label="Reports" className="p-2">
+        {/*
+          A rail on a wide screen; a horizontally scrolling row of chips below
+          `lg`, where ten stacked entries would otherwise push the report itself
+          off the bottom of the screen. Same buttons, same names, same order —
+          only the axis changes.
+        */}
+        <Card className="h-fit max-lg:border-0 max-lg:bg-transparent max-lg:shadow-none">
+          <CardHeader title="Reports" className="max-lg:hidden" />
+          <nav aria-label="Reports" className="flex gap-1 overflow-x-auto p-2 lg:block">
             {catalogue.isPending && <LoadingState label="Loading reports…" />}
             {catalogue.isError && (
               <ErrorState message="The report list could not be loaded." onRetry={() => void catalogue.refetch()} />
             )}
             {groups.map(([group, entries]) => (
-              <div key={group} className="mb-2">
-                <p className="px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <div key={group} className="flex shrink-0 gap-1 lg:mb-2 lg:block">
+                {/* The group name stays in the accessibility tree at every width;
+                    it is only the visible heading that a chip row has no room for. */}
+                <p id={`report-group-${group}`} className="overline sr-only lg:not-sr-only lg:block lg:px-3 lg:py-1.5">
                   {group}
                 </p>
-                <ul>
+                <ul aria-labelledby={`report-group-${group}`} className="flex gap-1 lg:block lg:space-y-0.5">
                   {entries.map((entry) => (
                     <li key={entry.key}>
                       <button
@@ -99,10 +104,10 @@ export function ReportsPage() {
                         onClick={() => selectReport(entry.key)}
                         aria-current={entry.key === reportKey ? 'true' : undefined}
                         className={cn(
-                          'w-full rounded-md px-3 py-2 text-left text-sm transition',
+                          'whitespace-nowrap rounded-md px-3 py-2 text-left text-body transition lg:w-full',
                           entry.key === reportKey
-                            ? 'bg-primary font-semibold text-primary-foreground'
-                            : 'hover:bg-muted',
+                            ? 'bg-brand font-semibold text-brand-ink'
+                            : 'text-ink-muted hover:bg-surface-sunken hover:text-ink',
                         )}
                       >
                         {entry.title}
@@ -147,8 +152,8 @@ export function ReportsPage() {
             <>
               {report.data.truncated && (
                 <p role="status" className="border-b border-border bg-muted px-5 py-2.5 text-xs text-muted-foreground">
-                  Showing the first {report.data.rows.length} rows. The totals below cover only the rows shown —
-                  narrow the dates or filters for a complete figure.
+                  Showing the first {report.data.rows.length} rows. The totals below cover only the rows shown — narrow
+                  the dates or filters for a complete figure.
                 </p>
               )}
               <ReportTable result={report.data} />

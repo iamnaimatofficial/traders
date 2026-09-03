@@ -52,7 +52,6 @@ export function AdjustmentDialog({
   const { reset } = form;
   useEffect(() => {
     if (!open) return;
-    setFormError(null);
     reset({ direction: 'increase', amount: '', reason: '', notes: '' });
   }, [open, reset]);
 
@@ -106,7 +105,9 @@ export function AdjustmentDialog({
       </Field>
 
       <Field label="Amount" required error={form.formState.errors.amount?.message}>
-        {(controlProps) => <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('amount')} />}
+        {(controlProps) => (
+          <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('amount')} />
+        )}
       </Field>
 
       <Field
@@ -114,7 +115,7 @@ export function AdjustmentDialog({
         required
         description="Written onto the ledger entry, so the balance always explains itself."
         error={form.formState.errors.reason?.message}
-        className="sm:col-span-2"
+        className="md:col-span-2"
       >
         {(controlProps) => (
           <Input

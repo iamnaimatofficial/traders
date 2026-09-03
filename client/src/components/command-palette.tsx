@@ -49,6 +49,45 @@ export function CommandPalette({
   canSee: (item: NavItem) => boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const element = ref.current;
+    if (!element) return;
+    if (open && !element.open) element.showModal();
+    if (!open && element.open) element.close();
+  }, [open]);
+
+  return (
+    <dialog
+      ref={ref}
+      aria-label="Command palette"
+      // `onCancel` is Escape. Prevented so React stays the owner of `open`
+      // rather than the element closing itself behind our state.
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
+      onClose={onClose}
+      onClick={(event) => {
+        if (event.target === ref.current) onClose();
+      }}
+      className={cn(
+        'mx-auto mt-[12vh] w-[min(38rem,calc(100vw-2rem))] max-w-none rounded-xl border border-line bg-surface-raised p-0',
+        'text-ink shadow-2xl backdrop:bg-overlay/40 open:animate-scale-in',
+      )}
+    >
+      {/*
+        The search state lives in the child, which is mounted only while the
+        palette is open. Each session therefore starts with an empty query and
+        the first result highlighted, without an effect writing state back after
+        a render has already happened.
+      */}
+      {open && <PaletteContent onClose={onClose} canSee={canSee} />}
+    </dialog>
+  );
+}
+
+function PaletteContent({ onClose, canSee }: { onClose: () => void; canSee: (item: NavItem) => boolean }) {
   const navigate = useNavigate();
   const listboxId = useId();
   const [query, setQuery] = useState('');
@@ -63,7 +102,7 @@ export function CommandPalette({
     queryKey: ['command-palette', 'invoices', debounced],
     queryFn: ({ signal }) =>
       fetchInvoices({ search: debounced, customerId: 'all', invoiceStatus: 'all', page: 1, pageSize: 6 }, signal),
-    enabled: open && searchable,
+    enabled: searchable,
   });
 
   const destinations = useMemo<Command[]>(() => {
@@ -104,21 +143,10 @@ export function CommandPalette({
     [actions, destinations, invoiceResults],
   );
 
-  // Keep the highlight inside the list as results arrive or the query narrows.
-  useEffect(() => {
-    setActive((current) => (current < commands.length ? current : 0));
-  }, [commands.length]);
-
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) return;
-    if (open && !element.open) {
-      setQuery('');
-      setActive(0);
-      element.showModal();
-    }
-    if (!open && element.open) element.close();
-  }, [open]);
+  // Clamped during render rather than corrected afterwards in an effect: results
+  // arrive asynchronously, and an effect would briefly render a highlight
+  // pointing past the end of the list before fixing it.
+  const activeIndex = commands.length === 0 ? 0 : Math.min(active, commands.length - 1);
 
   const run = (command: Command | undefined) => {
     if (!command) return;
@@ -129,13 +157,13 @@ export function CommandPalette({
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setActive((current) => (commands.length === 0 ? 0 : (current + 1) % commands.length));
+      setActive(commands.length === 0 ? 0 : (activeIndex + 1) % commands.length);
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setActive((current) => (commands.length === 0 ? 0 : (current - 1 + commands.length) % commands.length));
+      setActive(commands.length === 0 ? 0 : (activeIndex - 1 + commands.length) % commands.length);
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      run(commands[active]);
+      run(commands[activeIndex]);
     } else if (event.key === 'Home') {
       event.preventDefault();
       setActive(0);
@@ -146,90 +174,69 @@ export function CommandPalette({
   };
 
   return (
-    <dialog
-      ref={ref}
-      aria-label="Command palette"
-      // `onCancel` is Escape. Prevented so React stays the owner of `open`
-      // rather than the element closing itself behind our state.
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      onClose={onClose}
-      onClick={(event) => {
-        if (event.target === ref.current) onClose();
-      }}
-      className={cn(
-        'mx-auto mt-[12vh] w-[min(38rem,calc(100vw-2rem))] max-w-none rounded-xl border border-line bg-surface-raised p-0',
-        'text-ink shadow-2xl backdrop:bg-overlay/40 open:animate-scale-in',
-      )}
-    >
-      {open && (
-        <div onKeyDown={onKeyDown}>
-          <div className="flex items-center gap-3 border-b border-line px-4">
-            <Search aria-hidden className="h-4 w-4 shrink-0 text-ink-subtle" />
-            <input
-              // Autofocus is correct here and nowhere else: the palette exists to
-              // be typed into the instant it opens, and the native dialog has
-              // already trapped focus inside it.
-              autoFocus
-              type="text"
-              role="combobox"
-              aria-expanded
-              aria-controls={listboxId}
-              aria-activedescendant={commands[active] ? `${listboxId}-${active}` : undefined}
-              aria-label="Search screens and invoices"
-              placeholder="Search screens and invoices…"
-              value={query}
-              onChange={(event) => {
-                setQuery(event.target.value);
-                setActive(0);
-              }}
-              className="h-12 w-full border-0 bg-transparent text-body outline-none placeholder:text-ink-subtle focus-visible:outline-none"
-            />
-            <kbd className="hidden shrink-0 rounded border border-line px-1.5 py-0.5 text-overline text-ink-subtle sm:block">
-              Esc
-            </kbd>
-          </div>
+    <div onKeyDown={onKeyDown}>
+      <div className="flex items-center gap-3 border-b border-line px-4">
+        <Search aria-hidden className="h-4 w-4 shrink-0 text-ink-subtle" />
+        <input
+          // Autofocus is correct here and nowhere else: the palette exists to be
+          // typed into the instant it opens, and the native dialog has already
+          // trapped focus inside it.
+          autoFocus
+          type="text"
+          role="combobox"
+          aria-expanded
+          aria-controls={listboxId}
+          aria-activedescendant={commands[activeIndex] ? `${listboxId}-${activeIndex}` : undefined}
+          aria-label="Search screens and invoices"
+          placeholder="Search screens and invoices…"
+          value={query}
+          onChange={(event) => {
+            setQuery(event.target.value);
+            setActive(0);
+          }}
+          className="h-12 w-full border-0 bg-transparent text-body outline-none placeholder:text-ink-subtle focus-visible:outline-none"
+        />
+        <kbd className="hidden shrink-0 rounded border border-line px-1.5 py-0.5 text-overline text-ink-subtle sm:block">
+          Esc
+        </kbd>
+      </div>
 
-          <ul id={listboxId} role="listbox" aria-label="Results" className="max-h-[min(24rem,60vh)] overflow-y-auto p-2">
-            {commands.length === 0 && (
-              <li className="px-3 py-8 text-center text-body-sm text-ink-muted">
-                {invoices.isFetching ? 'Searching…' : `No matches for “${query.trim()}”.`}
-              </li>
-            )}
+      <ul id={listboxId} role="listbox" aria-label="Results" className="max-h-[min(24rem,60vh)] overflow-y-auto p-2">
+        {commands.length === 0 && (
+          <li className="px-3 py-8 text-center text-body-sm text-ink-muted">
+            {invoices.isFetching ? 'Searching…' : `No matches for “${query.trim()}”.`}
+          </li>
+        )}
 
-            {commands.map((command, index) => {
-              const Icon = command.icon;
-              const isActive = index === active;
-              return (
-                <li key={command.id} id={`${listboxId}-${index}`} role="option" aria-selected={isActive}>
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    onMouseMove={() => setActive(index)}
-                    onClick={() => run(command)}
-                    className={cn(
-                      'flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left transition',
-                      isActive ? 'bg-accent-surface text-accent' : 'text-ink hover:bg-surface-sunken',
-                    )}
-                  >
-                    <Icon aria-hidden className="h-4 w-4 shrink-0" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-body font-medium">{command.label}</span>
-                      {command.detail && (
-                        <span className="block truncate text-caption text-ink-muted">{command.detail}</span>
-                      )}
-                    </span>
-                    {command.hint && <span className="shrink-0 text-overline text-ink-subtle">{command.hint}</span>}
-                    {isActive && <CornerDownLeft aria-hidden className="h-3.5 w-3.5 shrink-0" />}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
-    </dialog>
+        {commands.map((command, index) => {
+          const Icon = command.icon;
+          const isActive = index === activeIndex;
+          return (
+            <li key={command.id} id={`${listboxId}-${index}`} role="option" aria-selected={isActive}>
+              <button
+                type="button"
+                tabIndex={-1}
+                onMouseMove={() => setActive(index)}
+                onClick={() => run(command)}
+                className={cn(
+                  'flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left transition',
+                  isActive ? 'bg-accent-surface text-accent' : 'text-ink hover:bg-surface-sunken',
+                )}
+              >
+                <Icon aria-hidden className="h-4 w-4 shrink-0" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-body font-medium">{command.label}</span>
+                  {command.detail && (
+                    <span className="block truncate text-caption text-ink-muted">{command.detail}</span>
+                  )}
+                </span>
+                {command.hint && <span className="shrink-0 text-overline text-ink-subtle">{command.hint}</span>}
+                {isActive && <CornerDownLeft aria-hidden className="h-3.5 w-3.5 shrink-0" />}
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }

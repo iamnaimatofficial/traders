@@ -2,6 +2,7 @@ import { execSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PrismaClient, UserRole } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
 import request from 'supertest';
 import type { Express } from 'express';
 import { prisma } from '../../src/config/prisma.js';
@@ -33,7 +34,9 @@ export const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL;
 async function probeDatabase(): Promise<boolean> {
   if (!TEST_DATABASE_URL) return false;
 
-  const client = new PrismaClient({ datasources: { db: { url: TEST_DATABASE_URL } } });
+  // Prisma 7 takes a driver adapter rather than a `datasources` override, so the
+  // probe points its own `pg` connection at the test database explicitly.
+  const client = new PrismaClient({ adapter: new PrismaPg({ connectionString: TEST_DATABASE_URL }) });
   try {
     await client.$queryRaw`SELECT 1`;
     return true;

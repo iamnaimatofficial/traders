@@ -50,7 +50,12 @@ export function SuppliersPage() {
       lastMovementAt: null,
     });
 
-  const query: SuppliersQuery = { search: debouncedSearch, status: filters.status, page, pageSize: PAGE_SIZE };
+  const query: SuppliersQuery = {
+    search: debouncedSearch,
+    status: filters.status,
+    page,
+    pageSize: PAGE_SIZE,
+  };
 
   const suppliers = useQuery({
     queryKey: suppliersQueryKey(query),
@@ -84,9 +89,15 @@ export function SuppliersPage() {
         </>
       ),
     },
-    { key: 'phone', priority: 2, header: 'Phone', render: (row) => row.phone ?? <span className="text-muted-foreground">—</span> },
     {
-      key: 'openingBalance', priority: 3,
+      key: 'phone',
+      priority: 2,
+      header: 'Phone',
+      render: (row) => row.phone ?? <span className="text-muted-foreground">—</span>,
+    },
+    {
+      key: 'openingBalance',
+      priority: 3,
       header: 'Opening payable',
       align: 'right',
       className: 'tabular',
@@ -156,7 +167,8 @@ export function SuppliersPage() {
           searchLabel="Search suppliers"
           placeholder="Search by company, contact or phone…"
         >
-          <FilterSelect label="Filter by status"
+          <FilterSelect
+            label="Filter by status"
             value={filters.status}
             onChange={(event) => setFilter('status', event.target.value as SuppliersQuery['status'])}
           >
@@ -199,15 +211,21 @@ export function SuppliersPage() {
         />
       </Card>
 
-      <SupplierFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} supplier={editing} />
+      {/* Mounted only while open, so each session starts from clean state.
+          Resetting it afterwards in an effect writes state after a render has
+          already committed, which is what the React Compiler lint rules flag. */}
+      {dialogOpen && <SupplierFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} supplier={editing} />}
 
-      <LedgerDialog
-        open={ledgerFor !== null}
-        onClose={() => setLedgerFor(null)}
-        partyType="SUPPLIER"
-        party={ledgerFor}
-        currency={currency}
-      />
+      {/* Mounted only while open, so each session starts from clean state. */}
+      {ledgerFor && (
+        <LedgerDialog
+          open
+          onClose={() => setLedgerFor(null)}
+          partyType="SUPPLIER"
+          party={ledgerFor}
+          currency={currency}
+        />
+      )}
     </>
   );
 }
@@ -253,12 +271,14 @@ function SupplierFormDialog({
   const queryClient = useQueryClient();
   const [formError, setFormError] = useState<string | null>(null);
 
-  const form = useForm<SupplierFormValues>({ resolver: zodResolver(supplierFormSchema), defaultValues: emptyValues });
+  const form = useForm<SupplierFormValues>({
+    resolver: zodResolver(supplierFormSchema),
+    defaultValues: emptyValues,
+  });
 
   const { reset } = form;
   useEffect(() => {
     if (!open) return;
-    setFormError(null);
     reset(
       supplier
         ? {
@@ -345,7 +365,7 @@ function SupplierFormDialog({
           label="Opening payable"
           description="Amount you already owe this supplier. Leave blank for none."
           error={form.formState.errors.openingBalance?.message}
-          className="sm:col-span-2"
+          className="md:col-span-2"
         >
           {(controlProps) => (
             <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('openingBalance')} />

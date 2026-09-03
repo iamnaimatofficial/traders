@@ -1,7 +1,7 @@
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import type { TooltipProps } from 'recharts';
 import { formatMoney, formatQuantity } from '@/lib/format';
 import { useChartTheme } from './chart-theme';
+import type { ChartTooltipProps } from './chart-theme';
 import type { DashboardCharts } from './dashboard.api';
 
 /**
@@ -26,7 +26,10 @@ export function TopProductsChart({
   const CHART = useChartTheme();
   const AXIS_TICK = CHART.AXIS_TICK;
 
-  const bars = data.map((product) => ({ ...product, value: Number(product.revenue) }));
+  const bars = data.map((product) => ({
+    ...product,
+    value: Number(product.revenue),
+  }));
 
   return (
     <figure className="m-0">
@@ -79,7 +82,9 @@ export function TopProductsChart({
 
             <Tooltip
               cursor={{ fill: CHART.DATA, fillOpacity: 0.06 }}
-              content={(props: TooltipProps<number, string>) => <ProductTooltip {...props} currency={currency} />}
+              content={({ active, payload }) => (
+                <ProductTooltip active={active} payload={payload} currency={currency} />
+              )}
             />
 
             <Bar
@@ -118,7 +123,7 @@ export function TopProductsChart({
   );
 }
 
-function ProductTooltip({ active, payload, currency }: TooltipProps<number, string> & { currency: string }) {
+function ProductTooltip({ active, payload, currency }: ChartTooltipProps & { currency: string }) {
   if (!active || !payload?.length) return null;
   const product = payload[0]?.payload as { name: string; sku: string; quantity: string; revenue: string } | undefined;
   if (!product) return null;

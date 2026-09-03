@@ -1,4 +1,5 @@
 import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { env } from './env.js';
 import { logger } from './logger.js';
 
@@ -10,8 +11,14 @@ import { logger } from './logger.js';
  * Services receive either this client or a `Prisma.TransactionClient` handed to
  * them by `prisma.$transaction`, which is what makes multi-record financial and
  * stock operations atomic.
+ *
+ * Prisma 7 connects through a driver adapter rather than reading a URL out of
+ * `schema.prisma`. The database is therefore reached by the same `pg` driver the
+ * rest of the Node ecosystem uses, and the connection string comes from the
+ * validated `env` module instead of being resolved a second time by the engine.
  */
 export const prisma = new PrismaClient({
+  adapter: new PrismaPg({ connectionString: env.DATABASE_URL }),
   log: [
     { level: 'warn', emit: 'event' },
     { level: 'error', emit: 'event' },

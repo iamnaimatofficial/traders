@@ -69,7 +69,10 @@ export function ProductsPage() {
           {row.imagePath ? (
             <img src={row.imagePath} alt="" className="h-9 w-9 shrink-0 rounded border border-border object-contain" />
           ) : (
-            <span aria-hidden className="grid h-9 w-9 shrink-0 place-items-center rounded border border-border bg-muted text-[10px] text-muted-foreground">
+            <span
+              aria-hidden
+              className="grid h-9 w-9 shrink-0 place-items-center rounded border border-border bg-muted text-[10px] text-muted-foreground"
+            >
               —
             </span>
           )}
@@ -80,9 +83,15 @@ export function ProductsPage() {
         </div>
       ),
     },
-    { key: 'category', priority: 2, header: 'Category', render: (row) => row.category.name },
     {
-      key: 'purchasePrice', priority: 3,
+      key: 'category',
+      priority: 2,
+      header: 'Category',
+      render: (row) => row.category.name,
+    },
+    {
+      key: 'purchasePrice',
+      priority: 3,
       header: 'Purchase',
       align: 'right',
       className: 'tabular',
@@ -96,7 +105,8 @@ export function ProductsPage() {
       render: (row) => formatMoney(row.sellingPrice, currency),
     },
     {
-      key: 'currentStock', priority: 2,
+      key: 'currentStock',
+      priority: 2,
       header: 'Stock',
       align: 'right',
       className: 'tabular',
@@ -159,7 +169,8 @@ export function ProductsPage() {
           searchLabel="Search products"
           placeholder="Search by name, SKU or barcode…"
         >
-          <FilterSelect label="Filter by category"
+          <FilterSelect
+            label="Filter by category"
             value={filters.categoryId}
             onChange={(event) => setFilter('categoryId', event.target.value)}
           >
@@ -171,7 +182,8 @@ export function ProductsPage() {
             ))}
           </FilterSelect>
 
-          <FilterSelect label="Filter by status"
+          <FilterSelect
+            label="Filter by status"
             value={filters.status}
             onChange={(event) => setFilter('status', event.target.value as ProductsQuery['status'])}
           >
@@ -211,7 +223,10 @@ export function ProductsPage() {
         />
       </Card>
 
-      <ProductFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} product={editing} />
+      {/* Mounted only while open, so each session starts from clean state.
+          Resetting it afterwards in an effect writes state after a render has
+          already committed, which is what the React Compiler lint rules flag. */}
+      {dialogOpen && <ProductFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} product={editing} />}
     </>
   );
 }

@@ -22,8 +22,13 @@ const VARIANTS: Record<ButtonVariant, string> = {
   ghost: 'text-ink-muted hover:bg-surface-sunken hover:text-ink',
 };
 
+/**
+ * 36px is below the usual 44px touch guidance, and the small size is what row
+ * actions and toolbars use — controls that sit close together and are tapped.
+ * It grows on a phone and returns to the dense desktop height from `sm` up.
+ */
 const SIZES: Record<ButtonSize, string> = {
-  sm: 'h-9 gap-1.5 px-3 text-xs',
+  sm: 'h-10 gap-1.5 px-3 text-xs sm:h-9',
   md: 'h-11 gap-2 px-4 text-sm',
 };
 

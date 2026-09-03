@@ -20,11 +20,31 @@ import type { ManualMovementType } from './stock.api';
  * form sends. Direction is implied by the type except for adjustments, where a
  * count can find either a shortfall or a surplus.
  */
-const MOVEMENT_OPTIONS: { value: ManualMovementType; label: string; hint: string }[] = [
-  { value: 'ENTRY', label: 'Stock entry', hint: 'New stock received. Increases the quantity on hand.' },
-  { value: 'OPENING', label: 'Opening stock', hint: 'Quantity carried in from your previous records. Once only, per product.' },
-  { value: 'RETURN', label: 'Customer return', hint: 'Goods returned to the shelf. Records the inventory effect only.' },
-  { value: 'ADJUSTMENT', label: 'Adjustment', hint: 'Correction after a count, damage or loss. Choose a direction.' },
+const MOVEMENT_OPTIONS: {
+  value: ManualMovementType;
+  label: string;
+  hint: string;
+}[] = [
+  {
+    value: 'ENTRY',
+    label: 'Stock entry',
+    hint: 'New stock received. Increases the quantity on hand.',
+  },
+  {
+    value: 'OPENING',
+    label: 'Opening stock',
+    hint: 'Quantity carried in from your previous records. Once only, per product.',
+  },
+  {
+    value: 'RETURN',
+    label: 'Customer return',
+    hint: 'Goods returned to the shelf. Records the inventory effect only.',
+  },
+  {
+    value: 'ADJUSTMENT',
+    label: 'Adjustment',
+    hint: 'Correction after a count, damage or loss. Choose a direction.',
+  },
 ];
 
 const movementFormSchema = z
@@ -76,7 +96,10 @@ export function StockMovementDialog({
     enabled: open,
   });
 
-  const form = useForm<MovementFormValues>({ resolver: zodResolver(movementFormSchema), defaultValues: emptyValues });
+  const form = useForm<MovementFormValues>({
+    resolver: zodResolver(movementFormSchema),
+    defaultValues: emptyValues,
+  });
 
   const { reset } = form;
   useEffect(() => {
@@ -130,11 +153,7 @@ export function StockMovementDialog({
       pendingLabel="Recording…"
       isPending={mutation.isPending}
       submitDisabled={noProducts}
-      formError={
-        noProducts
-          ? 'No active products exist. Add a product before recording stock.'
-          : formError
-      }
+      formError={noProducts ? 'No active products exist. Add a product before recording stock.' : formError}
     >
       <Field label="Product" required error={form.formState.errors.productId?.message} span="full">
         {(controlProps) => (
@@ -186,16 +205,18 @@ export function StockMovementDialog({
             : undefined
         }
         error={form.formState.errors.quantity?.message}
-        className="sm:col-span-2"
+        className="md:col-span-2"
       >
-        {(controlProps) => <Input {...controlProps} inputMode="decimal" placeholder="0" {...form.register('quantity')} />}
+        {(controlProps) => (
+          <Input {...controlProps} inputMode="decimal" placeholder="0" {...form.register('quantity')} />
+        )}
       </Field>
 
       <Field
         label="Notes"
         description="Why this movement happened. Shown in the product's history."
         error={form.formState.errors.notes?.message}
-        className="sm:col-span-2"
+        className="md:col-span-2"
       >
         {(controlProps) => <Textarea {...controlProps} rows={2} {...form.register('notes')} />}
       </Field>

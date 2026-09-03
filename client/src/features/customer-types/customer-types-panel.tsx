@@ -40,7 +40,12 @@ export function CustomerTypesPanel() {
   const [editing, setEditing] = useState<CustomerType | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
 
-  const query: CustomerTypesQuery = { search: debouncedSearch, status: filters.status, page, pageSize: PAGE_SIZE };
+  const query: CustomerTypesQuery = {
+    search: debouncedSearch,
+    status: filters.status,
+    page,
+    pageSize: PAGE_SIZE,
+  };
 
   const types = useQuery({
     queryKey: customerTypesQueryKey(query),
@@ -54,9 +59,14 @@ export function CustomerTypesPanel() {
   };
 
   const columns: Column<CustomerType>[] = [
-    { key: 'name', header: 'Customer type', render: (row) => <span className="font-medium">{row.name}</span> },
     {
-      key: 'customerCount', priority: 2,
+      key: 'name',
+      header: 'Customer type',
+      render: (row) => <span className="font-medium">{row.name}</span>,
+    },
+    {
+      key: 'customerCount',
+      priority: 2,
       header: 'Customers',
       align: 'right',
       className: 'tabular',
@@ -107,7 +117,8 @@ export function CustomerTypesPanel() {
         searchLabel="Search customer types"
         placeholder="Search customer types…"
       >
-        <FilterSelect label="Filter by status"
+        <FilterSelect
+          label="Filter by status"
           value={filters.status}
           onChange={(event) => setFilter('status', event.target.value as CustomerTypesQuery['status'])}
         >
@@ -146,7 +157,12 @@ export function CustomerTypesPanel() {
         }}
       />
 
-      <CustomerTypeFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} customerType={editing} />
+      {/* Mounted only while open, so each session starts from clean state.
+          Resetting it afterwards in an effect writes state after a render has
+          already committed, which is what the React Compiler lint rules flag. */}
+      {dialogOpen && (
+        <CustomerTypeFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} customerType={editing} />
+      )}
     </Card>
   );
 }
@@ -171,12 +187,14 @@ function CustomerTypeFormDialog({
   const queryClient = useQueryClient();
   const [formError, setFormError] = useState<string | null>(null);
 
-  const form = useForm<FormValues>({ resolver: zodResolver(formSchema), defaultValues: { name: '', active: true } });
+  const form = useForm<FormValues>({
+    resolver: zodResolver(formSchema),
+    defaultValues: { name: '', active: true },
+  });
 
   const { reset } = form;
   useEffect(() => {
     if (!open) return;
-    setFormError(null);
     reset(customerType ? { name: customerType.name, active: customerType.active } : { name: '', active: true });
   }, [open, customerType, reset]);
 
@@ -220,13 +238,12 @@ function CustomerTypeFormDialog({
       formError={formError}
     >
       <Field label="Type name" required error={form.formState.errors.name?.message} span="full">
-        {(controlProps) => <Input {...controlProps} autoComplete="off" placeholder="Wholesale" {...form.register('name')} />}
+        {(controlProps) => (
+          <Input {...controlProps} autoComplete="off" placeholder="Wholesale" {...form.register('name')} />
+        )}
       </Field>
 
-      <ActiveToggle
-        register={form.register('active')}
-        hint="Inactive types cannot be assigned to new customers."
-      />
+      <ActiveToggle register={form.register('active')} hint="Inactive types cannot be assigned to new customers." />
     </FormDialog>
   );
 }

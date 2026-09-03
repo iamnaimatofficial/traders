@@ -81,7 +81,7 @@ export function Field({
   const describedBy = [error ? undefined : descriptionId, errorId].filter(Boolean).join(' ') || undefined;
 
   return (
-    <div className={cn('grid gap-1.5', span === 'full' && 'sm:col-span-2', className)}>
+    <div className={cn('grid gap-1.5', span === 'full' && 'md:col-span-2', className)}>
       {/* The required marker sits outside the <label> so the control's
           accessible name stays exactly the label text, with no stray asterisk. */}
       <div className={cn('flex items-center gap-0.5', labelHidden && 'sr-only')}>

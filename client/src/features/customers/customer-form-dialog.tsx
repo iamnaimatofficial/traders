@@ -73,7 +73,6 @@ export function CustomerFormDialog({
   const { reset } = form;
   useEffect(() => {
     if (!open) return;
-    setFormError(null);
     reset(
       customer
         ? {
@@ -113,7 +112,9 @@ export function CustomerFormDialog({
         ...(blankToNull(values.phone) === customer.phone ? {} : { phone: blankToNull(values.phone) }),
         ...(blankToNull(values.address) === customer.address ? {} : { address: blankToNull(values.address) }),
         ...(values.typeId === customer.typeId ? {} : { typeId: values.typeId }),
-        ...(blankToNull(values.creditLimit) === customer.creditLimit ? {} : { creditLimit: blankToNull(values.creditLimit) }),
+        ...(blankToNull(values.creditLimit) === customer.creditLimit
+          ? {}
+          : { creditLimit: blankToNull(values.creditLimit) }),
         ...(blankToNull(values.notes) === customer.notes ? {} : { notes: blankToNull(values.notes) }),
         ...(values.active === customer.active ? {} : { active: values.active }),
       });
@@ -182,7 +183,9 @@ export function CustomerFormDialog({
         description="Recorded for reference. It does not block a sale in this release."
         error={form.formState.errors.creditLimit?.message}
       >
-        {(controlProps) => <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('creditLimit')} />}
+        {(controlProps) => (
+          <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('creditLimit')} />
+        )}
       </Field>
 
       {!customer && (
@@ -190,7 +193,7 @@ export function CustomerFormDialog({
           label="Opening balance"
           description="Amount this customer already owes. Leave blank for none."
           error={form.formState.errors.openingBalance?.message}
-          className="sm:col-span-2"
+          className="md:col-span-2"
         >
           {(controlProps) => (
             <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('openingBalance')} />

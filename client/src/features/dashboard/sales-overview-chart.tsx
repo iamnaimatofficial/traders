@@ -1,8 +1,8 @@
 import { useId } from 'react';
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
-import type { TooltipProps } from 'recharts';
 import { formatDate, formatMoney } from '@/lib/format';
 import { useChartTheme } from './chart-theme';
+import type { ChartTooltipProps } from './chart-theme';
 import type { DashboardCharts } from './dashboard.api';
 
 /**
@@ -31,10 +31,14 @@ export function SalesOverviewChart({
   // ever rendered twice on a page, and one gradient would win for both.
   const gradientId = useId();
 
-  const points = data.map((point) => ({ ...point, value: Number(point.total) }));
+  const points = data.map((point) => ({
+    ...point,
+    value: Number(point.total),
+  }));
   // `reduce` over a possibly-empty array needs a guard rather than a non-null
   // assertion: a window with no data is a normal state, not an impossible one.
-  const busiest = points.length > 0 ? points.reduce((best, point) => (point.value > best.value ? point : best)) : undefined;
+  const busiest =
+    points.length > 0 ? points.reduce((best, point) => (point.value > best.value ? point : best)) : undefined;
   const total = points.reduce((sum, point) => sum + point.value, 0);
   const hasSales = total > 0;
 
@@ -99,8 +103,14 @@ export function SalesOverviewChart({
             />
 
             <Tooltip
-              cursor={{ stroke: CHART.DATA, strokeWidth: 1, strokeOpacity: 0.4 }}
-              content={(props: TooltipProps<number, string>) => <SalesTooltip {...props} currency={currency} />}
+              cursor={{
+                stroke: CHART.DATA,
+                strokeWidth: 1,
+                strokeOpacity: 0.4,
+              }}
+              content={({ active, payload, label }) => (
+                <SalesTooltip active={active} payload={payload} label={label} currency={currency} />
+              )}
             />
 
             <Area
@@ -112,7 +122,12 @@ export function SalesOverviewChart({
               // No dot per point — the tooltip carries the values. The active dot
               // is 8px across so it is a comfortable target.
               dot={false}
-              activeDot={{ r: 4, fill: CHART.DATA, stroke: CHART.SURFACE, strokeWidth: 2 }}
+              activeDot={{
+                r: 4,
+                fill: CHART.DATA,
+                stroke: CHART.SURFACE,
+                strokeWidth: 2,
+              }}
               isAnimationActive={false}
             />
           </AreaChart>
@@ -122,20 +137,15 @@ export function SalesOverviewChart({
       {/* Direct-labelled selectively: the peak, not every point. */}
       {hasSales && busiest && (
         <p className="mt-2 text-xs text-muted-foreground">
-          Busiest day {formatDate(busiest.date)} · {formatMoney(busiest.total, currency)} across{' '}
-          {busiest.invoices} invoice{busiest.invoices === 1 ? '' : 's'}
+          Busiest day {formatDate(busiest.date)} · {formatMoney(busiest.total, currency)} across {busiest.invoices}{' '}
+          invoice{busiest.invoices === 1 ? '' : 's'}
         </p>
       )}
     </figure>
   );
 }
 
-function SalesTooltip({
-  active,
-  payload,
-  label,
-  currency,
-}: TooltipProps<number, string> & { currency: string }) {
+function SalesTooltip({ active, payload, label, currency }: ChartTooltipProps & { currency: string }) {
   if (!active || !payload?.length) return null;
   const point = payload[0]?.payload as { total: string; invoices: number } | undefined;
   if (!point) return null;

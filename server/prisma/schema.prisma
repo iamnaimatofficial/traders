@@ -17,7 +17,9 @@ generator client {
 
 datasource db {
   provider = "postgresql"
-  url      = env("DATABASE_URL")
+  // The connection URL lives in prisma.config.ts (tooling) and is supplied to
+  // PrismaClient as a driver adapter at runtime. Prisma 7 no longer accepts it
+  // here: the schema describes the shape of the data, not how to reach it.
 }
 
 enum UserRole {

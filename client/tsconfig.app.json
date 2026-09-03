@@ -26,7 +26,8 @@
     "composite": true,
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
 
-    "baseUrl": ".",
+    /* No `baseUrl`: it is deprecated in TypeScript 6 and removed in 7. Path
+       mappings resolve relative to this file, which is what we wanted anyway. */
     "paths": { "@/*": ["./src/*"] }
   },
   "include": ["src"]

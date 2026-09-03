@@ -89,14 +89,16 @@ export function InvoicesPage() {
       render: (row) => formatMoney(row.total, currency),
     },
     {
-      key: 'paidAmount', priority: 3,
+      key: 'paidAmount',
+      priority: 3,
       header: 'Paid',
       align: 'right',
       className: 'tabular text-muted-foreground',
       render: (row) => formatMoney(row.paidAmount, currency),
     },
     {
-      key: 'creditAmount', priority: 2,
+      key: 'creditAmount',
+      priority: 2,
       header: 'On credit',
       align: 'right',
       className: 'tabular',
@@ -154,7 +156,8 @@ export function InvoicesPage() {
           searchLabel="Search invoices"
           placeholder="Search by invoice number or customer…"
         >
-          <FilterSelect label="Filter by customer"
+          <FilterSelect
+            label="Filter by customer"
             value={filters.customerId}
             onChange={(event) => setFilter('customerId', event.target.value)}
           >
@@ -166,7 +169,8 @@ export function InvoicesPage() {
             ))}
           </FilterSelect>
 
-          <FilterSelect label="Filter by status"
+          <FilterSelect
+            label="Filter by status"
             value={filters.invoiceStatus}
             onChange={(event) => setFilter('invoiceStatus', event.target.value as InvoicesQuery['invoiceStatus'])}
           >
@@ -175,11 +179,13 @@ export function InvoicesPage() {
             <option value="CANCELLED">Cancelled</option>
           </FilterSelect>
 
-          <FilterDate label="Invoices from date"
+          <FilterDate
+            label="Invoices from date"
             value={filters.dateFrom}
             onChange={(event) => setFilter('dateFrom', event.target.value)}
           />
-          <FilterDate label="Invoices to date"
+          <FilterDate
+            label="Invoices to date"
             value={filters.dateTo}
             onChange={(event) => setFilter('dateTo', event.target.value)}
           />

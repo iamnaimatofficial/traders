@@ -15,12 +15,7 @@ import { useListFilters } from '@/lib/use-list-filters';
 import { formatDate, formatMoney } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
-import {
-  fetchOutstanding,
-  fetchPayments,
-  outstandingQueryKey,
-  paymentsQueryKey,
-} from './payments.api';
+import { fetchOutstanding, fetchPayments, outstandingQueryKey, paymentsQueryKey } from './payments.api';
 import type { OutstandingQuery, OutstandingRow, Payment, PartyType, PaymentsQuery } from './payments.api';
 import { PaymentDialog } from './payment-dialog';
 import { LedgerDialog } from './ledger-dialog';
@@ -129,8 +124,7 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
             header: 'Credit limit',
             align: 'right' as const,
             className: 'tabular text-muted-foreground',
-            render: (row: OutstandingRow) =>
-              row.creditLimit === null ? '—' : formatMoney(row.creditLimit, currency),
+            render: (row: OutstandingRow) => (row.creditLimit === null ? '—' : formatMoney(row.creditLimit, currency)),
           },
         ]
       : []),
@@ -182,10 +176,7 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
           value={summary ? String(summary.partiesOwing) : undefined}
           emphasis="secondary"
         />
-        <StatTile
-          label="Advances held"
-          value={summary ? formatMoney(summary.totalAdvance, currency) : undefined}
-        />
+        <StatTile label="Advances held" value={summary ? formatMoney(summary.totalAdvance, currency) : undefined} />
         <StatTile
           label={isCustomer ? 'Customers in advance' : 'Suppliers in advance'}
           value={summary ? String(summary.partiesInAdvance) : undefined}
@@ -209,7 +200,8 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
           searchLabel={isCustomer ? 'Search customers' : 'Search suppliers'}
           placeholder={isCustomer ? 'Search by name or phone…' : 'Search by company or contact…'}
         >
-          <FilterSelect label="Filter by balance"
+          <FilterSelect
+            label="Filter by balance"
             value={filters.balance}
             onChange={(event) => setFilter('balance', event.target.value as OutstandingQuery['balance'])}
           >
@@ -219,7 +211,8 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
             <option value="all">All balances</option>
           </FilterSelect>
 
-          <FilterSelect label="Filter by status"
+          <FilterSelect
+            label="Filter by status"
             value={filters.status}
             onChange={(event) => setFilter('status', event.target.value as OutstandingQuery['status'])}
           >
@@ -261,19 +254,29 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
         partyType={partyType}
         party={paymentFor}
       />
-      <LedgerDialog
-        open={ledgerFor !== null}
-        onClose={() => setLedgerFor(null)}
-        partyType={partyType}
-        party={ledgerFor}
-        currency={currency}
-      />
-      <AdjustmentDialog
-        open={adjustFor !== null}
-        onClose={() => setAdjustFor(null)}
-        partyType={partyType}
-        party={adjustFor}
-      />
+      {/* Mounted only while open, so each session starts from clean state.
+          Resetting it afterwards in an effect writes state after a render has
+          already committed, which is what the React Compiler lint rules flag. */}
+      {ledgerFor && (
+        <LedgerDialog
+          open={ledgerFor !== null}
+          onClose={() => setLedgerFor(null)}
+          partyType={partyType}
+          party={ledgerFor}
+          currency={currency}
+        />
+      )}
+      {/* Mounted only while open, so each session starts from clean state.
+          Resetting it afterwards in an effect writes state after a render has
+          already committed, which is what the React Compiler lint rules flag. */}
+      {adjustFor && (
+        <AdjustmentDialog
+          open={adjustFor !== null}
+          onClose={() => setAdjustFor(null)}
+          partyType={partyType}
+          party={adjustFor}
+        />
+      )}
     </>
   );
 }
@@ -316,7 +319,11 @@ function PaymentLogPanel({ currency }: { currency: string }) {
       className: 'tabular',
       render: (row) => <span className="font-semibold">{formatMoney(row.amount, currency)}</span>,
     },
-    { key: 'paymentMethod', header: 'Method', render: (row) => row.paymentMethod },
+    {
+      key: 'paymentMethod',
+      header: 'Method',
+      render: (row) => row.paymentMethod,
+    },
     {
       key: 'reference',
       header: 'Reference',
@@ -348,7 +355,8 @@ function PaymentLogPanel({ currency }: { currency: string }) {
         searchLabel="Search payments"
         placeholder="Search by party, reference or method…"
       >
-        <FilterSelect label="Filter by party kind"
+        <FilterSelect
+          label="Filter by party kind"
           value={filters.partyType}
           onChange={(event) => setFilter('partyType', event.target.value as PaymentsQuery['partyType'])}
         >
@@ -383,4 +391,3 @@ function PaymentLogPanel({ currency }: { currency: string }) {
     </Card>
   );
 }
-

@@ -47,3 +47,17 @@ export function useChartTheme(): ChartTheme {
     };
   }, []);
 }
+
+/**
+ * What a custom tooltip actually reads.
+ *
+ * Recharts types its `content` callback against internal ValueType/NameType
+ * generics that are awkward to name from outside the package and that changed
+ * shape again in v3. These charts need three fields, so they declare those
+ * rather than depending on a type whose definition keeps moving.
+ */
+export interface ChartTooltipProps {
+  active?: boolean;
+  label?: unknown;
+  payload?: readonly { payload?: unknown }[];
+}

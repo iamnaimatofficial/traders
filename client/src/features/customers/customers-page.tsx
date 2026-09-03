@@ -96,20 +96,32 @@ export function CustomersPage() {
         </>
       ),
     },
-    { key: 'type', priority: 2, header: 'Type', render: (row) => row.type.name },
     {
-      key: 'openingBalance', priority: 3,
+      key: 'type',
+      priority: 2,
+      header: 'Type',
+      render: (row) => row.type.name,
+    },
+    {
+      key: 'openingBalance',
+      priority: 3,
       header: 'Opening balance',
       align: 'right',
       className: 'tabular',
       render: (row) => formatMoney(row.openingBalance, currency),
     },
     {
-      key: 'creditLimit', priority: 3,
+      key: 'creditLimit',
+      priority: 3,
       header: 'Credit limit',
       align: 'right',
       className: 'tabular',
-      render: (row) => (row.creditLimit === null ? <span className="text-muted-foreground">—</span> : formatMoney(row.creditLimit, currency)),
+      render: (row) =>
+        row.creditLimit === null ? (
+          <span className="text-muted-foreground">—</span>
+        ) : (
+          formatMoney(row.creditLimit, currency)
+        ),
     },
     {
       key: 'status',
@@ -168,7 +180,8 @@ export function CustomersPage() {
           searchLabel="Search customers"
           placeholder="Search by name, phone or address…"
         >
-          <FilterSelect label="Filter by customer type"
+          <FilterSelect
+            label="Filter by customer type"
             value={filters.typeId}
             onChange={(event) => setFilter('typeId', event.target.value)}
           >
@@ -180,7 +193,8 @@ export function CustomersPage() {
             ))}
           </FilterSelect>
 
-          <FilterSelect label="Filter by status"
+          <FilterSelect
+            label="Filter by status"
             value={filters.status}
             onChange={(event) => setFilter('status', event.target.value as CustomersQuery['status'])}
           >
@@ -220,15 +234,21 @@ export function CustomersPage() {
         />
       </Card>
 
-      <CustomerFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} customer={editing} />
+      {/* Mounted only while open, so each session starts from clean state.
+          Resetting it afterwards in an effect writes state after a render has
+          already committed, which is what the React Compiler lint rules flag. */}
+      {dialogOpen && <CustomerFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} customer={editing} />}
 
-      <LedgerDialog
-        open={ledgerFor !== null}
-        onClose={() => setLedgerFor(null)}
-        partyType="CUSTOMER"
-        party={ledgerFor}
-        currency={currency}
-      />
+      {/* Mounted only while open, so each session starts from clean state. */}
+      {ledgerFor && (
+        <LedgerDialog
+          open
+          onClose={() => setLedgerFor(null)}
+          partyType="CUSTOMER"
+          party={ledgerFor}
+          currency={currency}
+        />
+      )}
     </>
   );
 }

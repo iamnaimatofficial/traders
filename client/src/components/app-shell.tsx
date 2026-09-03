@@ -54,8 +54,16 @@ export function AppShell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(readRailPreference);
 
-  // Navigating on a small screen should dismiss the drawer.
-  useEffect(() => setDrawerOpen(false), [location.pathname]);
+  /**
+   * Navigating on a small screen dismisses the drawer.
+   *
+   * Handled on the click rather than by watching the pathname in an effect: the
+   * effect version writes state after a render has already committed, which is
+   * both a frame late and the thing `react-hooks/set-state-in-effect` warns
+   * about. The drawer's nav is a single container, so one delegated handler
+   * covers every destination in it.
+   */
+  const dismissDrawerOnNavigate = () => setDrawerOpen(false);
 
   // The palette is a global affordance, so its shortcut is the one listener the
   // shell owns. Bound to the document because it must work regardless of what
@@ -251,7 +259,7 @@ export function AppShell() {
         {sidebar}
       </aside>
 
-      <NavDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)}>
+      <NavDrawer open={drawerOpen} onClose={() => setDrawerOpen(false)} onNavigate={dismissDrawerOnNavigate}>
         {sidebar}
       </NavDrawer>
 
@@ -338,7 +346,17 @@ export function AppShell() {
  * focusable button placed before the drawer in DOM order, so the first Tab after
  * opening landed on the backdrop rather than on the navigation.
  */
-function NavDrawer({ open, onClose, children }: { open: boolean; onClose: () => void; children: ReactNode }) {
+function NavDrawer({
+  open,
+  onClose,
+  onNavigate,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onNavigate: () => void;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
@@ -370,7 +388,12 @@ function NavDrawer({ open, onClose, children }: { open: boolean; onClose: () => 
     >
       {/* Children are mounted only while open, so the drawer holds no stale
           focus target and no duplicate nav landmark in the accessibility tree. */}
-      {open && children}
+      {/* One delegated handler: any link activated inside the drawer closes it. */}
+      {open && (
+        <div className="contents" onClick={onNavigate}>
+          {children}
+        </div>
+      )}
     </dialog>
   );
 }

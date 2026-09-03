@@ -60,14 +60,21 @@ function ChangePasswordCard() {
 
   const form = useForm<ChangePasswordFormValues>({
     resolver: zodResolver(changePasswordFormSchema),
-    defaultValues: { currentPassword: '', newPassword: '', confirmPassword: '' },
+    defaultValues: {
+      currentPassword: '',
+      newPassword: '',
+      confirmPassword: '',
+    },
   });
 
   const applyServerErrors = useServerErrors<ChangePasswordFormValues>(form.setError, FIELDS);
 
   const mutation = useMutation({
     mutationFn: (values: ChangePasswordFormValues) =>
-      changePassword({ currentPassword: values.currentPassword, newPassword: values.newPassword }),
+      changePassword({
+        currentPassword: values.currentPassword,
+        newPassword: values.newPassword,
+      }),
     onSuccess: () => {
       form.reset();
       setSucceeded(true);
@@ -92,7 +99,12 @@ function ChangePasswordCard() {
         <CardBody className="grid gap-5">
           <Field label="Current password" required error={form.formState.errors.currentPassword?.message}>
             {(controlProps) => (
-              <Input {...controlProps} type="password" autoComplete="current-password" {...form.register('currentPassword')} />
+              <Input
+                {...controlProps}
+                type="password"
+                autoComplete="current-password"
+                {...form.register('currentPassword')}
+              />
             )}
           </Field>
 
@@ -109,7 +121,12 @@ function ChangePasswordCard() {
 
           <Field label="Confirm new password" required error={form.formState.errors.confirmPassword?.message}>
             {(controlProps) => (
-              <Input {...controlProps} type="password" autoComplete="new-password" {...form.register('confirmPassword')} />
+              <Input
+                {...controlProps}
+                type="password"
+                autoComplete="new-password"
+                {...form.register('confirmPassword')}
+              />
             )}
           </Field>
 

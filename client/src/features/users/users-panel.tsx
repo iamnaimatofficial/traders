@@ -26,7 +26,13 @@ export function UsersPanel() {
   const [editing, setEditing] = useState<ManagedUser | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
 
-  const query: UsersQuery = { search: debouncedSearch, status: filters.status, role: 'all', page, pageSize: PAGE_SIZE };
+  const query: UsersQuery = {
+    search: debouncedSearch,
+    status: filters.status,
+    role: 'all',
+    page,
+    pageSize: PAGE_SIZE,
+  };
 
   const users = useQuery({
     queryKey: usersQueryKey(query),
@@ -53,14 +59,20 @@ export function UsersPanel() {
         </>
       ),
     },
-    { key: 'role', priority: 2, header: 'Role', render: (row) => (row.role === 'ADMIN' ? 'Administrator' : 'Staff') },
+    {
+      key: 'role',
+      priority: 2,
+      header: 'Role',
+      render: (row) => (row.role === 'ADMIN' ? 'Administrator' : 'Staff'),
+    },
     {
       key: 'status',
       header: 'Status',
       render: (row) => <Badge tone={row.active ? 'success' : 'neutral'}>{row.active ? 'Active' : 'Inactive'}</Badge>,
     },
     {
-      key: 'lastLoginAt', priority: 3,
+      key: 'lastLoginAt',
+      priority: 3,
       header: 'Last sign-in',
       className: 'whitespace-nowrap text-muted-foreground',
       render: (row) => formatDateTime(row.lastLoginAt),
@@ -105,7 +117,8 @@ export function UsersPanel() {
         searchLabel="Search users"
         placeholder="Search by name or email…"
       >
-        <FilterSelect label="Filter by status"
+        <FilterSelect
+          label="Filter by status"
           value={filters.status}
           onChange={(event) => setFilter('status', event.target.value as UsersQuery['status'])}
         >
@@ -142,12 +155,17 @@ export function UsersPanel() {
         }}
       />
 
-      <UserFormDialog
-        open={dialogOpen}
-        onClose={() => setDialogOpen(false)}
-        user={editing}
-        isSelf={editing?.id === currentUser.id}
-      />
+      {/* Mounted only while open, so each session starts from clean state.
+          Resetting it afterwards in an effect writes state after a render has
+          already committed, which is what the React Compiler lint rules flag. */}
+      {dialogOpen && (
+        <UserFormDialog
+          open={dialogOpen}
+          onClose={() => setDialogOpen(false)}
+          user={editing}
+          isSelf={editing?.id === currentUser.id}
+        />
+      )}
     </Card>
   );
 }

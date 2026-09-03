@@ -15,13 +15,7 @@ import { formatQuantity } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { useSession } from '@/features/auth/session';
 import { activeCategoriesQueryKey, fetchActiveCategories } from '@/features/categories/categories.api';
-import {
-  STATUS_LABELS,
-  fetchStockLevels,
-  fetchStockSummary,
-  stockQueryKey,
-  stockSummaryQueryKey,
-} from './stock.api';
+import { STATUS_LABELS, fetchStockLevels, fetchStockSummary, stockQueryKey, stockSummaryQueryKey } from './stock.api';
 import type { StockLevel, StockQuery, StockStatus } from './stock.api';
 import { StockMovementDialog } from './stock-movement-dialog';
 import { StockHistoryDialog } from './stock-history-dialog';
@@ -102,12 +96,14 @@ export function StockPage() {
       className: 'tabular',
       render: (row) => (
         <span className={cn('font-medium', row.status === 'OUT_OF_STOCK' && 'text-destructive')}>
-          {formatQuantity(row.currentStock)} <span className="text-xs font-normal text-muted-foreground">{row.unit}</span>
+          {formatQuantity(row.currentStock)}{' '}
+          <span className="text-xs font-normal text-muted-foreground">{row.unit}</span>
         </span>
       ),
     },
     {
-      key: 'minimumStock', priority: 3,
+      key: 'minimumStock',
+      priority: 3,
       header: 'Minimum',
       align: 'right',
       className: 'tabular text-muted-foreground',
@@ -181,7 +177,8 @@ export function StockPage() {
           searchLabel="Search stock"
           placeholder="Search by product name or SKU…"
         >
-          <FilterSelect label="Filter by stock status"
+          <FilterSelect
+            label="Filter by stock status"
             value={filters.stockStatus}
             onChange={(event) => setFilter('stockStatus', event.target.value as StockQuery['stockStatus'])}
           >
@@ -191,7 +188,8 @@ export function StockPage() {
             <option value="OUT_OF_STOCK">Out of stock</option>
           </FilterSelect>
 
-          <FilterSelect label="Filter by category"
+          <FilterSelect
+            label="Filter by category"
             value={filters.categoryId}
             onChange={(event) => setFilter('categoryId', event.target.value)}
           >
@@ -203,7 +201,8 @@ export function StockPage() {
             ))}
           </FilterSelect>
 
-          <FilterSelect label="Filter by product status"
+          <FilterSelect
+            label="Filter by product status"
             value={filters.status}
             onChange={(event) => setFilter('status', event.target.value as StockQuery['status'])}
           >
@@ -248,4 +247,3 @@ export function StockPage() {
     </>
   );
 }
-

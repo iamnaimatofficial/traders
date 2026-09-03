@@ -20,17 +20,26 @@ import type { ManagedUser } from './users.api';
 function buildSchema(mode: 'create' | 'edit') {
   const password =
     mode === 'create'
-      ? z.string().min(8, 'Password must be at least 8 characters.').max(128, 'Password must be 128 characters or fewer.')
+      ? z
+          .string()
+          .min(8, 'Password must be at least 8 characters.')
+          .max(128, 'Password must be 128 characters or fewer.')
       : z
           .string()
           .max(128, 'Password must be 128 characters or fewer.')
           .refine((value) => value === '' || value.length >= 8, 'Password must be at least 8 characters.');
 
   return z.object({
-    name: z.string().trim().min(2, 'Name must be at least 2 characters.').max(100, 'Name must be 100 characters or fewer.'),
+    name: z
+      .string()
+      .trim()
+      .min(2, 'Name must be at least 2 characters.')
+      .max(100, 'Name must be 100 characters or fewer.'),
     email: z.string().trim().min(1, 'Email address is required.').email('Enter a valid email address.'),
     password,
-    role: z.enum(['ADMIN', 'STAFF'], { errorMap: () => ({ message: 'Choose a role.' }) }),
+    role: z.enum(['ADMIN', 'STAFF'], {
+      errorMap: () => ({ message: 'Choose a role.' }),
+    }),
     active: z.boolean(),
   });
 }
@@ -57,16 +66,27 @@ export function UserFormDialog({
 
   const form = useForm<UserFormValues>({
     resolver: zodResolver(buildSchema(mode)),
-    defaultValues: { name: '', email: '', password: '', role: 'STAFF', active: true },
+    defaultValues: {
+      name: '',
+      email: '',
+      password: '',
+      role: 'STAFF',
+      active: true,
+    },
   });
 
   const { reset } = form;
   useEffect(() => {
     if (!open) return;
-    setFormError(null);
     reset(
       user
-        ? { name: user.name, email: user.email, password: '', role: user.role, active: user.active }
+        ? {
+            name: user.name,
+            email: user.email,
+            password: '',
+            role: user.role,
+            active: user.active,
+          }
         : { name: '', email: '', password: '', role: 'STAFF', active: true },
     );
   }, [open, user, reset]);
@@ -76,7 +96,13 @@ export function UserFormDialog({
   const mutation = useMutation({
     mutationFn: (values: UserFormValues) => {
       if (!user) {
-        return createUser({ name: values.name, email: values.email, password: values.password, role: values.role, active: values.active });
+        return createUser({
+          name: values.name,
+          email: values.email,
+          password: values.password,
+          role: values.role,
+          active: values.active,
+        });
       }
       // Only changed fields are sent, so an edit never rewrites a password or
       // a role the administrator did not touch.
@@ -115,7 +141,7 @@ export function UserFormDialog({
           mutation.mutate(values);
         })}
       >
-        <div className="grid gap-5 p-5 sm:grid-cols-2">
+        <div className="grid gap-5 p-5 md:grid-cols-2">
           <Field label="Full name" required error={form.formState.errors.name?.message}>
             {(controlProps) => <Input {...controlProps} autoComplete="name" {...form.register('name')} />}
           </Field>
@@ -130,7 +156,9 @@ export function UserFormDialog({
             description={mode === 'edit' ? 'Leave blank to keep the current password.' : 'At least 8 characters.'}
             error={form.formState.errors.password?.message}
           >
-            {(controlProps) => <Input {...controlProps} type="password" autoComplete="new-password" {...form.register('password')} />}
+            {(controlProps) => (
+              <Input {...controlProps} type="password" autoComplete="new-password" {...form.register('password')} />
+            )}
           </Field>
 
           <Field
@@ -147,7 +175,7 @@ export function UserFormDialog({
             )}
           </Field>
 
-          <label className="flex items-center gap-2.5 text-sm font-medium sm:col-span-2">
+          <label className="flex items-center gap-2.5 text-sm font-medium md:col-span-2">
             <input
               type="checkbox"
               disabled={isSelf}
@@ -161,7 +189,7 @@ export function UserFormDialog({
           </label>
 
           {formError && (
-            <div className="sm:col-span-2">
+            <div className="md:col-span-2">
               <FormAlert>{formError}</FormAlert>
             </div>
           )}

@@ -96,7 +96,10 @@ export function PaymentDialog({
         queryClient.invalidateQueries({ queryKey: ['payments'] }),
         queryClient.invalidateQueries({ queryKey: ['invoices', 'credit'] }),
       ]);
-      if (party) queryClient.removeQueries({ queryKey: ledgerQueryKey(partyType, party.partyId, 1) });
+      if (party)
+        queryClient.removeQueries({
+          queryKey: ledgerQueryKey(partyType, party.partyId, 1),
+        });
       onClose();
     },
     onError: (error) => setFormError(applyServerErrors(error)),
@@ -125,7 +128,7 @@ export function PaymentDialog({
       isPending={mutation.isPending}
       formError={formError}
     >
-      <div className="grid gap-1 rounded-md border border-border bg-muted/40 p-4 text-sm sm:col-span-2">
+      <div className="grid gap-1 rounded-md border border-border bg-muted/40 p-4 text-sm md:col-span-2">
         <span className="flex justify-between gap-4">
           <span className="text-muted-foreground">{isCustomer ? 'Currently owes' : 'Currently owed'}</span>
           <span className="tabular font-semibold">{formatMoney(party?.balance ?? '0', currency)}</span>
@@ -137,7 +140,9 @@ export function PaymentDialog({
       </div>
 
       <Field label="Amount" required error={form.formState.errors.amount?.message}>
-        {(controlProps) => <Input {...controlProps} inputMode="decimal" placeholder="0.00" autoFocus {...form.register('amount')} />}
+        {(controlProps) => (
+          <Input {...controlProps} inputMode="decimal" placeholder="0.00" autoFocus {...form.register('amount')} />
+        )}
       </Field>
 
       <Field
@@ -162,7 +167,7 @@ export function PaymentDialog({
         label="Reference"
         description="Cheque number, transfer reference, receipt number."
         error={form.formState.errors.reference?.message}
-        className="sm:col-span-2"
+        className="md:col-span-2"
       >
         {(controlProps) => <Input {...controlProps} {...form.register('reference')} />}
       </Field>
@@ -173,7 +178,7 @@ export function PaymentDialog({
 
       {/* Accepted by policy, but the operator is told what they are creating. */}
       {remaining < 0 && (
-        <Callout tone="warning" className="sm:col-span-2">
+        <Callout tone="warning" className="md:col-span-2">
           This is more than the outstanding balance and will leave an advance of{' '}
           {formatMoney(String(Math.abs(remaining)), currency)}.
         </Callout>

@@ -146,7 +146,7 @@ export function DashboardPage() {
         </CardBody>
       </Card>
 
-      <div className="grid gap-6 xl:grid-cols-2 xl:items-start">
+      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
         <Card>
           <CardHeader title="Top selling products" description={`By revenue over the last ${days} days.`} />
           <CardBody>
@@ -239,7 +239,10 @@ function RecentInvoicesCard({ invoices, currency }: { invoices: RecentInvoice[];
         rowKey={(invoice) => invoice.id}
         density="compact"
         scrollLabel="Recent invoices, scrollable"
-        empty={{ title: 'No invoices yet', description: 'Your most recent sales will appear here.' }}
+        empty={{
+          title: 'No invoices yet',
+          description: 'Your most recent sales will appear here.',
+        }}
       />
     </Card>
   );
@@ -295,7 +298,10 @@ function LowStockCard({ products }: { products: LowStockProduct[] }) {
         rowKey={(product) => product.productId}
         density="compact"
         scrollLabel="Products needing restock, scrollable"
-        empty={{ title: 'Everything is stocked', description: 'No product is below its low-stock threshold.' }}
+        empty={{
+          title: 'Everything is stocked',
+          description: 'No product is below its low-stock threshold.',
+        }}
       />
     </Card>
   );

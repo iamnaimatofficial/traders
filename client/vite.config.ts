@@ -54,14 +54,40 @@ export default defineConfig(({ mode }) => {
       chunkSizeWarningLimit: 700,
       rollupOptions: {
         output: {
-          manualChunks: {
-            react: ['react', 'react-dom', 'react-router-dom'],
-            query: ['@tanstack/react-query'],
-            forms: ['react-hook-form', '@hookform/resolvers', 'zod'],
-            // Recharts is large and used only by the dashboard's two charts.
-            // Left in the main chunk it more than doubles the entry bundle that
-            // every screen has to download.
-            charts: ['recharts'],
+          /**
+           * Vite 8 bundles with Rolldown, which accepts only the function form
+           * of `manualChunks` — the object form silently split nothing.
+           *
+           * Matching on the module id rather than the package name also catches
+           * a library's transitive dependencies: Recharts pulls the whole d3
+           * family, and leaving those in the entry chunk was most of what the
+           * split was meant to avoid.
+           */
+          manualChunks(id: string) {
+            if (!id.includes('node_modules')) return undefined;
+
+            // Ids arrive with the platform separator, so the package name is
+            // read from a normalised path rather than from a regex that would
+            // have to match both separators.
+            const afterNodeModules = id.split('node_modules').pop() ?? '';
+            const pkg = afterNodeModules.replaceAll('\\', '/').replace(/^\/+/, '');
+
+            const inGroup = (names: string[]) =>
+              names.some((name) => pkg === name || pkg.startsWith(`${name}/`) || pkg.startsWith(name));
+
+            if (inGroup(['react/', 'react-dom/', 'react-router/', 'react-router-dom/', 'scheduler/'])) {
+              return 'react';
+            }
+            if (inGroup(['@tanstack/'])) return 'query';
+            if (inGroup(['react-hook-form/', '@hookform/', 'zod/'])) return 'forms';
+            // Recharts and the d3 packages it pulls in are used only by the
+            // dashboard's two charts; left in the entry chunk they more than
+            // double what every other screen has to download.
+            if (inGroup(['recharts', 'd3-', 'victory-', 'internmap', 'robust-predicates', 'delaunator'])) {
+              return 'charts';
+            }
+
+            return undefined;
           },
         },
       },

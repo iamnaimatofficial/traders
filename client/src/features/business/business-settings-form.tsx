@@ -141,10 +141,7 @@ export function BusinessSettingsForm() {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start">
       <Card>
-        <CardHeader
-          title="Business details"
-          description="Used on invoices, documents and reports across the system."
-        />
+        <CardHeader title="Business details" description="Used on invoices, documents and reports across the system." />
         <form
           noValidate
           onSubmit={form.handleSubmit((values) => {
@@ -184,12 +181,10 @@ export function BusinessSettingsForm() {
               {(controlProps) => <Input {...controlProps} placeholder="NT-" {...form.register('invoicePrefix')} />}
             </Field>
 
-            <Field
-              label="Default payment method"
-              required
-              error={form.formState.errors.defaultPaymentMethod?.message}
-            >
-              {(controlProps) => <Input {...controlProps} placeholder="Cash" {...form.register('defaultPaymentMethod')} />}
+            <Field label="Default payment method" required error={form.formState.errors.defaultPaymentMethod?.message}>
+              {(controlProps) => (
+                <Input {...controlProps} placeholder="Cash" {...form.register('defaultPaymentMethod')} />
+              )}
             </Field>
 
             <Field
@@ -215,7 +210,11 @@ export function BusinessSettingsForm() {
               error={form.formState.errors.defaultCustomerTypeId?.message}
             >
               {(controlProps) => (
-                <Select {...controlProps} disabled={customerTypes.isPending} {...form.register('defaultCustomerTypeId')}>
+                <Select
+                  {...controlProps}
+                  disabled={customerTypes.isPending}
+                  {...form.register('defaultCustomerTypeId')}
+                >
                   <option value="">{customerTypes.isPending ? 'Loading…' : 'No default'}</option>
                   {(customerTypes.data ?? []).map((type) => (
                     <option key={type.id} value={type.id}>
@@ -237,9 +236,11 @@ export function BusinessSettingsForm() {
               )}
             </Field>
 
-            {formError && <div className="sm:col-span-2">
-              <FormAlert>{formError}</FormAlert>
-            </div>}
+            {formError && (
+              <div className="md:col-span-2">
+                <FormAlert>{formError}</FormAlert>
+              </div>
+            )}
           </CardBody>
 
           <div className="flex items-center justify-between gap-4 border-t border-border px-5 py-4">
@@ -329,12 +330,24 @@ function LogoPanel({ settings }: { settings: BusinessSettings }) {
         {error && <FormAlert>{error}</FormAlert>}
 
         <div className="flex flex-wrap gap-2">
-          <Button variant="secondary" size="sm" loading={upload.isPending} disabled={busy} onClick={() => inputRef.current?.click()}>
+          <Button
+            variant="secondary"
+            size="sm"
+            loading={upload.isPending}
+            disabled={busy}
+            onClick={() => inputRef.current?.click()}
+          >
             <ImageUp aria-hidden className="h-4 w-4" />
             {settings.logoPath ? 'Replace logo' : 'Upload logo'}
           </Button>
           {settings.logoPath && (
-            <Button variant="ghost" size="sm" loading={remove.isPending} disabled={busy} onClick={() => remove.mutate()}>
+            <Button
+              variant="ghost"
+              size="sm"
+              loading={remove.isPending}
+              disabled={busy}
+              onClick={() => remove.mutate()}
+            >
               <Trash2 aria-hidden className="h-4 w-4" />
               Remove
             </Button>

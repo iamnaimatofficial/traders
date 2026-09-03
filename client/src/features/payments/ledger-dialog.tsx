@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 
@@ -36,10 +36,6 @@ export function LedgerDialog({
   currency: string;
 }) {
   const [page, setPage] = useState(1);
-
-  useEffect(() => {
-    if (open) setPage(1);
-  }, [open, party?.partyId]);
 
   const ledger = useQuery({
     queryKey: ledgerQueryKey(partyType, party?.partyId ?? '', page),
@@ -126,8 +122,18 @@ export function LedgerDialog({
               label: balance < 0 ? 'Advance held' : isCustomer ? 'Owes' : 'Owed',
               value: formatMoney(String(Math.abs(balance)), currency),
             },
-            { label: 'Opening balance', value: formatMoney(data.storedOpeningBalance, currency) },
-            ...(data.creditLimit ? [{ label: 'Credit limit', value: formatMoney(data.creditLimit, currency) }] : []),
+            {
+              label: 'Opening balance',
+              value: formatMoney(data.storedOpeningBalance, currency),
+            },
+            ...(data.creditLimit
+              ? [
+                  {
+                    label: 'Credit limit',
+                    value: formatMoney(data.creditLimit, currency),
+                  },
+                ]
+              : []),
           ]}
           /* Surfaced, not hidden: the transactions are the record, so a stored
              opening balance that disagrees with them is worth reporting. */

@@ -88,7 +88,7 @@ export function InvoiceDetailPage() {
         </div>
       )}
 
-      <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] xl:items-start">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start">
         <Card>
           <CardHeader
             title="Items"
@@ -100,7 +100,10 @@ export function InvoiceDetailPage() {
             rows={data.items}
             rowKey={(item) => item.id}
             scrollLabel="Invoice items, scrollable"
-            empty={{ title: 'No items', description: 'This invoice has no line items.' }}
+            empty={{
+              title: 'No items',
+              description: 'This invoice has no line items.',
+            }}
           />
         </Card>
 
@@ -187,7 +190,12 @@ function itemColumns(currency: string): Column<InvoiceItem>[] {
         </>
       ),
     },
-    { key: 'price', header: 'Price', align: 'right', render: (item) => formatMoney(item.unitPrice, currency) },
+    {
+      key: 'price',
+      header: 'Price',
+      align: 'right',
+      render: (item) => formatMoney(item.unitPrice, currency),
+    },
     {
       key: 'total',
       header: 'Total',

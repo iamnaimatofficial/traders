@@ -7,7 +7,14 @@ import { z } from 'zod';
 import { ActiveToggle, FormDialog } from '@/components/ui/form-dialog';
 import { Button } from '@/components/ui/button';
 import { Field, FormAlert, Input, Select, Textarea } from '@/components/ui/field';
-import { blankToNull, moneyInput, optionalTextInput, quantityInput, requiredSelect, requiredText } from '@/lib/form-schema';
+import {
+  blankToNull,
+  moneyInput,
+  optionalTextInput,
+  quantityInput,
+  requiredSelect,
+  requiredText,
+} from '@/lib/form-schema';
 import { useServerErrors } from '@/lib/use-server-errors';
 import { activeCategoriesQueryKey, fetchActiveCategories } from '@/features/categories/categories.api';
 import { createProduct, removeProductImage, updateProduct, uploadProductImage } from './products.api';
@@ -20,29 +27,31 @@ import type { Product } from './products.api';
  * the stock module, so a product is created at zero and gains quantity only
  * through an entry that leaves a movement behind it.
  */
-const productFormSchema = z
-  .object({
-    name: requiredText('Product name'),
-    sku: z
-      .string()
-      .trim()
-      .min(1, 'SKU is required.')
-      .max(64, 'SKU must be 64 characters or fewer.')
-      .regex(/^[A-Za-z0-9][A-Za-z0-9._/-]*$/, 'SKU may contain letters, numbers, dots, hyphens, slashes and underscores.'),
-    barcode: z
-      .string()
-      .trim()
-      .max(64, 'Barcode must be 64 characters or fewer.')
-      .regex(/^[A-Za-z0-9-]*$/, 'Barcode may contain letters, numbers and hyphens only.'),
-    categoryId: requiredSelect('category'),
-    unit: z.string().trim().min(1, 'Unit is required.').max(20, 'Unit must be 20 characters or fewer.'),
-    purchasePrice: moneyInput('Purchase price', { required: true }),
-    sellingPrice: moneyInput('Selling price', { required: true }),
-    wholesalePrice: moneyInput('Wholesale price'),
-    minimumStock: quantityInput('Minimum stock'),
-    description: optionalTextInput('Description', 1000),
-    active: z.boolean(),
-  });
+const productFormSchema = z.object({
+  name: requiredText('Product name'),
+  sku: z
+    .string()
+    .trim()
+    .min(1, 'SKU is required.')
+    .max(64, 'SKU must be 64 characters or fewer.')
+    .regex(
+      /^[A-Za-z0-9][A-Za-z0-9._/-]*$/,
+      'SKU may contain letters, numbers, dots, hyphens, slashes and underscores.',
+    ),
+  barcode: z
+    .string()
+    .trim()
+    .max(64, 'Barcode must be 64 characters or fewer.')
+    .regex(/^[A-Za-z0-9-]*$/, 'Barcode may contain letters, numbers and hyphens only.'),
+  categoryId: requiredSelect('category'),
+  unit: z.string().trim().min(1, 'Unit is required.').max(20, 'Unit must be 20 characters or fewer.'),
+  purchasePrice: moneyInput('Purchase price', { required: true }),
+  sellingPrice: moneyInput('Selling price', { required: true }),
+  wholesalePrice: moneyInput('Wholesale price'),
+  minimumStock: quantityInput('Minimum stock'),
+  description: optionalTextInput('Description', 1000),
+  active: z.boolean(),
+});
 
 type ProductFormValues = z.infer<typeof productFormSchema>;
 
@@ -97,12 +106,14 @@ export function ProductFormDialog({
     enabled: open,
   });
 
-  const form = useForm<ProductFormValues>({ resolver: zodResolver(productFormSchema), defaultValues: emptyValues });
+  const form = useForm<ProductFormValues>({
+    resolver: zodResolver(productFormSchema),
+    defaultValues: emptyValues,
+  });
 
   const { reset } = form;
   useEffect(() => {
     if (!open) return;
-    setFormError(null);
     reset(
       product
         ? {
@@ -190,7 +201,9 @@ export function ProductFormDialog({
         description="Stored in upper case and unique across the catalogue."
         error={form.formState.errors.sku?.message}
       >
-        {(controlProps) => <Input {...controlProps} autoComplete="off" placeholder="RICE-5KG" {...form.register('sku')} />}
+        {(controlProps) => (
+          <Input {...controlProps} autoComplete="off" placeholder="RICE-5KG" {...form.register('sku')} />
+        )}
       </Field>
 
       <Field label="Barcode" error={form.formState.errors.barcode?.message}>
@@ -214,20 +227,31 @@ export function ProductFormDialog({
         )}
       </Field>
 
-      <Field label="Unit" required description="How this product is counted, e.g. pcs, kg, bag." error={form.formState.errors.unit?.message}>
+      <Field
+        label="Unit"
+        required
+        description="How this product is counted, e.g. pcs, kg, bag."
+        error={form.formState.errors.unit?.message}
+      >
         {(controlProps) => <Input {...controlProps} {...form.register('unit')} />}
       </Field>
 
       <Field label="Purchase price" required error={form.formState.errors.purchasePrice?.message}>
-        {(controlProps) => <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('purchasePrice')} />}
+        {(controlProps) => (
+          <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('purchasePrice')} />
+        )}
       </Field>
 
       <Field label="Selling price" required error={form.formState.errors.sellingPrice?.message}>
-        {(controlProps) => <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('sellingPrice')} />}
+        {(controlProps) => (
+          <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('sellingPrice')} />
+        )}
       </Field>
 
       <Field label="Wholesale price" error={form.formState.errors.wholesalePrice?.message}>
-        {(controlProps) => <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('wholesalePrice')} />}
+        {(controlProps) => (
+          <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('wholesalePrice')} />
+        )}
       </Field>
 
       <Field
@@ -235,7 +259,9 @@ export function ProductFormDialog({
         description="Below this level the product is flagged as low stock."
         error={form.formState.errors.minimumStock?.message}
       >
-        {(controlProps) => <Input {...controlProps} inputMode="decimal" placeholder="0" {...form.register('minimumStock')} />}
+        {(controlProps) => (
+          <Input {...controlProps} inputMode="decimal" placeholder="0" {...form.register('minimumStock')} />
+        )}
       </Field>
 
       <Field label="Description" error={form.formState.errors.description?.message} span="full">
@@ -297,7 +323,7 @@ function ProductImagePanel({ product }: { product: Product }) {
   };
 
   return (
-    <div className="grid gap-3 rounded-md border border-border bg-muted/40 p-4 sm:col-span-2">
+    <div className="grid gap-3 rounded-md border border-border bg-muted/40 p-4 md:col-span-2">
       <div className="flex items-center gap-4">
         <div className="grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-md border border-input bg-card">
           {imagePath ? (
@@ -323,7 +349,13 @@ function ProductImagePanel({ product }: { product: Product }) {
               {imagePath ? 'Replace' : 'Upload'}
             </Button>
             {imagePath && (
-              <Button variant="ghost" size="sm" loading={remove.isPending} disabled={busy} onClick={() => remove.mutate()}>
+              <Button
+                variant="ghost"
+                size="sm"
+                loading={remove.isPending}
+                disabled={busy}
+                onClick={() => remove.mutate()}
+              >
                 <Trash2 aria-hidden className="h-4 w-4" />
                 Remove
               </Button>

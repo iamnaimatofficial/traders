@@ -1,7 +1,7 @@
 # Naimat Traders — Store Management System
 
 A store management system covering sales, stock, customers, suppliers, payments and
-reporting. Built as two workspaces in one repository:
+reporting. Two self-contained applications in one repository:
 
 ```
 naimat-traders/
@@ -56,11 +56,49 @@ Supertest against a real PostgreSQL database on the server.
 - PostgreSQL 14 or newer
 - npm 10 or newer
 
+## Repository layout and dependencies
+
+Each application owns its dependencies and its lockfile. There is no shared,
+hoisted `node_modules`:
+
+```
+naimat-traders/
+├── package.json          scripts only — orchestrates the two apps, ships no code
+├── node_modules/         just `concurrently`
+├── server/
+│   ├── package.json      the API's own dependencies
+│   ├── package-lock.json
+│   └── node_modules/
+└── client/
+    ├── package.json      the web app's own dependencies
+    ├── package-lock.json
+    └── node_modules/
+```
+
+Hoisting into a single tree is better for disk and install time, but it means
+neither folder is independently installable — deploying the API required copying
+the whole repository, and a dependency belonging to one side could be resolved by
+the other by accident. (That had in fact happened: the client type-checked using
+`@types/node` it never declared, supplied by the server's install.)
+
+Each folder is now a complete deployable unit:
+
+```bash
+# Deploy the API: copy server/ and .env, then
+npm ci --omit=dev && npm run db:deploy && npm run build && npm run start
+
+# Deploy the web app: copy client/, then
+npm ci && npm run build      # serve client/dist as static files
+```
+
+The cost is that shared tooling (TypeScript, ESLint, Vitest) is installed twice.
+That is the intended trade.
+
 ## Getting started
 
 ```bash
-# 1. Install dependencies for both workspaces
-npm install
+# 1. Install both applications (each gets its own node_modules)
+npm install && npm run setup
 
 # 2. Create your environment file and edit the values
 cp .env.example .env
@@ -101,10 +139,11 @@ Run from the repository root.
 
 | Command | Description |
 | --- | --- |
+| `npm run setup` | Install dependencies in `server/` and `client/` |
 | `npm run dev` | API and web app together with hot reload |
-| `npm run build` | Production build of both workspaces |
+| `npm run build` | Production build of both applications |
 | `npm run start` | Run the built API |
-| `npm run lint` | ESLint across both workspaces |
+| `npm run lint` | ESLint across both applications |
 | `npm run typecheck` | TypeScript, no emit |
 | `npm run test` | Full test suite |
 | `npm run test:unit` | Unit tests only (no database needed) |

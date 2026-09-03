@@ -29,7 +29,12 @@ export function CategoriesPanel() {
   const [editing, setEditing] = useState<Category | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
 
-  const query: CategoriesQuery = { search: debouncedSearch, status: filters.status, page, pageSize: PAGE_SIZE };
+  const query: CategoriesQuery = {
+    search: debouncedSearch,
+    status: filters.status,
+    page,
+    pageSize: PAGE_SIZE,
+  };
 
   const categories = useQuery({
     queryKey: categoriesQueryKey(query),
@@ -53,7 +58,14 @@ export function CategoriesPanel() {
         </>
       ),
     },
-    { key: 'productCount', priority: 2, header: 'Products', align: 'right', className: 'tabular', render: (row) => row.productCount },
+    {
+      key: 'productCount',
+      priority: 2,
+      header: 'Products',
+      align: 'right',
+      className: 'tabular',
+      render: (row) => row.productCount,
+    },
     {
       key: 'status',
       header: 'Status',
@@ -93,8 +105,14 @@ export function CategoriesPanel() {
         }
       />
 
-      <ListToolbar search={search} onSearchChange={setSearch} searchLabel="Search categories" placeholder="Search categories…">
-        <FilterSelect label="Filter by status"
+      <ListToolbar
+        search={search}
+        onSearchChange={setSearch}
+        searchLabel="Search categories"
+        placeholder="Search categories…"
+      >
+        <FilterSelect
+          label="Filter by status"
           value={filters.status}
           onChange={(event) => setFilter('status', event.target.value as CategoriesQuery['status'])}
         >
@@ -133,7 +151,10 @@ export function CategoriesPanel() {
         }}
       />
 
-      <CategoryFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} category={editing} />
+      {/* Mounted only while open, so each session starts from clean state.
+          Resetting it afterwards in an effect writes state after a render has
+          already committed, which is what the React Compiler lint rules flag. */}
+      {dialogOpen && <CategoryFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} category={editing} />}
     </Card>
   );
 }
@@ -167,10 +188,13 @@ function CategoryFormDialog({
   const { reset } = form;
   useEffect(() => {
     if (!open) return;
-    setFormError(null);
     reset(
       category
-        ? { name: category.name, description: category.description ?? '', active: category.active }
+        ? {
+            name: category.name,
+            description: category.description ?? '',
+            active: category.active,
+          }
         : { name: '', description: '', active: true },
     );
   }, [open, category, reset]);
@@ -187,7 +211,11 @@ function CategoryFormDialog({
               : { description: blankToNull(values.description) }),
             ...(values.active === category.active ? {} : { active: values.active }),
           })
-        : createCategory({ name: values.name, description: blankToNull(values.description), active: values.active }),
+        : createCategory({
+            name: values.name,
+            description: blankToNull(values.description),
+            active: values.active,
+          }),
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['categories'] });
       onClose();
@@ -216,17 +244,16 @@ function CategoryFormDialog({
       formError={formError}
     >
       <Field label="Category name" required error={form.formState.errors.name?.message} span="full">
-        {(controlProps) => <Input {...controlProps} autoComplete="off" placeholder="Grains" {...form.register('name')} />}
+        {(controlProps) => (
+          <Input {...controlProps} autoComplete="off" placeholder="Grains" {...form.register('name')} />
+        )}
       </Field>
 
       <Field label="Description" error={form.formState.errors.description?.message} span="full">
         {(controlProps) => <Textarea {...controlProps} rows={2} {...form.register('description')} />}
       </Field>
 
-      <ActiveToggle
-        register={form.register('active')}
-        hint="Inactive categories cannot be assigned to new products."
-      />
+      <ActiveToggle register={form.register('active')} hint="Inactive categories cannot be assigned to new products." />
     </FormDialog>
   );
 }
