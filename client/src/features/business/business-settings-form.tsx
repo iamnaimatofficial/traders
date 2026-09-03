@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ImageUp, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
-import { Field, FormAlert, Input, Select, Textarea } from '@/components/ui/field';
+import { Field, FormAlert, FormSection, Input, Select, Textarea } from '@/components/ui/field';
 import { ErrorState, LoadingState } from '@/components/ui/states';
 import { useServerErrors } from '@/lib/use-server-errors';
 import { formatDateTime } from '@/lib/format';
@@ -154,106 +154,116 @@ export function BusinessSettingsForm() {
             mutation.mutate(values);
           })}
         >
-          <CardBody className="grid gap-5 sm:grid-cols-2">
-            <Field label="Business name" required error={form.formState.errors.name?.message} span="full">
-              {(controlProps) => <Input {...controlProps} autoComplete="organization" {...form.register('name')} />}
-            </Field>
+          <CardBody className="grid gap-8">
+            <FormSection title="Identity" description="How the business names and describes itself on every document.">
+              <Field label="Business name" required error={form.formState.errors.name?.message} span="full">
+                {(controlProps) => <Input {...controlProps} autoComplete="organization" {...form.register('name')} />}
+              </Field>
 
-            <Field label="Address" error={form.formState.errors.address?.message} span="full">
-              {(controlProps) => <Textarea {...controlProps} rows={3} {...form.register('address')} />}
-            </Field>
+              <Field label="Address" error={form.formState.errors.address?.message} span="full">
+                {(controlProps) => <Textarea {...controlProps} rows={3} {...form.register('address')} />}
+              </Field>
 
-            <Field label="Phone" error={form.formState.errors.phone?.message}>
-              {(controlProps) => <Input {...controlProps} type="tel" autoComplete="tel" {...form.register('phone')} />}
-            </Field>
+              <Field label="Phone" error={form.formState.errors.phone?.message}>
+                {(controlProps) => (
+                  <Input {...controlProps} type="tel" autoComplete="tel" {...form.register('phone')} />
+                )}
+              </Field>
+            </FormSection>
 
-            <Field
-              label="Currency"
-              required
-              description="Shown against every amount in the app."
-              error={form.formState.errors.currency?.message}
-            >
-              {(controlProps) => <Input {...controlProps} placeholder="PKR" {...form.register('currency')} />}
-            </Field>
+            <FormSection title="Invoicing" description="Applied to invoice numbers, amounts and the printed document.">
+              <Field
+                label="Invoice prefix"
+                required
+                description="Prepended to generated invoice numbers, e.g. NT-000001."
+                error={form.formState.errors.invoicePrefix?.message}
+              >
+                {(controlProps) => <Input {...controlProps} placeholder="NT-" {...form.register('invoicePrefix')} />}
+              </Field>
 
-            <Field
-              label="Invoice prefix"
-              required
-              description="Prepended to generated invoice numbers, e.g. NT-000001."
-              error={form.formState.errors.invoicePrefix?.message}
-            >
-              {(controlProps) => <Input {...controlProps} placeholder="NT-" {...form.register('invoicePrefix')} />}
-            </Field>
+              <Field
+                label="Currency"
+                required
+                description="Shown against every amount in the app."
+                error={form.formState.errors.currency?.message}
+              >
+                {(controlProps) => <Input {...controlProps} placeholder="PKR" {...form.register('currency')} />}
+              </Field>
 
-            <Field label="Default payment method" required error={form.formState.errors.defaultPaymentMethod?.message}>
-              {(controlProps) => (
-                <Input {...controlProps} placeholder="Cash" {...form.register('defaultPaymentMethod')} />
-              )}
-            </Field>
+              <Field
+                label="Invoice note"
+                description="Printed beneath the items on every invoice, e.g. “check the stock on the spot”. Leave blank to print none."
+                error={form.formState.errors.invoiceNote?.message}
+                span="full"
+              >
+                {(controlProps) => (
+                  <Textarea {...controlProps} rows={2} maxLength={300} {...form.register('invoiceNote')} />
+                )}
+              </Field>
+            </FormSection>
 
-            <Field
-              label="Time zone"
-              required
-              description="Decides where a reporting day starts, so today's sales cover the right hours."
-              error={form.formState.errors.timezone?.message}
-            >
-              {(controlProps) => (
-                <Select {...controlProps} {...form.register('timezone')}>
-                  {TIME_ZONES.map((zone) => (
-                    <option key={zone} value={zone}>
-                      {zone.replace('_', ' ')}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </Field>
+            <FormSection title="Defaults" description="Starting values and thresholds used across the app.">
+              <Field
+                label="Time zone"
+                required
+                description="Decides where a reporting day starts, so today's sales cover the right hours."
+                error={form.formState.errors.timezone?.message}
+              >
+                {(controlProps) => (
+                  <Select {...controlProps} {...form.register('timezone')}>
+                    {TIME_ZONES.map((zone) => (
+                      <option key={zone} value={zone}>
+                        {zone.replace('_', ' ')}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
 
-            <Field
-              label="Default customer type"
-              description="Pre-selected when recording a new customer. Optional."
-              error={form.formState.errors.defaultCustomerTypeId?.message}
-            >
-              {(controlProps) => (
-                <Select
-                  {...controlProps}
-                  disabled={customerTypes.isPending}
-                  {...form.register('defaultCustomerTypeId')}
-                >
-                  <option value="">{customerTypes.isPending ? 'Loading…' : 'No default'}</option>
-                  {(customerTypes.data ?? []).map((type) => (
-                    <option key={type.id} value={type.id}>
-                      {type.name}
-                    </option>
-                  ))}
-                </Select>
-              )}
-            </Field>
+              <Field
+                label="Default payment method"
+                required
+                error={form.formState.errors.defaultPaymentMethod?.message}
+              >
+                {(controlProps) => (
+                  <Input {...controlProps} placeholder="Cash" {...form.register('defaultPaymentMethod')} />
+                )}
+              </Field>
 
-            <Field
-              label="Low stock threshold"
-              required
-              description="Fallback used when a product has no minimum stock of its own."
-              error={form.formState.errors.lowStockThreshold?.message}
-            >
-              {(controlProps) => (
-                <Input {...controlProps} type="number" min={0} step="0.001" {...form.register('lowStockThreshold')} />
-              )}
-            </Field>
+              <Field
+                label="Default customer type"
+                description="Pre-selected when recording a new customer. Optional."
+                error={form.formState.errors.defaultCustomerTypeId?.message}
+              >
+                {(controlProps) => (
+                  <Select
+                    {...controlProps}
+                    disabled={customerTypes.isPending}
+                    {...form.register('defaultCustomerTypeId')}
+                  >
+                    <option value="">{customerTypes.isPending ? 'Loading…' : 'No default'}</option>
+                    {(customerTypes.data ?? []).map((type) => (
+                      <option key={type.id} value={type.id}>
+                        {type.name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
 
-            <Field
-              label="Invoice note"
-              description="Printed beneath the items on every invoice, e.g. “check the stock on the spot”. Leave blank to print none."
-              error={form.formState.errors.invoiceNote?.message}
-              span="full"
-            >
-              {(controlProps) => <Textarea {...controlProps} rows={2} maxLength={300} {...form.register('invoiceNote')} />}
-            </Field>
+              <Field
+                label="Low stock threshold"
+                required
+                description="Fallback used when a product has no minimum stock of its own."
+                error={form.formState.errors.lowStockThreshold?.message}
+              >
+                {(controlProps) => (
+                  <Input {...controlProps} type="number" min={0} step="0.001" {...form.register('lowStockThreshold')} />
+                )}
+              </Field>
+            </FormSection>
 
-            {formError && (
-              <div className="md:col-span-2">
-                <FormAlert>{formError}</FormAlert>
-              </div>
-            )}
+            {formError && <FormAlert>{formError}</FormAlert>}
           </CardBody>
 
           <div className="flex items-center justify-between gap-4 border-t border-border px-5 py-4">

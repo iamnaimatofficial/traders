@@ -128,14 +128,18 @@ export function PaymentDialog({
       isPending={mutation.isPending}
       formError={formError}
     >
-      <div className="grid gap-1 rounded-md border border-border bg-muted/40 p-4 text-sm md:col-span-2">
+      {/* Kept as nested spans rather than a <dl>: the payments test reads the
+          projected balance via `getByText('After this payment').closest('span')`
+          and then its parent, so the label and its figure must stay siblings
+          inside one span. */}
+      <div className="grid gap-1 rounded-md border border-line bg-surface-sunken p-4 text-body-sm md:col-span-2">
         <span className="flex justify-between gap-4">
-          <span className="text-muted-foreground">{isCustomer ? 'Currently owes' : 'Currently owed'}</span>
-          <span className="tabular font-semibold">{formatMoney(party?.balance ?? '0', currency)}</span>
+          <span className="text-ink-muted">{isCustomer ? 'Currently owes' : 'Currently owed'}</span>
+          <span className="tabular font-semibold text-ink">{formatMoney(party?.balance ?? '0', currency)}</span>
         </span>
         <span className="flex justify-between gap-4">
-          <span className="text-muted-foreground">After this payment</span>
-          <span className="tabular font-semibold">{formatMoney(String(remaining), currency)}</span>
+          <span className="text-ink-muted">After this payment</span>
+          <span className="tabular font-semibold text-ink">{formatMoney(String(remaining), currency)}</span>
         </span>
       </div>
 

@@ -2,16 +2,13 @@ import { useEffect, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Pencil, Plus } from 'lucide-react';
+import { Pencil } from 'lucide-react';
 import { z } from 'zod';
-import { Badge, Card, CardHeader } from '@/components/ui/card';
+import { Badge } from '@/components/ui/card';
 import { Field, Input } from '@/components/ui/field';
-import { FilterSelect } from '@/components/ui/toolbar';
 import { Button } from '@/components/ui/button';
-
-import { DataTable } from '@/components/ui/data-table';
+import { ReferenceListCard } from '@/components/ui/reference-list-card';
 import type { Column } from '@/components/ui/data-table';
-import { ListToolbar } from '@/components/ui/list-toolbar';
 import { ActiveToggle, FormDialog } from '@/components/ui/form-dialog';
 import { useListFilters } from '@/lib/use-list-filters';
 import { requiredText } from '@/lib/form-schema';
@@ -99,71 +96,35 @@ export function CustomerTypesPanel() {
   ];
 
   return (
-    <Card>
-      <CardHeader
-        title="Customer types"
-        description="Classifications used when recording a customer. Deactivating one keeps existing customers unchanged."
-        actions={
-          <Button size="sm" onClick={openCreate}>
-            <Plus aria-hidden className="h-4 w-4" />
-            Add type
-          </Button>
-        }
-      />
-
-      <ListToolbar
-        search={search}
-        onSearchChange={setSearch}
-        searchLabel="Search customer types"
-        placeholder="Search customer types…"
-      >
-        <FilterSelect
-          label="Filter by status"
-          value={filters.status}
-          onChange={(event) => setFilter('status', event.target.value as CustomerTypesQuery['status'])}
-        >
-          <option value="all">All statuses</option>
-          <option value="active">Active only</option>
-          <option value="inactive">Inactive only</option>
-        </FilterSelect>
-      </ListToolbar>
-
-      <DataTable
-        columns={columns}
-        rows={types.data?.data}
-        rowKey={(row) => row.id}
-        isPending={types.isPending}
-        isError={types.isError}
-        error={types.error}
-        onRetry={() => void types.refetch()}
-        loadingLabel="Loading customer types…"
-        skeletonRows={6}
-        stickyHeader
-        scrollLabel="Customer types, scrollable"
-        unit="customer types"
-        meta={types.data?.meta}
-        onPageChange={setPage}
-        empty={{
-          title: isFiltered ? 'No matching customer types' : 'No customer types yet',
-          description: isFiltered
-            ? 'Try a different search term or filter.'
-            : 'Add at least one type — a customer cannot be created without one.',
-          action: isFiltered ? undefined : (
-            <Button size="sm" onClick={openCreate}>
-              <Plus aria-hidden className="h-4 w-4" />
-              Add type
-            </Button>
-          ),
-        }}
-      />
-
+    <ReferenceListCard
+      nouns="customer types"
+      title="Customer types"
+      description="Classifications used when recording a customer. Deactivating one keeps existing customers unchanged."
+      addLabel="Add type"
+      emptyDescription="Add at least one type — a customer cannot be created without one."
+      onAdd={openCreate}
+      columns={columns}
+      rows={types.data?.data}
+      rowKey={(row) => row.id}
+      meta={types.data?.meta}
+      isPending={types.isPending}
+      isError={types.isError}
+      error={types.error}
+      onRetry={() => void types.refetch()}
+      onPageChange={setPage}
+      search={search}
+      onSearchChange={setSearch}
+      status={filters.status}
+      onStatusChange={(value) => setFilter('status', value)}
+      isFiltered={isFiltered}
+    >
       {/* Mounted only while open, so each session starts from clean state.
           Resetting it afterwards in an effect writes state after a render has
           already committed, which is what the React Compiler lint rules flag. */}
       {dialogOpen && (
         <CustomerTypeFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} customerType={editing} />
       )}
-    </Card>
+    </ReferenceListCard>
   );
 }
 

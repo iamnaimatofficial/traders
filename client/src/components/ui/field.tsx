@@ -62,6 +62,46 @@ export interface FieldProps {
   className?: string;
 }
 
+/**
+ * A titled group of fields inside a long form.
+ *
+ * A settings form with ten controls in one undifferentiated grid gives the eye
+ * nothing to navigate by; grouping them under headings turns it into three short
+ * forms. The heading is a real `<h2>` inside an `aria-labelledby` section, so the
+ * grouping is available to a screen reader's landmark list rather than being
+ * purely visual.
+ *
+ * Owns the two-column grid itself, at `md` — the same breakpoint `Field`'s
+ * `span="full"` uses. A grid that splits at `sm` while its full-width fields
+ * only span from `md` leaves those fields occupying one of two columns between
+ * 640px and 768px.
+ */
+export function FormSection({
+  title,
+  description,
+  children,
+  className,
+}: {
+  title: string;
+  description?: string;
+  children: ReactNode;
+  className?: string;
+}) {
+  const headingId = useId();
+
+  return (
+    <section aria-labelledby={headingId} className={cn('grid gap-4', className)}>
+      <div className="grid gap-0.5">
+        <h2 id={headingId} className="text-sm font-semibold tracking-tight text-ink">
+          {title}
+        </h2>
+        {description && <p className="text-caption text-ink-muted">{description}</p>}
+      </div>
+      <div className="grid gap-5 md:grid-cols-2">{children}</div>
+    </section>
+  );
+}
+
 export function Field({
   label,
   children,

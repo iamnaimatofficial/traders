@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
+import { ActiveToggle } from '@/components/ui/form-dialog';
 import { Field, FormAlert, Input, Select } from '@/components/ui/field';
 import { useServerErrors } from '@/lib/use-server-errors';
 import { createUser, updateUser } from './users.api';
@@ -175,18 +176,11 @@ export function UserFormDialog({
             )}
           </Field>
 
-          <label className="flex items-center gap-2.5 text-sm font-medium md:col-span-2">
-            <input
-              type="checkbox"
-              disabled={isSelf}
-              className="h-4 w-4 rounded border-input accent-accent disabled:opacity-50"
-              {...form.register('active')}
-            />
-            Active
-            <span className="text-xs font-normal text-muted-foreground">
-              {isSelf ? 'You cannot deactivate your own account.' : 'Inactive users cannot sign in.'}
-            </span>
-          </label>
+          <ActiveToggle
+            register={form.register('active')}
+            disabled={isSelf}
+            hint={isSelf ? 'You cannot deactivate your own account.' : 'Inactive users cannot sign in.'}
+          />
 
           {formError && (
             <div className="md:col-span-2">

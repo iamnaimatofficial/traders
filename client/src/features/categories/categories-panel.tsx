@@ -2,16 +2,13 @@ import { useEffect, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Pencil, Plus } from 'lucide-react';
+import { Pencil } from 'lucide-react';
 import { z } from 'zod';
-import { Badge, Card, CardHeader } from '@/components/ui/card';
+import { Badge } from '@/components/ui/card';
 import { Field, Input, Textarea } from '@/components/ui/field';
-import { FilterSelect } from '@/components/ui/toolbar';
 import { Button } from '@/components/ui/button';
-
-import { DataTable } from '@/components/ui/data-table';
+import { ReferenceListCard } from '@/components/ui/reference-list-card';
 import type { Column } from '@/components/ui/data-table';
-import { ListToolbar } from '@/components/ui/list-toolbar';
 import { ActiveToggle, FormDialog } from '@/components/ui/form-dialog';
 import { useListFilters } from '@/lib/use-list-filters';
 import { blankToNull, optionalTextInput, requiredText } from '@/lib/form-schema';
@@ -93,69 +90,33 @@ export function CategoriesPanel() {
   ];
 
   return (
-    <Card>
-      <CardHeader
-        title="Product categories"
-        description="Every product belongs to a category. Deactivating one keeps existing products unchanged."
-        actions={
-          <Button size="sm" onClick={openCreate}>
-            <Plus aria-hidden className="h-4 w-4" />
-            Add category
-          </Button>
-        }
-      />
-
-      <ListToolbar
-        search={search}
-        onSearchChange={setSearch}
-        searchLabel="Search categories"
-        placeholder="Search categories…"
-      >
-        <FilterSelect
-          label="Filter by status"
-          value={filters.status}
-          onChange={(event) => setFilter('status', event.target.value as CategoriesQuery['status'])}
-        >
-          <option value="all">All statuses</option>
-          <option value="active">Active only</option>
-          <option value="inactive">Inactive only</option>
-        </FilterSelect>
-      </ListToolbar>
-
-      <DataTable
-        columns={columns}
-        rows={categories.data?.data}
-        rowKey={(row) => row.id}
-        isPending={categories.isPending}
-        isError={categories.isError}
-        error={categories.error}
-        onRetry={() => void categories.refetch()}
-        loadingLabel="Loading categories…"
-        skeletonRows={6}
-        stickyHeader
-        scrollLabel="Categories, scrollable"
-        unit="categories"
-        meta={categories.data?.meta}
-        onPageChange={setPage}
-        empty={{
-          title: isFiltered ? 'No matching categories' : 'No categories yet',
-          description: isFiltered
-            ? 'Try a different search term or filter.'
-            : 'Add at least one category — a product cannot be created without one.',
-          action: isFiltered ? undefined : (
-            <Button size="sm" onClick={openCreate}>
-              <Plus aria-hidden className="h-4 w-4" />
-              Add category
-            </Button>
-          ),
-        }}
-      />
-
+    <ReferenceListCard
+      nouns="categories"
+      title="Product categories"
+      description="Every product belongs to a category. Deactivating one keeps existing products unchanged."
+      addLabel="Add category"
+      emptyDescription="Add at least one category — a product cannot be created without one."
+      onAdd={openCreate}
+      columns={columns}
+      rows={categories.data?.data}
+      rowKey={(row) => row.id}
+      meta={categories.data?.meta}
+      isPending={categories.isPending}
+      isError={categories.isError}
+      error={categories.error}
+      onRetry={() => void categories.refetch()}
+      onPageChange={setPage}
+      search={search}
+      onSearchChange={setSearch}
+      status={filters.status}
+      onStatusChange={(value) => setFilter('status', value)}
+      isFiltered={isFiltered}
+    >
       {/* Mounted only while open, so each session starts from clean state.
           Resetting it afterwards in an effect writes state after a render has
           already committed, which is what the React Compiler lint rules flag. */}
       {dialogOpen && <CategoryFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} category={editing} />}
-    </Card>
+    </ReferenceListCard>
   );
 }
 
