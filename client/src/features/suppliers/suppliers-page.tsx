@@ -78,12 +78,15 @@ export function SuppliersPage() {
         <>
           <span className="block font-medium">{row.companyName}</span>
           <span className="block text-xs text-muted-foreground">{row.contactPerson ?? 'No contact person'}</span>
+          {/* The phone column is hidden below md, so the number resurfaces here
+              rather than simply disappearing on a narrow screen. */}
+          {row.phone && <span className="block text-xs text-muted-foreground md:hidden">{row.phone}</span>}
         </>
       ),
     },
-    { key: 'phone', header: 'Phone', render: (row) => row.phone ?? <span className="text-muted-foreground">—</span> },
+    { key: 'phone', priority: 2, header: 'Phone', render: (row) => row.phone ?? <span className="text-muted-foreground">—</span> },
     {
-      key: 'openingBalance',
+      key: 'openingBalance', priority: 3,
       header: 'Opening payable',
       align: 'right',
       className: 'tabular',
@@ -172,6 +175,9 @@ export function SuppliersPage() {
           error={suppliers.error}
           onRetry={() => void suppliers.refetch()}
           loadingLabel="Loading suppliers…"
+          skeletonRows={8}
+          stickyHeader
+          scrollLabel="Suppliers, scrollable"
           unit="suppliers"
           meta={suppliers.data?.meta}
           onPageChange={setPage}

@@ -48,7 +48,8 @@ const PRIORITY: Record<NonNullable<Column<unknown>['priority']>, string> = {
 export interface DataTableProps<T> {
   columns: Column<T>[];
   rows: T[] | undefined;
-  rowKey: (row: T) => string;
+  /** `index` is for rows with no identity of their own, such as report aggregates. */
+  rowKey: (row: T, index: number) => string;
   isPending?: boolean;
   isError?: boolean;
   error?: Error | null;
@@ -139,8 +140,8 @@ export function DataTable<T>({
             </tr>
           </thead>
           <tbody>
-            {rows.map((row) => (
-              <tr key={rowKey(row)}>
+            {rows.map((row, index) => (
+              <tr key={rowKey(row, index)}>
                 {columns.map((column) => (
                   <td key={column.key} className={cellClass(column)}>
                     {column.render(row)}

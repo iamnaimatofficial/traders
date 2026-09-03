@@ -107,7 +107,7 @@ export function StockPage() {
       ),
     },
     {
-      key: 'minimumStock',
+      key: 'minimumStock', priority: 3,
       header: 'Minimum',
       align: 'right',
       className: 'tabular text-muted-foreground',
@@ -222,6 +222,9 @@ export function StockPage() {
           error={levels.error}
           onRetry={() => void levels.refetch()}
           loadingLabel="Loading stock levels…"
+          skeletonRows={8}
+          stickyHeader
+          scrollLabel="Stock levels, scrollable"
           unit="products"
           meta={levels.data?.meta}
           onPageChange={setPage}

@@ -96,16 +96,16 @@ export function CustomersPage() {
         </>
       ),
     },
-    { key: 'type', header: 'Type', render: (row) => row.type.name },
+    { key: 'type', priority: 2, header: 'Type', render: (row) => row.type.name },
     {
-      key: 'openingBalance',
+      key: 'openingBalance', priority: 3,
       header: 'Opening balance',
       align: 'right',
       className: 'tabular',
       render: (row) => formatMoney(row.openingBalance, currency),
     },
     {
-      key: 'creditLimit',
+      key: 'creditLimit', priority: 3,
       header: 'Credit limit',
       align: 'right',
       className: 'tabular',
@@ -199,6 +199,9 @@ export function CustomersPage() {
           error={customers.error}
           onRetry={() => void customers.refetch()}
           loadingLabel="Loading customers…"
+          skeletonRows={8}
+          stickyHeader
+          scrollLabel="Customers, scrollable"
           unit="customers"
           meta={customers.data?.meta}
           onPageChange={setPage}

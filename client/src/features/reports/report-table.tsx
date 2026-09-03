@@ -1,6 +1,8 @@
-import { formatDate, formatDateTime, formatMoney, formatQuantity } from '@/lib/format';
+import { DataTable } from '@/components/ui/data-table';
+import type { Column } from '@/components/ui/data-table';
 import { cn } from '@/lib/cn';
-import type { ColumnFormat, ReportResult, ReportRow } from './reports.api';
+import { formatDate, formatDateTime, formatMoney, formatQuantity } from '@/lib/format';
+import type { ColumnFormat, ReportColumn, ReportResult, ReportRow } from './reports.api';
 
 /**
  * The report table.
@@ -9,6 +11,10 @@ import type { ColumnFormat, ReportResult, ReportRow } from './reports.api';
  * screen from knowing anything about how a figure was derived. Every value is
  * rendered exactly as it arrived; the only client-side arithmetic in this file
  * is `Intl` deciding where to put a thousands separator.
+ *
+ * It builds `DataTable` columns rather than its own markup, so it inherits the
+ * scroll region, the sticky header and the shared empty state instead of
+ * carrying one-off versions of all three.
  */
 
 function renderCell(value: string | number | null, format: ColumnFormat, currency: string): string {
@@ -49,77 +55,56 @@ function renderGroupKey(value: string): string {
 }
 
 export function ReportTable({ result }: { result: ReportResult }) {
-  const hasTotals = Object.keys(result.totals).length > 0;
-
-  if (result.rows.length === 0) {
-    return (
-      <div className="px-5 py-14 text-center">
-        <p className="text-sm font-medium">No records for this selection</p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Nothing matched {result.rangeLabel.toLowerCase() === 'all time' ? 'the current filters' : result.rangeLabel}.
-          Widen the dates or clear a filter.
-        </p>
-      </div>
-    );
-  }
-
-  const cell = (row: ReportRow, key: string, format: ColumnFormat) => {
-    const value = row[key] ?? null;
-    if (format === 'text' && isGroupKey(value)) return renderGroupKey(String(value));
-    return renderCell(value, format, result.currency);
+  const cell = (row: ReportRow, column: ReportColumn) => {
+    const value = row[column.key] ?? null;
+    if (column.format === 'text' && isGroupKey(value)) return renderGroupKey(String(value));
+    return renderCell(value, column.format, result.currency);
   };
 
+  const columns: Column<ReportRow>[] = result.columns.map((column) => ({
+    key: column.key,
+    header: column.header,
+    align: column.format === 'text' ? 'left' : 'right',
+    render: (row) => cell(row, column),
+  }));
+
+  const hasTotals = Object.keys(result.totals).length > 0;
+
   return (
-    <div className="overflow-x-auto">
-      <table className="data-table">
-        <caption className="sr-only">
-          {`${result.title}. ${result.description} Period: ${result.rangeLabel}. Times shown in ${result.timezone}.`}
-        </caption>
-        <thead>
-          <tr>
-            {result.columns.map((column) => (
-              <th
-                key={column.key}
-                scope="col"
-                className={cn(column.format !== 'text' && 'text-right')}
-              >
-                {column.header}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {result.rows.map((row, index) => (
-            // Report rows are aggregates without identities of their own — a
-            // group key, not a record id — so position is the honest key.
-            <tr key={index}>
-              {result.columns.map((column) => (
-                <td key={column.key} className={cn(column.format !== 'text' && 'text-right tabular-nums')}>
-                  {cell(row, column.key, column.format)}
+    <DataTable
+      columns={columns}
+      rows={result.rows}
+      // Report rows are aggregates with no identity of their own — a group key,
+      // not a record id — so position is the honest key.
+      rowKey={(_row, index) => String(index)}
+      density="compact"
+      stickyHeader
+      caption={`${result.title}. ${result.description} Period: ${result.rangeLabel}. Times shown in ${result.timezone}.`}
+      scrollLabel={`${result.title}, scrollable`}
+      empty={{
+        title: 'No records for this selection',
+        description: `Nothing matched ${
+          result.rangeLabel.toLowerCase() === 'all time' ? 'the current filters' : result.rangeLabel
+        }. Widen the dates or clear a filter.`,
+      }}
+      footerRow={
+        hasTotals ? (
+          <tr className="border-t-2 border-line font-semibold">
+            {result.columns.map((column, index) => {
+              const total = result.totals[column.key];
+              return (
+                <td key={column.key} className={cn(column.format !== 'text' && 'text-right tabular')}>
+                  {total === undefined
+                    ? index === 0
+                      ? 'Total'
+                      : ''
+                    : renderCell(total, column.format, result.currency)}
                 </td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-        {hasTotals && (
-          <tfoot>
-            <tr className="border-t-2 border-border font-semibold">
-              {result.columns.map((column, index) => {
-                const total = result.totals[column.key];
-                return (
-                  <td key={column.key} className={cn(column.format !== 'text' && 'text-right tabular-nums')}>
-                    {total === undefined
-                      ? index === 0
-                        ? 'Total'
-                        : ''
-                      : renderCell(total, column.format, result.currency)}
-                  </td>
-                );
-              })}
-            </tr>
-          </tfoot>
-        )}
-      </table>
-    </div>
+              );
+            })}
+          </tr>
+        ) : undefined
+      }
+    />
   );
 }

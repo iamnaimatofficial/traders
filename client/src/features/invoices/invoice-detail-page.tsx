@@ -5,6 +5,8 @@ import { ArrowLeft, Ban, Printer } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Button, ButtonLink } from '@/components/ui/button';
+import { DataTable } from '@/components/ui/data-table';
+import type { Column } from '@/components/ui/data-table';
 import { Dialog } from '@/components/ui/dialog';
 import { Field, FormAlert, Textarea } from '@/components/ui/field';
 import { ErrorState, LoadingState } from '@/components/ui/states';
@@ -13,6 +15,7 @@ import { useSession } from '@/features/auth/session';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { invoicePdfUrl } from '@/features/reports/reports.api';
 import { cancelInvoice, fetchInvoice, invoiceQueryKey, updateInvoiceNotes } from './invoices.api';
+import type { InvoiceItem } from './invoices.api';
 
 /**
  * One invoice, as it was recorded.
@@ -92,33 +95,13 @@ export function InvoiceDetailPage() {
             description="Names and prices as recorded at the time of sale."
             actions={<Badge tone={cancelled ? 'danger' : 'success'}>{cancelled ? 'Cancelled' : 'Posted'}</Badge>}
           />
-          <div className="overflow-x-auto">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th scope="col">Product</th>
-                  <th scope="col" className="text-right">Quantity</th>
-                  <th scope="col" className="text-right">Price</th>
-                  <th scope="col" className="text-right">Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.items.map((item) => (
-                  <tr key={item.id}>
-                    <td>
-                      <span className="block font-medium">{item.productName}</span>
-                      <span className="block font-mono text-xs text-muted-foreground">{item.sku}</span>
-                    </td>
-                    <td className="tabular text-right">
-                      {formatQuantity(item.quantity)} <span className="text-xs text-muted-foreground">{item.unit}</span>
-                    </td>
-                    <td className="tabular text-right">{formatMoney(item.unitPrice, currency)}</td>
-                    <td className="tabular text-right font-medium">{formatMoney(item.lineTotal, currency)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <DataTable
+            columns={itemColumns(currency)}
+            rows={data.items}
+            rowKey={(item) => item.id}
+            scrollLabel="Invoice items, scrollable"
+            empty={{ title: 'No items', description: 'This invoice has no line items.' }}
+          />
         </Card>
 
         <div className="grid gap-6">
@@ -175,6 +158,45 @@ export function InvoiceDetailPage() {
   );
 }
 
+/**
+ * Line-item columns.
+ *
+ * The unit stays inside its own <span> beside the quantity rather than being
+ * folded into the same text node: it is a separate fact from the number, and it
+ * is asserted as its own element.
+ */
+function itemColumns(currency: string): Column<InvoiceItem>[] {
+  return [
+    {
+      key: 'product',
+      header: 'Product',
+      render: (item) => (
+        <>
+          <span className="block font-medium">{item.productName}</span>
+          <span className="block font-mono text-caption text-ink-muted">{item.sku}</span>
+        </>
+      ),
+    },
+    {
+      key: 'quantity',
+      header: 'Quantity',
+      align: 'right',
+      render: (item) => (
+        <>
+          {formatQuantity(item.quantity)} <span className="text-caption text-ink-muted">{item.unit}</span>
+        </>
+      ),
+    },
+    { key: 'price', header: 'Price', align: 'right', render: (item) => formatMoney(item.unitPrice, currency) },
+    {
+      key: 'total',
+      header: 'Total',
+      align: 'right',
+      className: 'font-medium',
+      render: (item) => formatMoney(item.lineTotal, currency),
+    },
+  ];
+}
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className="flex justify-between gap-4">

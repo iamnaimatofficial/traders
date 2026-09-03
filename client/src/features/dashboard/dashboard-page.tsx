@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ArrowRight, Boxes, PackageX, Users } from 'lucide-react';
@@ -6,6 +7,8 @@ import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
+import { DataTable } from '@/components/ui/data-table';
+import type { Column } from '@/components/ui/data-table';
 import { StatGrid, StatTile } from '@/components/ui/stat-tile';
 import { formatDate, formatMoney, formatQuantity } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
@@ -170,127 +173,130 @@ export function DashboardPage() {
     </>
   );
 }
+function PanelLink({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <Link
+      to={to}
+      className="inline-flex items-center gap-1 text-caption font-semibold text-ink-muted transition hover:text-ink"
+    >
+      {children} <ArrowRight aria-hidden className="h-3 w-3" />
+    </Link>
+  );
+}
 
-function RecentInvoicesCard({
-  invoices,
-  currency,
-}: {
-  invoices: DashboardSummary['recentInvoices'];
-  currency: string;
-}) {
+type RecentInvoice = DashboardSummary['recentInvoices'][number];
+
+function RecentInvoicesCard({ invoices, currency }: { invoices: RecentInvoice[]; currency: string }) {
+  const columns: Column<RecentInvoice>[] = [
+    {
+      key: 'invoice',
+      header: 'Invoice',
+      render: (invoice) => (
+        <>
+          <Link
+            to={`/sales-invoices/${invoice.id}`}
+            className="font-mono text-caption font-medium underline-offset-2 hover:underline"
+          >
+            {invoice.invoiceNumber}
+          </Link>
+          <span className="block text-caption text-ink-muted">{formatDate(invoice.date)}</span>
+        </>
+      ),
+    },
+    {
+      key: 'customer',
+      header: 'Customer',
+      render: (invoice) => (
+        <>
+          <span className="block">{invoice.customerName}</span>
+          {invoice.status === 'CANCELLED' && <Badge tone="danger">Cancelled</Badge>}
+        </>
+      ),
+    },
+    {
+      key: 'total',
+      header: 'Total',
+      align: 'right',
+      render: (invoice) => (
+        <>
+          <span className="block font-medium">{formatMoney(invoice.total, currency)}</span>
+          {Number(invoice.creditAmount) > 0 && (
+            <span className="block text-caption text-warning">
+              {formatMoney(invoice.creditAmount, currency)} on credit
+            </span>
+          )}
+        </>
+      ),
+    },
+  ];
+
   return (
     <Card>
-      <CardHeader
-        title="Recent invoices"
-        actions={
-          <Link
-            to="/sales-invoices"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
-          >
-            View all <ArrowRight aria-hidden className="h-3 w-3" />
-          </Link>
-        }
+      <CardHeader title="Recent invoices" actions={<PanelLink to="/sales-invoices">View all</PanelLink>} />
+      <DataTable
+        columns={columns}
+        rows={invoices}
+        rowKey={(invoice) => invoice.id}
+        density="compact"
+        scrollLabel="Recent invoices, scrollable"
+        empty={{ title: 'No invoices yet', description: 'Your most recent sales will appear here.' }}
       />
-      {invoices.length === 0 ? (
-        <EmptyState title="No invoices yet" description="Your most recent sales will appear here." />
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th scope="col">Invoice</th>
-                <th scope="col">Customer</th>
-                <th scope="col" className="text-right">Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              {invoices.map((invoice) => (
-                <tr key={invoice.id}>
-                  <td>
-                    <Link
-                      to={`/sales-invoices/${invoice.id}`}
-                      className="font-mono text-xs font-medium underline-offset-2 hover:underline"
-                    >
-                      {invoice.invoiceNumber}
-                    </Link>
-                    <span className="block text-xs text-muted-foreground">{formatDate(invoice.date)}</span>
-                  </td>
-                  <td>
-                    <span className="block">{invoice.customerName}</span>
-                    {invoice.status === 'CANCELLED' && <Badge tone="danger">Cancelled</Badge>}
-                  </td>
-                  <td className="tabular text-right">
-                    <span className="block font-medium">{formatMoney(invoice.total, currency)}</span>
-                    {Number(invoice.creditAmount) > 0 && (
-                      <span className="block text-xs text-warning">
-                        {formatMoney(invoice.creditAmount, currency)} on credit
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
     </Card>
   );
 }
 
-function LowStockCard({ products }: { products: DashboardSummary['lowStockProducts'] }) {
+type LowStockProduct = DashboardSummary['lowStockProducts'][number];
+
+function LowStockCard({ products }: { products: LowStockProduct[] }) {
+  const columns: Column<LowStockProduct>[] = [
+    {
+      key: 'product',
+      header: 'Product',
+      render: (product) => (
+        <>
+          <span className="block font-medium">{product.name}</span>
+          <span className="block font-mono text-caption text-ink-muted">{product.sku}</span>
+        </>
+      ),
+    },
+    {
+      key: 'onHand',
+      header: 'On hand',
+      align: 'right',
+      render: (product) => (
+        <>
+          {formatQuantity(product.currentStock)} <span className="text-caption text-ink-muted">{product.unit}</span>
+          <span className="block text-caption text-ink-muted">min {formatQuantity(product.threshold)}</span>
+        </>
+      ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      // The badge carries a text label, so status is never conveyed by colour alone.
+      render: (product) => (
+        <Badge tone={product.status === 'OUT_OF_STOCK' ? 'danger' : 'warning'}>
+          {product.status === 'OUT_OF_STOCK' ? 'Out of stock' : 'Low stock'}
+        </Badge>
+      ),
+    },
+  ];
+
   return (
     <Card>
       <CardHeader
         title="Needs restocking"
         description="Products at or below their threshold."
-        actions={
-          <Link
-            to="/stock"
-            className="inline-flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground"
-          >
-            Stock <ArrowRight aria-hidden className="h-3 w-3" />
-          </Link>
-        }
+        actions={<PanelLink to="/stock">Stock</PanelLink>}
       />
-      {products.length === 0 ? (
-        <EmptyState title="Everything is stocked" description="No product is below its low-stock threshold." />
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th scope="col">Product</th>
-                <th scope="col" className="text-right">On hand</th>
-                <th scope="col">Status</th>
-              </tr>
-            </thead>
-            <tbody>
-              {products.map((product) => (
-                <tr key={product.productId}>
-                  <td>
-                    <span className="block font-medium">{product.name}</span>
-                    <span className="block font-mono text-xs text-muted-foreground">{product.sku}</span>
-                  </td>
-                  <td className="tabular text-right">
-                    {formatQuantity(product.currentStock)}{' '}
-                    <span className="text-xs text-muted-foreground">{product.unit}</span>
-                    <span className="block text-xs text-muted-foreground">
-                      min {formatQuantity(product.threshold)}
-                    </span>
-                  </td>
-                  <td>
-                    {/* The badge carries a text label, so status is never
-                        conveyed by colour alone. */}
-                    <Badge tone={product.status === 'OUT_OF_STOCK' ? 'danger' : 'warning'}>
-                      {product.status === 'OUT_OF_STOCK' ? 'Out of stock' : 'Low stock'}
-                    </Badge>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+      <DataTable
+        columns={columns}
+        rows={products}
+        rowKey={(product) => product.productId}
+        density="compact"
+        scrollLabel="Products needing restock, scrollable"
+        empty={{ title: 'Everything is stocked', description: 'No product is below its low-stock threshold.' }}
+      />
     </Card>
   );
 }

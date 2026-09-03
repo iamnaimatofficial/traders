@@ -53,14 +53,14 @@ export function UsersPanel() {
         </>
       ),
     },
-    { key: 'role', header: 'Role', render: (row) => (row.role === 'ADMIN' ? 'Administrator' : 'Staff') },
+    { key: 'role', priority: 2, header: 'Role', render: (row) => (row.role === 'ADMIN' ? 'Administrator' : 'Staff') },
     {
       key: 'status',
       header: 'Status',
       render: (row) => <Badge tone={row.active ? 'success' : 'neutral'}>{row.active ? 'Active' : 'Inactive'}</Badge>,
     },
     {
-      key: 'lastLoginAt',
+      key: 'lastLoginAt', priority: 3,
       header: 'Last sign-in',
       className: 'whitespace-nowrap text-muted-foreground',
       render: (row) => formatDateTime(row.lastLoginAt),
@@ -124,6 +124,9 @@ export function UsersPanel() {
         error={users.error}
         onRetry={() => void users.refetch()}
         loadingLabel="Loading users…"
+        skeletonRows={6}
+        stickyHeader
+        scrollLabel="Users, scrollable"
         unit="users"
         meta={users.data?.meta}
         onPageChange={setPage}

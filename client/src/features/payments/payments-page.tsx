@@ -238,6 +238,9 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
           error={outstanding.error}
           onRetry={() => void outstanding.refetch()}
           loadingLabel="Loading balances…"
+          skeletonRows={8}
+          stickyHeader
+          scrollLabel="Balances, scrollable"
           unit={isCustomer ? 'customers' : 'suppliers'}
           meta={outstanding.data?.meta}
           onPageChange={setPage}
@@ -364,6 +367,9 @@ function PaymentLogPanel({ currency }: { currency: string }) {
         error={payments.error}
         onRetry={() => void payments.refetch()}
         loadingLabel="Loading payments…"
+        skeletonRows={8}
+        stickyHeader
+        scrollLabel="Balances, scrollable"
         unit="payments"
         meta={payments.data?.meta}
         onPageChange={setPage}

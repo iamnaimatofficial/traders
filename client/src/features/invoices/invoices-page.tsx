@@ -89,14 +89,14 @@ export function InvoicesPage() {
       render: (row) => formatMoney(row.total, currency),
     },
     {
-      key: 'paidAmount',
+      key: 'paidAmount', priority: 3,
       header: 'Paid',
       align: 'right',
       className: 'tabular text-muted-foreground',
       render: (row) => formatMoney(row.paidAmount, currency),
     },
     {
-      key: 'creditAmount',
+      key: 'creditAmount', priority: 2,
       header: 'On credit',
       align: 'right',
       className: 'tabular',
@@ -194,6 +194,9 @@ export function InvoicesPage() {
           error={invoices.error}
           onRetry={() => void invoices.refetch()}
           loadingLabel="Loading invoices…"
+          skeletonRows={8}
+          stickyHeader
+          scrollLabel="Invoices, scrollable"
           unit="invoices"
           meta={invoices.data?.meta}
           onPageChange={setPage}

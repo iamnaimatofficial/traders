@@ -80,9 +80,9 @@ export function ProductsPage() {
         </div>
       ),
     },
-    { key: 'category', header: 'Category', render: (row) => row.category.name },
+    { key: 'category', priority: 2, header: 'Category', render: (row) => row.category.name },
     {
-      key: 'purchasePrice',
+      key: 'purchasePrice', priority: 3,
       header: 'Purchase',
       align: 'right',
       className: 'tabular',
@@ -96,7 +96,7 @@ export function ProductsPage() {
       render: (row) => formatMoney(row.sellingPrice, currency),
     },
     {
-      key: 'currentStock',
+      key: 'currentStock', priority: 2,
       header: 'Stock',
       align: 'right',
       className: 'tabular',
@@ -190,6 +190,9 @@ export function ProductsPage() {
           error={products.error}
           onRetry={() => void products.refetch()}
           loadingLabel="Loading products…"
+          skeletonRows={8}
+          stickyHeader
+          scrollLabel="Products, scrollable"
           unit="products"
           meta={products.data?.meta}
           onPageChange={setPage}

@@ -53,7 +53,7 @@ export function CategoriesPanel() {
         </>
       ),
     },
-    { key: 'productCount', header: 'Products', align: 'right', className: 'tabular', render: (row) => row.productCount },
+    { key: 'productCount', priority: 2, header: 'Products', align: 'right', className: 'tabular', render: (row) => row.productCount },
     {
       key: 'status',
       header: 'Status',
@@ -113,6 +113,9 @@ export function CategoriesPanel() {
         error={categories.error}
         onRetry={() => void categories.refetch()}
         loadingLabel="Loading categories…"
+        skeletonRows={6}
+        stickyHeader
+        scrollLabel="Categories, scrollable"
         unit="categories"
         meta={categories.data?.meta}
         onPageChange={setPage}

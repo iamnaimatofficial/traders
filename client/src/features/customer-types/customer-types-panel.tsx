@@ -56,7 +56,7 @@ export function CustomerTypesPanel() {
   const columns: Column<CustomerType>[] = [
     { key: 'name', header: 'Customer type', render: (row) => <span className="font-medium">{row.name}</span> },
     {
-      key: 'customerCount',
+      key: 'customerCount', priority: 2,
       header: 'Customers',
       align: 'right',
       className: 'tabular',
@@ -126,6 +126,9 @@ export function CustomerTypesPanel() {
         error={types.error}
         onRetry={() => void types.refetch()}
         loadingLabel="Loading customer types…"
+        skeletonRows={6}
+        stickyHeader
+        scrollLabel="Customer types, scrollable"
         unit="customer types"
         meta={types.data?.meta}
         onPageChange={setPage}
