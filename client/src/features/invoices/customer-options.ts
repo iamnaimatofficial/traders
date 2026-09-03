@@ -10,7 +10,31 @@ export interface CustomerOption {
 
 export const activeCustomerOptionsQueryKey = ['customers', 'options'] as const;
 
+/**
+ * The server caps `pageSize` at 100, and this used to request one page. A shop
+ * with more than 100 active customers could not invoice the ones past the first
+ * page, because they never appeared in the picker. The pages are walked, with a
+ * ceiling so a runaway list cannot be pulled into the browser unbounded.
+ */
+const PAGE_SIZE = 100;
+const MAX_PAGES = 20;
+
 export async function fetchActiveCustomerOptions(signal?: AbortSignal): Promise<CustomerOption[]> {
-  const result = await apiList<CustomerOption>('/customers', { signal, query: { status: 'active', pageSize: 100 } });
-  return result.data;
+  const first = await apiList<CustomerOption>('/customers', {
+    signal,
+    query: { status: 'active', pageSize: PAGE_SIZE, page: 1 },
+  });
+
+  const options = [...first.data];
+  const pages = Math.min(first.meta.pageCount, MAX_PAGES);
+
+  for (let page = 2; page <= pages; page += 1) {
+    const next = await apiList<CustomerOption>('/customers', {
+      signal,
+      query: { status: 'active', pageSize: PAGE_SIZE, page },
+    });
+    options.push(...next.data);
+  }
+
+  return options;
 }

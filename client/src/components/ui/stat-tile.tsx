@@ -56,6 +56,27 @@ const ICON_TONES: Record<StatTone, string> = {
   accent: 'bg-accent-surface text-accent',
 };
 
+/**
+ * Identity tints for the icon chip.
+ *
+ * Kept separate from `tone` on purpose. `tone` reports a state — a low-stock
+ * count is amber because something needs attention. `accent` only distinguishes
+ * one headline figure from its neighbours, so a band of KPIs is scannable
+ * instead of being six identical grey cards. Nothing is ever encoded by colour
+ * alone: every tile still carries its label and its figure.
+ */
+export type StatAccent = 'blue' | 'teal' | 'violet' | 'rose' | 'amber' | 'green' | 'neutral';
+
+const ICON_ACCENTS: Record<StatAccent, string> = {
+  blue: 'bg-tint-blue-surface text-tint-blue',
+  teal: 'bg-tint-teal-surface text-tint-teal',
+  violet: 'bg-tint-violet-surface text-tint-violet',
+  rose: 'bg-tint-rose-surface text-tint-rose',
+  amber: 'bg-tint-amber-surface text-tint-amber',
+  green: 'bg-tint-green-surface text-tint-green',
+  neutral: 'bg-surface-sunken text-ink-muted',
+};
+
 export interface StatTileProps {
   label: string;
   /**
@@ -70,6 +91,8 @@ export interface StatTileProps {
   detail?: ReactNode;
   icon?: LucideIcon;
   tone?: StatTone;
+  /** Identity colour for the icon chip. Decorative, never a status. */
+  accent?: StatAccent;
   /** `primary` is a money headline; `secondary` is a supporting count. */
   emphasis?: 'primary' | 'secondary';
   /** Makes the whole tile a link. */
@@ -83,6 +106,7 @@ export function StatTile({
   detail,
   icon: Icon,
   tone = 'default',
+  accent,
   emphasis = 'primary',
   to,
   className,
@@ -92,8 +116,9 @@ export function StatTile({
       {Icon && (
         <span
           className={cn(
-            'row-span-2 grid h-10 w-10 shrink-0 place-items-center self-center rounded-md',
-            ICON_TONES[tone],
+            'row-span-2 grid h-11 w-11 shrink-0 place-items-center self-center rounded-lg',
+            // An explicit accent wins; otherwise the chip follows the status tone.
+            accent ? ICON_ACCENTS[accent] : ICON_TONES[tone],
           )}
         >
           <Icon aria-hidden className="h-5 w-5" />

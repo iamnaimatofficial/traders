@@ -1,5 +1,5 @@
-import { INK, PAGE, createPdf, paginate, rule, toBuffer, tryImage, type Pdf } from './pdf.js';
-import { formatDateTime, formatMoney, formatQuantity } from './format.js';
+import { INK, PAGE, createPdf, paginate, toBuffer, tryImage, watermark, type Pdf } from './pdf.js';
+import { formatDate, formatDateTime, formatMoney, formatQuantity } from './format.js';
 import type { InvoiceDocument } from './invoice-document.service.js';
 
 /**
@@ -7,209 +7,319 @@ import type { InvoiceDocument } from './invoice-document.service.js';
  *
  * One template, as the plan requires. It renders an `InvoiceDocument` and
  * nothing else: no database access, no arithmetic on money beyond laying out
- * strings that were computed by the invoice service. That separation is what
+ * strings that were computed by the document service. That separation is what
  * lets the document be tested by building a DTO and reading the bytes back,
  * without a sale having to exist.
+ *
+ * The layout follows the sales invoice this trade already uses: a boxed
+ * letterhead with "Sales Invoice" at the right, the customer and invoice facts
+ * beneath it, a fully ruled items grid with a total row, then the standing
+ * note beside a balance box (this invoice, previous balance, total, cash
+ * received, balance due), the amount in words, and two signature lines.
+ *
+ * Every piece of text is placed with an explicit `y` inside the page's margins.
+ * pdfkit appends a page whenever text *starts* below the bottom margin, so the
+ * only text allowed in the margin — the footer — goes through `paginate`, which
+ * guards against exactly that.
  */
 
-const COLUMNS = {
-  index: { x: PAGE.margin, width: 24 },
-  item: { x: PAGE.margin + 24, width: 214 },
-  quantity: { x: PAGE.margin + 238, width: 76 },
-  unitPrice: { x: PAGE.margin + 314, width: 92 },
-  lineTotal: { x: PAGE.margin + 406, width: PAGE.width - 406 },
-};
+const LEFT = PAGE.margin;
+const RIGHT = PAGE.margin + PAGE.width;
 
-const ROW_HEIGHT = 26;
+/** Items grid. Widths sum to the usable page width. */
+const COLUMNS = [
+  { key: 'index', label: '#', width: 24, align: 'right' },
+  { key: 'sku', label: 'Code', width: 74, align: 'left' },
+  { key: 'productName', label: 'Description', width: 191.28, align: 'left' },
+  { key: 'quantity', label: 'Qty', width: 58, align: 'right' },
+  { key: 'unit', label: 'Unit', width: 46, align: 'left' },
+  { key: 'unitPrice', label: 'Rate', width: 56, align: 'right' },
+  { key: 'lineTotal', label: 'Amount', width: 62, align: 'right' },
+] as const;
+
+type ColumnKey = (typeof COLUMNS)[number]['key'];
+
+/** Left edge of each column, then the right edge of the table. */
+const COLUMN_X: number[] = COLUMNS.reduce<number[]>((edges, column) => {
+  const last = edges[edges.length - 1] ?? LEFT;
+  return [...edges, last + column.width];
+}, [LEFT]);
+
+const HEAD_HEIGHT = 20;
+const ROW_HEIGHT = 20;
+const CELL_PAD = 4;
+
+const SUMMARY_WIDTH = 210;
+const SUMMARY_ROW = 16;
+
+function line(doc: Pdf, x1: number, y1: number, x2: number, y2: number): void {
+  doc.save().lineWidth(0.6).strokeColor(INK.line).moveTo(x1, y1).lineTo(x2, y2).stroke().restore();
+}
+
+function box(doc: Pdf, x: number, y: number, width: number, height: number): void {
+  doc.save().lineWidth(0.6).strokeColor(INK.line).rect(x, y, width, height).stroke().restore();
+}
+
+function band(doc: Pdf, x: number, y: number, width: number, height: number): void {
+  doc.save().fillColor(INK.band).rect(x, y, width, height).fill().restore();
+}
+
+/** One grid cell's text, clipped to the column with an ellipsis. */
+function cell(doc: Pdf, key: ColumnKey, text: string, y: number): void {
+  const index = COLUMNS.findIndex((column) => column.key === key);
+  const column = COLUMNS[index];
+  const x = COLUMN_X[index];
+  if (!column || x === undefined) return;
+  doc.text(text, x + CELL_PAD, y, {
+    width: column.width - CELL_PAD * 2,
+    align: column.align,
+    lineBreak: false,
+    ellipsis: true,
+  });
+}
 
 function header(doc: Pdf, document: InvoiceDocument): number {
   const top = PAGE.margin;
-  let textLeft = PAGE.margin;
+  const pad = 8;
+  const titleWidth = 150;
+  const titleX = RIGHT - titleWidth;
+  let textLeft = LEFT + pad;
 
-  if (document.business.logo && tryImage(doc, document.business.logo, PAGE.margin, top, [54, 54])) {
-    textLeft = PAGE.margin + 66;
+  if (document.business.logo && tryImage(doc, document.business.logo, LEFT + pad, top + pad, [46, 46])) {
+    textLeft = LEFT + pad + 56;
   }
 
-  doc.fillColor(INK.text).font('Helvetica-Bold').fontSize(16);
-  doc.text(document.business.name, textLeft, top + 2, { width: 300 });
+  const textWidth = titleX - textLeft - pad;
+  doc.fillColor(INK.text).font('Helvetica-Bold').fontSize(15);
+  doc.text(document.business.name, textLeft, top + pad, { width: textWidth });
 
   doc.font('Helvetica').fontSize(8.5).fillColor(INK.muted);
-  const identity = [document.business.address, document.business.phone].filter(Boolean).join('\n');
-  if (identity) doc.text(identity, textLeft, doc.y + 2, { width: 260 });
-
-  // Right column: the document's own identity.
-  const rightX = PAGE.margin + PAGE.width - 200;
-  doc.font('Helvetica-Bold').fontSize(18).fillColor(INK.text);
-  doc.text('INVOICE', rightX, top, { width: 200, align: 'right' });
-
-  doc.font('Helvetica').fontSize(9).fillColor(INK.muted);
-  doc.text(`No. ${document.invoiceNumber}`, rightX, top + 24, { width: 200, align: 'right' });
-  doc.text(formatDateTime(document.date, document.business.timezone), rightX, doc.y, {
-    width: 200,
-    align: 'right',
-  });
-
-  if (document.voidLabel) {
-    doc.font('Helvetica-Bold').fontSize(11).fillColor(INK.warning);
-    doc.text(document.voidLabel, rightX, doc.y + 4, { width: 200, align: 'right' });
-  }
-
-  const bottom = Math.max(doc.y, top + 62) + 8;
-  rule(doc, bottom);
-  return bottom + 14;
-}
-
-function billTo(doc: Pdf, document: InvoiceDocument, y: number): number {
-  doc.font('Helvetica-Bold').fontSize(8).fillColor(INK.muted);
-  doc.text('BILL TO', PAGE.margin, y, { width: 260, characterSpacing: 0.6 });
-
-  doc.font('Helvetica-Bold').fontSize(11).fillColor(INK.text);
-  doc.text(document.customer.name, PAGE.margin, doc.y + 2, { width: 260 });
-
-  doc.font('Helvetica').fontSize(9).fillColor(INK.muted);
-  const details = [document.customer.phone, document.customer.address, document.customer.typeName]
+  const identity = [document.business.address, document.business.phone ? `Phone: ${document.business.phone}` : null]
     .filter(Boolean)
     .join('\n');
-  if (details) doc.text(details, PAGE.margin, doc.y + 1, { width: 260 });
+  if (identity) doc.text(identity, textLeft, doc.y + 2, { width: textWidth });
 
-  return Math.max(doc.y, y + 54) + 14;
+  const bottom = Math.max(doc.y, top + pad + 46) + pad;
+  const height = bottom - top;
+
+  box(doc, LEFT, top, PAGE.width, height);
+  line(doc, titleX, top, titleX, bottom);
+
+  // The document's own name sits in its own cell, as it does on the paper form.
+  doc.font('Helvetica-Bold').fontSize(13).fillColor(INK.text);
+  const titleY = top + height / 2 - (document.voidLabel ? 15 : 7);
+  doc.text('Sales Invoice', titleX, titleY, { width: titleWidth, align: 'center', lineBreak: false });
+
+  if (document.voidLabel) {
+    doc.font('Helvetica-Bold').fontSize(10).fillColor(INK.warning);
+    doc.text(document.voidLabel, titleX, titleY + 18, { width: titleWidth, align: 'center', lineBreak: false });
+  }
+
+  return bottom + 10;
+}
+
+interface Fact {
+  label: string;
+  value: string;
+  strong?: boolean;
+}
+
+/** A label/value column. Values wrap; the row advances by whichever is taller. */
+function facts(doc: Pdf, rows: Fact[], x: number, y: number, width: number, labelWidth: number): number {
+  let cursor = y;
+  for (const row of rows) {
+    doc.font('Helvetica').fontSize(8.5).fillColor(INK.muted);
+    doc.text(row.label, x, cursor + (row.strong ? 1 : 0), { width: labelWidth, lineBreak: false });
+
+    doc.font(row.strong ? 'Helvetica-Bold' : 'Helvetica').fontSize(row.strong ? 10 : 9).fillColor(INK.text);
+    doc.text(row.value, x + labelWidth, cursor, { width: width - labelWidth });
+
+    cursor = Math.max(doc.y + 1, cursor + 14);
+  }
+  return cursor;
+}
+
+function parties(doc: Pdf, document: InvoiceDocument, y: number): number {
+  const rightWidth = 200;
+  const rightX = RIGHT - rightWidth;
+
+  const customer: Fact[] = [
+    { label: 'Customer', value: document.customer.name, strong: true },
+    ...(document.customer.phone ? [{ label: 'Phone', value: document.customer.phone }] : []),
+    ...(document.customer.address ? [{ label: 'Address', value: document.customer.address }] : []),
+    { label: 'Type', value: document.customer.typeName },
+  ];
+
+  const invoice: Fact[] = [
+    { label: 'Invoice #', value: document.invoiceNumber, strong: true },
+    { label: 'Dated', value: formatDate(document.date, document.business.timezone) },
+    { label: 'Prepared by', value: document.preparedBy },
+  ];
+
+  const leftBottom = facts(doc, customer, LEFT, y, rightX - LEFT - 16, 56);
+  const rightBottom = facts(doc, invoice, rightX, y, rightWidth, 62);
+  return Math.max(leftBottom, rightBottom) + 8;
 }
 
 function tableHead(doc: Pdf, y: number): number {
-  doc.save().fillColor(INK.band).rect(PAGE.margin, y, PAGE.width, 20).fill().restore();
-
-  doc.font('Helvetica-Bold').fontSize(8).fillColor(INK.muted);
-  const textY = y + 6.5;
-  doc.text('#', COLUMNS.index.x + 4, textY, { width: COLUMNS.index.width, lineBreak: false });
-  doc.text('ITEM', COLUMNS.item.x, textY, { width: COLUMNS.item.width, lineBreak: false });
-  doc.text('QTY', COLUMNS.quantity.x, textY, { width: COLUMNS.quantity.width, align: 'right', lineBreak: false });
-  doc.text('RATE', COLUMNS.unitPrice.x, textY, { width: COLUMNS.unitPrice.width, align: 'right', lineBreak: false });
-  doc.text('AMOUNT', COLUMNS.lineTotal.x, textY, {
-    width: COLUMNS.lineTotal.width - 4,
-    align: 'right',
-    lineBreak: false,
-  });
-
-  return y + 20;
+  band(doc, LEFT, y, PAGE.width, HEAD_HEIGHT);
+  line(doc, LEFT, y, RIGHT, y);
+  doc.font('Helvetica-Bold').fontSize(8).fillColor(INK.text);
+  for (const column of COLUMNS) cell(doc, column.key, column.label, y + 6);
+  line(doc, LEFT, y + HEAD_HEIGHT, RIGHT, y + HEAD_HEIGHT);
+  return y + HEAD_HEIGHT;
 }
 
-function itemRows(doc: Pdf, document: InvoiceDocument, startY: number): number {
-  const limit = doc.page.height - PAGE.margin - 150;
-  let y = startY;
+/** Closes the grid on a page: the column rules from the head down to `bottom`. */
+function columnRules(doc: Pdf, top: number, bottom: number): void {
+  for (const x of COLUMN_X) line(doc, x, top, x, bottom);
+}
 
-  for (const line of document.lines) {
-    if (y + ROW_HEIGHT > limit) {
-      doc.addPage();
-      y = tableHead(doc, PAGE.margin);
-    }
+function items(doc: Pdf, document: InvoiceDocument, startY: number): number {
+  const limit = doc.page.height - PAGE.margin - 24;
+  let top = startY;
+  let y = tableHead(doc, top);
 
-    doc.font('Helvetica').fontSize(9).fillColor(INK.text);
-    doc.text(String(line.index), COLUMNS.index.x + 4, y + 6, { width: COLUMNS.index.width, lineBreak: false });
-    doc.text(line.productName, COLUMNS.item.x, y + 4, { width: COLUMNS.item.width - 8, lineBreak: false, ellipsis: true });
+  const breakPage = () => {
+    columnRules(doc, top, y);
+    doc.addPage();
+    top = PAGE.margin;
+    y = tableHead(doc, top);
+  };
 
-    doc.font('Helvetica').fontSize(7.5).fillColor(INK.muted);
-    doc.text(line.sku, COLUMNS.item.x, y + 15, { width: COLUMNS.item.width - 8, lineBreak: false, ellipsis: true });
+  for (const item of document.lines) {
+    if (y + ROW_HEIGHT > limit) breakPage();
 
-    doc.font('Helvetica').fontSize(9).fillColor(INK.text);
-    doc.text(`${formatQuantity(line.quantity)} ${line.unit}`, COLUMNS.quantity.x, y + 6, {
-      width: COLUMNS.quantity.width,
-      align: 'right',
-      lineBreak: false,
-    });
-    doc.text(formatMoney(line.unitPrice), COLUMNS.unitPrice.x, y + 6, {
-      width: COLUMNS.unitPrice.width,
-      align: 'right',
-      lineBreak: false,
-    });
-    doc.text(formatMoney(line.lineTotal), COLUMNS.lineTotal.x, y + 6, {
-      width: COLUMNS.lineTotal.width - 4,
-      align: 'right',
-      lineBreak: false,
-    });
+    doc.font('Helvetica').fontSize(8.5).fillColor(INK.text);
+    cell(doc, 'index', String(item.index), y + 6);
+    cell(doc, 'sku', item.sku, y + 6);
+    cell(doc, 'productName', item.productName, y + 6);
+    cell(doc, 'quantity', formatQuantity(item.quantity), y + 6);
+    cell(doc, 'unit', item.unit, y + 6);
+    cell(doc, 'unitPrice', formatMoney(item.unitPrice), y + 6);
+    cell(doc, 'lineTotal', formatMoney(item.lineTotal), y + 6);
 
     y += ROW_HEIGHT;
-    rule(doc, y);
+    line(doc, LEFT, y, RIGHT, y);
   }
 
+  if (document.lines.length === 0) {
+    doc.font('Helvetica-Oblique').fontSize(8.5).fillColor(INK.muted);
+    doc.text('No items.', LEFT, y + 6, { width: PAGE.width, align: 'center', lineBreak: false });
+    y += ROW_HEIGHT;
+    line(doc, LEFT, y, RIGHT, y);
+  }
+
+  // The total row is part of the grid, so it is never stranded on a fresh page
+  // without the head above it.
+  if (y + ROW_HEIGHT > limit) breakPage();
+  band(doc, LEFT, y, PAGE.width, ROW_HEIGHT);
+  doc.font('Helvetica-Bold').fontSize(8.5).fillColor(INK.text);
+  const count = document.lines.length;
+  cell(doc, 'productName', `Total — ${count} ${count === 1 ? 'item' : 'items'}`, y + 6);
+  cell(doc, 'lineTotal', formatMoney(document.subtotal), y + 6);
+  y += ROW_HEIGHT;
+  line(doc, LEFT, y, RIGHT, y);
+
+  columnRules(doc, top, y);
   return y;
 }
 
-function totals(doc: Pdf, document: InvoiceDocument, startY: number): number {
-  const currency = document.business.currency;
-  const rows: { label: string; value: string; strong?: boolean }[] = [
+/**
+ * The standing note beside the balance box, then the amount in words.
+ *
+ * Kept together: a balance box on a page of its own reads as a different
+ * document, so the whole block moves to a new page if it would not fit.
+ */
+function closing(doc: Pdf, document: InvoiceDocument, startY: number): number {
+  const summaryX = RIGHT - SUMMARY_WIDTH;
+  const leftWidth = summaryX - LEFT - 20;
+
+  const rows: Fact[] = [
     { label: 'Subtotal', value: formatMoney(document.subtotal) },
-    { label: 'Discount', value: `- ${formatMoney(document.discount)}` },
-    { label: `Total (${currency})`, value: formatMoney(document.total), strong: true },
-    { label: 'Paid', value: formatMoney(document.paidAmount) },
-    { label: 'On credit', value: formatMoney(document.creditAmount) },
+    { label: 'Discount', value: formatMoney(document.discount) },
+    { label: 'This invoice', value: formatMoney(document.total), strong: true },
+    { label: 'Previous balance', value: formatMoney(document.previousBalance) },
+    { label: 'Total balance', value: formatMoney(document.totalBalance), strong: true },
+    { label: 'Cash received', value: formatMoney(document.paidAmount) },
+    { label: 'Balance due', value: formatMoney(document.balanceDue), strong: true },
   ];
+  const summaryHeight = rows.length * SUMMARY_ROW;
 
-  const labelX = PAGE.margin + PAGE.width - 240;
-  const valueX = PAGE.margin + PAGE.width - 120;
   let y = startY + 12;
-
-  // A totals block must never be orphaned from its items — a page whose only
-  // content is "Total" reads as a different document.
-  if (y + rows.length * 16 + 70 > doc.page.height - PAGE.margin) {
+  if (y + summaryHeight + 60 > doc.page.height - PAGE.margin) {
     doc.addPage();
     y = PAGE.margin;
   }
 
-  const blockTop = y;
-
+  // Balance box.
+  let cursor = y;
   for (const row of rows) {
-    doc.font(row.strong ? 'Helvetica-Bold' : 'Helvetica').fontSize(row.strong ? 11 : 9);
-    doc.fillColor(row.strong ? INK.text : INK.muted);
-    doc.text(row.label, labelX, y, { width: 110, align: 'right', lineBreak: false });
+    if (row.strong) band(doc, summaryX, cursor, SUMMARY_WIDTH, SUMMARY_ROW);
+    doc.font(row.strong ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5).fillColor(row.strong ? INK.text : INK.muted);
+    doc.text(row.label, summaryX + 6, cursor + 4.5, { width: 110, lineBreak: false });
     doc.fillColor(INK.text);
-    doc.text(row.value, valueX, y, { width: 120, align: 'right', lineBreak: false });
-    y += row.strong ? 20 : 15;
-    if (row.strong) rule(doc, y - 6, labelX, PAGE.margin + PAGE.width);
+    doc.text(row.value, summaryX + 110, cursor + 4.5, { width: SUMMARY_WIDTH - 116, align: 'right', lineBreak: false });
+    cursor += SUMMARY_ROW;
+    line(doc, summaryX, cursor, RIGHT, cursor);
   }
+  box(doc, summaryX, y, SUMMARY_WIDTH, summaryHeight);
 
-  // Amount in words sits beside the figures, not under them: it is the check on
-  // the total, and a reader compares the two at a glance.
-  doc.font('Helvetica-Bold').fontSize(8).fillColor(INK.muted);
-  doc.text('AMOUNT IN WORDS', PAGE.margin, blockTop, { width: 260, characterSpacing: 0.6 });
-  doc.font('Helvetica').fontSize(9).fillColor(INK.text);
-  doc.text(`${currency} ${document.amountInWords} only`, PAGE.margin, doc.y + 2, { width: 260 });
-
-  doc.font('Helvetica-Bold').fontSize(8).fillColor(INK.muted);
-  doc.text('CUSTOMER BALANCE', PAGE.margin, doc.y + 10, { width: 260, characterSpacing: 0.6 });
-  doc.font('Helvetica').fontSize(9).fillColor(INK.text);
-  doc.text(`${currency} ${formatMoney(document.customerBalance)}`, PAGE.margin, doc.y + 2, { width: 260 });
-
-  return Math.max(y, doc.y) + 12;
-}
-
-function closing(doc: Pdf, document: InvoiceDocument, startY: number): void {
-  let y = startY;
+  // Standing note, centred in the space beside the box — the line the customer
+  // signs against.
+  let leftY = y + 4;
+  if (document.business.note) {
+    doc.font('Helvetica-BoldOblique').fontSize(8.5).fillColor(INK.text);
+    doc.text(`Note: ${document.business.note}`, LEFT, leftY, { width: leftWidth, align: 'center' });
+    leftY = doc.y + 10;
+  }
 
   if (document.notes) {
-    if (y + 50 > doc.page.height - PAGE.margin) {
-      doc.addPage();
-      y = PAGE.margin;
-    }
-    doc.font('Helvetica-Bold').fontSize(8).fillColor(INK.muted);
-    doc.text('NOTES', PAGE.margin, y, { width: PAGE.width, characterSpacing: 0.6 });
-    doc.font('Helvetica').fontSize(9).fillColor(INK.text);
-    doc.text(document.notes, PAGE.margin, doc.y + 2, { width: PAGE.width });
-    y = doc.y + 10;
+    doc.font('Helvetica').fontSize(8.5).fillColor(INK.muted);
+    doc.text(document.notes, LEFT, leftY, { width: leftWidth });
+    leftY = doc.y + 6;
   }
 
-  doc.font('Helvetica').fontSize(8).fillColor(INK.muted);
-  doc.text(`Prepared by ${document.preparedBy}`, PAGE.margin, y, { width: PAGE.width });
+  const bottom = Math.max(cursor, leftY) + 12;
+
+  doc.font('Helvetica-Bold').fontSize(9).fillColor(INK.text);
+  doc.text(`${document.currencyName}: ${document.amountInWords} Only`, LEFT, bottom, { width: PAGE.width });
+
+  return doc.y + 6;
+}
+
+/** Two signature rules, pinned to the foot of the last page. */
+function signatures(doc: Pdf, y: number): void {
+  const bottomLimit = doc.page.height - PAGE.margin;
+  const height = 34;
+
+  if (y + height + 14 > bottomLimit) {
+    doc.addPage();
+  }
+  const ruleY = Math.max(y + height, bottomLimit - height);
+
+  const width = 150;
+  const slots: [number, string][] = [
+    [LEFT, 'Received by'],
+    [RIGHT - width, 'Authorised signature'],
+  ];
+  doc.font('Helvetica').fontSize(7.5).fillColor(INK.muted);
+  for (const [x, label] of slots) {
+    line(doc, x, ruleY, x + width, ruleY);
+    doc.text(label, x, ruleY + 4, { width, align: 'center', lineBreak: false });
+  }
 }
 
 export async function renderInvoicePdf(document: InvoiceDocument): Promise<Buffer> {
   const doc = createPdf(`Invoice ${document.invoiceNumber}`, document.business.name);
 
   let y = header(doc, document);
-  y = billTo(doc, document, y);
-  y = tableHead(doc, y);
-  y = itemRows(doc, document, y);
-  y = totals(doc, document, y);
-  closing(doc, document, y);
+  y = parties(doc, document, y);
+  y = items(doc, document, y);
+  y = closing(doc, document, y);
+  signatures(doc, y);
+
+  if (document.voidLabel) watermark(doc, document.voidLabel);
 
   paginate(
     doc,

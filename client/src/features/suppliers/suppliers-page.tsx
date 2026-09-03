@@ -8,7 +8,8 @@ import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { Field, Input, Textarea } from '@/components/ui/field';
 import { FilterSelect } from '@/components/ui/toolbar';
-import { Button } from '@/components/ui/button';
+import { Button, ButtonLink } from '@/components/ui/button';
+import { ledgerPath } from '@/features/payments/ledger-page';
 
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
@@ -20,8 +21,6 @@ import { blankToNull, moneyInput, optionalTextInput, requiredText } from '@/lib/
 import { useServerErrors } from '@/lib/use-server-errors';
 import { useSession } from '@/features/auth/session';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
-import { LedgerDialog } from '@/features/payments/ledger-dialog';
-import type { OutstandingRow } from '@/features/payments/payments.api';
 import { createSupplier, fetchSuppliers, suppliersQueryKey, updateSupplier } from './suppliers.api';
 import type { Supplier, SuppliersQuery } from './suppliers.api';
 
@@ -35,20 +34,7 @@ export function SuppliersPage() {
 
   const [editing, setEditing] = useState<Supplier | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [ledgerFor, setLedgerFor] = useState<OutstandingRow | null>(null);
 
-  /** Adapts a supplier record to the shape the shared ledger dialog expects. */
-  const openLedger = (supplier: Supplier) =>
-    setLedgerFor({
-      partyId: supplier.id,
-      name: supplier.companyName,
-      contact: supplier.contactPerson,
-      // Header only; the dialog fetches the authoritative balance itself.
-      balance: '0',
-      creditLimit: null,
-      active: supplier.active,
-      lastMovementAt: null,
-    });
 
   const query: SuppliersQuery = {
     search: debouncedSearch,
@@ -104,7 +90,7 @@ export function SuppliersPage() {
       render: (row) => formatMoney(row.openingBalance, currency),
     },
     {
-      key: 'status',
+      key: 'status', align: 'center',
       header: 'Status',
       render: (row) => <Badge tone={row.active ? 'success' : 'neutral'}>{row.active ? 'Active' : 'Inactive'}</Badge>,
     },
@@ -118,10 +104,10 @@ export function SuppliersPage() {
       // Staff. The server rejects the request regardless of what the UI shows.
       render: (row) => (
         <div className="flex justify-end gap-1">
-          <Button size="sm" variant="ghost" onClick={() => openLedger(row)}>
+          <ButtonLink variant="ghost" to={ledgerPath('SUPPLIER', row.id)}>
             <BookOpen aria-hidden className="h-3.5 w-3.5" />
             Ledger
-          </Button>
+          </ButtonLink>
           {isAdmin && (
             <Button
               size="sm"
@@ -216,16 +202,6 @@ export function SuppliersPage() {
           already committed, which is what the React Compiler lint rules flag. */}
       {dialogOpen && <SupplierFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} supplier={editing} />}
 
-      {/* Mounted only while open, so each session starts from clean state. */}
-      {ledgerFor && (
-        <LedgerDialog
-          open
-          onClose={() => setLedgerFor(null)}
-          partyType="SUPPLIER"
-          party={ledgerFor}
-          currency={currency}
-        />
-      )}
     </>
   );
 }

@@ -133,7 +133,7 @@ describe('InvoiceDetailPage', () => {
     expect(await screen.findByRole('button', { name: /cancel invoice/i })).toBeInTheDocument();
   });
 
-  it('hides cancellation from Staff and marks print as not yet available', async () => {
+  it('hides cancellation from Staff but lets Staff print and download', async () => {
     stub = stubFetch({
       'GET /api/auth/me': dataResponse(staff),
       'GET /api/business': business,
@@ -143,12 +143,31 @@ describe('InvoiceDetailPage', () => {
 
     await screen.findByText('Items');
     expect(screen.queryByRole('button', { name: /cancel invoice/i })).not.toBeInTheDocument();
-    // Staff raise the sales, so Staff may print them. It is a link because the
-    // server renders the document; the browser only opens it.
-    expect(screen.getByRole('link', { name: /print/i })).toHaveAttribute(
+    // Staff raise the sales, so Staff may print them. Print opens the in-app
+    // preview; Download is a link because the server sets the disposition and
+    // the browser saves the file — the path when no printer is attached.
+    expect(screen.getByRole('button', { name: /^print$/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /download pdf/i })).toHaveAttribute(
       'href',
-      `/api/invoices/${INVOICE_ID}/pdf`,
+      `/api/invoices/${INVOICE_ID}/pdf?download=true`,
     );
+  });
+
+  it('opens the print preview, which asks the server for the document', async () => {
+    stub = stubFetch({
+      'GET /api/auth/me': dataResponse(admin),
+      'GET /api/business': business,
+      [`GET /api/invoices/${INVOICE_ID}`]: dataResponse(invoice),
+      [`GET /api/invoices/${INVOICE_ID}/pdf`]: { status: 200, body: new Blob(['%PDF-1.7'], { type: 'application/pdf' }) },
+    });
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: () => 'blob:preview' });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: () => undefined });
+    renderDetail(admin);
+
+    await userEvent.click(await screen.findByRole('button', { name: /^print$/i }));
+
+    expect(await screen.findByTitle('NT-000001 preview')).toHaveAttribute('src', 'blob:preview');
+    expect(stub.calls.map((call) => call.key)).toContain(`GET /api/invoices/${INVOICE_ID}/pdf`);
   });
 
   it('sends the cancellation reason and refreshes the invoice', async () => {

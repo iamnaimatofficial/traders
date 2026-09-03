@@ -31,6 +31,7 @@ export const businessFormSchema = z.object({
     .nonnegative('Low stock threshold cannot be negative.'),
   /** Empty string means "no default"; the server stores null. */
   defaultCustomerTypeId: z.string(),
+  invoiceNote: z.string().trim().max(300, 'Invoice note must be 300 characters or fewer.'),
 });
 
 export type BusinessFormValues = z.infer<typeof businessFormSchema>;

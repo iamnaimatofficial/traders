@@ -2,6 +2,7 @@ import { loadSheet } from '../helpers/spreadsheet.js';
 import { describe, expect, it } from 'vitest';
 import { renderInvoicePdf } from '../../src/modules/documents/invoice-pdf.js';
 import { renderReportPdf } from '../../src/modules/documents/report-pdf.js';
+import { countPages } from '../../src/modules/documents/pdf.js';
 import { renderReportExcel } from '../../src/modules/documents/report-excel.js';
 import type { InvoiceDocument } from '../../src/modules/documents/invoice-document.service.js';
 import type { ReportResult } from '../../src/modules/reports/report.service.js';
@@ -26,6 +27,7 @@ function invoiceDocument(overrides: Partial<InvoiceDocument> = {}): InvoiceDocum
       currency: 'PKR',
       timezone: 'Asia/Karachi',
       logo: null,
+      note: 'Please check the stock and amount against this bill on the spot.',
     },
     invoiceNumber: 'NT-000012',
     date: new Date('2026-09-01T09:30:00Z'),
@@ -48,7 +50,10 @@ function invoiceDocument(overrides: Partial<InvoiceDocument> = {}): InvoiceDocum
     total: '7000.00',
     paidAmount: '3000.00',
     creditAmount: '4000.00',
-    customerBalance: '4000.00',
+    previousBalance: '1500.00',
+    totalBalance: '8500.00',
+    balanceDue: '5500.00',
+    currencyName: 'Rupees',
     amountInWords: 'Seven Thousand',
     notes: 'Delivery on Tuesday.',
     preparedBy: 'Admin User',
@@ -96,6 +101,27 @@ describe('renderInvoicePdf', () => {
     expectCompletePdf(await renderInvoicePdf(invoiceDocument()));
   });
 
+  it('fits a short invoice on exactly one page — no blank pages after the footer', async () => {
+    // Regression: the footer is stamped inside the bottom margin, and pdfkit
+    // appends a page for any text that starts below it. Before the guard in
+    // `paginate`, a one-line invoice printed as three pages, two of them empty.
+    expect(countPages(await renderInvoicePdf(invoiceDocument()))).toBe(1);
+  });
+
+  it('adds pages only for rows that need them', async () => {
+    const lines = Array.from({ length: 40 }, (_, index) => ({
+      index: index + 1,
+      productName: `Product ${index + 1}`,
+      sku: `SKU-${1000 + index}`,
+      unit: 'pcs',
+      quantity: '1',
+      unitPrice: '10.00',
+      lineTotal: '10.00',
+    }));
+    // Forty rows overflow one page but nowhere near three.
+    expect(countPages(await renderInvoicePdf(invoiceDocument({ lines })))).toBe(2);
+  });
+
   it('paginates a long invoice instead of overflowing one page', async () => {
     const lines = Array.from({ length: 80 }, (_, index) => ({
       index: index + 1,
@@ -131,6 +157,7 @@ describe('renderInvoicePdf', () => {
         currency: 'PKR',
         timezone: 'Asia/Karachi',
         logo: null,
+        note: null,
       },
     });
     expectCompletePdf(await renderInvoicePdf(bare));
@@ -148,6 +175,11 @@ describe('renderInvoicePdf', () => {
 describe('renderReportPdf', () => {
   it('produces a complete PDF', async () => {
     expectCompletePdf(await renderReportPdf(reportResult()));
+  });
+
+  it('fits a short report on exactly one page', async () => {
+    // Same footer regression as the invoice: the report shares `paginate`.
+    expect(countPages(await renderReportPdf(reportResult()))).toBe(1);
   });
 
   it('renders an empty report rather than a blank page', async () => {

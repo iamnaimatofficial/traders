@@ -15,6 +15,7 @@ import { InvoicesPage } from '@/features/invoices/invoices-page';
 import { InvoiceFormPage } from '@/features/invoices/invoice-form-page';
 import { InvoiceDetailPage } from '@/features/invoices/invoice-detail-page';
 import { PaymentsPage } from '@/features/payments/payments-page';
+import { LedgerPage } from '@/features/payments/ledger-page';
 import { ReportsPage } from '@/features/reports/reports-page';
 
 /**
@@ -56,6 +57,10 @@ export function AppRoutes() {
           {/* Receiving a customer payment is a Staff capability; paying a
               supplier and adjusting a balance are administrator-only. */}
           <Route path="/payments" element={<PaymentsPage />} />
+          {/* A ledger is a document, not a modal: addressable, full width, and
+              openable in its own tab. Reading one is open to any signed-in user;
+              the actions on it are gated by role on the server. */}
+          <Route path="/ledger/:partyType/:partyId" element={<LedgerPage />} />
 
           {/* Every report is a shaped view of a screen Staff can already open,
               so reporting follows the same access rule the API applies. */}

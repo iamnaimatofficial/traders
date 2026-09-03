@@ -95,6 +95,14 @@ describe('business settings schema', () => {
     expect(updateBusinessSchema.safeParse({ ...valid, lowStockThreshold: -1 }).success).toBe(false);
   });
 
+  it('stores a blank invoice note as null, so the document prints no note', () => {
+    expect(updateBusinessSchema.parse({ ...valid, invoiceNote: '   ' }).invoiceNote).toBeNull();
+    expect(updateBusinessSchema.parse({ ...valid, invoiceNote: ' Check stock on the spot. ' }).invoiceNote).toBe(
+      'Check stock on the spot.',
+    );
+    expect(updateBusinessSchema.safeParse({ ...valid, invoiceNote: 'x'.repeat(301) }).success).toBe(false);
+  });
+
   it('coerces a numeric string threshold submitted by an HTML form', () => {
     expect(updateBusinessSchema.parse({ ...valid, lowStockThreshold: '12.5' }).lowStockThreshold).toBe(12.5);
   });

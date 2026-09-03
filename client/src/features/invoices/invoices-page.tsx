@@ -110,7 +110,7 @@ export function InvoicesPage() {
         ),
     },
     {
-      key: 'status',
+      key: 'status', align: 'center',
       header: 'Status',
       render: (row) => (
         <Badge tone={row.status === 'POSTED' ? 'success' : 'danger'}>

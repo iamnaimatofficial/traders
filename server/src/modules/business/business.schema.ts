@@ -58,6 +58,9 @@ export const updateBusinessSchema = z.object({
     .number({ invalid_type_error: 'Low stock threshold must be a number.' })
     .nonnegative('Low stock threshold cannot be negative.')
     .max(1_000_000, 'Low stock threshold is unrealistically large.'),
+
+  /** Standing note printed beneath the items on every invoice. Blank prints none. */
+  invoiceNote: optionalText(300, 'Invoice note'),
 });
 
 export type UpdateBusinessInput = z.infer<typeof updateBusinessSchema>;

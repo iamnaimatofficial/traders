@@ -27,6 +27,7 @@ const settings = {
   defaultCustomerTypeId: null,
   defaultPaymentMethod: 'Cash',
   lowStockThreshold: '5',
+  invoiceNote: 'Please check the stock and amount on the spot.',
   updatedAt: '2026-09-01T10:00:00.000Z',
 };
 

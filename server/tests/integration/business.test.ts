@@ -31,6 +31,7 @@ const validSettings = {
   timezone: 'Asia/Karachi',
   defaultPaymentMethod: 'Cash',
   lowStockThreshold: 5,
+  invoiceNote: 'Please check the stock and amount on the spot.',
 };
 
 suite('/api/business — settings', () => {

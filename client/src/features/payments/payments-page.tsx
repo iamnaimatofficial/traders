@@ -5,7 +5,8 @@ import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
 import { Tabs } from '@/components/ui/tabs';
-import { Button } from '@/components/ui/button';
+import { Button, ButtonLink } from '@/components/ui/button';
+import { ledgerPath } from './ledger-page';
 
 import { DataTable } from '@/components/ui/data-table';
 import { StatGrid, StatTile } from '@/components/ui/stat-tile';
@@ -18,7 +19,6 @@ import { businessQueryKey, fetchBusiness } from '@/features/business/business.ap
 import { fetchOutstanding, fetchPayments, outstandingQueryKey, paymentsQueryKey } from './payments.api';
 import type { OutstandingQuery, OutstandingRow, Payment, PartyType, PaymentsQuery } from './payments.api';
 import { PaymentDialog } from './payment-dialog';
-import { LedgerDialog } from './ledger-dialog';
 import { AdjustmentDialog } from './adjustment-dialog';
 
 const PAGE_SIZE = 15;
@@ -67,7 +67,6 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
   });
 
   const [paymentFor, setPaymentFor] = useState<OutstandingRow | null>(null);
-  const [ledgerFor, setLedgerFor] = useState<OutstandingRow | null>(null);
   const [adjustFor, setAdjustFor] = useState<OutstandingRow | null>(null);
 
   const query: OutstandingQuery = {
@@ -141,10 +140,10 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
       align: 'right',
       render: (row) => (
         <div className="flex justify-end gap-1">
-          <Button size="sm" variant="ghost" onClick={() => setLedgerFor(row)}>
+          <ButtonLink variant="ghost" to={ledgerPath(partyType, row.partyId)}>
             <BookOpen aria-hidden className="h-3.5 w-3.5" />
             Ledger
-          </Button>
+          </ButtonLink>
           {isAdmin && row.active && (
             <Button size="sm" variant="ghost" onClick={() => setAdjustFor(row)}>
               <SlidersHorizontal aria-hidden className="h-3.5 w-3.5" />
@@ -254,18 +253,6 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
         partyType={partyType}
         party={paymentFor}
       />
-      {/* Mounted only while open, so each session starts from clean state.
-          Resetting it afterwards in an effect writes state after a render has
-          already committed, which is what the React Compiler lint rules flag. */}
-      {ledgerFor && (
-        <LedgerDialog
-          open={ledgerFor !== null}
-          onClose={() => setLedgerFor(null)}
-          partyType={partyType}
-          party={ledgerFor}
-          currency={currency}
-        />
-      )}
       {/* Mounted only while open, so each session starts from clean state.
           Resetting it afterwards in an effect writes state after a render has
           already committed, which is what the React Compiler lint rules flag. */}

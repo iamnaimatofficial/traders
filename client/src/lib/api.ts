@@ -124,6 +124,51 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   return payload.data;
 }
 
+export interface FileResponse {
+  blob: Blob;
+  /** From `Content-Disposition`, when the server suggested one. */
+  filename: string | null;
+}
+
+/** Reads the filename the server suggested, preferring the RFC 5987 form. */
+function filenameFrom(disposition: string | null): string | null {
+  if (!disposition) return null;
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
+  if (encoded?.[1]) {
+    try {
+      return decodeURIComponent(encoded[1]);
+    } catch {
+      // Malformed encoding: fall back to the plain form.
+    }
+  }
+  const plain = /filename="([^"]+)"/i.exec(disposition);
+  return plain?.[1] ?? null;
+}
+
+/**
+ * Fetches a generated document as bytes.
+ *
+ * Used where the browser must hold the file itself — an in-app preview, or a
+ * download it can trigger without leaving the page. Plain links remain the
+ * default for exports; this exists for the one screen that previews a PDF
+ * before printing it.
+ */
+export async function apiFile(
+  path: string,
+  options: { signal?: AbortSignal; query?: RequestOptions['query'] } = {},
+): Promise<FileResponse> {
+  let response: Response;
+  try {
+    response = await fetch(buildUrl(path, options.query), { credentials: 'include', signal: options.signal });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new ApiError(0, 'NETWORK_ERROR', 'Cannot reach the server. Check your connection and try again.');
+  }
+
+  if (!response.ok) throw await toApiError(response);
+  return { blob: await response.blob(), filename: filenameFrom(response.headers.get('content-disposition')) };
+}
+
 /** Variant that preserves pagination metadata alongside the rows. */
 export async function apiList<T>(path: string, options: RequestOptions = {}): Promise<Paginated<T>> {
   const { method = 'GET', signal, query } = options;

@@ -106,9 +106,3 @@ export function exportUrl(
   if (options.inline) params.set('inline', 'true');
   return `${base}/reports/${key}/export?${params.toString()}`;
 }
-
-/** The printable invoice, on the same principle as the exports above. */
-export function invoicePdfUrl(invoiceId: string): string {
-  const base = import.meta.env.VITE_API_BASE_URL ?? '/api';
-  return `${base}/invoices/${invoiceId}/pdf`;
-}

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Ban, Printer } from 'lucide-react';
+import { ArrowLeft, Ban, Download, Printer } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -13,9 +13,9 @@ import { ErrorState, LoadingState } from '@/components/ui/states';
 import { formatDate, formatDateTime, formatMoney, formatQuantity } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
-import { invoicePdfUrl } from '@/features/reports/reports.api';
-import { cancelInvoice, fetchInvoice, invoiceQueryKey, updateInvoiceNotes } from './invoices.api';
+import { cancelInvoice, fetchInvoice, invoicePdfUrl, invoiceQueryKey, updateInvoiceNotes } from './invoices.api';
 import type { InvoiceItem } from './invoices.api';
+import { InvoicePrintDialog } from './invoice-print-dialog';
 
 /**
  * One invoice, as it was recorded.
@@ -29,6 +29,7 @@ export function InvoiceDetailPage() {
   const navigate = useNavigate();
   const { isAdmin } = useSession();
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [printOpen, setPrintOpen] = useState(false);
 
   const invoice = useQuery({
     queryKey: invoiceQueryKey(id),
@@ -62,12 +63,17 @@ export function InvoiceDetailPage() {
               <ArrowLeft aria-hidden className="h-4 w-4" />
               All invoices
             </Button>
-            {/* A link rather than a button: the server renders the document and
-                sets the disposition, so the browser previews it in a new tab
-                where the user prints. Nothing is assembled in the browser. */}
-            <ButtonLink href={invoicePdfUrl(data.id)} target="_blank" rel="noreferrer">
+            {/* Print opens the in-app preview of the server-rendered PDF, which
+                prints the document itself. Download is a plain link: the server
+                sets the attachment disposition and the browser saves the file —
+                the path for a till with no printer attached. */}
+            <Button size="sm" onClick={() => setPrintOpen(true)}>
               <Printer aria-hidden className="h-4 w-4" />
               Print
+            </Button>
+            <ButtonLink href={invoicePdfUrl(data.id, { download: true })}>
+              <Download aria-hidden className="h-4 w-4" />
+              Download PDF
             </ButtonLink>
             {isAdmin && !cancelled && (
               <Button size="sm" variant="destructive" onClick={() => setCancelOpen(true)}>
@@ -150,6 +156,13 @@ export function InvoiceDetailPage() {
           <NotesCard invoiceId={data.id} notes={data.notes} editable={!cancelled} />
         </div>
       </div>
+
+      <InvoicePrintDialog
+        open={printOpen}
+        onClose={() => setPrintOpen(false)}
+        invoiceId={data.id}
+        invoiceNumber={data.invoiceNumber}
+      />
 
       <CancelInvoiceDialog
         open={cancelOpen}

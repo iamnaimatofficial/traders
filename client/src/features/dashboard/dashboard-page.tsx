@@ -2,14 +2,28 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { AlertTriangle, ArrowRight, Boxes, PackageX, Users } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  Boxes,
+  CalendarRange,
+  CircleDollarSign,
+  HandCoins,
+  Plus,
+  PackageX,
+  ReceiptText,
+  Users,
+  Wallet,
+} from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardBody, CardHeader } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
+import { Button, ButtonLink } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { StatGrid, StatTile } from '@/components/ui/stat-tile';
+import { CardSkeleton, StatBandSkeleton } from '@/components/ui/skeleton';
+import { cn } from '@/lib/cn';
 import { formatDate, formatMoney, formatQuantity } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
 import {
@@ -50,7 +64,26 @@ export function DashboardPage() {
 
   const firstName = user?.name.split(' ')[0] ?? 'there';
 
-  if (summary.isPending) return <LoadingState label="Loading your dashboard…" />;
+  // A skeleton rather than a centred spinner: the dashboard is the landing
+  // route, and collapsing it to a single line only to expand again a moment
+  // later is the most jarring load in the app. The placeholders carry no tile
+  // labels, so a label can never appear a commit before its figure.
+  if (summary.isPending) {
+    return (
+      <>
+        <PageHeading title={`Welcome, ${firstName}`} />
+        <StatBandSkeleton label="Loading your dashboard…" />
+        <StatBandSkeleton count={4} label="Loading counts…" />
+        <div className="mb-6">
+          <CardSkeleton bodyLines={6} />
+        </div>
+        <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+          <CardSkeleton bodyLines={5} />
+          <CardSkeleton bodyLines={5} />
+        </div>
+      </>
+    );
+  }
   if (summary.isError) {
     return <ErrorState message={summary.error.message} onRetry={() => void summary.refetch()} />;
   }
@@ -60,31 +93,61 @@ export function DashboardPage() {
 
   return (
     <>
+      {/* The landing screen offered no action at all. These are the three
+          things an operator opens the app to do; each is role-gated the same
+          way the server gates it. */}
       <PageHeading
         title={`Welcome, ${firstName}`}
         description={`Figures for ${formatDate(data.today)}, in ${data.timezone.replace('_', ' ')}.`}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <ButtonLink to="/sales-invoices/new" variant="primary">
+              <Plus aria-hidden className="h-4 w-4" />
+              New sale
+            </ButtonLink>
+            <ButtonLink to="/payments">
+              <CircleDollarSign aria-hidden className="h-4 w-4" />
+              Payments
+            </ButtonLink>
+            {/* No role gate: all three destinations are open to Staff. The
+                actions *inside* them — paying a supplier, recording a movement
+                by hand — are gated on the server and on those screens. */}
+            <ButtonLink to="/stock">
+              <Boxes aria-hidden className="h-4 w-4" />
+              Stock
+            </ButtonLink>
+          </div>
+        }
       />
 
       {/* Four headline figures. Each is a number, so it is a stat tile rather
           than a chart. */}
       <StatGrid>
         <StatTile
+          icon={ReceiptText}
+          accent="blue"
           label="Today's sales"
           value={formatMoney(data.sales.todayTotal, currency)}
           detail={`${data.sales.todayCount} invoice${data.sales.todayCount === 1 ? '' : 's'}`}
         />
         <StatTile
+          icon={CalendarRange}
+          accent="violet"
           label="This month"
           value={formatMoney(data.sales.monthTotal, currency)}
           detail={`${data.sales.monthCount} invoice${data.sales.monthCount === 1 ? '' : 's'}`}
         />
         <StatTile
+          icon={HandCoins}
+          accent="teal"
           label="Receivable"
           value={formatMoney(data.receivables.total, currency)}
           detail={`${data.receivables.parties} customer${data.receivables.parties === 1 ? '' : 's'} owing`}
           to="/payments"
         />
         <StatTile
+          icon={Wallet}
+          accent="rose"
           label="Payable"
           value={formatMoney(data.payables.total, currency)}
           detail={`${data.payables.parties} supplier${data.payables.parties === 1 ? '' : 's'} owed`}
@@ -95,8 +158,22 @@ export function DashboardPage() {
       {/* Counts rather than money, rendered at secondary emphasis so the band
           above stays the thing the eye lands on first. */}
       <StatGrid>
-        <StatTile icon={Users} label="Customers" value={data.counts.customers} to="/customers" emphasis="secondary" />
-        <StatTile icon={Boxes} label="Products" value={data.counts.products} to="/products" emphasis="secondary" />
+        <StatTile
+          icon={Users}
+          accent="blue"
+          label="Customers"
+          value={data.counts.customers}
+          to="/customers"
+          emphasis="secondary"
+        />
+        <StatTile
+          icon={Boxes}
+          accent="teal"
+          label="Products"
+          value={data.counts.products}
+          to="/products"
+          emphasis="secondary"
+        />
         <StatTile
           icon={AlertTriangle}
           label="Low stock"
@@ -120,14 +197,22 @@ export function DashboardPage() {
           title="Sales overview"
           description="Daily takings from posted invoices. Cancelled sales are excluded."
           actions={
-            <div className="flex gap-1" role="group" aria-label="Chart period">
-              {CHART_WINDOWS.map((window) => (
+            // One segmented control with a shared edge, rather than three
+            // separate outlines competing for attention.
+            <div className="flex -space-x-px" role="group" aria-label="Chart period">
+              {CHART_WINDOWS.map((window, index) => (
                 <Button
                   key={window}
                   size="sm"
                   variant={days === window ? 'primary' : 'secondary'}
                   onClick={() => setDays(window)}
                   aria-pressed={days === window}
+                  className={cn(
+                    'relative',
+                    days === window && 'z-sticky',
+                    index > 0 && 'rounded-l-none',
+                    index < CHART_WINDOWS.length - 1 && 'rounded-r-none',
+                  )}
                 >
                   {window} days
                 </Button>
@@ -140,6 +225,14 @@ export function DashboardPage() {
             <LoadingState label="Loading sales…" />
           ) : charts.isError ? (
             <ErrorState message={charts.error.message} onRetry={() => void charts.refetch()} />
+          ) : charts.data.salesOverview.every((point) => Number(point.total) === 0) ? (
+            // Every day in the window is a real zero. Drawing that as a line
+            // flat on the baseline looks like a rendering failure rather than a
+            // fact, so it is stated instead.
+            <EmptyState
+              title="No sales in this period"
+              description={`Nothing was invoiced in the last ${days} days. Record a sale and it will appear here.`}
+            />
           ) : (
             <SalesOverviewChart data={charts.data.salesOverview} currency={currency} days={charts.data.days} />
           )}

@@ -1,0 +1,252 @@
+import { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { ArrowLeft, BadgeCheck, CircleDollarSign, HandCoins, Scale, SlidersHorizontal, Wallet } from 'lucide-react';
+import { PageHeading } from '@/components/app-shell';
+import { Badge, Card, CardHeader } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Callout } from '@/components/ui/callout';
+import { DataTable } from '@/components/ui/data-table';
+import type { Column } from '@/components/ui/data-table';
+import { StatGrid, StatTile } from '@/components/ui/stat-tile';
+import { ErrorState, LoadingState } from '@/components/ui/states';
+import { cn } from '@/lib/cn';
+import { formatDateTime, formatMoney } from '@/lib/format';
+import { useSession } from '@/features/auth/session';
+import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
+import { LEDGER_ENTRY_LABELS, fetchLedger, ledgerQueryKey } from './payments.api';
+import type { LedgerEntry, OutstandingRow, PartyType } from './payments.api';
+import { PaymentDialog } from './payment-dialog';
+import { AdjustmentDialog } from './adjustment-dialog';
+
+const PAGE_SIZE = 15;
+
+/**
+ * A party's ledger, as a page of its own.
+ *
+ * This was a modal. A ledger is a document you read, compare and work from —
+ * often for a while — and a modal is the wrong container for that: it caps the
+ * table at a fraction of the viewport, scrolls in two axes at once, cannot be
+ * linked to or opened in a second tab, and puts the actions you want to take
+ * from it (record a payment, correct a balance) behind a second layer.
+ *
+ * As a route it is addressable, the history is the full width of the screen, and
+ * the actions sit beside the figures that prompt them.
+ *
+ * The running balance against each entry is computed by the database over the
+ * whole history, so it stays correct on page two — summing the visible rows
+ * would not.
+ */
+export function LedgerPage() {
+  const { partyType: partyTypeParam = 'customer', partyId = '' } = useParams<{
+    partyType: string;
+    partyId: string;
+  }>();
+  const navigate = useNavigate();
+  const { isAdmin } = useSession();
+
+  const partyType: PartyType = partyTypeParam === 'supplier' ? 'SUPPLIER' : 'CUSTOMER';
+  const isCustomer = partyType === 'CUSTOMER';
+
+  const [page, setPage] = useState(1);
+  const [payOpen, setPayOpen] = useState(false);
+  const [adjustOpen, setAdjustOpen] = useState(false);
+
+  const business = useQuery({
+    queryKey: businessQueryKey,
+    queryFn: ({ signal }) => fetchBusiness(signal),
+    staleTime: 5 * 60_000,
+  });
+  const currency = business.data?.currency ?? 'PKR';
+
+  const ledger = useQuery({
+    queryKey: ledgerQueryKey(partyType, partyId, page),
+    queryFn: ({ signal }) => fetchLedger(partyType, partyId, page, signal),
+    enabled: partyId !== '',
+    placeholderData: keepPreviousData,
+  });
+
+  if (ledger.isPending) return <LoadingState label="Loading ledger…" />;
+  if (ledger.isError) {
+    return <ErrorState message={ledger.error.message} onRetry={() => void ledger.refetch()} />;
+  }
+
+  const data = ledger.data;
+  const balance = Number(data.balance);
+  const owesLabel = balance < 0 ? 'Advance held' : isCustomer ? 'Owes' : 'Owed';
+
+  /** The shape the payment and adjustment dialogs expect. */
+  const party: OutstandingRow = {
+    partyId: data.partyId,
+    name: data.name,
+    contact: null,
+    balance: data.balance,
+    creditLimit: data.creditLimit,
+    active: true,
+    lastMovementAt: null,
+  };
+
+  const columns: Column<LedgerEntry>[] = [
+    {
+      key: 'entry',
+      header: 'Entry',
+      render: (row) => (
+        <>
+          <span className="block font-medium">
+            {LEDGER_ENTRY_LABELS[row.type]}
+            {row.invoiceNumber && (
+              <Link
+                to={`/sales-invoices/${row.referenceId ?? ''}`}
+                className="ml-2 font-mono text-xs underline-offset-2 hover:underline"
+              >
+                {row.invoiceNumber}
+              </Link>
+            )}
+          </span>
+          {row.notes && <span className="block text-xs text-muted-foreground">{row.notes}</span>}
+        </>
+      ),
+    },
+    {
+      key: 'amount',
+      header: 'Change',
+      align: 'right',
+      // Positive increases what is owed; negative reduces it.
+      render: (row) => (
+        <span className={cn('font-medium', Number(row.amount) < 0 ? 'text-success' : 'text-ink')}>
+          {Number(row.amount) > 0 ? '+' : ''}
+          {formatMoney(row.amount, currency)}
+        </span>
+      ),
+    },
+    {
+      key: 'runningBalance',
+      header: 'Balance',
+      align: 'right',
+      className: 'font-medium',
+      render: (row) => formatMoney(row.runningBalance, currency),
+    },
+    {
+      key: 'createdAt',
+      header: 'Recorded',
+      align: 'right',
+      priority: 2,
+      render: (row) => (
+        <>
+          <span className="block whitespace-nowrap">{formatDateTime(row.createdAt)}</span>
+          <span className="block text-xs text-muted-foreground">{row.createdByName}</span>
+        </>
+      ),
+    },
+  ];
+
+  return (
+    <>
+      <PageHeading
+        title={data.name}
+        description={
+          isCustomer
+            ? 'Every entry that makes up this customer’s balance, newest first.'
+            : 'Every entry that makes up this supplier’s balance, newest first.'
+        }
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="secondary" onClick={() => navigate('/payments')}>
+              <ArrowLeft aria-hidden className="h-4 w-4" />
+              Back
+            </Button>
+            {/* Receiving from a customer is a Staff capability; paying a supplier
+                and adjusting a balance are administrator-only on the server. */}
+            {(isCustomer || isAdmin) && (
+              <Button size="sm" onClick={() => setPayOpen(true)}>
+                <CircleDollarSign aria-hidden className="h-4 w-4" />
+                {isCustomer ? 'Receive' : 'Pay'}
+              </Button>
+            )}
+            {isAdmin && (
+              <Button size="sm" variant="secondary" onClick={() => setAdjustOpen(true)}>
+                <SlidersHorizontal aria-hidden className="h-4 w-4" />
+                Adjust
+              </Button>
+            )}
+          </div>
+        }
+      />
+
+      <StatGrid>
+        <StatTile
+          icon={isCustomer ? HandCoins : Wallet}
+          accent={balance < 0 ? 'green' : isCustomer ? 'teal' : 'rose'}
+          label={owesLabel}
+          value={formatMoney(String(Math.abs(balance)), currency)}
+        />
+        <StatTile
+          icon={Scale}
+          accent="violet"
+          label="Opening balance"
+          value={formatMoney(data.storedOpeningBalance, currency)}
+        />
+        {data.creditLimit && (
+          <StatTile icon={CircleDollarSign} accent="blue" label="Credit limit" value={formatMoney(data.creditLimit, currency)} />
+        )}
+        <StatTile
+          icon={BadgeCheck}
+          accent={data.reconciles ? 'green' : 'rose'}
+          label="Entries"
+          value={data.entryCount}
+          detail={data.reconciles ? 'Reconciled with history' : 'Does not reconcile'}
+          emphasis="secondary"
+        />
+      </StatGrid>
+
+      {/* Surfaced, not hidden: the transactions are the record, so a stored
+          opening balance that disagrees with them is worth reporting. */}
+      {!data.reconciles && (
+        <div className="mb-6">
+          <Callout tone="danger" size="md">
+            The stored opening balance does not match this history.
+          </Callout>
+        </div>
+      )}
+
+      <Card>
+        <CardHeader
+          title="History"
+          description="Newest first. The balance column is computed over the whole ledger, not just this page."
+          actions={data.reconciles ? <Badge tone="success">Reconciled</Badge> : undefined}
+        />
+        <DataTable
+          columns={columns}
+          rows={data.entries}
+          rowKey={(row) => row.id}
+          unit="entries"
+          stickyHeader
+          scrollLabel="Ledger history, scrollable"
+          meta={{
+            total: data.entryCount,
+            page,
+            pageSize: PAGE_SIZE,
+            pageCount: Math.max(1, Math.ceil(data.entryCount / PAGE_SIZE)),
+          }}
+          onPageChange={setPage}
+          empty={{
+            title: 'No ledger entries yet',
+            description: isCustomer
+              ? 'This customer has no opening balance, invoices or payments recorded.'
+              : 'This supplier has no opening balance, charges or payments recorded.',
+          }}
+        />
+      </Card>
+
+      {payOpen && <PaymentDialog open onClose={() => setPayOpen(false)} partyType={partyType} party={party} />}
+      {adjustOpen && (
+        <AdjustmentDialog open onClose={() => setAdjustOpen(false)} partyType={partyType} party={party} />
+      )}
+    </>
+  );
+}
+
+/** The route a ledger link points at. */
+export function ledgerPath(partyType: PartyType, partyId: string): string {
+  return `/ledger/${partyType === 'SUPPLIER' ? 'supplier' : 'customer'}/${partyId}`;
+}

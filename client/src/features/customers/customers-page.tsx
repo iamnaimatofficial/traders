@@ -4,7 +4,8 @@ import { BookOpen, Pencil, Plus } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
-import { Button } from '@/components/ui/button';
+import { Button, ButtonLink } from '@/components/ui/button';
+import { ledgerPath } from '@/features/payments/ledger-page';
 
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
@@ -13,8 +14,6 @@ import { useListFilters } from '@/lib/use-list-filters';
 import { formatMoney } from '@/lib/format';
 import { activeCustomerTypesQueryKey, fetchActiveCustomerTypes } from '@/features/customer-types/customer-types.api';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
-import { LedgerDialog } from '@/features/payments/ledger-dialog';
-import type { OutstandingRow } from '@/features/payments/payments.api';
 import { customersQueryKey, fetchCustomers } from './customers.api';
 import type { Customer, CustomersQuery } from './customers.api';
 import { CustomerFormDialog } from './customer-form-dialog';
@@ -29,25 +28,7 @@ export function CustomersPage() {
 
   const [editing, setEditing] = useState<Customer | null>(null);
   const [dialogOpen, setDialogOpen] = useState(false);
-  const [ledgerFor, setLedgerFor] = useState<OutstandingRow | null>(null);
 
-  /**
-   * The ledger dialog is shared with the Payments screen, which works from
-   * balance rows rather than customer records. Adapting the record here keeps
-   * one ledger implementation rather than a second, near-identical one.
-   */
-  const openLedger = (customer: Customer) =>
-    setLedgerFor({
-      partyId: customer.id,
-      name: customer.name,
-      contact: customer.phone,
-      // Only used for the dialog header; the balance it displays is fetched
-      // from the server, so a placeholder here cannot show a wrong figure.
-      balance: '0',
-      creditLimit: customer.creditLimit,
-      active: customer.active,
-      lastMovementAt: null,
-    });
 
   const query: CustomersQuery = {
     search: debouncedSearch,
@@ -124,7 +105,7 @@ export function CustomersPage() {
         ),
     },
     {
-      key: 'status',
+      key: 'status', align: 'center',
       header: 'Status',
       render: (row) => <Badge tone={row.active ? 'success' : 'neutral'}>{row.active ? 'Active' : 'Inactive'}</Badge>,
     },
@@ -135,10 +116,10 @@ export function CustomersPage() {
       align: 'right',
       render: (row) => (
         <div className="flex justify-end gap-1">
-          <Button size="sm" variant="ghost" onClick={() => openLedger(row)}>
+          <ButtonLink variant="ghost" to={ledgerPath('CUSTOMER', row.id)}>
             <BookOpen aria-hidden className="h-3.5 w-3.5" />
             Ledger
-          </Button>
+          </ButtonLink>
           <Button
             size="sm"
             variant="ghost"
@@ -239,16 +220,6 @@ export function CustomersPage() {
           already committed, which is what the React Compiler lint rules flag. */}
       {dialogOpen && <CustomerFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} customer={editing} />}
 
-      {/* Mounted only while open, so each session starts from clean state. */}
-      {ledgerFor && (
-        <LedgerDialog
-          open
-          onClose={() => setLedgerFor(null)}
-          partyType="CUSTOMER"
-          party={ledgerFor}
-          currency={currency}
-        />
-      )}
     </>
   );
 }

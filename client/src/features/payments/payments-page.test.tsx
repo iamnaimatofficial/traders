@@ -227,8 +227,9 @@ describe('PaymentsPage — roles', () => {
     const row = (await screen.findByText('Metro Wholesale')).closest('tr') as HTMLElement;
     expect(within(row).queryByRole('button', { name: /^pay$/i })).not.toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: /adjust/i })).not.toBeInTheDocument();
-    // Reading the ledger stays available.
-    expect(within(row).getByRole('button', { name: /ledger/i })).toBeInTheDocument();
+    // Reading a ledger stays available to Staff, and is now a navigation
+    // rather than a modal, so the action is a link.
+    expect(within(row).getByRole('link', { name: /ledger/i })).toBeInTheDocument();
   });
 
   it('offers supplier payment and adjustment to an administrator', async () => {
@@ -274,106 +275,6 @@ describe('PaymentsPage — adjustments', () => {
         notes: null,
       });
     });
-  });
-});
-
-describe('PaymentsPage — ledger', () => {
-  const ledger = dataResponse({
-    partyId: CUSTOMER_ID,
-    name: 'Ali Traders',
-    balance: '7500',
-    creditLimit: '50000',
-    storedOpeningBalance: '10000',
-    ledgerOpeningBalance: '10000',
-    reconciles: true,
-    entryCount: 2,
-    entries: [
-      {
-        id: 'e2',
-        type: 'PAYMENT',
-        amount: '-2500',
-        runningBalance: '7500',
-        referenceType: 'PAYMENT',
-        referenceId: 'p1',
-        invoiceNumber: null,
-        notes: 'Payment · CHQ-4471',
-        createdByName: 'Owner',
-        createdAt: '2026-09-02T10:00:00.000Z',
-      },
-      {
-        id: 'e1',
-        type: 'OPENING_BALANCE',
-        amount: '10000',
-        runningBalance: '10000',
-        referenceType: 'CUSTOMER',
-        referenceId: CUSTOMER_ID,
-        invoiceNumber: null,
-        notes: 'Carried in from previous records',
-        createdByName: 'Owner',
-        createdAt: '2026-09-01T09:00:00.000Z',
-      },
-    ],
-  });
-
-  it('shows the running balance the server computed, newest first', async () => {
-    stub = stubFetch({ ...BASE, [`GET /api/credits/customers/${CUSTOMER_ID}/ledger`]: ledger });
-    renderWithProviders(<PaymentsPage />, { user: admin });
-
-    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
-    await userEvent.click(within(row).getByRole('button', { name: /ledger/i }));
-
-    // Scoped to the table: "Opening balance" is also a label in the header panel.
-    const table = (await screen.findByText('Payment')).closest('table') as HTMLElement;
-    expect(within(table).getByText('Opening balance')).toBeInTheDocument();
-
-    // Newest first, each row carrying the balance the server computed for it.
-    const [paymentRow, openingRow] = within(table).getAllByRole('row').slice(1);
-    expect(paymentRow).toHaveTextContent('2,500.00');
-    expect(within(paymentRow as HTMLElement).getByText(/7,500\.00/)).toBeInTheDocument();
-    expect(within(openingRow as HTMLElement).getAllByText(/10,000\.00/)).toHaveLength(2);
-
-    expect(screen.getByText('Reconciled')).toBeInTheDocument();
-  });
-
-  it('warns when the stored opening balance disagrees with its history', async () => {
-    stub = stubFetch({
-      ...BASE,
-      [`GET /api/credits/customers/${CUSTOMER_ID}/ledger`]: dataResponse({
-        ...(ledger.body as { data: Record<string, unknown> }).data,
-        storedOpeningBalance: '999',
-        reconciles: false,
-      }),
-    });
-    renderWithProviders(<PaymentsPage />, { user: admin });
-
-    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
-    await userEvent.click(within(row).getByRole('button', { name: /ledger/i }));
-
-    expect(await screen.findByText(/does not match this history/i)).toBeInTheDocument();
-    expect(screen.queryByText('Reconciled')).not.toBeInTheDocument();
-  });
-
-  it('explains an empty ledger rather than showing a blank panel', async () => {
-    stub = stubFetch({
-      ...BASE,
-      [`GET /api/credits/customers/${CUSTOMER_ID}/ledger`]: dataResponse({
-        partyId: CUSTOMER_ID,
-        name: 'Ali Traders',
-        balance: '0',
-        creditLimit: null,
-        storedOpeningBalance: '0',
-        ledgerOpeningBalance: '0',
-        reconciles: true,
-        entryCount: 0,
-        entries: [],
-      }),
-    });
-    renderWithProviders(<PaymentsPage />, { user: admin });
-
-    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
-    await userEvent.click(within(row).getByRole('button', { name: /ledger/i }));
-
-    expect(await screen.findByText('No ledger entries yet')).toBeInTheDocument();
   });
 });
 

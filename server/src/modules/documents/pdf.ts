@@ -17,6 +17,8 @@ export const INK = {
   text: '#131624',
   muted: '#5A6072',
   hairline: '#D8DAE2',
+  /** Grid and box rules on the invoice: visible on a photocopy, unlike a hairline. */
+  line: '#AEB2BF',
   band: '#F1F2F6',
   /** Reserved for the cancelled watermark, the one place colour carries meaning. */
   warning: '#B03434',
@@ -64,6 +66,13 @@ export function rule(doc: Pdf, y: number, from = PAGE.margin, to = PAGE.margin +
  *
  * Called once at the end, when the total is finally known — pdfkit's buffered
  * pages exist precisely so the count does not have to be predicted up front.
+ *
+ * The footer sits inside the bottom margin, below `page.maxY()`. pdfkit's line
+ * wrapper treats any text that *starts* past that line as an overflow and
+ * quietly calls `addPage()` — so before this guard existed every footer stamp
+ * appended a blank page, and a one-page invoice printed as three. The bottom
+ * margin is removed while the footer is written and restored afterwards, so the
+ * wrapper sees room for the line and adds nothing.
  */
 export function paginate(doc: Pdf, footerNote: string): void {
   const range = doc.bufferedPageRange();
@@ -71,14 +80,60 @@ export function paginate(doc: Pdf, footerNote: string): void {
     doc.switchToPage(range.start + index);
     const y = doc.page.height - PAGE.margin + 8;
     const half = contentWidth(doc) / 2;
-    doc.font('Helvetica').fontSize(7.5).fillColor(INK.muted);
-    doc.text(footerNote, PAGE.margin, y, { width: half, lineBreak: false });
-    doc.text(`Page ${index + 1} of ${range.count}`, PAGE.margin + half, y, {
-      width: half,
-      align: 'right',
-      lineBreak: false,
+    withoutBottomMargin(doc, () => {
+      doc.font('Helvetica').fontSize(7.5).fillColor(INK.muted);
+      doc.text(footerNote, PAGE.margin, y, { width: half, lineBreak: false });
+      doc.text(`Page ${index + 1} of ${range.count}`, PAGE.margin + half, y, {
+        width: half,
+        align: 'right',
+        lineBreak: false,
+      });
     });
   }
+}
+
+/**
+ * Runs `draw` with the page's bottom margin removed.
+ *
+ * Any text placed inside the bottom margin must go through here; otherwise
+ * pdfkit's overflow check appends a page for it. See `paginate`.
+ */
+export function withoutBottomMargin(doc: Pdf, draw: () => void): void {
+  const bottom = doc.page.margins.bottom;
+  doc.page.margins.bottom = 0;
+  try {
+    draw();
+  } finally {
+    doc.page.margins.bottom = bottom;
+  }
+}
+
+/**
+ * A large diagonal word across every page — used for CANCELLED, so a reprint
+ * of a voided invoice cannot be passed off as a valid one.
+ */
+export function watermark(doc: Pdf, label: string): void {
+  const range = doc.bufferedPageRange();
+  for (let index = 0; index < range.count; index += 1) {
+    doc.switchToPage(range.start + index);
+    const centreX = doc.page.width / 2;
+    const centreY = doc.page.height / 2;
+    doc.save();
+    doc.rotate(-32, { origin: [centreX, centreY] });
+    doc.font('Helvetica-Bold').fontSize(88).fillColor(INK.warning).fillOpacity(0.14);
+    // Wide enough that the rotated text cannot wrap, and it starts well inside
+    // the page so the overflow check has no reason to add one.
+    const width = doc.page.width * 1.5;
+    doc.text(label, centreX - width / 2, centreY - 44, { width, align: 'center', lineBreak: false });
+    doc.restore();
+  }
+}
+
+/** Counts the pages of a finished PDF. Exposed for tests and diagnostics. */
+export function countPages(bytes: Buffer): number {
+  // Every page object carries `/Type /Page`; the negative look-ahead excludes
+  // the `/Type /Pages` tree node.
+  return (bytes.toString('latin1').match(/\/Type\s*\/Page(?!s)/g) ?? []).length;
 }
 
 /** Draws an image, ignoring bytes pdfkit cannot decode. */

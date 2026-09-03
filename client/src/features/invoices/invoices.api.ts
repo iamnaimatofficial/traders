@@ -1,5 +1,5 @@
-import { apiList, apiRequest } from '@/lib/api';
-import type { Paginated } from '@/lib/api';
+import { apiFile, apiList, apiRequest } from '@/lib/api';
+import type { FileResponse, Paginated } from '@/lib/api';
 
 export type InvoiceStatus = 'POSTED' | 'CANCELLED';
 
@@ -96,3 +96,20 @@ export const updateInvoiceNotes = (id: string, notes: string | null) =>
 
 export const cancelInvoice = (id: string, reason: string | null) =>
   apiRequest<InvoiceDetail>(`/invoices/${id}/cancel`, { method: 'POST', body: { reason } });
+
+export const invoicePdfQueryKey = (id: string) => ['invoices', 'pdf', id] as const;
+
+/**
+ * The printable invoice as bytes, for the in-app preview.
+ *
+ * The server renders the document; the browser only holds the file long enough
+ * to show it, print it, or save it. Nothing is assembled here.
+ */
+export const fetchInvoicePdf = (id: string, signal?: AbortSignal): Promise<FileResponse> =>
+  apiFile(`/invoices/${id}/pdf`, { signal });
+
+/** The invoice PDF's URL, for a plain link. `download` asks for an attachment. */
+export function invoicePdfUrl(invoiceId: string, options: { download?: boolean } = {}): string {
+  const base = import.meta.env.VITE_API_BASE_URL ?? '/api';
+  return `${base}/invoices/${invoiceId}/pdf${options.download ? '?download=true' : ''}`;
+}

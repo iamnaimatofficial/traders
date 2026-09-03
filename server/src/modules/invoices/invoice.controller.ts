@@ -8,6 +8,7 @@ import * as service from './invoice.service.js';
 import type {
   cancelInvoiceSchema,
   createInvoiceSchema,
+  invoicePdfQuerySchema,
   listInvoicesQuerySchema,
   updateInvoiceSchema,
 } from './invoice.schema.js';
@@ -62,11 +63,13 @@ export async function customerCredit(req: Request, res: Response): Promise<void>
  * formats nor totals anything.
  */
 export async function pdf(req: Request, res: Response): Promise<void> {
-  const { params } = validated<{ params: typeof idParamSchema }>(req);
+  const { params, query } = validated<{ params: typeof idParamSchema; query: typeof invoicePdfQuerySchema }>(req);
   const document = await buildInvoiceDocument(params.id);
   sendDocument(res, await renderInvoicePdf(document), {
     filename: document.filename,
     contentType: CONTENT_TYPES.pdf,
-    inline: true,
+    // `?download=true` is the "no printer here" path: the browser saves the
+    // file so it can be printed later from a machine that has one.
+    inline: !query.download,
   });
 }

@@ -1,7 +1,8 @@
-import { getInvoice, getCustomerBalance } from '../invoices/invoice.service.js';
+import { Prisma } from '@prisma/client';
+import { getInvoice } from '../invoices/invoice.service.js';
 import { prisma } from '../../config/prisma.js';
 import { conflict } from '../../utils/app-error.js';
-import { decimalToString } from '../../utils/numeric.js';
+import { decimalToString, toDecimal } from '../../utils/numeric.js';
 import { amountInWords } from '../../utils/amount-in-words.js';
 import { keyFromUrl, readStoredFile } from '../storage/storage.service.js';
 
@@ -14,6 +15,11 @@ import { keyFromUrl, readStoredFile } from '../storage/storage.service.js';
  * the invoice screen cannot disagree. The renderer that follows receives only
  * this shape: it knows nothing about Prisma, and swapping PDF for HTML or a
  * thermal-printer format means writing another renderer, not another query.
+ *
+ * The one derivation made here is the running balance block (previous balance,
+ * total balance, balance due), which a sales invoice in this trade carries so
+ * the customer can sign against what they now owe. It is built from the ledger
+ * and the invoice's own stored figures with `Prisma.Decimal`, never a float.
  */
 
 export interface InvoiceDocumentBusiness {
@@ -25,6 +31,8 @@ export interface InvoiceDocumentBusiness {
   timezone: string;
   /** Logo bytes, already read from storage; null when none is set. */
   logo: Buffer | null;
+  /** Standing note printed beneath the items ("check the stock on the spot…"). */
+  note: string | null;
 }
 
 export interface InvoiceDocumentLine {
@@ -56,8 +64,14 @@ export interface InvoiceDocument {
   total: string;
   paidAmount: string;
   creditAmount: string;
-  /** The customer's whole outstanding balance at the time of printing. */
-  customerBalance: string;
+  /** What the customer owed before this invoice was posted. */
+  previousBalance: string;
+  /** Previous balance plus this invoice. */
+  totalBalance: string;
+  /** Total balance less the cash received with this invoice. */
+  balanceDue: string;
+  /** Spoken name of the currency for the amount-in-words line, e.g. "Rupees". */
+  currencyName: string;
   amountInWords: string;
   notes: string | null;
   preparedBy: string;
@@ -66,9 +80,31 @@ export interface InvoiceDocument {
   filename: string;
 }
 
+/**
+ * How a currency is spoken on the amount-in-words line.
+ *
+ * A small table rather than a library: the shop trades in one currency, and the
+ * fallback — the ISO code itself — is still a correct document.
+ */
+const CURRENCY_WORDS: Record<string, { name: string; fraction: string }> = {
+  PKR: { name: 'Rupees', fraction: 'Paisa' },
+  INR: { name: 'Rupees', fraction: 'Paise' },
+  NPR: { name: 'Rupees', fraction: 'Paisa' },
+  LKR: { name: 'Rupees', fraction: 'Cents' },
+  USD: { name: 'Dollars', fraction: 'Cents' },
+  AED: { name: 'Dirhams', fraction: 'Fils' },
+  SAR: { name: 'Riyals', fraction: 'Halalas' },
+  GBP: { name: 'Pounds', fraction: 'Pence' },
+  EUR: { name: 'Euros', fraction: 'Cents' },
+};
+
+export function currencyWords(currency: string): { name: string; fraction: string } {
+  return CURRENCY_WORDS[currency.toUpperCase()] ?? { name: currency, fraction: '' };
+}
+
 async function loadBusiness(): Promise<InvoiceDocumentBusiness> {
   const business = await prisma.business.findFirst({
-    select: { name: true, address: true, phone: true, currency: true, timezone: true, logoPath: true },
+    select: { name: true, address: true, phone: true, currency: true, timezone: true, logoPath: true, invoiceNote: true },
     orderBy: { createdAt: 'asc' },
   });
 
@@ -85,7 +121,25 @@ async function loadBusiness(): Promise<InvoiceDocumentBusiness> {
     currency: business.currency,
     timezone: business.timezone,
     logo: key ? await readStoredFile('business', key) : null,
+    note: business.invoiceNote,
   };
+}
+
+/**
+ * The customer's ledger balance before this invoice was posted.
+ *
+ * The invoice's own entries — the receivable and any counter payment — are
+ * written in the same transaction as the invoice, so everything created before
+ * the invoice row is exactly the history that preceded it. Later entries,
+ * including a cancellation's reversals, are excluded too: the document shows
+ * the position at the time of sale, and a reprint must say the same thing.
+ */
+async function balanceBefore(customerId: string, createdAt: Date): Promise<Prisma.Decimal> {
+  const result = await prisma.customerTransaction.aggregate({
+    where: { customerId, createdAt: { lt: createdAt } },
+    _sum: { amount: true },
+  });
+  return result._sum.amount ?? new Prisma.Decimal(0);
 }
 
 /** Strips anything a filesystem or a Content-Disposition header would object to. */
@@ -96,7 +150,14 @@ function safeFilename(invoiceNumber: string): string {
 
 export async function buildInvoiceDocument(invoiceId: string): Promise<InvoiceDocument> {
   const invoice = await getInvoice(invoiceId);
-  const [business, balance] = await Promise.all([loadBusiness(), getCustomerBalance(invoice.customerId)]);
+  const [business, previousBalance] = await Promise.all([
+    loadBusiness(),
+    balanceBefore(invoice.customerId, invoice.createdAt),
+  ]);
+
+  const totalBalance = previousBalance.add(toDecimal(invoice.total));
+  const balanceDue = totalBalance.sub(toDecimal(invoice.paidAmount));
+  const words = currencyWords(business.currency);
 
   return {
     business,
@@ -124,10 +185,13 @@ export async function buildInvoiceDocument(invoiceId: string): Promise<InvoiceDo
     total: invoice.total,
     paidAmount: invoice.paidAmount,
     creditAmount: invoice.creditAmount,
-    customerBalance: decimalToString(balance),
+    previousBalance: decimalToString(previousBalance),
+    totalBalance: decimalToString(totalBalance),
+    balanceDue: decimalToString(balanceDue),
+    currencyName: words.name,
     // Words are generated from the stored total string, so the spelled amount
     // and the printed figure come from the same value by construction.
-    amountInWords: amountInWords(invoice.total),
+    amountInWords: amountInWords(invoice.total, words.fraction ? { fractionName: words.fraction } : {}),
     notes: invoice.notes,
     preparedBy: invoice.createdByName,
     generatedAt: new Date(),

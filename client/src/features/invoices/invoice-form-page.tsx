@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, ScanLine, Trash2 } from 'lucide-react';
 import { z } from 'zod';
 import { PageHeading } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
@@ -15,7 +15,8 @@ import { blankToNull, moneyInput, optionalTextInput, quantityInput, requiredSele
 import { useServerErrors } from '@/lib/use-server-errors';
 import { formatMoney, formatQuantity } from '@/lib/format';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
-import { activeProductOptionsQueryKey, fetchActiveProductOptions } from '@/features/stock/product-options';
+import { SUGGESTED_PAYMENT_METHODS } from '@/features/payments/payments.api';
+import { activeProductOptionsQueryKey, fetchActiveProductOptions, matchProduct } from '@/features/stock/product-options';
 import { activeCustomerOptionsQueryKey, fetchActiveCustomerOptions } from './customer-options';
 import { createInvoice, customerCreditQueryKey, fetchCustomerCredit } from './invoices.api';
 import { computeTotals } from './invoice-totals';
@@ -119,6 +120,86 @@ export function InvoiceFormPage() {
     () => new Map((products.data ?? []).map((product) => [product.id, product])),
     [products.data],
   );
+
+  const paymentMethodListId = useId();
+
+  /**
+   * Cash tendered. Local, never submitted.
+   *
+   * `paidAmount` is what gets recorded against the invoice and the server
+   * refuses more than the total, so the tender is held apart and only its
+   * settled portion is written to the form.
+   */
+  const [cashReceived, setCashReceived] = useState('');
+  const totalNumber = Number(totals.total);
+  const receivedNumber = Number(cashReceived || '0');
+  const changeDue = Number.isFinite(receivedNumber) ? receivedNumber - totalNumber : 0;
+
+  /** The next round notes above the total — what a customer actually hands over. */
+  const quickTenders = useMemo(() => {
+    if (!Number.isFinite(totalNumber) || totalNumber <= 0) return [];
+    const steps = [100, 500, 1000, 5000];
+    const rounded = steps.map((step) => Math.ceil(totalNumber / step) * step).filter((value) => value > totalNumber);
+    return [...new Set(rounded)].slice(0, 3);
+  }, [totalNumber]);
+
+  const tender = (amount: string) => {
+    setCashReceived(amount);
+    const received = Number(amount || '0');
+    if (!Number.isFinite(received) || received <= 0) {
+      setValue('paidAmount', '', { shouldDirty: true });
+      return;
+    }
+    // Whichever is smaller: an overpayment is change, not a larger payment.
+    const settled = Math.min(received, Number.isFinite(totalNumber) ? totalNumber : received);
+    setValue('paidAmount', settled.toFixed(2), { shouldDirty: true, shouldValidate: true });
+  };
+
+  const scanRef = useRef<HTMLInputElement>(null);
+  const [scanTerm, setScanTerm] = useState('');
+  const [scanError, setScanError] = useState<string | null>(null);
+
+  /**
+   * Puts a scanned or typed product onto the invoice.
+   *
+   * A product already on the invoice has its quantity incremented rather than
+   * being added twice — scanning three of the same item is one line of three,
+   * which is what the printed document should say.
+   */
+  const addByScan = () => {
+    const term = scanTerm.trim();
+    if (!term) return;
+
+    const product = matchProduct(products.data ?? [], term);
+    if (!product) {
+      setScanError(`Nothing matched “${term}”. Try the barcode, the SKU, or pick the product below.`);
+      return;
+    }
+
+    const current = form.getValues('items');
+    const existing = current.findIndex((item) => item.productId === product.id);
+
+    if (existing !== -1) {
+      const quantity = Number(current[existing]?.quantity ?? '0');
+      setValue(`items.${existing}.quantity`, String((Number.isFinite(quantity) ? quantity : 0) + 1), {
+        shouldDirty: true,
+        shouldValidate: true,
+      });
+    } else {
+      // Reuse the trailing blank line rather than leaving an empty row behind.
+      const blank = current.findIndex((item) => item.productId === '');
+      const target = blank === -1 ? current.length : blank;
+      if (blank === -1) append({ ...emptyItem });
+      setValue(`items.${target}.productId`, product.id, { shouldDirty: true, shouldValidate: true });
+      setValue(`items.${target}.quantity`, '1', { shouldDirty: true });
+      setValue(`items.${target}.unitPrice`, product.sellingPrice ?? '', { shouldDirty: true });
+    }
+
+    setScanTerm('');
+    setScanError(null);
+    // Focus returns to the scanner so the next item can go straight in.
+    scanRef.current?.focus();
+  };
 
   useEffect(() => {
     if (business.data?.defaultPaymentMethod && form.getValues('paymentMethod') === '') {
@@ -253,6 +334,44 @@ export function InvoiceFormPage() {
               }
             />
             <CardBody className="grid gap-4">
+              {/*
+                The fast path. A barcode scanner is a keyboard that types the code
+                and presses Enter, so this one input is the whole integration:
+                match on barcode, then SKU, then a unique name, and either bump
+                the quantity of a line already on the invoice or fill the next
+                one. The per-line dropdowns remain for correcting a choice.
+              */}
+              <div className="flex flex-wrap items-end gap-2 rounded-md border border-line bg-surface-sunken p-3">
+                <Field label="Scan barcode or SKU" className="min-w-56 flex-1">
+                  {(controlProps) => (
+                    <Input
+                      {...controlProps}
+                      ref={scanRef}
+                      value={scanTerm}
+                      placeholder="Scan, or type a code and press Enter"
+                      onChange={(event) => {
+                        setScanTerm(event.target.value);
+                        if (scanError) setScanError(null);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key !== 'Enter') return;
+                        // Without this the Enter a scanner sends would submit the
+                        // whole invoice, because a form with a submit button
+                        // submits implicitly.
+                        event.preventDefault();
+                        addByScan();
+                      }}
+                    />
+                  )}
+                </Field>
+                <Button size="sm" variant="secondary" onClick={addByScan} disabled={scanTerm.trim() === ''}>
+                  <ScanLine aria-hidden className="h-4 w-4" />
+                  Add
+                </Button>
+              </div>
+
+              {scanError && <Callout tone="warning">{scanError}</Callout>}
+
               {fields.map((field, index) => {
                 const product = productById.get(watchedItems?.[index]?.productId ?? '');
                 const line = totals.lines[index];
@@ -287,8 +406,20 @@ export function InvoiceFormPage() {
                     <Field
                       label="Quantity"
                       required
-                      description={product ? `${formatQuantity(product.currentStock)} ${product.unit}` : undefined}
-                      error={form.formState.errors.items?.[index]?.quantity?.message}
+                      description={
+                        product
+                          ? `${formatQuantity(product.currentStock)} ${product.unit} in stock`
+                          : undefined
+                      }
+                      error={
+                        form.formState.errors.items?.[index]?.quantity?.message ??
+                        // Caught here rather than waiting for the server's 409:
+                        // the operator learns the line is impossible while they
+                        // are still on it, not after pressing Create.
+                        (product && Number(watchedItems?.[index]?.quantity ?? '0') > Number(product.currentStock)
+                          ? `Only ${formatQuantity(product.currentStock)} ${product.unit} in stock.`
+                          : undefined)
+                      }
                     >
                       {(controlProps) => (
                         <Input {...controlProps} inputMode="decimal" {...form.register(`items.${index}.quantity`)} />
@@ -338,7 +469,13 @@ export function InvoiceFormPage() {
           </Card>
         </div>
 
-        <Card className="lg:sticky lg:top-20">
+        {/*
+          Below  the panel follows the items instead of sitting beside them,
+          so it is pinned to the bottom of the viewport rather than left at the
+          end of a long scroll. Repositioned, never duplicated: there is exactly
+          one Create invoice button on the page.
+        */}
+        <Card className="lg:sticky lg:top-20 max-lg:sticky max-lg:bottom-0 max-lg:z-sticky">
           <CardHeader title="Totals" description="Recalculated by the server on save." />
           <CardBody className="grid gap-4">
             <dl className="grid gap-2 text-sm">
@@ -359,6 +496,49 @@ export function InvoiceFormPage() {
               <span className="tabular font-semibold">{formatMoney(totals.total, currency)}</span>
             </div>
 
+            {/*
+              Tendering, kept separate from what is recorded against the invoice.
+
+              The server refuses a payment larger than the document total, so a
+              "customer handed over 500" chip must not be written into
+              `paidAmount`. Cash received is a local aid: it computes the change
+              to hand back, and settles `paidAmount` at whichever is smaller —
+              the tender or the total.
+            */}
+            <div className="grid gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={totalNumber <= 0}
+                  onClick={() => tender(totals.total)}
+                >
+                  Pay in full
+                </Button>
+                {quickTenders.map((amount) => (
+                  <Button key={amount} size="sm" variant="secondary" onClick={() => tender(String(amount))}>
+                    {formatMoney(String(amount), currency)}
+                  </Button>
+                ))}
+              </div>
+
+              <Field label="Cash received" description="Optional. Works out the change and what to record.">
+                {(controlProps) => (
+                  <Input
+                    {...controlProps}
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    value={cashReceived}
+                    onChange={(event) => tender(event.target.value)}
+                  />
+                )}
+              </Field>
+
+              {changeDue > 0 && (
+                <Callout tone="success">Change due {formatMoney(changeDue.toFixed(2), currency)}</Callout>
+              )}
+            </div>
+
             <Field
               label="Paid now"
               description="Leave blank for a full credit sale."
@@ -370,7 +550,19 @@ export function InvoiceFormPage() {
             </Field>
 
             <Field label="Payment method" error={form.formState.errors.paymentMethod?.message}>
-              {(controlProps) => <Input {...controlProps} {...form.register('paymentMethod')} />}
+              {(controlProps) => (
+                <>
+                  <Input {...controlProps} list={paymentMethodListId} {...form.register('paymentMethod')} />
+                  {/* A datalist rather than a select: the field is free text on
+                      the server, and a select would silently drop a business
+                      default that is not one of the suggestions. */}
+                  <datalist id={paymentMethodListId}>
+                    {SUGGESTED_PAYMENT_METHODS.map((method) => (
+                      <option key={method} value={method} />
+                    ))}
+                  </datalist>
+                </>
+              )}
             </Field>
 
             <div className="flex justify-between gap-4 border-t border-border pt-3">

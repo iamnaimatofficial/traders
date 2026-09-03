@@ -14,6 +14,8 @@ export interface BusinessSettings {
   defaultPaymentMethod: string;
   /** Decimal, serialised as a string so precision survives the JSON round trip. */
   lowStockThreshold: string;
+  /** Standing note printed beneath the items on every invoice; null prints none. */
+  invoiceNote: string | null;
   updatedAt: string;
 }
 
@@ -27,6 +29,7 @@ export interface BusinessSettingsPayload {
   defaultCustomerTypeId: string | null;
   defaultPaymentMethod: string;
   lowStockThreshold: number;
+  invoiceNote: string | null;
 }
 
 export const businessQueryKey = ['business'] as const;

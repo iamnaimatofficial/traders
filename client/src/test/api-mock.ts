@@ -10,7 +10,9 @@ import { vi } from 'vitest';
  */
 export interface StubResponse {
   status?: number;
+  /** JSON for API routes; a `Blob` for a document route read through `blob()`. */
   body?: unknown;
+  headers?: Record<string, string>;
 }
 
 export type RouteMap = Record<string, StubResponse | (() => StubResponse)>;
@@ -45,13 +47,15 @@ export function stubFetch(routes: RouteMap): FetchStub {
       throw new Error(`Unexpected request: ${key}. Declared routes: ${Object.keys(routes).join(', ') || '(none)'}`);
     }
 
-    const { status = 200, body } = typeof route === 'function' ? route() : route;
+    const { status = 200, body, headers = {} } = typeof route === 'function' ? route() : route;
 
     return {
       ok: status >= 200 && status < 300,
       status,
+      headers: new Headers(headers),
       json: async () => body,
-    } as Response;
+      blob: async () => (body instanceof Blob ? body : new Blob([JSON.stringify(body ?? null)])),
+    } as unknown as Response;
   });
 
   vi.stubGlobal('fetch', implementation);

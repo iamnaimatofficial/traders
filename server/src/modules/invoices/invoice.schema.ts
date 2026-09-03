@@ -86,6 +86,18 @@ export const cancelInvoiceSchema = z.object({
   reason: optionalText(500, 'Reason'),
 });
 
+/**
+ * `?download=true` asks for the PDF as an attachment; the default previews it
+ * inline. An explicit pair of literals rather than `z.coerce.boolean()`, which
+ * would read the string "false" as true.
+ */
+export const invoicePdfQuerySchema = z.object({
+  download: z
+    .union([z.literal('true'), z.literal('false')])
+    .optional()
+    .transform((value) => value === 'true'),
+});
+
 export const listInvoicesQuerySchema = listQuerySchemaWith({
   customerId: z.union([z.string().uuid('That customer is not valid.'), z.literal('all')]).default('all'),
   invoiceStatus: z.union([z.nativeEnum(InvoiceStatus), z.literal('all')]).default('all'),
@@ -98,4 +110,5 @@ export type InvoiceItemInput = z.infer<typeof invoiceItemSchema>;
 export type CreateInvoiceInput = z.infer<typeof createInvoiceSchema>;
 export type UpdateInvoiceInput = z.infer<typeof updateInvoiceSchema>;
 export type CancelInvoiceInput = z.infer<typeof cancelInvoiceSchema>;
+export type InvoicePdfQuery = z.infer<typeof invoicePdfQuerySchema>;
 export type ListInvoicesQuery = z.infer<typeof listInvoicesQuerySchema>;

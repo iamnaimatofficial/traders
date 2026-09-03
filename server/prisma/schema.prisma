@@ -108,6 +108,11 @@ model Business {
   defaultPaymentMethod String  @default("Cash")
   lowStockThreshold    Decimal @default(5) @db.Decimal(14, 3)
 
+  /// Printed beneath the items on every invoice — the "check your stock on the
+  /// spot" line a customer signs against. Editable in Business settings; blank
+  /// prints nothing.
+  invoiceNote String? @default("Please check the stock and amount against this bill on the spot. The distributor will not be responsible for any shortage afterwards.")
+
   /// Monotonic counter behind invoice numbering (Phase 4). Incremented inside
   /// the invoice transaction so concurrent sales cannot reuse a number.
   nextInvoiceNumber Int @default(1)

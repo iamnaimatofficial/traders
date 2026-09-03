@@ -66,7 +66,7 @@ export function UsersPanel() {
       render: (row) => (row.role === 'ADMIN' ? 'Administrator' : 'Staff'),
     },
     {
-      key: 'status',
+      key: 'status', align: 'center',
       header: 'Status',
       render: (row) => <Badge tone={row.active ? 'success' : 'neutral'}>{row.active ? 'Active' : 'Inactive'}</Badge>,
     },

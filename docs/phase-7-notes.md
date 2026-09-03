@@ -173,3 +173,45 @@ The integration tests deliberately avoid hard-coded figures where they can:
 `/api/stock`, `credit-customers` against `/api/credits/customers`, and the
 exported spreadsheet cell-by-cell against the JSON report it was generated from.
 A shared bug would have to corrupt both derivations identically to pass.
+
+## The invoice document: layout, the standing note, and the blank-page bug
+
+The template follows the paper sales invoice the trade already uses, so a
+customer who has signed a hundred of those recognises this one: a boxed
+letterhead with **Sales Invoice** in its own cell, the customer and invoice
+facts beneath, a fully ruled items grid (`#`, Code, Description, Qty, Unit,
+Rate, Amount) closed by a total row, then the standing note beside a balance
+box — *this invoice, previous balance, total balance, cash received, balance
+due* — the amount in words ("Rupees: … Only"), and two signature rules. A
+cancelled invoice carries a diagonal CANCELLED watermark on every page as well
+as the label in the header.
+
+**Previous balance** is the customer's ledger summed *before the invoice row's
+`createdAt`*. The invoice's own entries are written in the same transaction,
+so everything earlier is exactly the history that preceded the sale; later
+entries — including a cancellation's reversals — are excluded, so a reprint
+says what the original said. Total balance and balance due are then derived
+with `Prisma.Decimal` in the document service, the one place the DTO adds
+figures rather than copying them.
+
+**The standing note** ("Please check the stock and amount against this bill on
+the spot…") is `Business.invoiceNote`. It is data because its wording — and its
+language — belongs to the shop, not the release. The migration defaults it so
+existing installations print it immediately; clearing it in settings prints
+nothing.
+
+**Why exports produced blank pages.** pdfkit's line wrapper appends a page
+whenever text *starts* below `page.maxY()`. `paginate` stamps the footer inside
+the bottom margin — below that line by definition — twice per page, and each
+stamp added a page. A one-page invoice therefore printed as three, and the
+report export did the same. `paginate` now removes the bottom margin while it
+writes and restores it after; `countPages` lets the renderer tests assert an
+exact page count so the regression cannot return silently.
+
+**Print preview.** The invoice screen no longer hands the PDF to a new tab and
+hopes. `InvoicePrintDialog` fetches the bytes, previews them in a frame, and
+prints the frame. Browsers cannot say whether a printer is connected, but they
+can fail to print, and that is treated as "no printer here": the dialog
+downloads the PDF and tells the user to print it from a machine that has one.
+A plain **Download PDF** link (`?download=true`) covers the same case without
+opening the preview.

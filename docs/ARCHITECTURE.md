@@ -569,3 +569,24 @@ comparison in the reports and the dashboard goes through it. Comparing a bound
 `Content-Length`, `Cache-Control: no-store` and a `Content-Disposition` carrying
 the filename both plainly and RFC 5987-encoded. Generated documents are never
 cached: a stale copy would show yesterday's figures.
+
+### Text in the page margin must go through `withoutBottomMargin`
+
+pdfkit's line wrapper appends a page whenever text *starts* below
+`page.maxY()`. The footer lives there by design, and before `paginate` guarded
+against it every stamp added a blank page — a one-page invoice printed as three.
+`paginate` now removes the bottom margin while it writes; anything else placed
+in the margin must do the same. `countPages` exists so a renderer test can
+assert the page count rather than infer it from the byte length.
+
+### The invoice previews in the app before it prints
+
+The detail screen opens `InvoicePrintDialog`, which fetches the PDF through
+`apiFile`, shows it in an `<iframe>`, and prints the frame — the document, not
+the web page. A browser cannot report whether a printer is attached, so if the
+frame cannot print, the dialog downloads the PDF and says so. `?download=true`
+on the PDF route serves the same file as an attachment for the plain link.
+
+The standing note beneath the items ("check the stock on the spot…") is
+`Business.invoiceNote`, editable in settings and defaulted by migration, rather
+than a string in the template.

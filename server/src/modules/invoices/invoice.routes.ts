@@ -7,6 +7,7 @@ import { idParamSchema } from '../../utils/query.js';
 import {
   cancelInvoiceSchema,
   createInvoiceSchema,
+  invoicePdfQuerySchema,
   listInvoicesQuerySchema,
   updateInvoiceSchema,
 } from './invoice.schema.js';
@@ -33,7 +34,11 @@ invoicesRouter.get('/:id', validate({ params: idParamSchema }), asyncHandler(con
 
 // Anyone who may view an invoice may print it: the PDF carries nothing the
 // detail response does not already return.
-invoicesRouter.get('/:id/pdf', validate({ params: idParamSchema }), asyncHandler(controller.pdf));
+invoicesRouter.get(
+  '/:id/pdf',
+  validate({ params: idParamSchema, query: invoicePdfQuerySchema }),
+  asyncHandler(controller.pdf),
+);
 
 invoicesRouter.patch(
   '/:id',

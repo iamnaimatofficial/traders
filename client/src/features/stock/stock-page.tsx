@@ -112,7 +112,7 @@ export function StockPage() {
       render: (row) => formatQuantity(row.effectiveThreshold),
     },
     {
-      key: 'status',
+      key: 'status', align: 'center',
       header: 'Status',
       render: (row) => <Badge tone={STATUS_TONE[row.status]}>{STATUS_LABELS[row.status]}</Badge>,
     },

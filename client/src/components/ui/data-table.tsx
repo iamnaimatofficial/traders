@@ -23,8 +23,15 @@ export interface Column<T> {
   key: string;
   header: string;
   render: (row: T) => ReactNode;
-  /** Right-aligns numeric columns and the row actions. */
-  align?: 'left' | 'right';
+  /**
+   * Column alignment. The header always follows the cells — a heading over a
+   * column of figures belongs on the same edge as the figures.
+   *
+   * `right` is for anything measured; `center` suits a fixed-width token such as
+   * a status badge, which otherwise floats against the left edge of a wide
+   * column; `left` is text.
+   */
+  align?: 'left' | 'right' | 'center';
   className?: string;
   /** Hides the header text visually while keeping it for screen readers. */
   srOnlyHeader?: boolean;
@@ -111,7 +118,14 @@ export function DataTable<T>({
   }
 
   const cellClass = (column: Column<T>) =>
-    cn(column.align === 'right' && 'text-right tabular', PRIORITY[column.priority ?? 1], column.className);
+    cn(
+      // `is-numeric` carries the right alignment and tabular figures together,
+      // so the two can never be applied to a cell but not its header.
+      column.align === 'right' && 'is-numeric',
+      column.align === 'center' && 'text-center',
+      PRIORITY[column.priority ?? 1],
+      column.className,
+    );
 
   return (
     <>

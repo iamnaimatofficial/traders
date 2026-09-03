@@ -31,6 +31,7 @@ const FIELDS = [
   'lowStockThreshold',
   'defaultCustomerTypeId',
   'timezone',
+  'invoiceNote',
 ] as const;
 
 const LOGO_MAX_BYTES = 2 * 1024 * 1024;
@@ -67,6 +68,7 @@ function toFormValues(settings: BusinessSettings): BusinessFormValues {
     defaultPaymentMethod: settings.defaultPaymentMethod,
     lowStockThreshold: Number(settings.lowStockThreshold),
     defaultCustomerTypeId: settings.defaultCustomerTypeId ?? '',
+    invoiceNote: settings.invoiceNote ?? '',
   };
 }
 
@@ -100,6 +102,7 @@ export function BusinessSettingsForm() {
       defaultPaymentMethod: '',
       lowStockThreshold: 0,
       defaultCustomerTypeId: '',
+      invoiceNote: '',
     },
   });
 
@@ -124,6 +127,7 @@ export function BusinessSettingsForm() {
         defaultCustomerTypeId: values.defaultCustomerTypeId === '' ? null : values.defaultCustomerTypeId,
         defaultPaymentMethod: values.defaultPaymentMethod,
         lowStockThreshold: values.lowStockThreshold,
+        invoiceNote: values.invoiceNote.trim() === '' ? null : values.invoiceNote,
       }),
     onSuccess: (settings) => {
       queryClient.setQueryData(businessQueryKey, settings);
@@ -234,6 +238,15 @@ export function BusinessSettingsForm() {
               {(controlProps) => (
                 <Input {...controlProps} type="number" min={0} step="0.001" {...form.register('lowStockThreshold')} />
               )}
+            </Field>
+
+            <Field
+              label="Invoice note"
+              description="Printed beneath the items on every invoice, e.g. “check the stock on the spot”. Leave blank to print none."
+              error={form.formState.errors.invoiceNote?.message}
+              span="full"
+            >
+              {(controlProps) => <Textarea {...controlProps} rows={2} maxLength={300} {...form.register('invoiceNote')} />}
             </Field>
 
             {formError && (

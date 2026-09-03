@@ -133,6 +133,19 @@
     --info-surface: 230 54% 96%;
     --info-line: 230 40% 87%;
 
+    /* -- IDENTITY TINTS ------------------------------------------------- */
+    /* For headline figures, where colour distinguishes one metric from the next
+       rather than reporting a state. Deliberately separate from the status
+       tokens above: a KPI tinted teal is not "healthy", it is just the
+       receivables tile, and the two meanings must not share a palette.
+       Every ink value clears 4.5:1 on its own surface. */
+    --tint-teal: 190 72% 26%; /* 6.94:1 on --tint-teal-surface */
+    --tint-teal-surface: 190 55% 95%;
+    --tint-violet: 265 48% 45%; /* 6.52:1 on --tint-violet-surface */
+    --tint-violet-surface: 265 60% 96%;
+    --tint-rose: 340 60% 38%; /* 6.83:1 on --tint-rose-surface */
+    --tint-rose-surface: 340 65% 96%;
+
     /* -- SIDEBAR (fully scoped) ----------------------------------------- */
     /* Replaces every raw `bg-white/15`, `opacity-65` and `border-white/10`.
        Opacity on text is the specific thing that makes a navy sidebar
@@ -398,27 +411,46 @@
     @apply w-full border-collapse text-sm;
   }
 
-  .data-table th {
+  /**
+   * Table defaults.
+   *
+   * Every selector is wrapped in `:where()` so the `.data-table` part contributes
+   * no specificity. Without it `.data-table th` is (0,1,1) and beats a `.text-right`
+   * utility at (0,1,0) — which meant a right-aligned money column rendered its
+   * header on the left and its figures on the right, no matter what the column
+   * definition asked for. Defaults must always be the weakest rule in the room.
+   */
+  :where(.data-table) th {
     @apply whitespace-nowrap border-b border-border px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground;
   }
 
-  .data-table td {
+  :where(.data-table) td {
     @apply border-b border-border/60 px-4 py-3 align-middle;
   }
 
-  .data-table tbody tr:last-child td {
+  :where(.data-table) tbody tr:last-child td {
     @apply border-b-0;
   }
 
   /* Dense variant for panels and in-dialog tables, where the comfortable
      row height wastes the little vertical space those surfaces have. */
-  .data-table--compact th,
-  .data-table--compact td {
+  :where(.data-table--compact) th,
+  :where(.data-table--compact) td {
     @apply px-3 py-2;
   }
 
-  .data-table tbody tr:hover {
+  :where(.data-table) tbody tr:hover {
     @apply bg-muted/60;
+  }
+
+  /*
+   * A numeric column keeps its own width so figures do not jump between pages as
+   * the widest value changes, and so a column of money reads as a column.
+   */
+  :where(.data-table) th.is-numeric,
+  :where(.data-table) td.is-numeric {
+    @apply text-right tabular;
+    font-variant-numeric: tabular-nums;
   }
 
   /* The repeated label treatment: uppercase, tracked, subdued. Retires the
