@@ -1,0 +1,8 @@
+# Files that run on the Linux host must keep LF endings whatever the developer
+# machine's autocrlf setting: a CRLF shebang line makes Bash refuse the script.
+*.sh text eol=lf
+*.mjs text eol=lf
+*.cjs text eol=lf
+*.conf text eol=lf
+*.yml text eol=lf
+*.sql text eol=lf

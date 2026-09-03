@@ -39,6 +39,8 @@ const envSchema = z.object({
   UPLOAD_DIR: z.string().min(1).default('./uploads'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
+  /** Requests per IP per 15 minutes across the whole API. */
+  API_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(600),
 });
 
 const parsed = envSchema.safeParse(process.env);

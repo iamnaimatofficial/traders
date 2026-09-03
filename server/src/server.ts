@@ -25,6 +25,15 @@ async function start(): Promise<void> {
   server = app.listen(env.PORT, () => {
     logger.info({ port: env.PORT, env: env.NODE_ENV, origin: env.APP_ORIGIN }, 'Naimat Traders API started');
   });
+
+  // Socket hygiene behind Nginx. The keep-alive timeout is longer than the
+  // proxy's own (60s) so Nginx never reuses a connection Node has just closed,
+  // which would surface as sporadic 502s. Headers and whole requests are
+  // bounded so a client that opens a connection and stalls cannot hold a
+  // worker slot indefinitely.
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
+  server.requestTimeout = 30_000;
 }
 
 /** Drains in-flight requests, then releases the database pool. */

@@ -31,10 +31,11 @@ implemented, integrated, tested and verified against its acceptance criteria.
 | 5 | Payments, customer and supplier ledgers | **Complete** |
 | 6 | Dashboard | **Complete** |
 | 7 | Reports, PDF invoice, Excel export | **Complete** |
-| 8 | Hardening, QA and deployment | Not started |
+| 7b | Units of measure, multi-unit products, line discounts, POS sale screen | **Complete** |
+| 8 | Hardening, QA and deployment | **Complete** |
 
-Modules from later phases appear in the sidebar marked "Soon" and are not
-clickable. Nothing in the interface displays placeholder or sample business data.
+Every module is live. Nothing in the interface displays placeholder or sample
+business data.
 
 Stock quantities are visible on the product list but are not editable there:
 every change goes through the Stock screen, which records a movement.
@@ -212,6 +213,29 @@ behind that prefix.
 In production the API additionally refuses to start unless `COOKIE_SECURE=true`,
 `APP_ORIGIN` uses HTTPS, and `JWT_SECRET` no longer contains placeholder text.
 
+## Deployment
+
+`docs/DEPLOYMENT.md` is the runbook: one Linux host with PostgreSQL, the API
+under PM2 and Nginx serving the web app and proxying `/api`. The pieces live in
+`deploy/`:
+
+| File | Purpose |
+| --- | --- |
+| `deploy/ecosystem.config.cjs` | PM2 process definition for the API |
+| `deploy/nginx/naimat-traders.conf` | Nginx site: static SPA, `/api` and `/uploads` proxy, security headers |
+| `deploy/deploy.sh` | Backup → pull → build → migrate → reload → smoke check |
+| `deploy/backup-database.sh` | Nightly `pg_dump` with rotation |
+| `server/scripts/smoke.mjs` | Post-deploy check: liveness, readiness, auth boundary, SPA |
+
+```bash
+npm run audit             # fail on high-severity advisories in production dependencies
+npm run smoke             # SMOKE_ORIGIN=https://shop.example.com npm run smoke
+```
+
+CI (`.github/workflows/ci.yml`) runs lint, typecheck, tests, build and the
+audit for both applications on every push and pull request, with the server's
+integration suite against a PostgreSQL service.
+
 ## Testing
 
 ```bash
@@ -252,6 +276,6 @@ choices in more detail.
 
 `_archive/codex-prototype/` holds an earlier breadth-first prototype that
 scaffolded all eight phases thinly on a different stack (Next.js on Cloudflare
-Workers). It is excluded from the build, lint and test runs and is kept only as a
-reference while the remaining phases are implemented properly. It can be deleted
-once Phase 8 is complete.
+Workers). It is excluded from the build, lint and test runs and was kept only as
+a reference while the remaining phases were implemented. All phases are now
+complete, so it can be deleted whenever convenient.

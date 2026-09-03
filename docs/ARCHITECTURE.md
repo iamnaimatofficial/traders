@@ -591,9 +591,9 @@ The standing note beneath the items ("check the stock on the spot…") is
 `Business.invoiceNote`, editable in settings and defaulted by migration, rather
 than a string in the template.
 
-## Phase 8 notes — units, multi-unit products, line discounts
+## Phase 7b notes — units, multi-unit products, line discounts
 
-Full reasoning is in [`phase-8-notes.md`](./phase-8-notes.md). The decisions that
+Full reasoning is in [`phase-7b-notes.md`](./phase-7b-notes.md). The decisions that
 affect the rest of the system:
 
 ### Units are a table, and a product has one base unit
@@ -626,3 +626,29 @@ A scanned code resolves to exactly one product-and-unit. The product service
 checks both tables and reports the clash against the specific field
 (`barcode` or `units.n.barcode`); the client's `matchProduct` tries unit
 barcodes before product barcodes so a scanned carton is added as a carton.
+
+## Phase 8 notes — hardening, QA and deployment
+
+Full reasoning is in [`phase-8-notes.md`](./phase-8-notes.md); the runbook is
+[`DEPLOYMENT.md`](./DEPLOYMENT.md).
+
+### Two rate limiters, two probes
+
+`middleware/rate-limit.ts` exports `authRateLimiter` (failed sign-ins per IP)
+and `apiRateLimiter` (all traffic per IP, `API_RATE_LIMIT_MAX`). Both are
+in-process and correct only for the single PM2 instance the ecosystem file
+declares. `/api/health/live` answers without a database round trip and
+`/api/health` with one; both are mounted ahead of the limiter.
+
+### The SPA's headers come from Nginx
+
+The API never serves HTML, so its helmet configuration disables CSP. The
+document policy lives in `deploy/nginx/naimat-traders.conf` and must allow
+`blob:` for frames and images — the invoice print preview shows the PDF from an
+object URL. Changing what the SPA loads means changing that file.
+
+### Deploys are scripted and forward-only
+
+`deploy/deploy.sh` is the only supported way to update production. It takes a
+database backup first; migrations never roll back, so that backup is the
+rollback. `server/scripts/smoke.mjs` is the definition of "the deploy worked".

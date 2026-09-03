@@ -6,6 +6,7 @@ import { pinoHttp } from 'pino-http';
 import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
+import { apiRateLimiter } from './middleware/rate-limit.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
@@ -90,7 +91,10 @@ export function createApp(): Express {
   );
 
   const api = Router();
+  // Health is mounted before the limiter so an uptime monitor polling it can
+  // never be counted against — or blocked by — the ceiling on real traffic.
   api.use('/health', healthRouter);
+  api.use(apiRateLimiter);
   api.use('/auth', authRouter);
   api.use('/users', usersRouter);
   api.use('/business', businessRouter);

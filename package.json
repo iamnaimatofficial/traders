@@ -21,6 +21,8 @@
     "test:unit": "npm --prefix server run test:unit && npm --prefix client run test",
     "test:integration": "npm --prefix server run test:integration",
     "verify": "npm run lint && npm run typecheck && npm run test && npm run build",
+    "audit": "npm --prefix server audit --omit=dev --audit-level=high && npm --prefix client audit --omit=dev --audit-level=high",
+    "smoke": "node server/scripts/smoke.mjs",
     "db:generate": "npm --prefix server run db:generate",
     "db:migrate": "npm --prefix server run db:migrate",
     "db:deploy": "npm --prefix server run db:deploy",

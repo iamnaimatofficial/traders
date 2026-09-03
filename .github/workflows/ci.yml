@@ -1,0 +1,82 @@
+# Continuous integration.
+#
+# Two jobs, one per deployable unit, mirroring how the applications are
+# installed and shipped: each folder is a complete package with its own
+# lockfile, so each is verified on its own. The server job runs the integration
+# suite against a real PostgreSQL service — the suite migrates and truncates
+# the database itself, so nothing here prepares the schema.
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: Server — lint, typecheck, tests, build
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: naimat
+          POSTGRES_PASSWORD: naimat_ci
+          POSTGRES_DB: naimat_traders_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U naimat"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://naimat:naimat_ci@localhost:5432/naimat_traders_test?schema=public
+      TEST_DATABASE_URL: postgresql://naimat:naimat_ci@localhost:5432/naimat_traders_test?schema=public
+      JWT_SECRET: ci-only-secret-that-is-at-least-32-characters-long
+      APP_ORIGIN: http://localhost:5180
+      UPLOAD_DIR: ./tests/.tmp-uploads
+      LOG_LEVEL: silent
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - run: npm ci
+      - run: npm run db:generate
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+  client:
+    name: Client — lint, typecheck, tests, build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: client
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: client/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high

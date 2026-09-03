@@ -20,6 +20,12 @@ describe('application wiring', () => {
   });
 
   describe('routing', () => {
+    it('answers the liveness probe without touching the database', async () => {
+      const response = await request(app).get('/api/health/live').expect(200);
+      expect(response.body.data).toMatchObject({ status: 'ok' });
+      expect(response.body.data).not.toHaveProperty('database');
+    });
+
     it('mounts every Phase 1 router under the /api prefix', async () => {
       // Reaching the auth check rather than a 404 proves the router is mounted.
       for (const path of ['/api/users', '/api/business']) {
