@@ -6,6 +6,7 @@ import {
   StockDirection,
   StockMovementType,
 } from '@prisma/client';
+import type { LineDiscountType } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
 import { conflict, notFound, unprocessable } from '../../utils/app-error.js';
@@ -54,6 +55,7 @@ const invoiceListSelect = {
   date: true,
   customerId: true,
   subtotal: true,
+  itemDiscount: true,
   discount: true,
   total: true,
   paidAmount: true,
@@ -76,10 +78,16 @@ const invoiceDetailSelect = {
       productId: true,
       productName: true,
       sku: true,
+      unitName: true,
+      conversion: true,
       quantity: true,
+      baseQuantity: true,
       unitPrice: true,
+      lineSubtotal: true,
+      discountType: true,
+      discountValue: true,
+      discount: true,
       lineTotal: true,
-      product: { select: { unit: true, active: true } },
     },
     orderBy: { productName: 'asc' },
   },
@@ -95,7 +103,11 @@ export interface InvoiceSummaryView {
   customerId: string;
   customerName: string;
   customerPhone: string | null;
+  /** Sum of the lines before any discount. */
   subtotal: string;
+  /** Sum of the per-line discounts. */
+  itemDiscount: string;
+  /** The invoice-level discount. */
   discount: string;
   total: string;
   paidAmount: string;
@@ -111,9 +123,19 @@ export interface InvoiceItemView {
   productId: string;
   productName: string;
   sku: string;
+  /** The selling unit's name, as it was at the time of sale. */
   unit: string;
+  /** Base units in one sold unit. */
+  conversion: string;
+  /** In the selling unit. */
   quantity: string;
+  /** `quantity × conversion` — what left the shelf. */
+  baseQuantity: string;
   unitPrice: string;
+  lineSubtotal: string;
+  discountType: LineDiscountType;
+  discountValue: string;
+  discount: string;
   lineTotal: string;
 }
 
@@ -134,6 +156,7 @@ function toSummary(row: InvoiceListRow): InvoiceSummaryView {
     customerName: row.customer.name,
     customerPhone: row.customer.phone,
     subtotal: decimalToString(row.subtotal),
+    itemDiscount: decimalToString(row.itemDiscount),
     discount: decimalToString(row.discount),
     total: decimalToString(row.total),
     paidAmount: decimalToString(row.paidAmount),
@@ -159,9 +182,15 @@ function toDetail(row: InvoiceDetailRow): InvoiceDetailView {
       productId: item.productId,
       productName: item.productName,
       sku: item.sku,
-      unit: item.product.unit,
+      unit: item.unitName,
+      conversion: decimalToString(item.conversion),
       quantity: decimalToString(item.quantity),
+      baseQuantity: decimalToString(item.baseQuantity),
       unitPrice: decimalToString(item.unitPrice),
+      lineSubtotal: decimalToString(item.lineSubtotal),
+      discountType: item.discountType,
+      discountValue: decimalToString(item.discountValue),
+      discount: decimalToString(item.discount),
       lineTotal: decimalToString(item.lineTotal),
     })),
   };
@@ -250,18 +279,40 @@ export async function createInvoice(input: CreateInvoiceInput, actorId: string):
 
       const products = await tx.product.findMany({
         where: { id: { in: input.items.map((item) => item.productId) } },
-        select: { id: true, name: true, sku: true, unit: true, active: true, purchasePrice: true },
+        select: {
+          id: true,
+          name: true,
+          sku: true,
+          active: true,
+          purchasePrice: true,
+          baseUnitId: true,
+          baseUnit: { select: { name: true } },
+          units: { select: { unitId: true, conversion: true, unit: { select: { name: true } } } },
+        },
       });
       const productById = new Map(products.map((product) => [product.id, product]));
 
-      for (const [index, item] of input.items.entries()) {
+      // The unit each line is sold in: the base unit unless the line names one
+      // of the product's selling units. Its name and conversion are captured
+      // here so the sale reads the same after the product is reconfigured.
+      const soldUnits = input.items.map((item, index) => {
         const product = productById.get(item.productId);
         if (!product || !product.active) {
           throw unprocessable(`Line ${index + 1}: that product is unavailable.`, {
             fieldErrors: { [`items.${index}.productId`]: ['Choose an active product.'] },
           });
         }
-      }
+        if (!item.unitId || item.unitId === product.baseUnitId) {
+          return { unitName: product.baseUnit.name, conversion: new Prisma.Decimal(1) };
+        }
+        const unit = product.units.find((candidate) => candidate.unitId === item.unitId);
+        if (!unit) {
+          throw unprocessable(`Line ${index + 1}: ${product.name} is not sold in that unit.`, {
+            fieldErrors: { [`items.${index}.unitId`]: ['Choose one of the product’s units.'] },
+          });
+        }
+        return { unitName: unit.unit.name, conversion: unit.conversion };
+      });
 
       const totals = calculateInvoiceTotals(input.items, input.discount, input.paidAmount);
 
@@ -296,6 +347,7 @@ export async function createInvoice(input: CreateInvoiceInput, actorId: string):
           date: input.date ?? new Date(),
           customerId: customer.id,
           subtotal: totals.subtotal,
+          itemDiscount: totals.itemDiscount,
           discount: totals.discount,
           total: totals.total,
           paidAmount: totals.paidAmount,
@@ -307,15 +359,27 @@ export async function createInvoice(input: CreateInvoiceInput, actorId: string):
             create: input.items.map((item, index) => {
               const product = productById.get(item.productId)!;
               const line = totals.lines[index]!;
+              const sold = soldUnits[index]!;
               return {
                 productId: product.id,
-                // Name, SKU and cost are snapshotted: renaming or repricing a
-                // product later must not rewrite what this sale actually was.
+                // Name, SKU, unit, conversion and cost are snapshotted: renaming,
+                // repricing or repacking a product later must not rewrite what
+                // this sale actually was.
                 productName: product.name,
                 sku: product.sku,
-                purchasePrice: product.purchasePrice,
+                unitName: sold.unitName,
+                conversion: sold.conversion,
+                // Cost per sold unit — a carton's cost is the piece cost times
+                // the conversion — so the profit report's `quantity × cost`
+                // stays right whatever unit was sold.
+                purchasePrice: product.purchasePrice.mul(sold.conversion).toDecimalPlaces(2),
                 quantity: line.quantity,
+                baseQuantity: line.quantity.mul(sold.conversion).toDecimalPlaces(3),
                 unitPrice: line.unitPrice,
+                lineSubtotal: line.lineSubtotal,
+                discountType: line.discountType,
+                discountValue: line.discountValue,
+                discount: line.discount,
                 lineTotal: line.lineTotal,
               };
             }),
@@ -330,7 +394,8 @@ export async function createInvoice(input: CreateInvoiceInput, actorId: string):
       for (const [index, item] of input.items.entries()) {
         await postStockTransaction(tx, {
           productId: item.productId,
-          quantity: totals.lines[index]!.quantity.toString(),
+          // Stock is kept in the base unit: two cartons of 24 leave as 48.
+          quantity: totals.lines[index]!.quantity.mul(soldUnits[index]!.conversion).toDecimalPlaces(3).toString(),
           direction: StockDirection.OUT,
           movementType: StockMovementType.SALE,
           referenceType: 'INVOICE',
@@ -500,7 +565,7 @@ export async function cancelInvoice(id: string, reason: string | null, actorId: 
         total: true,
         paidAmount: true,
         status: true,
-        items: { select: { productId: true, quantity: true } },
+        items: { select: { productId: true, baseQuantity: true } },
       },
     });
     if (!invoice) throw notFound('That invoice was not found.');
@@ -521,7 +586,9 @@ export async function cancelInvoice(id: string, reason: string | null, actorId: 
     for (const item of invoice.items) {
       await postStockTransaction(tx, {
         productId: item.productId,
-        quantity: item.quantity.toString(),
+        // The base-unit quantity the sale removed, so a carton comes back as
+        // the pieces it left as.
+        quantity: item.baseQuantity.toString(),
         direction: StockDirection.IN,
         movementType: StockMovementType.REVERSAL,
         referenceType: 'INVOICE',

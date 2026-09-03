@@ -5,7 +5,8 @@ import { duplicateField, notFound, unprocessable } from '../../utils/app-error.j
 import { activeFilter, searchFilter, skipFor } from '../../utils/query.js';
 import { decimalToString, optionalDecimalToString, toDecimal, toOptionalDecimal } from '../../utils/numeric.js';
 import { IMAGE_TYPES, deleteFile, keyFromUrl, storeFile } from '../storage/storage.service.js';
-import type { CreateProductInput, ListProductsQuery, UpdateProductInput } from './product.schema.js';
+import { findUnitByName } from '../units/unit.service.js';
+import type { CreateProductInput, ListProductsQuery, ProductUnitInput, UpdateProductInput } from './product.schema.js';
 
 /**
  * Product catalogue.
@@ -14,9 +15,24 @@ import type { CreateProductInput, ListProductsQuery, UpdateProductInput } from '
  * of `StockTransaction` history, owned by the stock service from Phase 3
  * onwards; a product created in this module always starts at zero and gains
  * stock only through a recorded movement.
+ *
+ * Units: `baseUnit` is what stock is counted in and what the product's own
+ * prices are per. `units` are the additional selling units — a carton of 24, a
+ * bundle of 12 — each with a conversion to the base unit, its own prices and
+ * an optional barcode of its own. There is one stock figure, in the base unit.
  */
 
 const IMAGE_MAX_BYTES = 3 * 1024 * 1024;
+
+const productUnitSelect = {
+  id: true,
+  unitId: true,
+  conversion: true,
+  sellingPrice: true,
+  wholesalePrice: true,
+  barcode: true,
+  unit: { select: { name: true } },
+} satisfies Prisma.ProductUnitSelect;
 
 const productSelect = {
   id: true,
@@ -24,7 +40,7 @@ const productSelect = {
   sku: true,
   barcode: true,
   categoryId: true,
-  unit: true,
+  baseUnitId: true,
   purchasePrice: true,
   sellingPrice: true,
   wholesalePrice: true,
@@ -36,9 +52,22 @@ const productSelect = {
   createdAt: true,
   updatedAt: true,
   category: { select: { id: true, name: true, active: true } },
+  baseUnit: { select: { name: true } },
+  units: { select: productUnitSelect, orderBy: { conversion: 'asc' } },
 } satisfies Prisma.ProductSelect;
 
 type ProductRow = Prisma.ProductGetPayload<{ select: typeof productSelect }>;
+
+export interface ProductUnitView {
+  id: string;
+  unitId: string;
+  unitName: string;
+  /** Base units in one of this unit. */
+  conversion: string;
+  sellingPrice: string;
+  wholesalePrice: string | null;
+  barcode: string | null;
+}
 
 export interface ProductView {
   id: string;
@@ -47,11 +76,15 @@ export interface ProductView {
   barcode: string | null;
   categoryId: string;
   category: { id: string; name: string; active: boolean };
+  baseUnitId: string;
+  /** The base unit's name — what stock and the product's own prices are per. */
   unit: string;
+  /** Additional selling units, smallest conversion first. */
+  units: ProductUnitView[];
   purchasePrice: string;
   sellingPrice: string;
   wholesalePrice: string | null;
-  /** Read-only here — maintained by the stock service. */
+  /** Read-only here — maintained by the stock service. In the base unit. */
   currentStock: string;
   minimumStock: string;
   imagePath: string | null;
@@ -62,8 +95,19 @@ export interface ProductView {
 }
 
 function toView(row: ProductRow): ProductView {
+  const { baseUnit, units, ...rest } = row;
   return {
-    ...row,
+    ...rest,
+    unit: baseUnit.name,
+    units: units.map((unit) => ({
+      id: unit.id,
+      unitId: unit.unitId,
+      unitName: unit.unit.name,
+      conversion: decimalToString(unit.conversion),
+      sellingPrice: decimalToString(unit.sellingPrice),
+      wholesalePrice: optionalDecimalToString(unit.wholesalePrice),
+      barcode: unit.barcode,
+    })),
     purchasePrice: decimalToString(row.purchasePrice),
     sellingPrice: decimalToString(row.sellingPrice),
     wholesalePrice: optionalDecimalToString(row.wholesalePrice),
@@ -73,28 +117,111 @@ function toView(row: ProductRow): ProductView {
 }
 
 /**
- * SKU and barcode are the catalogue's identifying codes, so a collision is
+ * Which unit the product is counted in.
+ *
+ * By id when the form sent one, by name for older clients and the seed, and
+ * `pcs` when neither was given. A product keeps an inactive base unit it
+ * already has; it just cannot be newly assigned one.
+ */
+async function resolveBaseUnit(input: { baseUnitId?: string; unit?: string }, currentId?: string): Promise<string> {
+  if (input.baseUnitId) {
+    const unit = await prisma.unit.findUnique({ where: { id: input.baseUnitId }, select: { id: true, active: true } });
+    if (!unit || (!unit.active && unit.id !== currentId)) {
+      throw unprocessable('The selected unit is not available.', {
+        fieldErrors: { baseUnitId: ['Choose an active unit.'] },
+      });
+    }
+    return unit.id;
+  }
+
+  if (input.unit) {
+    const unit = await findUnitByName(input.unit);
+    if (!unit || (!unit.active && unit.id !== currentId)) {
+      throw unprocessable(`The unit "${input.unit}" is not defined. Add it under Settings → Units first.`, {
+        fieldErrors: { unit: ['Choose a unit that exists in Settings.'] },
+      });
+    }
+    return unit.id;
+  }
+
+  if (currentId) return currentId;
+
+  const fallback =
+    (await findUnitByName('pcs')) ??
+    (await prisma.unit.findFirst({ where: { active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, active: true } }));
+  if (!fallback || !fallback.active) {
+    throw unprocessable('No units are defined. Add one under Settings → Units first.', {
+      fieldErrors: { baseUnitId: ['Choose a unit.'] },
+    });
+  }
+  return fallback.id;
+}
+
+/** Every selling unit must be a real, active unit and must not be the base unit. */
+async function assertSellingUnits(units: readonly ProductUnitInput[], baseUnitId: string): Promise<void> {
+  if (units.length === 0) return;
+
+  const found = await prisma.unit.findMany({
+    where: { id: { in: units.map((unit) => unit.unitId) } },
+    select: { id: true, active: true },
+  });
+  const byId = new Map(found.map((unit) => [unit.id, unit]));
+
+  for (const [index, unit] of units.entries()) {
+    if (unit.unitId === baseUnitId) {
+      throw unprocessable('The base unit cannot also be listed as a selling unit.', {
+        fieldErrors: { [`units.${index}.unitId`]: ['This is already the base unit.'] },
+      });
+    }
+    const record = byId.get(unit.unitId);
+    if (!record || !record.active) {
+      throw unprocessable('One of the selling units is not available.', {
+        fieldErrors: { [`units.${index}.unitId`]: ['Choose an active unit.'] },
+      });
+    }
+  }
+}
+
+/**
+ * SKU and barcodes are the catalogue's identifying codes, so a collision is
  * reported against the specific field rather than as a generic conflict — the
  * form can then highlight the input the user has to change.
+ *
+ * Barcodes are unique across the whole catalogue, product-level and
+ * unit-level alike: a scanner must resolve a code to exactly one thing.
  */
 async function assertCodesAvailable(
-  input: { sku?: string; barcode?: string | null },
+  input: { sku?: string; barcodes: { path: string; value: string }[] },
   excludeId?: string,
 ): Promise<void> {
   const notSelf = excludeId ? { id: { not: excludeId } } : {};
 
   if (input.sku) {
     const clash = await prisma.product.findFirst({ where: { sku: input.sku, ...notSelf }, select: { id: true } });
-    if (clash) {
-      throw duplicateField('sku', 'A product with this SKU already exists.');
-    }
+    if (clash) throw duplicateField('sku', 'A product with this SKU already exists.');
   }
 
-  if (input.barcode) {
-    const clash = await prisma.product.findFirst({ where: { barcode: input.barcode, ...notSelf }, select: { id: true } });
-    if (clash) {
-      throw duplicateField('barcode', 'A product with this barcode already exists.');
+  const seen = new Map<string, string>();
+  for (const barcode of input.barcodes) {
+    const previous = seen.get(barcode.value);
+    if (previous !== undefined) {
+      throw duplicateField(barcode.path, 'The same barcode is used twice on this product.');
     }
+    seen.set(barcode.value, barcode.path);
+  }
+  if (seen.size === 0) return;
+
+  const values = [...seen.keys()];
+  const [onProducts, onUnits] = await Promise.all([
+    prisma.product.findFirst({ where: { barcode: { in: values }, ...notSelf }, select: { barcode: true } }),
+    prisma.productUnit.findFirst({
+      where: { barcode: { in: values }, ...(excludeId ? { productId: { not: excludeId } } : {}) },
+      select: { barcode: true },
+    }),
+  ]);
+  const taken = onProducts?.barcode ?? onUnits?.barcode;
+  if (taken) {
+    throw duplicateField(seen.get(taken) ?? 'barcode', 'A product with this barcode already exists.');
   }
 }
 
@@ -108,9 +235,28 @@ async function assertAssignableCategory(categoryId: string): Promise<void> {
   }
 }
 
+function unitBarcodes(units: readonly ProductUnitInput[]): { path: string; value: string }[] {
+  return units.flatMap((unit, index) => (unit.barcode ? [{ path: `units.${index}.barcode`, value: unit.barcode }] : []));
+}
+
+function toUnitData(unit: ProductUnitInput) {
+  return {
+    unitId: unit.unitId,
+    conversion: toDecimal(unit.conversion),
+    sellingPrice: toDecimal(unit.sellingPrice),
+    wholesalePrice: toOptionalDecimal(unit.wholesalePrice),
+    barcode: unit.barcode ?? null,
+  };
+}
+
 export async function listProducts(query: ListProductsQuery): Promise<{ rows: ProductView[]; total: number }> {
+  const search = searchFilter(query.search, ['name', 'sku', 'barcode']);
   const where: Prisma.ProductWhereInput = {
-    ...searchFilter(query.search, ['name', 'sku', 'barcode']),
+    ...(search.OR
+      ? // A unit-level barcode must find the product too: a scanner does not
+        // know which table the code lives in.
+        { OR: [...search.OR, { units: { some: { barcode: { contains: query.search, mode: 'insensitive' } } } }] }
+      : {}),
     ...activeFilter(query.status),
     ...(query.categoryId === 'all' ? {} : { categoryId: query.categoryId }),
   };
@@ -137,7 +283,12 @@ export async function getProduct(id: string): Promise<ProductView> {
 
 export async function createProduct(input: CreateProductInput): Promise<ProductView> {
   await assertAssignableCategory(input.categoryId);
-  await assertCodesAvailable({ sku: input.sku, barcode: input.barcode ?? null });
+  const baseUnitId = await resolveBaseUnit(input);
+  await assertSellingUnits(input.units, baseUnitId);
+  await assertCodesAvailable({
+    sku: input.sku,
+    barcodes: [...(input.barcode ? [{ path: 'barcode', value: input.barcode }] : []), ...unitBarcodes(input.units)],
+  });
 
   const row = await prisma.product.create({
     data: {
@@ -145,27 +296,35 @@ export async function createProduct(input: CreateProductInput): Promise<ProductV
       sku: input.sku,
       barcode: input.barcode ?? null,
       categoryId: input.categoryId,
-      unit: input.unit,
+      baseUnitId,
       purchasePrice: toDecimal(input.purchasePrice),
       sellingPrice: toDecimal(input.sellingPrice),
       wholesalePrice: toOptionalDecimal(input.wholesalePrice),
       minimumStock: toDecimal(input.minimumStock),
       description: input.description ?? null,
       active: input.active,
+      units: { create: input.units.map(toUnitData) },
       // currentStock is deliberately omitted: it defaults to 0 and only the
       // stock service may change it.
     },
     select: productSelect,
   });
 
-  logger.info({ productId: row.id, sku: row.sku }, 'Product created');
+  logger.info({ productId: row.id, sku: row.sku, units: row.units.length }, 'Product created');
   return toView(row);
 }
 
 export async function updateProduct(id: string, input: UpdateProductInput): Promise<ProductView> {
   const existing = await prisma.product.findUnique({
     where: { id },
-    select: { id: true, categoryId: true, sku: true, barcode: true },
+    select: {
+      id: true,
+      categoryId: true,
+      sku: true,
+      barcode: true,
+      baseUnitId: true,
+      units: { select: { unitId: true, barcode: true } },
+    },
   });
   if (!existing) throw notFound('That product was not found.');
 
@@ -173,30 +332,65 @@ export async function updateProduct(id: string, input: UpdateProductInput): Prom
     await assertAssignableCategory(input.categoryId);
   }
 
-  await assertCodesAvailable(
-    {
-      ...(input.sku && input.sku !== existing.sku ? { sku: input.sku } : {}),
-      ...(input.barcode !== undefined && input.barcode !== existing.barcode ? { barcode: input.barcode } : {}),
-    },
-    id,
-  );
+  const baseUnitId =
+    input.baseUnitId || input.unit ? await resolveBaseUnit(input, existing.baseUnitId) : existing.baseUnitId;
 
-  const row = await prisma.product.update({
-    where: { id },
-    data: {
-      ...(input.name === undefined ? {} : { name: input.name }),
-      ...(input.sku === undefined ? {} : { sku: input.sku }),
-      ...(input.barcode === undefined ? {} : { barcode: input.barcode }),
-      ...(input.categoryId === undefined ? {} : { categoryId: input.categoryId }),
-      ...(input.unit === undefined ? {} : { unit: input.unit }),
-      ...(input.purchasePrice === undefined ? {} : { purchasePrice: toDecimal(input.purchasePrice) }),
-      ...(input.sellingPrice === undefined ? {} : { sellingPrice: toDecimal(input.sellingPrice) }),
-      ...(input.wholesalePrice === undefined ? {} : { wholesalePrice: toOptionalDecimal(input.wholesalePrice) }),
-      ...(input.minimumStock === undefined ? {} : { minimumStock: toDecimal(input.minimumStock) }),
-      ...(input.description === undefined ? {} : { description: input.description }),
-      ...(input.active === undefined ? {} : { active: input.active }),
-    },
-    select: productSelect,
+  if (input.units) {
+    await assertSellingUnits(input.units, baseUnitId);
+  } else if (baseUnitId !== existing.baseUnitId && existing.units.some((unit) => unit.unitId === baseUnitId)) {
+    throw unprocessable('That unit is already one of the product’s selling units. Remove it there first.', {
+      fieldErrors: { baseUnitId: ['Already a selling unit of this product.'] },
+    });
+  }
+
+  // Every barcode the product will carry after the update, so a code moved
+  // from one unit to another on the same product is not reported as a clash.
+  const productBarcode = input.barcode === undefined ? existing.barcode : input.barcode;
+  const barcodes = [
+    ...(productBarcode ? [{ path: 'barcode', value: productBarcode }] : []),
+    ...(input.units
+      ? unitBarcodes(input.units)
+      : existing.units.flatMap((unit, index) =>
+          unit.barcode ? [{ path: `units.${index}.barcode`, value: unit.barcode }] : [],
+        )),
+  ];
+  await assertCodesAvailable({ ...(input.sku && input.sku !== existing.sku ? { sku: input.sku } : {}), barcodes }, id);
+
+  const row = await prisma.$transaction(async (tx) => {
+    if (input.units) {
+      // The submitted list is the whole set: units left out are removed, the
+      // rest are updated in place. Historical invoice lines are unaffected —
+      // they carry their own copy of the unit name and conversion.
+      await tx.productUnit.deleteMany({
+        where: { productId: id, unitId: { notIn: input.units.map((unit) => unit.unitId) } },
+      });
+      for (const unit of input.units) {
+        const data = toUnitData(unit);
+        await tx.productUnit.upsert({
+          where: { productId_unitId: { productId: id, unitId: unit.unitId } },
+          create: { productId: id, ...data },
+          update: data,
+        });
+      }
+    }
+
+    return tx.product.update({
+      where: { id },
+      data: {
+        ...(input.name === undefined ? {} : { name: input.name }),
+        ...(input.sku === undefined ? {} : { sku: input.sku }),
+        ...(input.barcode === undefined ? {} : { barcode: input.barcode }),
+        ...(input.categoryId === undefined ? {} : { categoryId: input.categoryId }),
+        ...(baseUnitId === existing.baseUnitId ? {} : { baseUnitId }),
+        ...(input.purchasePrice === undefined ? {} : { purchasePrice: toDecimal(input.purchasePrice) }),
+        ...(input.sellingPrice === undefined ? {} : { sellingPrice: toDecimal(input.sellingPrice) }),
+        ...(input.wholesalePrice === undefined ? {} : { wholesalePrice: toOptionalDecimal(input.wholesalePrice) }),
+        ...(input.minimumStock === undefined ? {} : { minimumStock: toDecimal(input.minimumStock) }),
+        ...(input.description === undefined ? {} : { description: input.description }),
+        ...(input.active === undefined ? {} : { active: input.active }),
+      },
+      select: productSelect,
+    });
   });
 
   logger.info({ productId: row.id }, 'Product updated');

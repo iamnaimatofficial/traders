@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import type { LineDiscountType } from '@prisma/client';
 import { unprocessable } from '../../utils/app-error.js';
 import { toDecimal } from '../../utils/numeric.js';
 
@@ -11,22 +12,42 @@ import { toDecimal } from '../../utils/numeric.js';
  *
  * The browser computes the same figures for immediate display, but this is the
  * only calculation that is ever persisted. Totals sent by a client are ignored.
+ *
+ * The hierarchy, which the screen, the stored invoice and the PDF all share:
+ *
+ *   line subtotal   = quantity × unit price
+ *   line discount   = a percentage of the line subtotal, or a fixed amount
+ *   line total      = line subtotal − line discount
+ *   subtotal        = Σ line subtotals
+ *   item discount   = Σ line discounts
+ *   total           = subtotal − item discount − invoice discount
+ *   credit          = total − paid
  */
 
 export interface TotalsLineInput {
   quantity: string;
   unitPrice: string;
+  /** Defaults to a fixed amount of zero. */
+  discountType?: LineDiscountType;
+  discountValue?: string;
 }
 
 export interface TotalsLineResult {
   quantity: Prisma.Decimal;
   unitPrice: Prisma.Decimal;
+  lineSubtotal: Prisma.Decimal;
+  discountType: LineDiscountType;
+  /** As entered: a percentage or an amount, per `discountType`. */
+  discountValue: Prisma.Decimal;
+  /** The money actually taken off the line. */
+  discount: Prisma.Decimal;
   lineTotal: Prisma.Decimal;
 }
 
 export interface InvoiceTotals {
   lines: TotalsLineResult[];
   subtotal: Prisma.Decimal;
+  itemDiscount: Prisma.Decimal;
   discount: Prisma.Decimal;
   total: Prisma.Decimal;
   paidAmount: Prisma.Decimal;
@@ -35,10 +56,68 @@ export interface InvoiceTotals {
 
 /** Money is stored at two decimal places, so every derived amount is rounded there. */
 const MONEY_DP = 2;
+const HUNDRED = new Prisma.Decimal(100);
 
 function money(value: Prisma.Decimal): Prisma.Decimal {
   // ROUND_HALF_UP matches how a person totals a receipt by hand.
   return value.toDecimalPlaces(MONEY_DP, Prisma.Decimal.ROUND_HALF_UP);
+}
+
+function lineOf(item: TotalsLineInput, index: number): TotalsLineResult {
+  const quantity = toDecimal(item.quantity);
+  const unitPrice = toDecimal(item.unitPrice);
+
+  if (quantity.lte(0)) {
+    throw unprocessable(`Line ${index + 1}: quantity must be greater than zero.`, {
+      fieldErrors: { [`items.${index}.quantity`]: ['Quantity must be greater than zero.'] },
+    });
+  }
+  if (unitPrice.lt(0)) {
+    throw unprocessable(`Line ${index + 1}: price cannot be negative.`, {
+      fieldErrors: { [`items.${index}.unitPrice`]: ['Price cannot be negative.'] },
+    });
+  }
+
+  const lineSubtotal = money(quantity.mul(unitPrice));
+
+  const discountType = item.discountType ?? 'AMOUNT';
+  const discountValue = money(toDecimal(item.discountValue ?? '0'));
+  if (discountValue.lt(0)) {
+    throw unprocessable(`Line ${index + 1}: discount cannot be negative.`, {
+      fieldErrors: { [`items.${index}.discountValue`]: ['Discount cannot be negative.'] },
+    });
+  }
+
+  let discount: Prisma.Decimal;
+  if (discountType === 'PERCENT') {
+    if (discountValue.gt(HUNDRED)) {
+      throw unprocessable(`Line ${index + 1}: discount cannot be more than 100%.`, {
+        fieldErrors: { [`items.${index}.discountValue`]: ['Discount cannot be more than 100%.'] },
+      });
+    }
+    discount = money(lineSubtotal.mul(discountValue).div(HUNDRED));
+  } else {
+    discount = discountValue;
+  }
+
+  // A discount larger than the line would make the line total negative — a
+  // refund disguised as a sale. Refused rather than clamped so the operator
+  // sees the figure they typed was wrong.
+  if (discount.gt(lineSubtotal)) {
+    throw unprocessable(`Line ${index + 1}: discount cannot be greater than the line subtotal.`, {
+      fieldErrors: { [`items.${index}.discountValue`]: ['Discount cannot be greater than the line subtotal.'] },
+    });
+  }
+
+  return {
+    quantity,
+    unitPrice,
+    lineSubtotal,
+    discountType,
+    discountValue,
+    discount,
+    lineTotal: lineSubtotal.sub(discount),
+  };
 }
 
 export function calculateInvoiceTotals(
@@ -52,40 +131,26 @@ export function calculateInvoiceTotals(
     });
   }
 
-  const lines: TotalsLineResult[] = items.map((item, index) => {
-    const quantity = toDecimal(item.quantity);
-    const unitPrice = toDecimal(item.unitPrice);
+  const lines = items.map(lineOf);
 
-    if (quantity.lte(0)) {
-      throw unprocessable(`Line ${index + 1}: quantity must be greater than zero.`, {
-        fieldErrors: { [`items.${index}.quantity`]: ['Quantity must be greater than zero.'] },
-      });
-    }
-    if (unitPrice.lt(0)) {
-      throw unprocessable(`Line ${index + 1}: price cannot be negative.`, {
-        fieldErrors: { [`items.${index}.unitPrice`]: ['Price cannot be negative.'] },
-      });
-    }
-
-    return { quantity, unitPrice, lineTotal: money(quantity.mul(unitPrice)) };
-  });
-
-  // The subtotal is the sum of the rounded line totals, so the invoice adds up
-  // exactly as printed. Summing unrounded products first would leave the
-  // document showing figures that do not reconcile with its own total.
-  const subtotal = lines.reduce((sum, line) => sum.add(line.lineTotal), new Prisma.Decimal(0));
+  // Sums of the rounded line figures, so the invoice adds up exactly as
+  // printed. Summing unrounded products first would leave the document showing
+  // figures that do not reconcile with its own total.
+  const subtotal = lines.reduce((sum, line) => sum.add(line.lineSubtotal), new Prisma.Decimal(0));
+  const itemDiscount = lines.reduce((sum, line) => sum.add(line.discount), new Prisma.Decimal(0));
+  const afterItemDiscounts = subtotal.sub(itemDiscount);
 
   const discount = money(toDecimal(discountInput));
   if (discount.lt(0)) {
     throw unprocessable('Discount cannot be negative.', { fieldErrors: { discount: ['Discount cannot be negative.'] } });
   }
-  if (discount.gt(subtotal)) {
+  if (discount.gt(afterItemDiscounts)) {
     throw unprocessable('Discount cannot be greater than the subtotal.', {
       fieldErrors: { discount: ['Discount cannot be greater than the subtotal.'] },
     });
   }
 
-  const total = subtotal.sub(discount);
+  const total = afterItemDiscounts.sub(discount);
 
   const paidAmount = money(toDecimal(paidAmountInput));
   if (paidAmount.lt(0)) {
@@ -101,7 +166,7 @@ export function calculateInvoiceTotals(
     });
   }
 
-  return { lines, subtotal, discount, total, paidAmount, creditAmount: total.sub(paidAmount) };
+  return { lines, subtotal, itemDiscount, discount, total, paidAmount, creditAmount: total.sub(paidAmount) };
 }
 
 /** Formats the sequential number using the configured prefix, e.g. `NT-000042`. */

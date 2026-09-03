@@ -293,7 +293,8 @@ const BUILDERS: Record<ReportKey, { title: string; description: string; filters:
           p.name                        AS "product",
           p.sku                         AS "sku",
           cat.name                      AS "category",
-          SUM(item.quantity)::text      AS "quantity",
+          -- Base units, so a carton and a piece of the same product add up.
+          SUM(item."baseQuantity")::text AS "quantity",
           SUM(item."lineTotal")::text   AS "revenue"
         FROM "InvoiceItem" item
         JOIN "Invoice" i ON i.id = item."invoiceId"
@@ -336,12 +337,13 @@ const BUILDERS: Record<ReportKey, { title: string; description: string; filters:
           p.name                 AS "product",
           p.sku                  AS "sku",
           cat.name               AS "category",
-          p.unit                 AS "unit",
+          u.name                 AS "unit",
           p."currentStock"::text AS "currentStock",
           p."purchasePrice"::text AS "purchasePrice",
           (p."currentStock" * p."purchasePrice")::text AS "stockValue"
         FROM "Product" p
         JOIN "Category" cat ON cat.id = p."categoryId"
+        JOIN "Unit" u ON u.id = p."baseUnitId"
         WHERE ${and(conditions)}
         ORDER BY p.name ASC
         LIMIT ${query.limit}

@@ -26,7 +26,12 @@ export function useServerErrors<TValues extends FieldValues>(
       for (const [field, messages] of entries) {
         const message = messages[0];
         if (!message) continue;
-        if ((knownFields as readonly string[]).includes(field)) {
+        // `items.2.quantity` belongs to the known field `items`: the error is
+        // set on the nested path so it lands beside the input on that line.
+        const known = (knownFields as readonly string[]).some(
+          (candidate) => field === candidate || field.startsWith(`${candidate}.`),
+        );
+        if (known) {
           matchedAny = true;
           setError(field as Path<TValues>, { type: 'server', message });
         }

@@ -15,6 +15,7 @@ import type { ChangePasswordFormValues } from '@/features/auth/auth.schema';
 import { UsersPanel } from '@/features/users/users-panel';
 import { CategoriesPanel } from '@/features/categories/categories-panel';
 import { CustomerTypesPanel } from '@/features/customer-types/customer-types-panel';
+import { UnitsPanel } from '@/features/units/units-panel';
 import { BusinessSettingsForm } from './business-settings-form';
 
 type Tab = 'business' | 'reference' | 'users' | 'security';
@@ -43,6 +44,7 @@ export function SettingsPage() {
           <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
             <CategoriesPanel />
             <CustomerTypesPanel />
+            <UnitsPanel />
           </div>
         )}
         {tab === 'users' && <UsersPanel />}

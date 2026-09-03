@@ -93,7 +93,7 @@ export async function postStockTransaction(tx: Tx, input: PostStockInput): Promi
 
   const product = await tx.product.findUnique({
     where: { id: input.productId },
-    select: { id: true, name: true, unit: true, active: true, currentStock: true },
+    select: { id: true, name: true, active: true, currentStock: true, baseUnit: { select: { name: true } } },
   });
   if (!product) throw notFound('That product was not found.');
   if (!product.active && !input.allowInactiveProduct) {
@@ -110,7 +110,7 @@ export async function postStockTransaction(tx: Tx, input: PostStockInput): Promi
   // against the same stale figure.
   if (resultingStock.lt(0)) {
     throw conflict(
-      `Only ${decimalToString(product.currentStock)} ${product.unit} of ${product.name} is available.`,
+      `Only ${decimalToString(product.currentStock)} ${product.baseUnit.name} of ${product.name} is available.`,
       'CONFLICT',
       { fieldErrors: { quantity: ['There is not enough stock for this movement.'] } },
     );
@@ -319,7 +319,7 @@ export async function listStockLevels(query: ListStockQuery): Promise<{ rows: St
       p.id::text            AS "productId",
       p.name                AS "name",
       p.sku                 AS "sku",
-      p.unit                AS "unit",
+      u.name                AS "unit",
       c.name                AS "categoryName",
       p."currentStock"::text AS "currentStock",
       p."minimumStock"::text AS "minimumStock",
@@ -328,6 +328,7 @@ export async function listStockLevels(query: ListStockQuery): Promise<{ rows: St
       p.active              AS "active"
     FROM "Product" p
     JOIN "Category" c ON c.id = p."categoryId"
+    JOIN "Unit" u ON u.id = p."baseUnitId"
     WHERE ${where}
     ORDER BY p.active DESC, p.name ASC
     LIMIT ${query.pageSize} OFFSET ${(query.page - 1) * query.pageSize}
@@ -395,11 +396,11 @@ export async function getProductStock(productId: string): Promise<ProductStockDe
       id: true,
       name: true,
       sku: true,
-      unit: true,
       active: true,
       currentStock: true,
       minimumStock: true,
       category: { select: { name: true } },
+      baseUnit: { select: { name: true } },
     },
   });
   if (!product) throw notFound('That product was not found.');
@@ -419,7 +420,7 @@ export async function getProductStock(productId: string): Promise<ProductStockDe
     productId: product.id,
     name: product.name,
     sku: product.sku,
-    unit: product.unit,
+    unit: product.baseUnit.name,
     categoryName: product.category.name,
     currentStock: decimalToString(product.currentStock),
     minimumStock: decimalToString(product.minimumStock),
@@ -475,7 +476,7 @@ export async function listMovements(
         referenceId: true,
         notes: true,
         createdAt: true,
-        product: { select: { name: true, sku: true, unit: true } },
+        product: { select: { name: true, sku: true, baseUnit: { select: { name: true } } } },
         createdBy: { select: { name: true } },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -491,7 +492,7 @@ export async function listMovements(
       productId: row.productId,
       productName: row.product.name,
       sku: row.product.sku,
-      unit: row.product.unit,
+      unit: row.product.baseUnit.name,
       movementType: row.movementType,
       direction: row.direction,
       quantity: decimalToString(row.quantity),

@@ -590,3 +590,39 @@ on the PDF route serves the same file as an attachment for the plain link.
 The standing note beneath the items ("check the stock on the spot…") is
 `Business.invoiceNote`, editable in settings and defaulted by migration, rather
 than a string in the template.
+
+## Phase 8 notes — units, multi-unit products, line discounts
+
+Full reasoning is in [`phase-8-notes.md`](./phase-8-notes.md). The decisions that
+affect the rest of the system:
+
+### Units are a table, and a product has one base unit
+
+`Unit` is reference data managed in Settings (`modules/units/`, the same shape
+as categories and customer types). `Product.baseUnitId` replaces the free-text
+`unit` column; every raw query that showed a unit now joins `"Unit"`. Views
+keep exposing `unit` as the base unit's name so screens did not have to change.
+
+### Selling units convert to the base unit; stock never does
+
+`ProductUnit` rows (conversion, prices, optional barcode) describe how else a
+product is sold. Stock is one figure in the base unit. An invoice line stores
+`unitName`, `conversion` and `baseQuantity`; the stock movement and its reversal
+both use the stored `baseQuantity`, so a later change to a conversion cannot
+alter what a past sale moved. `InvoiceItem.purchasePrice` is the cost per
+*sold* unit, which keeps the profit report's `quantity × cost` correct.
+
+### Line discounts sit between the line subtotal and the invoice discount
+
+`calculateInvoiceTotals` is still the only arithmetic that is persisted. It now
+produces `lineSubtotal`, `discount` and `lineTotal` per line and `itemDiscount`
+on the invoice; the invoice-level discount is measured against the total after
+line discounts. The client's `computeTotals`, the stored invoice and the PDF's
+balance box all follow the same hierarchy.
+
+### Barcodes are unique across products and their units
+
+A scanned code resolves to exactly one product-and-unit. The product service
+checks both tables and reports the clash against the specific field
+(`barcode` or `units.n.barcode`); the client's `matchProduct` tries unit
+barcodes before product barcodes so a scanned carton is added as a carton.

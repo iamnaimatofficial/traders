@@ -28,13 +28,14 @@ const RIGHT = PAGE.margin + PAGE.width;
 
 /** Items grid. Widths sum to the usable page width. */
 const COLUMNS = [
-  { key: 'index', label: '#', width: 24, align: 'right' },
-  { key: 'sku', label: 'Code', width: 74, align: 'left' },
-  { key: 'productName', label: 'Description', width: 191.28, align: 'left' },
-  { key: 'quantity', label: 'Qty', width: 58, align: 'right' },
-  { key: 'unit', label: 'Unit', width: 46, align: 'left' },
+  { key: 'index', label: '#', width: 22, align: 'right' },
+  { key: 'sku', label: 'Code', width: 64, align: 'left' },
+  { key: 'productName', label: 'Description', width: 171.28, align: 'left' },
+  { key: 'quantity', label: 'Qty', width: 48, align: 'right' },
+  { key: 'unit', label: 'Unit', width: 44, align: 'left' },
   { key: 'unitPrice', label: 'Rate', width: 56, align: 'right' },
-  { key: 'lineTotal', label: 'Amount', width: 62, align: 'right' },
+  { key: 'discount', label: 'Disc', width: 46, align: 'right' },
+  { key: 'lineTotal', label: 'Amount', width: 60, align: 'right' },
 ] as const;
 
 type ColumnKey = (typeof COLUMNS)[number]['key'];
@@ -197,6 +198,7 @@ function items(doc: Pdf, document: InvoiceDocument, startY: number): number {
     cell(doc, 'quantity', formatQuantity(item.quantity), y + 6);
     cell(doc, 'unit', item.unit, y + 6);
     cell(doc, 'unitPrice', formatMoney(item.unitPrice), y + 6);
+    cell(doc, 'discount', formatMoney(item.discount), y + 6);
     cell(doc, 'lineTotal', formatMoney(item.lineTotal), y + 6);
 
     y += ROW_HEIGHT;
@@ -217,7 +219,8 @@ function items(doc: Pdf, document: InvoiceDocument, startY: number): number {
   doc.font('Helvetica-Bold').fontSize(8.5).fillColor(INK.text);
   const count = document.lines.length;
   cell(doc, 'productName', `Total — ${count} ${count === 1 ? 'item' : 'items'}`, y + 6);
-  cell(doc, 'lineTotal', formatMoney(document.subtotal), y + 6);
+  cell(doc, 'discount', formatMoney(document.itemDiscount), y + 6);
+  cell(doc, 'lineTotal', formatMoney(document.itemsTotal), y + 6);
   y += ROW_HEIGHT;
   line(doc, LEFT, y, RIGHT, y);
 
@@ -237,7 +240,8 @@ function closing(doc: Pdf, document: InvoiceDocument, startY: number): number {
 
   const rows: Fact[] = [
     { label: 'Subtotal', value: formatMoney(document.subtotal) },
-    { label: 'Discount', value: formatMoney(document.discount) },
+    { label: 'Line discounts', value: formatMoney(document.itemDiscount) },
+    { label: 'Invoice discount', value: formatMoney(document.discount) },
     { label: 'This invoice', value: formatMoney(document.total), strong: true },
     { label: 'Previous balance', value: formatMoney(document.previousBalance) },
     { label: 'Total balance', value: formatMoney(document.totalBalance), strong: true },

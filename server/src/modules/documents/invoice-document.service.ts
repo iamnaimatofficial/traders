@@ -39,9 +39,15 @@ export interface InvoiceDocumentLine {
   index: number;
   productName: string;
   sku: string;
+  /** The selling unit, as named at the time of sale. */
   unit: string;
+  /** In the selling unit. */
   quantity: string;
   unitPrice: string;
+  /** `quantity × unitPrice`, before the line discount. */
+  lineSubtotal: string;
+  /** Money taken off this line. */
+  discount: string;
   lineTotal: string;
 }
 
@@ -59,7 +65,13 @@ export interface InvoiceDocument {
     typeName: string;
   };
   lines: InvoiceDocumentLine[];
+  /** Sum of the lines before any discount. */
   subtotal: string;
+  /** Sum of the per-line discounts. */
+  itemDiscount: string;
+  /** `subtotal − itemDiscount`: what the Amount column of the grid adds up to. */
+  itemsTotal: string;
+  /** The invoice-level discount. */
   discount: string;
   total: string;
   paidAmount: string;
@@ -178,9 +190,13 @@ export async function buildInvoiceDocument(invoiceId: string): Promise<InvoiceDo
       unit: item.unit,
       quantity: item.quantity,
       unitPrice: item.unitPrice,
+      lineSubtotal: item.lineSubtotal,
+      discount: item.discount,
       lineTotal: item.lineTotal,
     })),
     subtotal: invoice.subtotal,
+    itemDiscount: invoice.itemDiscount,
+    itemsTotal: decimalToString(toDecimal(invoice.subtotal).sub(toDecimal(invoice.itemDiscount))),
     discount: invoice.discount,
     total: invoice.total,
     paidAmount: invoice.paidAmount,

@@ -42,10 +42,14 @@ function invoiceDocument(overrides: Partial<InvoiceDocument> = {}): InvoiceDocum
         unit: 'bag',
         quantity: '3',
         unitPrice: '2500.00',
+        lineSubtotal: '7500.00',
+        discount: '0.00',
         lineTotal: '7500.00',
       },
     ],
     subtotal: '7500.00',
+    itemDiscount: '0.00',
+    itemsTotal: '7500.00',
     discount: '500.00',
     total: '7000.00',
     paidAmount: '3000.00',
@@ -116,6 +120,8 @@ describe('renderInvoicePdf', () => {
       unit: 'pcs',
       quantity: '1',
       unitPrice: '10.00',
+      lineSubtotal: '10.00',
+      discount: '0.00',
       lineTotal: '10.00',
     }));
     // Forty rows overflow one page but nowhere near three.
@@ -130,6 +136,8 @@ describe('renderInvoicePdf', () => {
       unit: 'pcs',
       quantity: '3.5',
       unitPrice: '1250.00',
+      lineSubtotal: '4375.00',
+      discount: '0.00',
       lineTotal: '4375.00',
     }));
 

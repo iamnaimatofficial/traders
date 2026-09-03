@@ -5,6 +5,7 @@ import { hashPassword } from '../src/modules/auth/auth.service.js';
 import { createCustomer } from '../src/modules/customers/customer.service.js';
 import { createSupplier } from '../src/modules/suppliers/supplier.service.js';
 import { createProduct } from '../src/modules/products/product.service.js';
+import { ensureDefaultUnits } from '../src/modules/units/unit.service.js';
 import { recordManualMovement } from '../src/modules/stock/stock.service.js';
 import { createInvoice } from '../src/modules/invoices/invoice.service.js';
 import { recordPayment } from '../src/modules/payments/payment.service.js';
@@ -63,7 +64,7 @@ async function main(): Promise<void> {
       TRUNCATE TABLE
         "CustomerTransaction", "SupplierTransaction", "StockTransaction",
         "InvoiceItem", "Invoice", "Payment",
-        "Product", "Category", "Customer", "CustomerType", "Supplier",
+        "ProductUnit", "Product", "Unit", "Category", "Customer", "CustomerType", "Supplier",
         "Business", "User"
       RESTART IDENTITY CASCADE
     `);
@@ -124,6 +125,13 @@ async function main(): Promise<void> {
     { name: 'Dishwash Liquid 1L', sku: 'DISH-1L', category: 'Household', unit: 'btl', purchase: '290', selling: '380', wholesale: null, minimum: '10', opening: '0' },
   ];
 
+  // Units are reference data: the standard set plus any the specs above use.
+  await ensureDefaultUnits();
+  await prisma.unit.createMany({
+    data: [...new Set(productSpecs.map((spec) => spec.unit))].map((name) => ({ name })),
+    skipDuplicates: true,
+  });
+
   const productIds = new Map<string, string>();
   for (const spec of productSpecs) {
     const product = await createProduct({
@@ -132,6 +140,7 @@ async function main(): Promise<void> {
       barcode: null,
       categoryId: categoryByName.get(spec.category) as string,
       unit: spec.unit,
+      units: [],
       purchasePrice: spec.purchase,
       sellingPrice: spec.selling,
       wholesalePrice: spec.wholesale,
@@ -246,6 +255,8 @@ async function main(): Promise<void> {
       productId: productIds.get(sku) as string,
       quantity,
       unitPrice,
+      discountType: 'AMOUNT' as const,
+      discountValue: '0',
     }));
 
     // Totals are computed by the invoice service; this only decides how much of

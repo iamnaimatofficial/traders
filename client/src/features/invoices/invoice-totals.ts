@@ -1,3 +1,5 @@
+import type { LineDiscountType } from './invoices.api';
+
 /**
  * Display-only invoice arithmetic.
  *
@@ -9,18 +11,37 @@
  *
  * Rounding to whole cents at every step keeps the visible figures free of
  * floating-point residue such as 376.50000000000006.
+ *
+ * The hierarchy, shared with the server and the printed document:
+ *
+ *   line subtotal  = quantity × unit price
+ *   line discount  = a percentage of the line subtotal, or a fixed amount
+ *   line total     = line subtotal − line discount
+ *   subtotal       = Σ line subtotals
+ *   item discount  = Σ line discounts
+ *   total          = subtotal − item discount − invoice discount
  */
 
 export interface TotalsInput {
   productId?: string;
+  unitId?: string;
   quantity?: string;
   unitPrice?: string;
+  discountType?: LineDiscountType | string;
+  discountValue?: string;
+}
+
+export interface DisplayLine {
+  subtotal: string;
+  discount: string;
+  total: string;
 }
 
 export interface DisplayTotals {
-  /** Per-line totals, aligned with the input array so a row can show its own. */
-  lines: string[];
+  /** Per-line figures, aligned with the input array so a row can show its own. */
+  lines: DisplayLine[];
   subtotal: string;
+  itemDiscount: string;
   discount: string;
   total: string;
   paidAmount: string;
@@ -43,23 +64,42 @@ function fromCents(value: number): string {
   return (value / 100).toFixed(2);
 }
 
+function lineOf(item: TotalsInput): { subtotal: number; discount: number; total: number } {
+  const subtotal = cents(parse(item.quantity) * parse(item.unitPrice));
+  const value = parse(item.discountValue);
+
+  // Clamped to what the server would accept, so a row never shows a negative
+  // total while the operator is midway through typing.
+  const discount =
+    item.discountType === 'PERCENT'
+      ? Math.min(Math.round((subtotal * Math.min(value, 100)) / 100), subtotal)
+      : Math.min(cents(value), subtotal);
+
+  return { subtotal, discount, total: subtotal - discount };
+}
+
 export function computeTotals(
   items: readonly TotalsInput[],
   discountInput: string,
   paidInput: string,
 ): DisplayTotals {
-  const lineCents = items.map((item) => cents(parse(item.quantity) * parse(item.unitPrice)));
-  const subtotalCents = lineCents.reduce((sum, line) => sum + line, 0);
+  const lines = items.map(lineOf);
+  const subtotalCents = lines.reduce((sum, line) => sum + line.subtotal, 0);
+  const itemDiscountCents = lines.reduce((sum, line) => sum + line.discount, 0);
+  const afterItems = subtotalCents - itemDiscountCents;
 
-  // Both are clamped to the range the server would accept, so the panel never
-  // shows a negative total while the operator is midway through typing.
-  const discountCents = Math.min(cents(parse(discountInput)), subtotalCents);
-  const totalCents = subtotalCents - discountCents;
+  const discountCents = Math.min(cents(parse(discountInput)), afterItems);
+  const totalCents = afterItems - discountCents;
   const paidCents = Math.min(cents(parse(paidInput)), totalCents);
 
   return {
-    lines: lineCents.map(fromCents),
+    lines: lines.map((line) => ({
+      subtotal: fromCents(line.subtotal),
+      discount: fromCents(line.discount),
+      total: fromCents(line.total),
+    })),
     subtotal: fromCents(subtotalCents),
+    itemDiscount: fromCents(itemDiscountCents),
     discount: fromCents(discountCents),
     total: fromCents(totalCents),
     paidAmount: fromCents(paidCents),

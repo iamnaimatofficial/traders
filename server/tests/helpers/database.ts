@@ -85,7 +85,7 @@ export async function resetDatabase(): Promise<void> {
     TRUNCATE TABLE
       "CustomerTransaction", "SupplierTransaction", "StockTransaction",
       "InvoiceItem", "Invoice", "Payment",
-      "Product", "Category", "Customer", "CustomerType", "Supplier",
+      "ProductUnit", "Product", "Unit", "Category", "Customer", "CustomerType", "Supplier",
       "Business", "User"
     RESTART IDENTITY CASCADE
   `);

@@ -29,6 +29,7 @@ const invoice = {
   customerAddress: '12 Market Road',
   customerTypeName: 'Regular',
   subtotal: '475.00',
+  itemDiscount: '0.00',
   discount: '25.00',
   total: '450.00',
   paidAmount: '200.00',
@@ -43,8 +44,14 @@ const invoice = {
       productName: 'Basmati Rice 5kg',
       sku: 'RICE-5KG',
       unit: 'bag',
+      conversion: '1',
       quantity: '3',
+      baseQuantity: '3',
       unitPrice: '125.50',
+      lineSubtotal: '376.50',
+      discountType: 'AMOUNT' as const,
+      discountValue: '0',
+      discount: '0',
       lineTotal: '376.50',
     },
     {
@@ -53,8 +60,14 @@ const invoice = {
       productName: 'Wheat Flour 10kg',
       sku: 'FLOUR-10KG',
       unit: 'bag',
+      conversion: '1',
       quantity: '2',
+      baseQuantity: '2',
       unitPrice: '49.25',
+      lineSubtotal: '98.50',
+      discountType: 'AMOUNT' as const,
+      discountValue: '0',
+      discount: '0',
       lineTotal: '98.50',
     },
   ],
@@ -92,7 +105,8 @@ describe('InvoiceDetailPage', () => {
 
     const row = (await screen.findByText('Basmati Rice 5kg')).closest('tr') as HTMLElement;
     expect(within(row).getByText('RICE-5KG')).toBeInTheDocument();
-    expect(within(row).getByText(/376\.50/)).toBeInTheDocument();
+    // Subtotal and total: the same figure when the line carries no discount.
+    expect(within(row).getAllByText(/376\.50/)).toHaveLength(2);
     expect(within(row).getByText('bag')).toBeInTheDocument();
   });
 

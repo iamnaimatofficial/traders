@@ -119,7 +119,8 @@ export function InvoiceDetailPage() {
             <CardBody>
               <dl className="grid gap-2 text-sm">
                 <Row label="Subtotal" value={formatMoney(data.subtotal, currency)} />
-                <Row label="Discount" value={formatMoney(data.discount, currency)} />
+                <Row label="Product discounts" value={formatMoney(data.itemDiscount, currency)} />
+                <Row label="Invoice discount" value={formatMoney(data.discount, currency)} />
                 <div className="flex justify-between gap-4 border-t border-border pt-2 text-base font-semibold">
                   <dt>Total</dt>
                   <dd className="tabular">{formatMoney(data.total, currency)}</dd>
@@ -205,9 +206,33 @@ function itemColumns(currency: string): Column<InvoiceItem>[] {
     },
     {
       key: 'price',
-      header: 'Price',
+      header: 'Unit price',
       align: 'right',
       render: (item) => formatMoney(item.unitPrice, currency),
+    },
+    {
+      key: 'subtotal',
+      header: 'Subtotal',
+      align: 'right',
+      priority: 2,
+      render: (item) => formatMoney(item.lineSubtotal, currency),
+    },
+    {
+      key: 'discount',
+      header: 'Discount',
+      align: 'right',
+      priority: 2,
+      render: (item) =>
+        Number(item.discount) > 0 ? (
+          <>
+            {formatMoney(item.discount, currency)}
+            {item.discountType === 'PERCENT' && (
+              <span className="block text-caption text-ink-muted">{formatQuantity(item.discountValue)}%</span>
+            )}
+          </>
+        ) : (
+          <span className="text-ink-muted">—</span>
+        ),
     },
     {
       key: 'total',

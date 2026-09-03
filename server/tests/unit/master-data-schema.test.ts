@@ -98,10 +98,25 @@ describe('product schema', () => {
     expect(createProductSchema.parse(valid).sku).toBe('RICE-5KG');
   });
 
-  it('defaults unit and minimum stock', () => {
+  it('defaults minimum stock and selling units; the base unit is resolved by the service', () => {
     const parsed = createProductSchema.parse(valid);
-    expect(parsed.unit).toBe('pcs');
     expect(parsed.minimumStock).toBe('0');
+    expect(parsed.units).toEqual([]);
+    expect(parsed.baseUnitId).toBeUndefined();
+    expect(parsed.unit).toBeUndefined();
+  });
+
+  it('accepts the base unit by name or by id', () => {
+    expect(createProductSchema.parse({ ...valid, unit: ' ctn ' }).unit).toBe('ctn');
+    expect(createProductSchema.parse({ ...valid, baseUnitId: CATEGORY_ID }).baseUnitId).toBe(CATEGORY_ID);
+  });
+
+  it('validates selling units: distinct, positive conversion, priced', () => {
+    const carton = { unitId: CATEGORY_ID, conversion: '24', sellingPrice: '1050' };
+    expect(createProductSchema.parse({ ...valid, units: [carton] }).units).toHaveLength(1);
+    expect(createProductSchema.safeParse({ ...valid, units: [carton, carton] }).success).toBe(false);
+    expect(createProductSchema.safeParse({ ...valid, units: [{ ...carton, conversion: '0' }] }).success).toBe(false);
+    expect(createProductSchema.safeParse({ ...valid, units: [{ ...carton, sellingPrice: '' }] }).success).toBe(false);
   });
 
   it('never accepts a stock figure — stock is owned by the stock service', () => {

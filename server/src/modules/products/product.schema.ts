@@ -10,6 +10,12 @@ import { moneyField, optionalMoneyField, quantityField } from '../../utils/numer
  * movement — including opening stock — is recorded as a `StockTransaction`.
  * Accepting a stock figure at creation would mutate inventory outside that
  * service and leave a quantity with no movement history behind it.
+ *
+ * Units: a product has one base unit — what stock is counted in and what its
+ * own prices are per — and may sell in further units, each with a conversion
+ * to the base, its own prices and an optional barcode. The base unit may be
+ * given by id or by name (`unit: "ctn"`), so older clients and the seed keep
+ * working; either way it must exist in Settings.
  */
 
 /** SKUs are stored upper-case so the unique constraint is effectively case-insensitive. */
@@ -31,6 +37,32 @@ const barcodeField = z
   .nullable()
   .optional();
 
+const unitNameField = z
+  .string()
+  .trim()
+  .min(1, 'Unit is required.')
+  .max(20, 'Unit must be 20 characters or fewer.')
+  .optional();
+
+export const productUnitSchema = z.object({
+  unitId: z.string({ required_error: 'Unit is required.' }).uuid('Choose a valid unit.'),
+  /** Base units in one of this unit, e.g. 24 for a carton of 24 pieces. */
+  conversion: quantityField('Conversion'),
+  sellingPrice: moneyField('Selling price'),
+  wholesalePrice: optionalMoneyField('Wholesale price'),
+  barcode: barcodeField,
+});
+
+const unitsField = z
+  .array(productUnitSchema)
+  .max(10, 'A product may have at most 10 selling units.')
+  .refine((units) => new Set(units.map((unit) => unit.unitId)).size === units.length, {
+    message: 'Each unit may appear only once on a product.',
+  })
+  .refine((units) => units.every((unit) => Number(unit.conversion) > 0), {
+    message: 'Conversion must be greater than zero.',
+  });
+
 export const listProductsQuerySchema = listQuerySchemaWith({
   categoryId: z.union([z.string().uuid('That category is not valid.'), z.literal('all')]).default('all'),
 });
@@ -40,12 +72,12 @@ export const createProductSchema = z.object({
   sku: skuField,
   barcode: barcodeField,
   categoryId: z.string({ required_error: 'Category is required.' }).uuid('Choose a valid category.'),
-  unit: z
-    .string({ required_error: 'Unit is required.' })
-    .trim()
-    .min(1, 'Unit is required.')
-    .max(20, 'Unit must be 20 characters or fewer.')
-    .default('pcs'),
+
+  /** The base unit, by id. Alternatively `unit` by name; `pcs` when neither is given. */
+  baseUnitId: z.string().uuid('Choose a valid unit.').optional(),
+  unit: unitNameField,
+  /** Additional selling units. Empty for a product sold only in its base unit. */
+  units: unitsField.default([]),
 
   purchasePrice: moneyField('Purchase price'),
   sellingPrice: moneyField('Selling price'),
@@ -65,7 +97,10 @@ export const updateProductSchema = z
     sku: skuField.optional(),
     barcode: barcodeField,
     categoryId: z.string().uuid('Choose a valid category.').optional(),
-    unit: z.string().trim().min(1, 'Unit is required.').max(20, 'Unit must be 20 characters or fewer.').optional(),
+    baseUnitId: z.string().uuid('Choose a valid unit.').optional(),
+    unit: unitNameField,
+    /** When present, replaces the product's selling units as a set. */
+    units: unitsField.optional(),
     purchasePrice: moneyField('Purchase price').optional(),
     sellingPrice: moneyField('Selling price').optional(),
     wholesalePrice: optionalMoneyField('Wholesale price'),
@@ -76,5 +111,6 @@ export const updateProductSchema = z
   .refine(hasAnyChange, { message: 'No changes were supplied.' });
 
 export type ListProductsQuery = z.infer<typeof listProductsQuerySchema>;
+export type ProductUnitInput = z.infer<typeof productUnitSchema>;
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;

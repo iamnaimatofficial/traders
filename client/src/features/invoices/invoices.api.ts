@@ -3,15 +3,29 @@ import type { FileResponse, Paginated } from '@/lib/api';
 
 export type InvoiceStatus = 'POSTED' | 'CANCELLED';
 
+export type LineDiscountType = 'AMOUNT' | 'PERCENT';
+
 export interface InvoiceItem {
   id: string;
   productId: string;
   /** Snapshotted at sale time — not the product's current name. */
   productName: string;
   sku: string;
+  /** The selling unit, as named at the time of sale. */
   unit: string;
+  /** Base units in one sold unit. */
+  conversion: string;
+  /** In the selling unit. */
   quantity: string;
+  /** `quantity × conversion` — what left the shelf. */
+  baseQuantity: string;
   unitPrice: string;
+  /** `quantity × unitPrice`, before the line discount. */
+  lineSubtotal: string;
+  discountType: LineDiscountType;
+  discountValue: string;
+  /** Money taken off this line. */
+  discount: string;
   lineTotal: string;
 }
 
@@ -22,7 +36,11 @@ export interface InvoiceSummary {
   customerId: string;
   customerName: string;
   customerPhone: string | null;
+  /** Sum of the lines before any discount. */
   subtotal: string;
+  /** Sum of the per-line discounts. */
+  itemDiscount: string;
+  /** The invoice-level discount. */
   discount: string;
   total: string;
   paidAmount: string;
@@ -60,7 +78,15 @@ export interface InvoicesQuery {
 
 export interface CreateInvoicePayload {
   customerId: string;
-  items: { productId: string; quantity: string; unitPrice: string }[];
+  items: {
+    productId: string;
+    /** Omitted for the product's base unit. */
+    unitId?: string;
+    quantity: string;
+    unitPrice: string;
+    discountType?: LineDiscountType;
+    discountValue?: string;
+  }[];
   discount: string;
   paidAmount: string;
   paymentMethod?: string;

@@ -32,6 +32,13 @@ enum InvoiceStatus {
   CANCELLED
 }
 
+/// How a line discount was entered. The money amount actually taken off the
+/// line is always stored alongside, so a percentage never has to be re-derived.
+enum LineDiscountType {
+  AMOUNT
+  PERCENT
+}
+
 enum StockDirection {
   IN
   OUT
@@ -168,7 +175,9 @@ model Product {
   sku            String             @unique
   barcode        String?            @unique
   categoryId     String             @db.Uuid
-  unit           String             @default("pcs")
+  /// The unit stock is counted in. Prices on the product itself are per base
+  /// unit; other selling units hang off `units` with their own conversion.
+  baseUnitId     String             @db.Uuid
   purchasePrice  Decimal            @db.Decimal(14, 2)
   sellingPrice   Decimal            @db.Decimal(14, 2)
   wholesalePrice Decimal?           @db.Decimal(14, 2)
@@ -180,12 +189,51 @@ model Product {
   createdAt      DateTime           @default(now())
   updatedAt      DateTime           @updatedAt
   category       Category           @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  baseUnit       Unit               @relation("ProductBaseUnit", fields: [baseUnitId], references: [id], onDelete: Restrict)
+  units          ProductUnit[]
   invoiceItems   InvoiceItem[]
   stockTransactions StockTransaction[]
 
   @@index([name])
   @@index([categoryId, active])
   @@index([currentStock, minimumStock])
+  @@index([baseUnitId])
+}
+
+/// Units of measure — pcs, ctn, bundle, kg — are configurable reference data
+/// managed in Settings, not a free-text field. Deactivated rather than deleted,
+/// because products and invoice history refer to them.
+model Unit {
+  id        String   @id @default(uuid()) @db.Uuid
+  name      String   @unique
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  baseOfProducts Product[]     @relation("ProductBaseUnit")
+  productUnits   ProductUnit[]
+}
+
+/// An additional selling unit of a product: a carton of 24 pieces, a bundle of
+/// 12. `conversion` is how many base units one of these holds, which is what
+/// keeps stock in one truth — selling 2 cartons deducts 48 pieces.
+model ProductUnit {
+  id             String   @id @default(uuid()) @db.Uuid
+  productId      String   @db.Uuid
+  unitId         String   @db.Uuid
+  conversion     Decimal  @db.Decimal(14, 3)
+  sellingPrice   Decimal  @db.Decimal(14, 2)
+  wholesalePrice Decimal? @db.Decimal(14, 2)
+  /// A unit-specific barcode: scanning it selects the product *and* this unit.
+  barcode        String?  @unique
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  unit    Unit    @relation(fields: [unitId], references: [id], onDelete: Restrict)
+
+  @@unique([productId, unitId])
+  @@index([unitId])
 }
 
 model Supplier {
@@ -211,7 +259,11 @@ model Invoice {
   invoiceNumber  String                 @unique
   date           DateTime               @default(now())
   customerId     String                 @db.Uuid
+  /// Sum of the lines before any discount.
   subtotal       Decimal                @db.Decimal(14, 2)
+  /// Sum of the per-line discounts.
+  itemDiscount   Decimal                @default(0) @db.Decimal(14, 2)
+  /// The invoice-level discount, taken after the line discounts.
   discount       Decimal                @default(0) @db.Decimal(14, 2)
   total          Decimal                @db.Decimal(14, 2)
   paidAmount     Decimal                @default(0) @db.Decimal(14, 2)
@@ -241,9 +293,27 @@ model InvoiceItem {
   productId         String   @db.Uuid
   productName       String
   sku               String
+  /// The selling unit as it was named at the time of sale.
+  unitName          String
+  /// Base units in one sold unit, snapshotted so a later change to the
+  /// product's conversions cannot rewrite what this sale moved.
+  conversion        Decimal  @default(1) @db.Decimal(14, 3)
+  /// Quantity in the selling unit — what the customer asked for.
   quantity          Decimal  @db.Decimal(14, 3)
+  /// `quantity × conversion`: what actually left the shelf.
+  baseQuantity      Decimal  @db.Decimal(14, 3)
+  /// Price per sold unit.
   unitPrice         Decimal  @db.Decimal(14, 2)
+  /// Cost per sold unit at the time of sale, for the profit report.
   purchasePrice     Decimal  @db.Decimal(14, 2)
+  /// `quantity × unitPrice`, before the line discount.
+  lineSubtotal      Decimal  @db.Decimal(14, 2)
+  discountType      LineDiscountType @default(AMOUNT)
+  /// What was entered: a percentage or an amount, per `discountType`.
+  discountValue     Decimal  @default(0) @db.Decimal(14, 2)
+  /// The money taken off this line.
+  discount          Decimal  @default(0) @db.Decimal(14, 2)
+  /// `lineSubtotal − discount`.
   lineTotal         Decimal  @db.Decimal(14, 2)
   invoice           Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
   product           Product  @relation(fields: [productId], references: [id], onDelete: Restrict)

@@ -137,6 +137,82 @@ describe('calculateInvoiceTotals', () => {
   });
 });
 
+describe('line discounts', () => {
+  const discounted = (
+    quantity: string,
+    unitPrice: string,
+    discountType: 'AMOUNT' | 'PERCENT',
+    discountValue: string,
+    invoiceDiscount = '0',
+  ) => {
+    const result = calculateInvoiceTotals([{ quantity, unitPrice, discountType, discountValue }], invoiceDiscount, '0');
+    const [first] = result.lines;
+    return {
+      lineSubtotal: first!.lineSubtotal.toString(),
+      discount: first!.discount.toString(),
+      lineTotal: first!.lineTotal.toString(),
+      subtotal: result.subtotal.toString(),
+      itemDiscount: result.itemDiscount.toString(),
+      total: result.total.toString(),
+    };
+  };
+
+  it('takes a fixed amount off the line, after the subtotal', () => {
+    expect(discounted('3', '1200', 'AMOUNT', '100')).toMatchObject({
+      lineSubtotal: '3600',
+      discount: '100',
+      lineTotal: '3500',
+      subtotal: '3600',
+      itemDiscount: '100',
+      total: '3500',
+    });
+  });
+
+  it('takes a percentage of the line subtotal, rounded to the cent', () => {
+    expect(discounted('1', '2000', 'PERCENT', '10')).toMatchObject({ discount: '200', lineTotal: '1800' });
+    // 12.5% of 33.33 is 4.16625 → 4.17
+    expect(discounted('1', '33.33', 'PERCENT', '12.5')).toMatchObject({ discount: '4.17', lineTotal: '29.16' });
+  });
+
+  it('defaults to no discount when none is given', () => {
+    expect(totals([line('2', '50')])).toMatchObject({ subtotal: '100', total: '100' });
+  });
+
+  it('keeps line discounts and the invoice discount separate, applying the invoice discount last', () => {
+    expect(discounted('2', '1000', 'AMOUNT', '250', '100')).toMatchObject({
+      subtotal: '2000',
+      itemDiscount: '250',
+      total: '1650',
+    });
+  });
+
+  it('measures the invoice discount against the total after line discounts', () => {
+    expect(() => discounted('1', '100', 'AMOUNT', '60', '50')).toThrowError(/greater than the subtotal/i);
+    expect(discounted('1', '100', 'AMOUNT', '60', '40').total).toBe('0');
+  });
+
+  it('never lets a line go negative', () => {
+    expect(() => discounted('1', '100', 'AMOUNT', '100.01')).toThrowError(/greater than the line subtotal/i);
+    expect(() => discounted('1', '100', 'PERCENT', '101')).toThrowError(/more than 100%/i);
+    expect(() => discounted('1', '100', 'AMOUNT', '-1')).toThrowError(/negative/i);
+  });
+
+  it('names the line that carries a bad discount', () => {
+    try {
+      calculateInvoiceTotals(
+        [line('1', '10'), { quantity: '1', unitPrice: '10', discountType: 'AMOUNT', discountValue: '11' }],
+        '0',
+        '0',
+      );
+      expect.unreachable('an oversized line discount should be rejected');
+    } catch (error) {
+      expect((error as AppError).details).toMatchObject({
+        fieldErrors: { 'items.1.discountValue': ['Discount cannot be greater than the line subtotal.'] },
+      });
+    }
+  });
+});
+
 describe('formatInvoiceNumber', () => {
   it('pads the sequence to six digits behind the configured prefix', () => {
     expect(formatInvoiceNumber('NT-', 1)).toBe('NT-000001');

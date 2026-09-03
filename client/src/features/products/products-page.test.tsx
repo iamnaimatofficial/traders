@@ -29,7 +29,9 @@ const rice = {
   barcode: null,
   categoryId: '44444444-4444-4444-8444-444444444444',
   category: { id: '44444444-4444-4444-8444-444444444444', name: 'Grains', active: true },
+  baseUnitId: '77777777-7777-4777-8777-777777777777',
   unit: 'bag',
+  units: [],
   purchasePrice: '900',
   sellingPrice: '1100',
   wholesalePrice: null,
@@ -42,9 +44,19 @@ const rice = {
   updatedAt: '2026-08-01T09:00:00.000Z',
 };
 
+const bag = {
+  id: '77777777-7777-4777-8777-777777777777',
+  name: 'bag',
+  active: true,
+  productCount: 1,
+  createdAt: '2026-08-01T09:00:00.000Z',
+  updatedAt: '2026-08-01T09:00:00.000Z',
+};
+
 const BASE = {
   'GET /api/auth/me': dataResponse(currentUser),
   'GET /api/categories': page([grains]),
+  'GET /api/units': page([bag]),
   'GET /api/business': dataResponse({ id: 'b1', currency: 'PKR', name: 'Naimat Traders' }),
 };
 
@@ -102,10 +114,10 @@ describe('ProductsPage', () => {
     await userEvent.type(await screen.findByLabelText(/product name/i), 'Basmati Rice 5kg');
     await userEvent.type(screen.getByLabelText(/^sku$/i), 'rice-5kg');
     await userEvent.selectOptions(screen.getByLabelText(/^category$/i), '44444444-4444-4444-8444-444444444444');
-    await userEvent.clear(screen.getByLabelText(/^unit$/i));
-    await userEvent.type(screen.getByLabelText(/^unit$/i), 'bag');
+    // The base unit is a settings-managed reference, chosen from a list.
+    await waitFor(() => expect(screen.getByLabelText(/^base unit$/i)).toHaveValue(bag.id));
     await userEvent.type(screen.getByLabelText(/purchase price/i), '900');
-    await userEvent.type(screen.getByLabelText(/selling price/i), '1100');
+    await userEvent.type(screen.getByLabelText(/^selling price$/i), '1100');
     await userEvent.click(screen.getByRole('button', { name: /create product/i }));
 
     await waitFor(() => {
@@ -115,7 +127,8 @@ describe('ProductsPage', () => {
         sku: 'rice-5kg',
         barcode: null,
         categoryId: '44444444-4444-4444-8444-444444444444',
-        unit: 'bag',
+        baseUnitId: bag.id,
+        units: [],
         purchasePrice: '900',
         sellingPrice: '1100',
         wholesalePrice: null,

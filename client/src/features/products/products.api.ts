@@ -1,6 +1,27 @@
 import { apiList, apiRequest } from '@/lib/api';
 import type { Paginated } from '@/lib/api';
 
+/** An additional selling unit of a product: a carton of 24, a bundle of 12. */
+export interface ProductUnit {
+  id: string;
+  unitId: string;
+  unitName: string;
+  /** Base units in one of this unit. */
+  conversion: string;
+  sellingPrice: string;
+  wholesalePrice: string | null;
+  /** Scanning this code selects the product *and* this unit. */
+  barcode: string | null;
+}
+
+export interface ProductUnitPayload {
+  unitId: string;
+  conversion: string;
+  sellingPrice: string;
+  wholesalePrice: string | null;
+  barcode: string | null;
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -8,7 +29,11 @@ export interface Product {
   barcode: string | null;
   categoryId: string;
   category: { id: string; name: string; active: boolean };
+  baseUnitId: string;
+  /** The base unit's name — what stock and the product's own prices are per. */
   unit: string;
+  /** Additional selling units, smallest conversion first. */
+  units: ProductUnit[];
   purchasePrice: string;
   sellingPrice: string;
   wholesalePrice: string | null;
@@ -35,7 +60,9 @@ export interface CreateProductPayload {
   sku: string;
   barcode: string | null;
   categoryId: string;
-  unit: string;
+  baseUnitId: string;
+  /** The whole set of additional selling units; on edit it replaces what was there. */
+  units: ProductUnitPayload[];
   purchasePrice: string;
   sellingPrice: string;
   wholesalePrice: string | null;

@@ -16,7 +16,7 @@ import {
   signIn,
   testApp,
 } from '../helpers/database.js';
-import { createCategoryRecord, createProductRecord } from '../helpers/master-data.js';
+import { createCategoryRecord, createProductRecord, ensureUnitRecord } from '../helpers/master-data.js';
 
 const suite = databaseAvailable ? describe : describe.skip;
 if (!databaseAvailable) console.warn(SKIP_REASON);
@@ -55,6 +55,8 @@ suite('/api/products', () => {
     await createBusinessRecord();
     staffCookies = await signIn(app, await createTestUser({ role: UserRole.STAFF }));
     categoryId = (await createCategoryRecord({ name: 'Grains' })).id;
+    // The fixtures name their base unit; it has to exist in Settings first.
+    await ensureUnitRecord('bag');
   });
 
   describe('authorisation', () => {

@@ -169,11 +169,12 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
         p.id::text             AS "productId",
         p.name                 AS "name",
         p.sku                  AS "sku",
-        p.unit                 AS "unit",
+        u.name                 AS "unit",
         p."currentStock"::text AS "currentStock",
         (${effectiveThreshold})::text AS "threshold",
         CASE WHEN p."currentStock" <= 0 THEN 'OUT_OF_STOCK' ELSE 'LOW_STOCK' END AS "status"
       FROM "Product" p
+      JOIN "Unit" u ON u.id = p."baseUnitId"
       WHERE p.active = true AND p."currentStock" <= ${effectiveThreshold}
       ORDER BY p."currentStock" ASC, p.name ASC
       LIMIT 8

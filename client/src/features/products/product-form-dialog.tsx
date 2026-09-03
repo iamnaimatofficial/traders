@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ImageUp, Trash2 } from 'lucide-react';
+import { ImageUp, Plus, Trash2 } from 'lucide-react';
 import { z } from 'zod';
 import { ActiveToggle, FormDialog } from '@/components/ui/form-dialog';
 import { Button } from '@/components/ui/button';
@@ -17,6 +17,7 @@ import {
 } from '@/lib/form-schema';
 import { useServerErrors } from '@/lib/use-server-errors';
 import { activeCategoriesQueryKey, fetchActiveCategories } from '@/features/categories/categories.api';
+import { activeUnitsQueryKey, fetchActiveUnits } from '@/features/units/units.api';
 import { createProduct, removeProductImage, updateProduct, uploadProductImage } from './products.api';
 import type { Product } from './products.api';
 
@@ -26,7 +27,29 @@ import type { Product } from './products.api';
  * There is no stock input. Stock is a projection of recorded movements owned by
  * the stock module, so a product is created at zero and gains quantity only
  * through an entry that leaves a movement behind it.
+ *
+ * Units: the base unit is what stock is counted in and what the prices on the
+ * product are per. Selling units are optional extras — a carton of 24, a bundle
+ * of 12 — each with its own conversion, price and barcode. Stock stays one
+ * figure in the base unit; selling two cartons deducts 48 pieces.
  */
+const barcodeInput = z
+  .string()
+  .trim()
+  .max(64, 'Barcode must be 64 characters or fewer.')
+  .regex(/^[A-Za-z0-9-]*$/, 'Barcode may contain letters, numbers and hyphens only.');
+
+const sellingUnitSchema = z.object({
+  unitId: requiredSelect('unit'),
+  conversion: quantityInput('Conversion').refine(
+    (value) => value.trim() !== '' && Number(value) > 0,
+    'Conversion must be greater than zero.',
+  ),
+  sellingPrice: moneyInput('Selling price', { required: true }),
+  wholesalePrice: moneyInput('Wholesale price'),
+  barcode: barcodeInput,
+});
+
 const productFormSchema = z.object({
   name: requiredText('Product name'),
   sku: z
@@ -38,13 +61,15 @@ const productFormSchema = z.object({
       /^[A-Za-z0-9][A-Za-z0-9._/-]*$/,
       'SKU may contain letters, numbers, dots, hyphens, slashes and underscores.',
     ),
-  barcode: z
-    .string()
-    .trim()
-    .max(64, 'Barcode must be 64 characters or fewer.')
-    .regex(/^[A-Za-z0-9-]*$/, 'Barcode may contain letters, numbers and hyphens only.'),
+  barcode: barcodeInput,
   categoryId: requiredSelect('category'),
-  unit: z.string().trim().min(1, 'Unit is required.').max(20, 'Unit must be 20 characters or fewer.'),
+  baseUnitId: requiredSelect('unit'),
+  units: z
+    .array(sellingUnitSchema)
+    .max(10, 'A product may have at most 10 selling units.')
+    .refine((units) => new Set(units.map((unit) => unit.unitId)).size === units.length, {
+      message: 'Each unit may appear only once on a product.',
+    }),
   purchasePrice: moneyInput('Purchase price', { required: true }),
   sellingPrice: moneyInput('Selling price', { required: true }),
   wholesalePrice: moneyInput('Wholesale price'),
@@ -60,7 +85,8 @@ const FIELDS = [
   'sku',
   'barcode',
   'categoryId',
-  'unit',
+  'baseUnitId',
+  'units',
   'purchasePrice',
   'sellingPrice',
   'wholesalePrice',
@@ -72,12 +98,15 @@ const FIELDS = [
 const IMAGE_MAX_BYTES = 3 * 1024 * 1024;
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
+const emptyUnit = { unitId: '', conversion: '', sellingPrice: '', wholesalePrice: '', barcode: '' };
+
 const emptyValues: ProductFormValues = {
   name: '',
   sku: '',
   barcode: '',
   categoryId: '',
-  unit: 'pcs',
+  baseUnitId: '',
+  units: [],
   purchasePrice: '',
   sellingPrice: '',
   wholesalePrice: '',
@@ -106,12 +135,22 @@ export function ProductFormDialog({
     enabled: open,
   });
 
+  const units = useQuery({
+    queryKey: activeUnitsQueryKey,
+    queryFn: ({ signal }) => fetchActiveUnits(signal),
+    staleTime: 5 * 60_000,
+    enabled: open,
+  });
+
   const form = useForm<ProductFormValues>({
     resolver: zodResolver(productFormSchema),
     defaultValues: emptyValues,
   });
+  const { control, reset } = form;
+  const sellingUnits = useFieldArray({ control, name: 'units' });
+  const baseUnitId = useWatch({ control, name: 'baseUnitId' });
+  const watchedUnits = useWatch({ control, name: 'units' });
 
-  const { reset } = form;
   useEffect(() => {
     if (!open) return;
     reset(
@@ -121,7 +160,14 @@ export function ProductFormDialog({
             sku: product.sku,
             barcode: product.barcode ?? '',
             categoryId: product.categoryId,
-            unit: product.unit,
+            baseUnitId: product.baseUnitId,
+            units: product.units.map((unit) => ({
+              unitId: unit.unitId,
+              conversion: unit.conversion,
+              sellingPrice: unit.sellingPrice,
+              wholesalePrice: unit.wholesalePrice ?? '',
+              barcode: unit.barcode ?? '',
+            })),
             purchasePrice: product.purchasePrice,
             sellingPrice: product.sellingPrice,
             wholesalePrice: product.wholesalePrice ?? '',
@@ -133,6 +179,16 @@ export function ProductFormDialog({
     );
   }, [open, product, reset]);
 
+  // A new product defaults to pieces once the units arrive, so the common
+  // case needs no choice; anything already chosen is left alone.
+  const unitOptions = units.data ?? [];
+  useEffect(() => {
+    if (!open || product || unitOptions.length === 0) return;
+    if (form.getValues('baseUnitId') !== '') return;
+    const pieces = unitOptions.find((unit) => unit.name.toLowerCase() === 'pcs') ?? unitOptions[0];
+    if (pieces) form.setValue('baseUnitId', pieces.id);
+  }, [open, product, unitOptions, form]);
+
   const applyServerErrors = useServerErrors<ProductFormValues>(form.setError, FIELDS);
 
   const mutation = useMutation({
@@ -142,7 +198,14 @@ export function ProductFormDialog({
         sku: values.sku,
         barcode: blankToNull(values.barcode),
         categoryId: values.categoryId,
-        unit: values.unit,
+        baseUnitId: values.baseUnitId,
+        units: values.units.map((unit) => ({
+          unitId: unit.unitId,
+          conversion: unit.conversion.trim(),
+          sellingPrice: unit.sellingPrice.trim(),
+          wholesalePrice: blankToNull(unit.wholesalePrice),
+          barcode: blankToNull(unit.barcode),
+        })),
         purchasePrice: values.purchasePrice.trim(),
         sellingPrice: values.sellingPrice.trim(),
         wholesalePrice: blankToNull(values.wholesalePrice),
@@ -166,6 +229,14 @@ export function ProductFormDialog({
 
   const categoryOptions = categories.data ?? [];
   const noCategoriesAvailable = categories.isSuccess && categoryOptions.length === 0;
+  const noUnitsAvailable = units.isSuccess && unitOptions.length === 0;
+  const baseUnitName = unitOptions.find((unit) => unit.id === baseUnitId)?.name ?? product?.unit ?? 'base unit';
+
+  const blocker = noCategoriesAvailable
+    ? 'No active categories exist. An administrator must create one in Settings before products can be added.'
+    : noUnitsAvailable
+      ? 'No active units exist. An administrator must create one under Settings → Units before products can be added.'
+      : null;
 
   return (
     <FormDialog
@@ -184,12 +255,8 @@ export function ProductFormDialog({
       submitLabel={product ? 'Save changes' : 'Create product'}
       pendingLabel="Saving…"
       isPending={mutation.isPending}
-      submitDisabled={(isEdit && !form.formState.isDirty) || noCategoriesAvailable}
-      formError={
-        noCategoriesAvailable
-          ? 'No active categories exist. An administrator must create one in Settings before products can be added.'
-          : formError
-      }
+      submitDisabled={(isEdit && !form.formState.isDirty) || blocker !== null}
+      formError={blocker ?? formError}
     >
       <Field label="Product name" required error={form.formState.errors.name?.message} span="full">
         {(controlProps) => <Input {...controlProps} autoComplete="off" {...form.register('name')} />}
@@ -206,7 +273,7 @@ export function ProductFormDialog({
         )}
       </Field>
 
-      <Field label="Barcode" error={form.formState.errors.barcode?.message}>
+      <Field label="Barcode" description="For the base unit." error={form.formState.errors.barcode?.message}>
         {(controlProps) => <Input {...controlProps} autoComplete="off" {...form.register('barcode')} />}
       </Field>
 
@@ -228,12 +295,24 @@ export function ProductFormDialog({
       </Field>
 
       <Field
-        label="Unit"
+        label="Base unit"
         required
-        description="How this product is counted, e.g. pcs, kg, bag."
-        error={form.formState.errors.unit?.message}
+        description="What stock is counted in and what the prices below are per."
+        error={form.formState.errors.baseUnitId?.message}
       >
-        {(controlProps) => <Input {...controlProps} {...form.register('unit')} />}
+        {(controlProps) => (
+          <Select {...controlProps} disabled={units.isPending} {...form.register('baseUnitId')}>
+            <option value="">{units.isPending ? 'Loading…' : 'Select a unit'}</option>
+            {unitOptions.map((unit) => (
+              <option key={unit.id} value={unit.id}>
+                {unit.name}
+              </option>
+            ))}
+            {product && !unitOptions.some((unit) => unit.id === product.baseUnitId) && (
+              <option value={product.baseUnitId}>{product.unit} (inactive)</option>
+            )}
+          </Select>
+        )}
       </Field>
 
       <Field label="Purchase price" required error={form.formState.errors.purchasePrice?.message}>
@@ -263,6 +342,93 @@ export function ProductFormDialog({
           <Input {...controlProps} inputMode="decimal" placeholder="0" {...form.register('minimumStock')} />
         )}
       </Field>
+
+      {/* Selling units: optional, so the common single-unit product stays a short form. */}
+      <fieldset className="grid gap-3 rounded-md border border-border p-4 md:col-span-2">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <legend className="text-sm font-medium">Selling units</legend>
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Other ways this product is sold — a carton, a bundle — each with how many {baseUnitName} it holds
+              and its own price. Optional.
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            disabled={sellingUnits.fields.length >= 10 || unitOptions.length === 0}
+            onClick={() => sellingUnits.append({ ...emptyUnit })}
+          >
+            <Plus aria-hidden className="h-4 w-4" />
+            Add selling unit
+          </Button>
+        </div>
+
+        {sellingUnits.fields.map((field, index) => {
+          const rowErrors = form.formState.errors.units?.[index];
+          const chosen = watchedUnits?.[index]?.unitId;
+          return (
+            <div
+              key={field.id}
+              className="grid gap-3 rounded-md border border-line bg-surface-sunken p-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto] sm:items-end"
+            >
+              <Field label={`Unit ${index + 1}`} required error={rowErrors?.unitId?.message}>
+                {(controlProps) => (
+                  <Select {...controlProps} {...form.register(`units.${index}.unitId`)}>
+                    <option value="">Select</option>
+                    {unitOptions
+                      .filter((unit) => unit.id !== baseUnitId)
+                      .map((unit) => (
+                        <option key={unit.id} value={unit.id}>
+                          {unit.name}
+                        </option>
+                      ))}
+                  </Select>
+                )}
+              </Field>
+              <Field
+                label={`Unit ${index + 1} conversion`}
+                required
+                description={chosen ? `${baseUnitName} per unit` : undefined}
+                error={rowErrors?.conversion?.message}
+              >
+                {(controlProps) => (
+                  <Input {...controlProps} inputMode="decimal" placeholder="24" {...form.register(`units.${index}.conversion`)} />
+                )}
+              </Field>
+              <Field label={`Unit ${index + 1} selling price`} required error={rowErrors?.sellingPrice?.message}>
+                {(controlProps) => (
+                  <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register(`units.${index}.sellingPrice`)} />
+                )}
+              </Field>
+              <Field label={`Unit ${index + 1} wholesale price`} error={rowErrors?.wholesalePrice?.message}>
+                {(controlProps) => (
+                  <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register(`units.${index}.wholesalePrice`)} />
+                )}
+              </Field>
+              <Field label={`Unit ${index + 1} barcode`} error={rowErrors?.barcode?.message}>
+                {(controlProps) => (
+                  <Input {...controlProps} autoComplete="off" {...form.register(`units.${index}.barcode`)} />
+                )}
+              </Field>
+              <Button
+                size="sm"
+                variant="ghost"
+                className="sm:mb-1"
+                onClick={() => sellingUnits.remove(index)}
+                aria-label={`Remove selling unit ${index + 1}`}
+              >
+                <Trash2 aria-hidden className="h-3.5 w-3.5" />
+              </Button>
+            </div>
+          );
+        })}
+
+        {form.formState.errors.units?.root?.message && <FormAlert>{form.formState.errors.units.root.message}</FormAlert>}
+        {typeof form.formState.errors.units?.message === 'string' && (
+          <FormAlert>{form.formState.errors.units.message}</FormAlert>
+        )}
+      </fieldset>
 
       <Field label="Description" error={form.formState.errors.description?.message} span="full">
         {(controlProps) => <Textarea {...controlProps} rows={2} {...form.register('description')} />}
@@ -335,7 +501,7 @@ function ProductImagePanel({ product }: { product: Product }) {
 
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium">Product image</p>
-          <p className="mt-0.5 text-xs text-muted-foreground">PNG, JPEG or WebP · maximum 3 MB.</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">PNG, JPEG or WebP · maximum 3 MB. Optional.</p>
 
           <div className="mt-2.5 flex flex-wrap gap-2">
             <Button

@@ -2,6 +2,7 @@ import { UserRole } from '@prisma/client';
 import { prisma } from '../src/config/prisma.js';
 import { env } from '../src/config/env.js';
 import { hashPassword } from '../src/modules/auth/auth.service.js';
+import { ensureDefaultUnits } from '../src/modules/units/unit.service.js';
 
 /**
  * Development seed.
@@ -58,6 +59,12 @@ async function main(): Promise<void> {
     skipDuplicates: true,
   });
   console.log(count > 0 ? `Created ${count} customer type(s).` : 'Seed skipped: customer types already exist.');
+
+  // Starting units of measure, on the same footing as customer types: a
+  // product cannot exist without a base unit. Idempotent, so it tops up an
+  // installation created before units were configurable.
+  const units = await ensureDefaultUnits();
+  console.log(units > 0 ? `Created ${units} unit(s).` : 'Seed skipped: units already exist.');
 }
 
 main()

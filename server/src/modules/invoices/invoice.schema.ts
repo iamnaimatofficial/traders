@@ -1,4 +1,4 @@
-import { InvoiceStatus } from '@prisma/client';
+import { InvoiceStatus, LineDiscountType } from '@prisma/client';
 import { z } from 'zod';
 import { hasAnyChange, listQuerySchemaWith, optionalText } from '../../utils/query.js';
 import { moneyField, quantityField } from '../../utils/numeric.js';
@@ -14,10 +14,19 @@ import { moneyField, quantityField } from '../../utils/numeric.js';
 
 export const invoiceItemSchema = z.object({
   productId: z.string({ required_error: 'Product is required.' }).uuid('Choose a valid product.'),
+  /** The selling unit. Omitted means the product's base unit. */
+  unitId: z.string().uuid('Choose a valid unit.').optional(),
+  /** In the selling unit. */
   quantity: quantityField('Quantity'),
-  /** Unit price at the moment of sale; snapshotted onto the invoice item. */
+  /** Unit price at the moment of sale, per selling unit; snapshotted onto the invoice item. */
   unitPrice: moneyField('Price'),
+  /** Line discount: a percentage of the line subtotal, or a fixed amount. */
+  discountType: z.nativeEnum(LineDiscountType).default(LineDiscountType.AMOUNT),
+  discountValue: moneyField('Discount').default('0'),
 });
+
+/** One line per product *and* unit: a carton and a piece of the same product are different lines. */
+const lineKey = (item: { productId: string; unitId?: string }) => `${item.productId}:${item.unitId ?? 'base'}`;
 
 export const createInvoiceSchema = z
   .object({
@@ -59,10 +68,10 @@ export const createInvoiceSchema = z
     path: ['items'],
     message: 'Every item must have a quantity greater than zero.',
   })
-  .refine(
-    (value) => new Set(value.items.map((item) => item.productId)).size === value.items.length,
-    { path: ['items'], message: 'Each product may appear only once on an invoice. Combine the duplicate lines.' },
-  )
+  .refine((value) => new Set(value.items.map(lineKey)).size === value.items.length, {
+    path: ['items'],
+    message: 'Each product and unit may appear only once on an invoice. Combine the duplicate lines.',
+  })
   .refine((value) => !value.date || value.date.getTime() <= Date.now() + 60_000, {
     path: ['date'],
     message: 'The invoice date cannot be in the future.',
