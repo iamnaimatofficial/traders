@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { FileSpreadsheet, FileText, Printer, RotateCcw, Search } from 'lucide-react';
 import { Input, Select } from '@/components/ui/field';
+import { DateRangeField } from '@/components/ui/date-range-field';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { activeCategoriesQueryKey, fetchActiveCategories } from '@/features/categories/categories.api';
 import { activeCustomerOptionsQueryKey, fetchActiveCustomerOptions } from '@/features/invoices/customer-options';
@@ -82,26 +83,18 @@ export function ReportControls({
   return (
     <div className="flex flex-wrap items-end gap-3 border-b border-border px-5 py-4">
       {shows('dateRange') && (
-        <>
-          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            From
-            <Input
-              type="date"
-              value={query.dateFrom ?? ''}
-              onChange={(event) => onQueryChange('dateFrom', event.target.value)}
-              className="h-9 w-40 text-sm"
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            To
-            <Input
-              type="date"
-              value={query.dateTo ?? ''}
-              onChange={(event) => onQueryChange('dateTo', event.target.value)}
-              className="h-9 w-40 text-sm"
-            />
-          </label>
-        </>
+        <DateRangeField
+          showLabels
+          from={query.dateFrom ?? ''}
+          to={query.dateTo ?? ''}
+          onChange={(next) => {
+            // Two calls rather than one: `onQueryChange` is a functional
+            // update, so a range picked in the calendar — which moves both ends
+            // at once — still lands as a single render.
+            onQueryChange('dateFrom', next.from);
+            onQueryChange('dateTo', next.to);
+          }}
+        />
       )}
 
       {shows('search') && (

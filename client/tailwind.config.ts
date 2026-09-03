@@ -210,7 +210,7 @@ export default {
       maxWidth: { shell: 'var(--shell-max)' },
       width: { sidebar: 'var(--shell-sidebar-w)', rail: 'var(--shell-rail-w)' },
 
-      zIndex: { base: '0', sticky: '10', header: '20', sidebar: '30', overlay: '40', toast: '60' },
+      zIndex: { base: '0', sticky: '10', header: '20', sidebar: '30', dropdown: '35', overlay: '40', toast: '60' },
 
       /* Any stray ring utility now lands on the focus hue rather than brand navy. */
       ringColor: { DEFAULT: 'hsl(var(--focus))' },

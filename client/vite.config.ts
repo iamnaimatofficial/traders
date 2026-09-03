@@ -86,6 +86,11 @@ export default defineConfig(({ mode }) => {
             if (inGroup(['recharts', 'd3-', 'victory-', 'internmap', 'robust-predicates', 'delaunator'])) {
               return 'charts';
             }
+            // The calendar and the date library behind it are reached from two
+            // screens (reports and the invoice list). Left in the entry chunk
+            // they added ~100 kB to what every screen downloads, including the
+            // sale screen, which has no date picker at all.
+            if (inGroup(['react-day-picker', 'date-fns', '@date-fns/'])) return 'datepicker';
 
             return undefined;
           },

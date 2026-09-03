@@ -3,7 +3,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
-import { FilterSelect, FilterDate } from '@/components/ui/toolbar';
+import { FilterSelect } from '@/components/ui/toolbar';
+import { DateRangeField } from '@/components/ui/date-range-field';
 import { Button } from '@/components/ui/button';
 
 import { DataTable } from '@/components/ui/data-table';
@@ -179,15 +180,15 @@ export function InvoicesPage() {
             <option value="CANCELLED">Cancelled</option>
           </FilterSelect>
 
-          <FilterDate
-            label="Invoices from date"
-            value={filters.dateFrom}
-            onChange={(event) => setFilter('dateFrom', event.target.value)}
-          />
-          <FilterDate
-            label="Invoices to date"
-            value={filters.dateTo}
-            onChange={(event) => setFilter('dateTo', event.target.value)}
+          <DateRangeField
+            fromLabel="Invoices from date"
+            toLabel="Invoices to date"
+            from={filters.dateFrom}
+            to={filters.dateTo}
+            onChange={(next) => {
+              setFilter('dateFrom', next.from);
+              setFilter('dateTo', next.to);
+            }}
           />
         </ListToolbar>
 

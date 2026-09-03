@@ -407,6 +407,24 @@
 }
 
 @layer components {
+  /**
+   * `DateRangeField` supplies its own calendar button, so the browser's built-in
+   * indicator is hidden — two calendar affordances side by side on one input is
+   * the same doubling the focus fix removed, and the native one cannot be styled
+   * to match. The input stays a real `type="date"`, so typing, the mobile keypad
+   * and the browser's own validation are all unaffected; only the icon goes.
+   *
+   * Scoped to `.date-input` rather than every date field, so a plain
+   * `<input type="date">` elsewhere keeps its native picker.
+   */
+  .date-input::-webkit-calendar-picker-indicator {
+    display: none;
+  }
+
+  .date-input::-webkit-inner-spin-button {
+    display: none;
+  }
+
   .data-table {
     @apply w-full border-collapse text-sm;
   }
