@@ -10,6 +10,8 @@ import { recordManualMovement } from '../src/modules/stock/stock.service.js';
 import { createInvoice } from '../src/modules/invoices/invoice.service.js';
 import { recordPayment } from '../src/modules/payments/payment.service.js';
 import { createAdjustment } from '../src/modules/credits/credit.service.js';
+import { createExpense } from '../src/modules/expenses/expense.service.js';
+import { ensureDefaultExpenseCategories } from '../src/modules/expenses/expense-category.service.js';
 
 /**
  * Demo data for manual testing.
@@ -63,7 +65,7 @@ async function main(): Promise<void> {
     await prisma.$executeRawUnsafe(`
       TRUNCATE TABLE
         "CustomerTransaction", "SupplierTransaction", "StockTransaction",
-        "InvoiceItem", "Invoice", "Payment",
+        "InvoiceItem", "Invoice", "Payment", "Expense", "ExpenseCategory",
         "ProductUnit", "Product", "Unit", "Category", "Customer", "CustomerType", "Supplier",
         "Business", "User"
       RESTART IDENTITY CASCADE
@@ -347,6 +349,41 @@ async function main(): Promise<void> {
     admin.id,
   );
   console.log('Recorded payments and ledger adjustments.');
+
+  // --- Expenses ----------------------------------------------------------
+  // Running costs, so the profit summary shows a net figure rather than a
+  // gross one. Weighted towards the last few days because the expenses screen
+  // opens on the current month.
+  await ensureDefaultExpenseCategories();
+  const expenseCategoryIds = new Map(
+    (await prisma.expenseCategory.findMany({ select: { id: true, name: true } })).map((row) => [row.name, row.id]),
+  );
+
+  const expenseSpecs = [
+    { category: 'Shop rent', amount: '35000', daysAgo: 8, method: 'Bank', reference: 'RENT-09', notes: 'Monthly shop rent' },
+    { category: 'Salaries', amount: '48000', daysAgo: 7, method: 'Cash', reference: null, notes: 'Two staff, one month' },
+    { category: 'Electricity', amount: '9400', daysAgo: 6, method: 'Bank', reference: 'WAPDA-8842', notes: null },
+    { category: 'Transport', amount: '3200', daysAgo: 5, method: 'Cash', reference: null, notes: 'Delivery van fuel' },
+    { category: 'Packing & stationery', amount: '1850', daysAgo: 4, method: 'Cash', reference: null, notes: 'Carry bags and invoice books' },
+    { category: 'Phone & internet', amount: '2600', daysAgo: 3, method: 'Bank', reference: null, notes: null },
+    { category: 'Repairs & maintenance', amount: '4500', daysAgo: 2, method: 'Cash', reference: null, notes: 'Chiller thermostat' },
+    { category: 'Refreshments', amount: '900', daysAgo: 1, method: 'Cash', reference: null, notes: 'Tea for staff' },
+  ];
+
+  for (const spec of expenseSpecs) {
+    await createExpense(
+      {
+        categoryId: expenseCategoryIds.get(spec.category) as string,
+        amount: spec.amount,
+        date: daysAgo(spec.daysAgo),
+        paymentMethod: spec.method,
+        reference: spec.reference,
+        notes: spec.notes,
+      },
+      admin.id,
+    );
+  }
+  console.log(`Recorded ${expenseSpecs.length} expenses.`);
 
   // --- Summary -----------------------------------------------------------
   const [invoices, movements, customerEntries, supplierEntries, payments] = await Promise.all([

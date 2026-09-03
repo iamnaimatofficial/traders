@@ -164,6 +164,8 @@ suite('/api/reports', () => {
         'credit-customers',
         'credit-suppliers',
         'profit',
+        'expenses',
+        'profit-summary',
       ]);
 
       for (const entry of response.body.data) {

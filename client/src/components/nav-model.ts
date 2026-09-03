@@ -4,6 +4,7 @@ import {
   CircleDollarSign,
   LayoutDashboard,
   Package,
+  Receipt,
   ReceiptText,
   Settings,
   Truck,
@@ -43,7 +44,7 @@ export interface NavGroup {
 }
 
 /**
- * Nine flat items are more than a person can scan as one list, so they are
+ * Ten flat items are more than a person can scan as one list, so they are
  * grouped by what the operator is doing: moving money, maintaining records, or
  * looking at the business. Settings sits alone at the end because it is the one
  * destination you visit deliberately rather than in the course of work.
@@ -73,6 +74,13 @@ export const NAV_GROUPS: NavGroup[] = [
         keywords: ['receive', 'pay', 'ledger', 'balance', 'receivable', 'payable'],
       },
       { to: '/stock', label: 'Stock', icon: Boxes, available: true, keywords: ['inventory', 'movement'] },
+      {
+        to: '/expenses',
+        label: 'Expenses',
+        icon: Receipt,
+        available: true,
+        keywords: ['cost', 'rent', 'salary', 'bill', 'overhead', 'net profit'],
+      },
     ],
   },
   {

@@ -4,6 +4,7 @@ import { conflict, notFound } from '../../utils/app-error.js';
 import { normaliseDecimalString } from '../../utils/numeric.js';
 import { startOfDayUtc } from '../../utils/date-range.js';
 import { utcInstant } from '../../utils/sql.js';
+import { getExpenseSummary } from '../expenses/expense.service.js';
 import type { ReportKey, ReportQuery } from './report.schema.js';
 
 /**
@@ -565,6 +566,100 @@ const BUILDERS: Record<ReportKey, { title: string; description: string; filters:
       return { columns, rows };
     },
   },
+
+  expenses: {
+    title: 'Expenses',
+    description: 'Every running cost recorded in the period, newest first, with its heading and reference.',
+    filters: ['dateRange', 'search'],
+    build: async (query, _context, range) => {
+      const columns: ReportColumn[] = [
+        { key: 'date', header: 'Date', format: 'date' },
+        { key: 'category', header: 'Category', format: 'text' },
+        { key: 'amount', header: 'Amount', format: 'money', total: true },
+        { key: 'paymentMethod', header: 'Paid by', format: 'text' },
+        { key: 'reference', header: 'Reference', format: 'text' },
+        { key: 'notes', header: 'Notes', format: 'text' },
+      ];
+
+      const rows = await prisma.expense.findMany({
+        where: {
+          ...(range.start || range.end
+            ? { date: { ...(range.start ? { gte: range.start } : {}), ...(range.end ? { lt: range.end } : {}) } }
+            : {}),
+          ...(query.search
+            ? {
+                OR: [
+                  { reference: { contains: query.search, mode: 'insensitive' } },
+                  { notes: { contains: query.search, mode: 'insensitive' } },
+                  { category: { name: { contains: query.search, mode: 'insensitive' } } },
+                ],
+              }
+            : {}),
+        },
+        select: {
+          date: true,
+          amount: true,
+          paymentMethod: true,
+          reference: true,
+          notes: true,
+          category: { select: { name: true } },
+        },
+        orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+        take: query.limit,
+      });
+
+      return {
+        columns,
+        rows: rows.map((row) => ({
+          date: row.date.toISOString(),
+          category: row.category.name,
+          amount: row.amount.toString(),
+          paymentMethod: row.paymentMethod,
+          reference: row.reference,
+          notes: row.notes,
+        })),
+      };
+    },
+  },
+
+  /**
+   * The figure an owner actually asks for: what is left after the shop's own
+   * costs.
+   *
+   * The arithmetic is not repeated here — it comes from `getExpenseSummary`,
+   * the single derivation of net profit, so this report, the expenses screen
+   * and the exported PDF cannot disagree. Laid out as label/amount rows
+   * because a profit and loss statement is read down a column, not across one.
+   */
+  'profit-summary': {
+    title: 'Profit and loss',
+    description: 'Sales less the cost of goods sold, then less the running costs, for the period.',
+    filters: ['dateRange'],
+    build: async (query) => {
+      const columns: ReportColumn[] = [
+        { key: 'line', header: 'Line', format: 'text' },
+        { key: 'amount', header: 'Amount', format: 'money' },
+      ];
+
+      const summary = await getExpenseSummary({ dateFrom: query.dateFrom, dateTo: query.dateTo });
+
+      const rows: Record<string, string | number | null>[] = [
+        { line: 'Sales revenue', amount: summary.revenue },
+        { line: 'Cost of goods sold', amount: `-${summary.costOfGoodsSold}` },
+        { line: 'Gross profit', amount: summary.grossProfit },
+        // Each heading is listed so a large total can be traced to its cause
+        // without opening a second report.
+        ...summary.byCategory.map((entry) => ({
+          line: `  ${entry.categoryName}`,
+          amount: `-${entry.amount}`,
+        })),
+        { line: 'Total expenses', amount: `-${summary.expenses}` },
+        { line: 'Net profit', amount: summary.netProfit },
+      ];
+
+      return { columns, rows };
+    },
+  },
 };
 
 export async function runReport(key: ReportKey, query: ReportQuery): Promise<ReportResult> {
@@ -608,6 +703,8 @@ export function listReports(): { key: ReportKey; title: string; description: str
     'credit-customers': 'Credit',
     'credit-suppliers': 'Credit',
     profit: 'Profit',
+    expenses: 'Profit',
+    'profit-summary': 'Profit',
   };
 
   return (Object.keys(BUILDERS) as ReportKey[]).map((key) => ({

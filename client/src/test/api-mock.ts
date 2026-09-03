@@ -18,13 +18,19 @@ export interface StubResponse {
 export type RouteMap = Record<string, StubResponse | (() => StubResponse)>;
 
 export interface FetchStub {
-  /** Every request made, in order, as `METHOD /path`. */
-  calls: { key: string; body: unknown }[];
+  /**
+   * Every request made, in order, keyed as `METHOD /path`.
+   *
+   * `url` keeps the query string, which `key` deliberately drops — routes are
+   * declared by path, but a screen that must send a particular filter has to be
+   * able to prove it did.
+   */
+  calls: { key: string; url: string; body: unknown }[];
   restore: () => void;
 }
 
 export function stubFetch(routes: RouteMap): FetchStub {
-  const calls: { key: string; body: unknown }[] = [];
+  const calls: { key: string; url: string; body: unknown }[] = [];
 
   const implementation = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
@@ -40,7 +46,7 @@ export function stubFetch(routes: RouteMap): FetchStub {
         parsedBody = init.body;
       }
     }
-    calls.push({ key, body: parsedBody });
+    calls.push({ key, url, body: parsedBody });
 
     const route = routes[key];
     if (!route) {

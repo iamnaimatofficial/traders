@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import { UserRole } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { ensureDefaultUnits } from '../units/unit.service.js';
+import { ensureDefaultExpenseCategories } from '../expenses/expense-category.service.js';
 import { logger } from '../../config/logger.js';
 import { conflict, invalidSession, unauthenticated, unprocessable } from '../../utils/app-error.js';
 import { issueSessionToken } from './session.js';
@@ -84,6 +85,9 @@ export async function setupFirstAdministrator(input: SetupInput): Promise<Authen
     // Starting units of measure, on the same footing: a product cannot be
     // created without a base unit, and the set is editable in Settings.
     await ensureDefaultUnits(tx);
+
+    // Starting expense headings, so the expenses screen is usable immediately.
+    await ensureDefaultExpenseCategories(tx);
 
     logger.info({ userId: user.id }, 'Initial administrator created');
     return user;
