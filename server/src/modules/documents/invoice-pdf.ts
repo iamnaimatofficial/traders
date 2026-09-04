@@ -1,4 +1,4 @@
-import { INK, PAGE, createPdf, paginate, toBuffer, tryImage, watermark, type Pdf } from './pdf.js';
+import { ICON, INK, PAGE, createPdf, drawIcon, paginate, toBuffer, tryImage, watermark, type Pdf } from './pdf.js';
 import { formatDate, formatDateTime, formatMoney, formatQuantity } from './format.js';
 import type { InvoiceDocument } from './invoice-document.service.js';
 
@@ -55,6 +55,10 @@ const COLUMN_X: number[] = COLUMNS.reduce<number[]>((edges, column) => {
 const HEAD_HEIGHT = 20;
 const ROW_HEIGHT = 20;
 const CELL_PAD = 4;
+
+/** Letterhead contact icons: the address pin and the phone handset. */
+const CONTACT_ICON = 7.5;
+const CONTACT_ICON_GAP = 4;
 
 const SUMMARY_WIDTH = 210;
 const SUMMARY_ROW = 16;
@@ -120,11 +124,24 @@ function header(doc: Pdf, document: InvoiceDocument): number {
   doc.font('Helvetica').fontSize(8.5).fillColor(INK.muted);
   // Numbers only, joined on one line — the names a shop gives its lines are for
   // the settings screen, and printing them would push the list past the width
-  // available beside the logo. The label is singular or plural to match.
+  // available beside the logo.
   const phones = document.business.phones;
-  const phoneLine = phones.length > 0 ? `${phones.length === 1 ? 'Phone' : 'Phones'}: ${phones.join(' · ')}` : null;
-  const identity = [document.business.address, phoneLine].filter(Boolean).join('\n');
-  if (identity) doc.text(identity, textLeft, doc.y + 2, { width: textWidth });
+  const contact: { icon: string; text: string }[] = [];
+  if (document.business.address) contact.push({ icon: ICON.pin, text: document.business.address });
+  if (phones.length > 0) contact.push({ icon: ICON.phone, text: phones.join('  ·  ') });
+
+  let contactY = doc.y + 3;
+  for (const row of contact) {
+    // The icon replaces the words "Address" and "Phone". It is drawn rather
+    // than typed: pdfkit's standard fonts have no pin or handset glyph.
+    drawIcon(doc, row.icon, textLeft, contactY + 0.6, CONTACT_ICON, INK.muted);
+    doc.text(row.text, textLeft + CONTACT_ICON + CONTACT_ICON_GAP, contactY, {
+      width: textWidth - CONTACT_ICON - CONTACT_ICON_GAP,
+    });
+    // `doc.y` has advanced past however many lines the value wrapped onto, so a
+    // long address pushes the phone row down rather than printing over it.
+    contactY = doc.y + 1.5;
+  }
 
   const bottom = Math.max(doc.y, top + pad + 46) + pad;
   const height = bottom - top;

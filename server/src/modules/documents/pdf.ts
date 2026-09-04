@@ -147,3 +147,36 @@ export function tryImage(doc: Pdf, image: Buffer, x: number, y: number, fit: [nu
     return false;
   }
 }
+
+/**
+ * Line-art icons, drawn as vector paths.
+ *
+ * pdfkit's built-in fonts are WinAnsi-encoded, so the obvious approach — a `☎`
+ * or `📍` character in the text — cannot render: those code points are not in
+ * the encoding, and the glyph would be dropped or mangled. Embedding an icon
+ * font to draw two marks would add a binary asset and a licence to the build.
+ *
+ * The paths are authored on a 24×24 grid, the usual icon viewbox, and scaled at
+ * draw time, so they stay crisp at any size and in print.
+ */
+export const ICON = {
+  /** Map pin. Filled even-odd so the centre reads as a hole, not a dot. */
+  pin: 'M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z M12 11.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z',
+  /** Handset, in the orientation every phone icon uses. */
+  phone:
+    'M6.62 10.79c1.44 2.83 3.76 5.14 6.59 6.59l2.2-2.2c.27-.27.67-.36 1.02-.24 1.12.37 2.33.57 3.57.57.55 0 1 .45 1 1V20c0 .55-.45 1-1 1-9.39 0-17-7.61-17-17 0-.55.45-1 1-1h3.5c.55 0 1 .45 1 1 0 1.25.2 2.45.57 3.57.11.35.03.74-.25 1.02l-2.2 2.2z',
+} as const;
+
+/**
+ * Draws one icon with its top-left corner at (`x`, `y`), scaled to `size`.
+ *
+ * The transform is saved and restored around the path so the caller's cursor and
+ * coordinate space are untouched — an icon must never move the text after it.
+ */
+export function drawIcon(doc: Pdf, path: string, x: number, y: number, size: number, color: string): void {
+  doc.save();
+  doc.translate(x, y).scale(size / 24);
+  // Even-odd so a path with an inner contour (the pin) shows through.
+  doc.path(path).fill(color, 'even-odd');
+  doc.restore();
+}

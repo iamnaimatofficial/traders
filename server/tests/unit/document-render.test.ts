@@ -1,4 +1,5 @@
 import { loadSheet } from '../helpers/spreadsheet.js';
+import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { renderInvoicePdf } from '../../src/modules/documents/invoice-pdf.js';
 import { renderReportPdf } from '../../src/modules/documents/report-pdf.js';
@@ -107,6 +108,34 @@ const oneLine = {
   lineTotal: '7500.00',
 };
 
+/**
+ * Inflates every deflate stream in a PDF and concatenates the drawing operators.
+ *
+ * The only honest way to assert that something was *drawn* rather than merely
+ * that the file grew.
+ */
+function contentStream(bytes: Buffer): string {
+  const latin = bytes.toString('latin1');
+  let ops = '';
+  const marker = /stream\r?\n/g;
+  let match: RegExpExecArray | null;
+  while ((match = marker.exec(latin)) !== null) {
+    const start = match.index + match[0].length;
+    const end = latin.indexOf('endstream', start);
+    try {
+      ops += inflateSync(bytes.subarray(start, end)).toString('latin1');
+    } catch {
+      // Not a deflate stream (an embedded font or image); nothing to read here.
+    }
+  }
+  return ops;
+}
+
+/** Bezier curve operators. Both letterhead icons are built entirely from curves. */
+function curveOperators(bytes: Buffer): number {
+  return (contentStream(bytes).match(/ c\n/g) ?? []).length;
+}
+
 /** A PDF is only complete if it carries its trailer. */
 function expectCompletePdf(bytes: Buffer): void {
   expect(bytes.subarray(0, 5).toString('latin1')).toBe('%PDF-');
@@ -205,6 +234,31 @@ describe('renderInvoicePdf', () => {
     // row was clipped to its height the text kept wrapping past the rules meant
     // to enclose it and the document ran to three.
     expect(countPages(bytes)).toBe(2);
+  });
+
+  it('draws the address and phone icons on the letterhead', async () => {
+    // The icons are vector paths, not glyphs — pdfkit's standard fonts have no
+    // pin or handset character. What can be asserted from the bytes is that the
+    // curves are actually emitted: a letterhead with neither field draws no
+    // icons, so the contact version must carry more of them.
+    const withContact = await renderInvoicePdf(invoiceDocument());
+    const without = await renderInvoicePdf(
+      invoiceDocument({
+        business: {
+          name: 'Naimat Traders',
+          address: null,
+          phones: [],
+          currency: 'PKR',
+          timezone: 'Asia/Karachi',
+          logo: null,
+          note: null,
+        },
+      }),
+    );
+
+    expect(curveOperators(withContact)).toBeGreaterThan(curveOperators(without));
+    // The pin is filled even-odd so its centre reads as a hole rather than a dot.
+    expect(contentStream(withContact)).toContain('f*');
   });
 
   it('prints every stored contact number on the letterhead', async () => {
