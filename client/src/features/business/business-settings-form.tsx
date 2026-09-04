@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useFieldArray, useForm } from 'react-hook-form';
+import type { UseFormReturn } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ImageUp, Trash2 } from 'lucide-react';
+import { Check, ImageUp, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Field, FormAlert, FormSection, Input, Select, Textarea } from '@/components/ui/field';
@@ -18,13 +19,13 @@ import {
   uploadBusinessLogo,
 } from './business.api';
 import type { BusinessSettings } from './business.api';
-import { businessFormSchema } from './business.schema';
+import { PHONE_LIMIT, businessFormSchema } from './business.schema';
 import type { BusinessFormValues } from './business.schema';
 
 const FIELDS = [
   'name',
   'address',
-  'phone',
+  'phones',
   'invoicePrefix',
   'currency',
   'defaultPaymentMethod',
@@ -61,7 +62,7 @@ function toFormValues(settings: BusinessSettings): BusinessFormValues {
   return {
     name: settings.name,
     address: settings.address ?? '',
-    phone: settings.phone ?? '',
+    phones: settings.phones.map((phone) => ({ label: phone.label ?? '', number: phone.number })),
     invoicePrefix: settings.invoicePrefix,
     currency: settings.currency,
     timezone: settings.timezone,
@@ -95,7 +96,7 @@ export function BusinessSettingsForm() {
     defaultValues: {
       name: '',
       address: '',
-      phone: '',
+      phones: [],
       invoicePrefix: '',
       currency: '',
       timezone: '',
@@ -120,7 +121,14 @@ export function BusinessSettingsForm() {
       updateBusiness({
         name: values.name,
         address: values.address.trim() === '' ? null : values.address,
-        phone: values.phone.trim() === '' ? null : values.phone,
+        // A row the user cleared but did not remove is dropped rather than
+        // sent as a blank number.
+        phones: values.phones
+          .filter((phone) => phone.number.trim() !== '')
+          .map((phone) => ({
+            label: phone.label.trim() === '' ? null : phone.label.trim(),
+            number: phone.number.trim(),
+          })),
         invoicePrefix: values.invoicePrefix,
         currency: values.currency,
         timezone: values.timezone,
@@ -164,11 +172,7 @@ export function BusinessSettingsForm() {
                 {(controlProps) => <Textarea {...controlProps} rows={3} {...form.register('address')} />}
               </Field>
 
-              <Field label="Phone" error={form.formState.errors.phone?.message}>
-                {(controlProps) => (
-                  <Input {...controlProps} type="tel" autoComplete="tel" {...form.register('phone')} />
-                )}
-              </Field>
+              <PhoneList form={form} />
             </FormSection>
 
             <FormSection title="Invoicing" description="Applied to invoice numbers, amounts and the printed document.">
@@ -380,5 +384,95 @@ function LogoPanel({ settings }: { settings: BusinessSettings }) {
         <p className="text-xs text-muted-foreground">PNG, JPEG or WebP · maximum 2 MB.</p>
       </CardBody>
     </Card>
+  );
+}
+
+/**
+ * The letterhead's contact numbers.
+ *
+ * A shop typically prints more than one line — the shop, the owner's mobile,
+ * accounts — so this is a list rather than a single field. Each row carries an
+ * optional name, which exists to tell the rows apart *here*; the invoice prints
+ * the numbers alone, so a name can never crowd the letterhead.
+ *
+ * `useFieldArray` owns the row identity: keying rows by array index makes React
+ * reuse the wrong input when a row is removed from the middle, which shows up as
+ * a number appearing to jump to a different row.
+ */
+function PhoneList({ form }: { form: UseFormReturn<BusinessFormValues> }) {
+  const { fields, append, remove } = useFieldArray({ control: form.control, name: 'phones' });
+  const atLimit = fields.length >= PHONE_LIMIT;
+
+  return (
+    <div className="grid gap-2 md:col-span-2">
+      <div className="flex items-baseline justify-between gap-4">
+        <p className="text-sm font-medium text-foreground">Phone numbers</p>
+        <p className="text-caption text-ink-muted">
+          {fields.length} of {PHONE_LIMIT} · printed on every invoice
+        </p>
+      </div>
+
+      {fields.length === 0 && (
+        <p className="text-caption text-ink-muted">
+          No numbers yet. The letterhead prints the address alone until one is added.
+        </p>
+      )}
+
+      <ul className="grid gap-2">
+        {fields.map((field, index) => {
+          const numberError = form.formState.errors.phones?.[index]?.number?.message;
+
+          return (
+            <li key={field.id} className="grid gap-1">
+              <div className="flex items-start gap-2">
+                <Input
+                  aria-label={`Phone ${index + 1} name`}
+                  placeholder="Name (optional)"
+                  className="h-10 w-40 sm:h-9"
+                  {...form.register(`phones.${index}.label`)}
+                />
+                <Input
+                  aria-label={`Phone ${index + 1} number`}
+                  type="tel"
+                  placeholder="+92 300 1234567"
+                  aria-invalid={numberError ? true : undefined}
+                  className="h-10 flex-1 sm:h-9"
+                  {...form.register(`phones.${index}.number`)}
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  aria-label={`Remove phone ${index + 1}`}
+                  className="h-10 w-10 shrink-0 p-0 sm:h-9 sm:w-9"
+                  onClick={() => remove(index)}
+                >
+                  <Trash2 aria-hidden className="h-4 w-4" />
+                </Button>
+              </div>
+              {numberError && <p className="text-caption text-destructive">{numberError}</p>}
+            </li>
+          );
+        })}
+      </ul>
+
+      <div>
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          disabled={atLimit}
+          onClick={() => append({ label: '', number: '' })}
+        >
+          <Plus aria-hidden className="h-4 w-4" />
+          Add number
+        </Button>
+        {atLimit && (
+          <span className="ml-3 text-caption text-ink-muted">
+            The letterhead holds {PHONE_LIMIT} numbers. Remove one to add another.
+          </span>
+        )}
+      </div>
+    </div>
   );
 }

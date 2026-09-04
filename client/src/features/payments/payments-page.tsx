@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { BookOpen, HandCoins, SlidersHorizontal } from 'lucide-react';
+import { BookOpen, FileSpreadsheet, FileText, HandCoins, SlidersHorizontal } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
 import { Tabs } from '@/components/ui/tabs';
 import { Button, ButtonLink } from '@/components/ui/button';
+import { exportUrl } from '@/features/reports/reports.api';
 import { ledgerPath } from './ledger-page';
 
 import { DataTable } from '@/components/ui/data-table';
@@ -190,6 +191,14 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
             isCustomer
               ? 'Balances summed from each customer’s ledger — there is no cached figure to drift.'
               : 'Balances summed from each supplier’s ledger. Record goods received on credit with an adjustment.'
+          }
+          actions={
+            <CreditExports
+              partyType={partyType}
+              search={debouncedSearch}
+              balance={filters.balance}
+              status={filters.status}
+            />
           }
         />
 
@@ -376,5 +385,51 @@ function PaymentLogPanel({ currency }: { currency: string }) {
         }}
       />
     </Card>
+  );
+}
+
+/**
+ * PDF and Excel exports of the outstanding list.
+ *
+ * These run through the existing `credit-customers` / `credit-suppliers`
+ * reports rather than a second query written for the Credits screen. That is
+ * the same rule the reports themselves follow: one derivation, so an exported
+ * balance cannot disagree with the balance on screen.
+ *
+ * The screen's own filters are carried across — search, which side of the
+ * balance, and whether inactive parties are included — because an export that
+ * silently widens the list hands the user a different document from the one
+ * they asked for. Plain links, so the request carries the session cookie and
+ * the server decides the disposition; nothing is assembled in the browser.
+ */
+function CreditExports({
+  partyType,
+  search,
+  balance,
+  status,
+}: {
+  partyType: PartyType;
+  search: string;
+  balance: OutstandingQuery['balance'];
+  status: OutstandingQuery['status'];
+}) {
+  const href = (format: 'pdf' | 'xlsx') =>
+    exportUrl(partyType === 'CUSTOMER' ? 'credit-customers' : 'credit-suppliers', {
+      search,
+      balance,
+      partyStatus: status,
+    }, format);
+
+  return (
+    <div className="flex -space-x-px">
+      <ButtonLink variant="secondary" size="sm" href={href('pdf')} className="rounded-r-none">
+        <FileText aria-hidden className="h-4 w-4" />
+        Export PDF
+      </ButtonLink>
+      <ButtonLink variant="secondary" size="sm" href={href('xlsx')} className="rounded-l-none">
+        <FileSpreadsheet aria-hidden className="h-4 w-4" />
+        Export Excel
+      </ButtonLink>
+    </div>
   );
 }

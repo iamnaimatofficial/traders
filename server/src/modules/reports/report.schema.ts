@@ -48,6 +48,23 @@ export const reportQuerySchema = dateRangeSchema.extend({
   productId: z.union([z.string().uuid('That product is not valid.'), z.literal('all')]).default('all'),
   categoryId: z.union([z.string().uuid('That category is not valid.'), z.literal('all')]).default('all'),
   /**
+   * Narrowings the two credit reports accept so the Credits screen can export
+   * exactly the list it is showing.
+   *
+   * Deliberately absent from any report's `filters` array: they are not offered
+   * as controls on the Reports screen, where the outstanding report means "every
+   * non-zero balance". They exist so an export launched from Credits cannot hand
+   * the user a different set of rows from the one on their screen — the whole
+   * point of running the export through the same builder.
+   *
+   * `nonzero` is the default and is what the Reports screen has always shown, so
+   * adding these leaves that report's output unchanged. The Credits screen's own
+   * vocabulary — owing / settled / advance / all — maps across exactly, `all`
+   * there meaning every party including those settled to zero.
+   */
+  balance: z.enum(['nonzero', 'owing', 'settled', 'advance', 'all']).default('nonzero'),
+  partyStatus: z.enum(['all', 'active', 'inactive']).default('all'),
+  /**
    * Reports are read whole — a page of a total is not a total — but the row
    * list still has a ceiling so one request cannot stream an unbounded result.
    */

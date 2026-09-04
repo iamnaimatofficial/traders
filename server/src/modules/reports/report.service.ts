@@ -115,6 +115,35 @@ function and(conditions: Prisma.Sql[]): Prisma.Sql {
   return conditions.length > 0 ? Prisma.join(conditions, ' AND ') : Prisma.sql`TRUE`;
 }
 
+/**
+ * `HAVING` clause for the two outstanding reports.
+ *
+ * The same vocabulary the Credits screen filters by, so an export launched from
+ * that screen returns the rows it is showing rather than a superset. `nonzero`
+ * is the default and is what the report has always meant on its own screen.
+ */
+function balanceHaving(balance: ReportQuery['balance'], sum: Prisma.Sql): Prisma.Sql {
+  switch (balance) {
+    case 'owing':
+      return Prisma.sql`HAVING ${sum} > 0`;
+    case 'settled':
+      return Prisma.sql`HAVING ${sum} = 0`;
+    case 'advance':
+      return Prisma.sql`HAVING ${sum} < 0`;
+    case 'all':
+      return Prisma.empty;
+    default:
+      return Prisma.sql`HAVING ${sum} <> 0`;
+  }
+}
+
+/** Restricts an outstanding report to active or inactive parties. */
+function partyStatusCondition(status: ReportQuery['partyStatus'], column: Prisma.Sql): Prisma.Sql | null {
+  if (status === 'active') return Prisma.sql`${column} = TRUE`;
+  if (status === 'inactive') return Prisma.sql`${column} = FALSE`;
+  return null;
+}
+
 /** Sums the numeric columns marked `total` across every returned row. */
 function computeTotals(columns: ReportColumn[], rows: Record<string, unknown>[]): Record<string, string> {
   const totals: Record<string, string> = {};
@@ -461,6 +490,8 @@ const BUILDERS: Record<ReportKey, { title: string; description: string; filters:
       const conditions: Prisma.Sql[] = [];
       if (query.customerId !== 'all') conditions.push(Prisma.sql`c.id = ${query.customerId}::uuid`);
       if (query.search) conditions.push(Prisma.sql`c.name ILIKE ${`%${query.search}%`}`);
+      const customerStatus = partyStatusCondition(query.partyStatus, Prisma.sql`c.active`);
+      if (customerStatus) conditions.push(customerStatus);
 
       const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
         SELECT
@@ -473,7 +504,7 @@ const BUILDERS: Record<ReportKey, { title: string; description: string; filters:
         LEFT JOIN "CustomerTransaction" t ON t."customerId" = c.id
         WHERE ${and(conditions)}
         GROUP BY c.id, c.name, c.phone, c."creditLimit"
-        HAVING COALESCE(SUM(t.amount), 0) <> 0
+        ${balanceHaving(query.balance, Prisma.sql`COALESCE(SUM(t.amount), 0)`)}
         ORDER BY COALESCE(SUM(t.amount), 0) DESC, c.name ASC
         LIMIT ${query.limit}
       `;
@@ -497,6 +528,8 @@ const BUILDERS: Record<ReportKey, { title: string; description: string; filters:
       const conditions: Prisma.Sql[] = [];
       if (query.supplierId !== 'all') conditions.push(Prisma.sql`s.id = ${query.supplierId}::uuid`);
       if (query.search) conditions.push(Prisma.sql`s."companyName" ILIKE ${`%${query.search}%`}`);
+      const supplierStatus = partyStatusCondition(query.partyStatus, Prisma.sql`s.active`);
+      if (supplierStatus) conditions.push(supplierStatus);
 
       const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
         SELECT
@@ -508,7 +541,7 @@ const BUILDERS: Record<ReportKey, { title: string; description: string; filters:
         LEFT JOIN "SupplierTransaction" t ON t."supplierId" = s.id
         WHERE ${and(conditions)}
         GROUP BY s.id, s."companyName", s."contactPerson"
-        HAVING COALESCE(SUM(t.amount), 0) <> 0
+        ${balanceHaving(query.balance, Prisma.sql`COALESCE(SUM(t.amount), 0)`)}
         ORDER BY COALESCE(SUM(t.amount), 0) DESC, s."companyName" ASC
         LIMIT ${query.limit}
       `;

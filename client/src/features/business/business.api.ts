@@ -1,11 +1,25 @@
 import { apiRequest } from '@/lib/api';
 
+/**
+ * One contact number on the letterhead.
+ *
+ * `id` is present on a stored number and absent when one is being submitted, so
+ * the payload type below narrows it away rather than asking the form to invent
+ * an identifier the server assigns.
+ */
+export interface BusinessPhone {
+  id: string;
+  /** Optional name for the line. Shown in settings; never printed on an invoice. */
+  label: string | null;
+  number: string;
+}
+
 export interface BusinessSettings {
   id: string;
   name: string;
   logoPath: string | null;
   address: string | null;
-  phone: string | null;
+  phones: BusinessPhone[];
   invoicePrefix: string;
   currency: string;
   /** IANA zone the shop trades in; decides where a reporting day starts. */
@@ -22,7 +36,7 @@ export interface BusinessSettings {
 export interface BusinessSettingsPayload {
   name: string;
   address: string | null;
-  phone: string | null;
+  phones: Omit<BusinessPhone, 'id'>[];
   invoicePrefix: string;
   currency: string;
   timezone: string;

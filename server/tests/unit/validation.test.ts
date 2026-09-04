@@ -80,9 +80,50 @@ describe('business settings schema', () => {
   });
 
   it('converts blank optional text to null so columns do not hold empty strings', () => {
-    const parsed = updateBusinessSchema.parse({ ...valid, address: '   ', phone: '' });
+    const parsed = updateBusinessSchema.parse({ ...valid, address: '   ' });
     expect(parsed.address).toBeNull();
-    expect(parsed.phone).toBeNull();
+  });
+
+  it('keeps the phone list in the order it was given', () => {
+    const parsed = updateBusinessSchema.parse({
+      ...valid,
+      phones: [
+        { label: 'Shop', number: '+92 42 35700001' },
+        { label: null, number: '+92 300 1234567' },
+      ],
+    });
+    expect(parsed.phones).toEqual([
+      { label: 'Shop', number: '+92 42 35700001' },
+      { label: null, number: '+92 300 1234567' },
+    ]);
+  });
+
+  it('treats a missing phone list as an empty one, so an older client can still save', () => {
+    expect(updateBusinessSchema.parse(valid).phones).toEqual([]);
+  });
+
+  it('drops a wholly blank row rather than refusing the save', () => {
+    // The settings form leaves an empty row behind when a number is cleared;
+    // rejecting it would block a save the user has no way to understand.
+    const parsed = updateBusinessSchema.parse({
+      ...valid,
+      phones: [{ label: '', number: '  ' }, { label: null, number: '+92 300 1234567' }],
+    });
+    expect(parsed.phones).toEqual([{ label: null, number: '+92 300 1234567' }]);
+  });
+
+  it('rejects a row that names a line but gives no number', () => {
+    const result = updateBusinessSchema.safeParse({
+      ...valid,
+      phones: [{ label: 'Accounts', number: '' }],
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('refuses more numbers than the letterhead can print', () => {
+    const five = Array.from({ length: 5 }, (_, index) => ({ label: null, number: `030000000${index}` }));
+    expect(updateBusinessSchema.safeParse({ ...valid, phones: five }).success).toBe(false);
+    expect(updateBusinessSchema.safeParse({ ...valid, phones: five.slice(0, 4) }).success).toBe(true);
   });
 
   it('rejects an invoice prefix with characters unsafe in a document reference', () => {

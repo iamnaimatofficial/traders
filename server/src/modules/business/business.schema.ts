@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+/** The letterhead prints every stored number, so the list is capped. */
+export const PHONE_LIMIT = 4;
+
 /** Trims a string and converts blank input to `null` so optional text columns stay clean. */
 const optionalText = (max: number, label: string) =>
   z
@@ -17,7 +20,40 @@ export const updateBusinessSchema = z.object({
     .min(2, 'Business name must be at least 2 characters.')
     .max(150, 'Business name must be 150 characters or fewer.'),
   address: optionalText(500, 'Address'),
-  phone: optionalText(50, 'Phone number'),
+
+  /**
+   * Contact numbers for the letterhead, in print order.
+   *
+   * Capped at four: the invoice prints the whole list, and a letterhead that
+   * grows without limit pushes the items grid off the page. Blank rows are
+   * dropped rather than rejected, so a half-filled row left behind in the
+   * settings form does not block a save; a row with a name but no number is a
+   * mistake worth reporting, and is rejected.
+   */
+  phones: z
+    .array(
+      z.object({
+        label: optionalText(40, 'Phone name'),
+        number: z
+          .string({ required_error: 'Phone number is required.' })
+          .trim()
+          .max(50, 'Phone number must be 50 characters or fewer.'),
+      }),
+    )
+    .max(PHONE_LIMIT, `Store at most ${PHONE_LIMIT} phone numbers.`)
+    .optional()
+    .transform((rows) => (rows ?? []).filter((row) => row.number.length > 0 || row.label !== null))
+    .superRefine((rows, ctx) => {
+      rows.forEach((row, index) => {
+        if (row.number.length === 0) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: [index, 'number'],
+            message: 'Enter a phone number, or clear the name to drop this row.',
+          });
+        }
+      });
+    }),
 
   // Used to build invoice numbers in Phase 4. Restricted to characters that are
   // safe in a document reference and in a filename.

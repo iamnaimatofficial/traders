@@ -69,6 +69,14 @@ export interface ReportQuery {
   supplierId?: string;
   productId?: string;
   categoryId?: string;
+  /**
+   * Narrowings the two outstanding reports accept. They are not filters the
+   * Reports screen offers — no report declares them — so they appear only when
+   * the Credits screen exports the list it is showing, which is what keeps that
+   * export from returning a wider set of rows than the table above it.
+   */
+  balance?: 'nonzero' | 'owing' | 'settled' | 'advance' | 'all';
+  partyStatus?: 'all' | 'active' | 'inactive';
 }
 
 export const reportCatalogueQueryKey = ['reports', 'catalogue'] as const;

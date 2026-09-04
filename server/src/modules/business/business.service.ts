@@ -21,7 +21,7 @@ const businessSelect = {
   name: true,
   logoPath: true,
   address: true,
-  phone: true,
+  phones: { select: { id: true, label: true, number: true }, orderBy: { sortOrder: 'asc' as const } },
   invoicePrefix: true,
   currency: true,
   timezone: true,
@@ -79,12 +79,27 @@ export async function updateBusiness(input: UpdateBusinessInput): Promise<Busine
       }
     }
 
+    // The list is replaced wholesale rather than diffed: it is short, ordered,
+    // and the settings form submits the whole thing, so a diff would add a
+    // matching problem without changing the outcome. Both statements run inside
+    // the surrounding transaction, so the numbers are never briefly absent.
+    await tx.businessPhone.deleteMany({ where: { businessId: current.id } });
+    if (input.phones.length > 0) {
+      await tx.businessPhone.createMany({
+        data: input.phones.map((phone, index) => ({
+          businessId: current.id,
+          label: phone.label ?? null,
+          number: phone.number,
+          sortOrder: index,
+        })),
+      });
+    }
+
     const updated = await tx.business.update({
       where: { id: current.id },
       data: {
         name: input.name,
         address: input.address ?? null,
-        phone: input.phone ?? null,
         invoicePrefix: input.invoicePrefix,
         currency: input.currency,
         timezone: input.timezone,

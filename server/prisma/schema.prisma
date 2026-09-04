@@ -101,9 +101,14 @@ model Business {
   name          String  @default("Naimat Traders")
   logoPath      String?
   address       String?
-  phone         String?
   invoicePrefix String  @default("NT-")
   currency      String  @default("PKR")
+
+  /// Contact numbers for the letterhead. A shop commonly prints a shop line, an
+  /// owner's mobile and an accounts line, so this replaced the single `phone`
+  /// column. Capped at four by the service — a letterhead is not a directory,
+  /// and more than four stops fitting beside the logo.
+  phones BusinessPhone[]
 
   defaultCustomerTypeId String?       @db.Uuid
   defaultCustomerType   CustomerType? @relation(fields: [defaultCustomerTypeId], references: [id], onDelete: SetNull)
@@ -130,31 +135,31 @@ model Business {
 }
 
 model CustomerType {
-  id                String     @id @default(uuid()) @db.Uuid
-  name              String     @unique
-  active            Boolean    @default(true)
-  createdAt         DateTime   @default(now())
-  updatedAt         DateTime   @updatedAt
-  customers         Customer[]
+  id                 String     @id @default(uuid()) @db.Uuid
+  name               String     @unique
+  active             Boolean    @default(true)
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
+  customers          Customer[]
   defaultForBusiness Business[]
 }
 
 model Customer {
-  id           String                @id @default(uuid()) @db.Uuid
-  name         String
-  phone        String?
-  address      String?
-  typeId       String                @db.Uuid
-  openingBalance Decimal             @default(0) @db.Decimal(14, 2)
-  creditLimit  Decimal?              @db.Decimal(14, 2)
-  notes        String?
-  active       Boolean               @default(true)
-  createdAt    DateTime              @default(now())
-  updatedAt    DateTime              @updatedAt
-  type         CustomerType          @relation(fields: [typeId], references: [id], onDelete: Restrict)
-  invoices     Invoice[]
-  payments     Payment[]
-  transactions CustomerTransaction[]
+  id             String                @id @default(uuid()) @db.Uuid
+  name           String
+  phone          String?
+  address        String?
+  typeId         String                @db.Uuid
+  openingBalance Decimal               @default(0) @db.Decimal(14, 2)
+  creditLimit    Decimal?              @db.Decimal(14, 2)
+  notes          String?
+  active         Boolean               @default(true)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  type           CustomerType          @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  invoices       Invoice[]
+  payments       Payment[]
+  transactions   CustomerTransaction[]
 
   @@index([name])
   @@index([typeId, active])
@@ -171,28 +176,28 @@ model Category {
 }
 
 model Product {
-  id             String             @id @default(uuid()) @db.Uuid
-  name           String
-  sku            String             @unique
-  barcode        String?            @unique
-  categoryId     String             @db.Uuid
+  id                String             @id @default(uuid()) @db.Uuid
+  name              String
+  sku               String             @unique
+  barcode           String?            @unique
+  categoryId        String             @db.Uuid
   /// The unit stock is counted in. Prices on the product itself are per base
   /// unit; other selling units hang off `units` with their own conversion.
-  baseUnitId     String             @db.Uuid
-  purchasePrice  Decimal            @db.Decimal(14, 2)
-  sellingPrice   Decimal            @db.Decimal(14, 2)
-  wholesalePrice Decimal?           @db.Decimal(14, 2)
-  currentStock   Decimal            @default(0) @db.Decimal(14, 3)
-  minimumStock   Decimal            @default(0) @db.Decimal(14, 3)
-  imagePath      String?
-  description    String?
-  active         Boolean            @default(true)
-  createdAt      DateTime           @default(now())
-  updatedAt      DateTime           @updatedAt
-  category       Category           @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  baseUnit       Unit               @relation("ProductBaseUnit", fields: [baseUnitId], references: [id], onDelete: Restrict)
-  units          ProductUnit[]
-  invoiceItems   InvoiceItem[]
+  baseUnitId        String             @db.Uuid
+  purchasePrice     Decimal            @db.Decimal(14, 2)
+  sellingPrice      Decimal            @db.Decimal(14, 2)
+  wholesalePrice    Decimal?           @db.Decimal(14, 2)
+  currentStock      Decimal            @default(0) @db.Decimal(14, 3)
+  minimumStock      Decimal            @default(0) @db.Decimal(14, 3)
+  imagePath         String?
+  description       String?
+  active            Boolean            @default(true)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  category          Category           @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  baseUnit          Unit               @relation("ProductBaseUnit", fields: [baseUnitId], references: [id], onDelete: Restrict)
+  units             ProductUnit[]
+  invoiceItems      InvoiceItem[]
   stockTransactions StockTransaction[]
 
   @@index([name])
@@ -238,50 +243,50 @@ model ProductUnit {
 }
 
 model Supplier {
-  id              String                @id @default(uuid()) @db.Uuid
-  companyName     String
-  contactPerson   String?
-  phone           String?
-  address         String?
-  openingBalance  Decimal               @default(0) @db.Decimal(14, 2)
-  notes           String?
-  active          Boolean               @default(true)
-  createdAt       DateTime              @default(now())
-  updatedAt       DateTime              @updatedAt
-  payments        Payment[]
-  transactions    SupplierTransaction[]
+  id             String                @id @default(uuid()) @db.Uuid
+  companyName    String
+  contactPerson  String?
+  phone          String?
+  address        String?
+  openingBalance Decimal               @default(0) @db.Decimal(14, 2)
+  notes          String?
+  active         Boolean               @default(true)
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  payments       Payment[]
+  transactions   SupplierTransaction[]
 
   @@index([companyName])
   @@index([active])
 }
 
 model Invoice {
-  id             String                 @id @default(uuid()) @db.Uuid
-  invoiceNumber  String                 @unique
-  date           DateTime               @default(now())
-  customerId     String                 @db.Uuid
+  id            String        @id @default(uuid()) @db.Uuid
+  invoiceNumber String        @unique
+  date          DateTime      @default(now())
+  customerId    String        @db.Uuid
   /// Sum of the lines before any discount.
-  subtotal       Decimal                @db.Decimal(14, 2)
+  subtotal      Decimal       @db.Decimal(14, 2)
   /// Sum of the per-line discounts.
-  itemDiscount   Decimal                @default(0) @db.Decimal(14, 2)
+  itemDiscount  Decimal       @default(0) @db.Decimal(14, 2)
   /// The invoice-level discount, taken after the line discounts.
-  discount       Decimal                @default(0) @db.Decimal(14, 2)
-  total          Decimal                @db.Decimal(14, 2)
-  paidAmount     Decimal                @default(0) @db.Decimal(14, 2)
-  creditAmount   Decimal                @default(0) @db.Decimal(14, 2)
-  notes          String?
-  status         InvoiceStatus          @default(POSTED)
+  discount      Decimal       @default(0) @db.Decimal(14, 2)
+  total         Decimal       @db.Decimal(14, 2)
+  paidAmount    Decimal       @default(0) @db.Decimal(14, 2)
+  creditAmount  Decimal       @default(0) @db.Decimal(14, 2)
+  notes         String?
+  status        InvoiceStatus @default(POSTED)
 
   /// Idempotency key supplied by the browser. A retried or double-submitted
   /// request carrying the same value returns the invoice already created
   /// instead of posting a second sale.
-  clientRequestId String?               @unique @db.Uuid
-  createdById    String                 @db.Uuid
-  createdAt      DateTime               @default(now())
-  updatedAt      DateTime               @updatedAt
-  customer       Customer               @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  createdBy      User                   @relation(fields: [createdById], references: [id], onDelete: Restrict)
-  items          InvoiceItem[]
+  clientRequestId      String?               @unique @db.Uuid
+  createdById          String                @db.Uuid
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
+  customer             Customer              @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdBy            User                  @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  items                InvoiceItem[]
   customerTransactions CustomerTransaction[]
 
   @@index([date, status])
@@ -289,35 +294,35 @@ model Invoice {
 }
 
 model InvoiceItem {
-  id                String   @id @default(uuid()) @db.Uuid
-  invoiceId         String   @db.Uuid
-  productId         String   @db.Uuid
-  productName       String
-  sku               String
+  id            String           @id @default(uuid()) @db.Uuid
+  invoiceId     String           @db.Uuid
+  productId     String           @db.Uuid
+  productName   String
+  sku           String
   /// The selling unit as it was named at the time of sale.
-  unitName          String
+  unitName      String
   /// Base units in one sold unit, snapshotted so a later change to the
   /// product's conversions cannot rewrite what this sale moved.
-  conversion        Decimal  @default(1) @db.Decimal(14, 3)
+  conversion    Decimal          @default(1) @db.Decimal(14, 3)
   /// Quantity in the selling unit — what the customer asked for.
-  quantity          Decimal  @db.Decimal(14, 3)
+  quantity      Decimal          @db.Decimal(14, 3)
   /// `quantity × conversion`: what actually left the shelf.
-  baseQuantity      Decimal  @db.Decimal(14, 3)
+  baseQuantity  Decimal          @db.Decimal(14, 3)
   /// Price per sold unit.
-  unitPrice         Decimal  @db.Decimal(14, 2)
+  unitPrice     Decimal          @db.Decimal(14, 2)
   /// Cost per sold unit at the time of sale, for the profit report.
-  purchasePrice     Decimal  @db.Decimal(14, 2)
+  purchasePrice Decimal          @db.Decimal(14, 2)
   /// `quantity × unitPrice`, before the line discount.
-  lineSubtotal      Decimal  @db.Decimal(14, 2)
-  discountType      LineDiscountType @default(AMOUNT)
+  lineSubtotal  Decimal          @db.Decimal(14, 2)
+  discountType  LineDiscountType @default(AMOUNT)
   /// What was entered: a percentage or an amount, per `discountType`.
-  discountValue     Decimal  @default(0) @db.Decimal(14, 2)
+  discountValue Decimal          @default(0) @db.Decimal(14, 2)
   /// The money taken off this line.
-  discount          Decimal  @default(0) @db.Decimal(14, 2)
+  discount      Decimal          @default(0) @db.Decimal(14, 2)
   /// `lineSubtotal − discount`.
-  lineTotal         Decimal  @db.Decimal(14, 2)
-  invoice           Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
-  product           Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  lineTotal     Decimal          @db.Decimal(14, 2)
+  invoice       Invoice          @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  product       Product          @relation(fields: [productId], references: [id], onDelete: Restrict)
 
   @@index([invoiceId])
   @@index([productId])
@@ -392,13 +397,13 @@ model Payment {
   /// Idempotency key supplied by the browser, matching the invoice pattern. A
   /// retried or double-submitted payment carrying the same value returns the
   /// payment already recorded instead of taking the money twice.
-  clientRequestId String?        @unique @db.Uuid
+  clientRequestId String? @unique @db.Uuid
 
-  createdById   String           @db.Uuid
-  createdAt     DateTime         @default(now())
-  customer      Customer?        @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  supplier      Supplier?        @relation(fields: [supplierId], references: [id], onDelete: Restrict)
-  createdBy     User             @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdById String    @db.Uuid
+  createdAt   DateTime  @default(now())
+  customer    Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  supplier    Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  createdBy   User      @relation(fields: [createdById], references: [id], onDelete: Restrict)
 
   @@index([customerId, date])
   @@index([supplierId, date])
@@ -450,4 +455,28 @@ model Expense {
   /// The expense list and the monthly summary both order and filter by date.
   @@index([date])
   @@index([categoryId, date])
+}
+
+/// One contact number on the business letterhead.
+///
+/// A separate row per number rather than a JSON column: the list is ordered and
+/// each entry is a real record, so it stays typed end to end and the print order
+/// is data rather than array position in a blob.
+model BusinessPhone {
+  id         String   @id @default(uuid()) @db.Uuid
+  businessId String   @db.Uuid
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Cascade)
+
+  /// Optional name for the line — "Shop", "Accounts", an owner's name. Kept for
+  /// the settings screen only: the invoice prints numbers alone, so a label can
+  /// never push a number off the letterhead.
+  label  String?
+  number String
+
+  /// Print order, so the shop decides which number leads.
+  sortOrder Int
+
+  createdAt DateTime @default(now())
+
+  @@index([businessId, sortOrder])
 }

@@ -13,7 +13,9 @@ import type { ReportColumn, ReportResult } from '../reports/report.service.js';
 
 /** Header meta lines that describe exactly which data the page is showing. */
 function describe(result: ReportResult): string[] {
-  const lines = [`Period: ${result.rangeLabel}`, `Time zone: ${result.timezone}`];
+  // The time zone is not printed. Every date on the page is already rendered
+  // in the business zone, so naming it added a line the reader cannot act on.
+  const lines = [`Period: ${result.rangeLabel}`];
   if (result.truncated) {
     // Said plainly rather than left implicit: a partial total presented as a
     // complete one is the worst failure a report can have.

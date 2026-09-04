@@ -96,7 +96,6 @@ export async function renderReportExcel(result: ReportResult): Promise<Buffer> {
   const context = [
     `Period: ${result.rangeLabel}`,
     `Currency: ${result.currency}`,
-    `Time zone: ${result.timezone}`,
     `Generated: ${result.generatedAt.toISOString()}`,
     ...(result.truncated ? [`Truncated to ${result.rows.length} rows — totals cover the rows shown only.`] : []),
   ].join('    ');

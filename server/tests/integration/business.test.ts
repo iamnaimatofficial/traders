@@ -142,12 +142,11 @@ suite('/api/business — settings', () => {
       await request(app)
         .put('/api/business')
         .set('Cookie', adminCookies)
-        .send({ ...validSettings, address: '   ', phone: '' })
+        .send({ ...validSettings, address: '   ' })
         .expect(200);
 
       const stored = await prisma.business.findFirstOrThrow();
       expect(stored.address).toBeNull();
-      expect(stored.phone).toBeNull();
     });
 
     it('accepts a default customer type that exists and is active', async () => {

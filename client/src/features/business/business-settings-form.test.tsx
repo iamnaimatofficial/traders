@@ -20,7 +20,7 @@ const settings = {
   name: 'Naimat Traders',
   logoPath: null,
   address: '12 Market Road',
-  phone: '+92 300 1234567',
+  phones: [{ id: 'p1', label: 'Shop', number: '+92 300 1234567' }],
   invoicePrefix: 'NT-',
   currency: 'PKR',
   timezone: 'Asia/Karachi',
@@ -70,17 +70,18 @@ describe('BusinessSettingsForm', () => {
   it('sends blank optional fields as null rather than empty strings', async () => {
     stub = stubFetch({
       'GET /api/business': dataResponse(settings), 'GET /api/customer-types': customerTypes,
-      'PUT /api/business': dataResponse({ ...settings, address: null, phone: null }),
+      'PUT /api/business': dataResponse({ ...settings, address: null, phones: [] }),
     });
     renderWithProviders(<BusinessSettingsForm />, { withSession: false });
 
     await userEvent.clear(await screen.findByLabelText(/^address$/i));
-    await userEvent.clear(screen.getByLabelText(/^phone$/i));
+    // Removing the only number must send an empty list, not a blank row.
+    await userEvent.click(screen.getByRole('button', { name: /remove phone 1/i }));
     await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
 
     await waitFor(() => {
       const put = stub?.calls.find((call) => call.key === 'PUT /api/business');
-      expect(put?.body).toMatchObject({ address: null, phone: null });
+      expect(put?.body).toMatchObject({ address: null, phones: [] });
     });
   });
 

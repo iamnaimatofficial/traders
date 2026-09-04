@@ -86,7 +86,14 @@ async function main(): Promise<void> {
     data: {
       name: 'Naimat Traders',
       address: '12 Market Road, Lahore',
-      phone: '+92 300 1234567',
+      // Two lines, so the demo letterhead shows the list rather than a single
+      // number — which is what the invoice actually prints now.
+      phones: {
+        create: [
+          { label: 'Shop', number: '+92 42 35700001', sortOrder: 0 },
+          { label: 'Owner', number: '+92 300 1234567', sortOrder: 1 },
+        ],
+      },
       invoicePrefix: 'NT-',
       currency: 'PKR',
       defaultPaymentMethod: 'Cash',

@@ -25,7 +25,8 @@ import { keyFromUrl, readStoredFile } from '../storage/storage.service.js';
 export interface InvoiceDocumentBusiness {
   name: string;
   address: string | null;
-  phone: string | null;
+  /** Contact numbers in print order. The letterhead prints the numbers alone. */
+  phones: string[];
   currency: string;
   /** IANA zone the shop trades in — decides the date printed on the document. */
   timezone: string;
@@ -73,6 +74,8 @@ export interface InvoiceDocument {
   itemsTotal: string;
   /** The invoice-level discount. */
   discount: string;
+  /** `itemDiscount + discount` — every reduction, as one figure for the document. */
+  totalDiscount: string;
   total: string;
   paidAmount: string;
   creditAmount: string;
@@ -116,7 +119,15 @@ export function currencyWords(currency: string): { name: string; fraction: strin
 
 async function loadBusiness(): Promise<InvoiceDocumentBusiness> {
   const business = await prisma.business.findFirst({
-    select: { name: true, address: true, phone: true, currency: true, timezone: true, logoPath: true, invoiceNote: true },
+    select: {
+      name: true,
+      address: true,
+      currency: true,
+      timezone: true,
+      logoPath: true,
+      invoiceNote: true,
+      phones: { select: { number: true }, orderBy: { sortOrder: 'asc' } },
+    },
     orderBy: { createdAt: 'asc' },
   });
 
@@ -129,7 +140,7 @@ async function loadBusiness(): Promise<InvoiceDocumentBusiness> {
   return {
     name: business.name,
     address: business.address,
-    phone: business.phone,
+    phones: business.phones.map((phone) => phone.number),
     currency: business.currency,
     timezone: business.timezone,
     logo: key ? await readStoredFile('business', key) : null,
@@ -198,6 +209,10 @@ export async function buildInvoiceDocument(invoiceId: string): Promise<InvoiceDo
     itemDiscount: invoice.itemDiscount,
     itemsTotal: decimalToString(toDecimal(invoice.subtotal).sub(toDecimal(invoice.itemDiscount))),
     discount: invoice.discount,
+    // One figure for everything taken off the invoice. The document shows a
+    // single Discount line, so the split between per-line and invoice-level
+    // discounts is added here rather than left for the renderer to work out.
+    totalDiscount: decimalToString(toDecimal(invoice.itemDiscount).add(toDecimal(invoice.discount))),
     total: invoice.total,
     paidAmount: invoice.paidAmount,
     creditAmount: invoice.creditAmount,

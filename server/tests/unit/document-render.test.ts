@@ -23,7 +23,7 @@ function invoiceDocument(overrides: Partial<InvoiceDocument> = {}): InvoiceDocum
     business: {
       name: 'Naimat Traders',
       address: '12 Market Road, Lahore',
-      phone: '+92 300 1234567',
+      phones: ['+92 300 1234567', '+92 42 35700001'],
       currency: 'PKR',
       timezone: 'Asia/Karachi',
       logo: null,
@@ -51,6 +51,7 @@ function invoiceDocument(overrides: Partial<InvoiceDocument> = {}): InvoiceDocum
     itemDiscount: '0.00',
     itemsTotal: '7500.00',
     discount: '500.00',
+    totalDiscount: '500.00',
     total: '7000.00',
     paidAmount: '3000.00',
     creditAmount: '4000.00',
@@ -92,6 +93,19 @@ function reportResult(overrides: Partial<ReportResult> = {}): ReportResult {
     ...overrides,
   };
 }
+
+/** A single representative line, spread into the fixtures that vary one field. */
+const oneLine = {
+  index: 1,
+  productName: 'Basmati Rice 5kg',
+  sku: 'RICE-5KG',
+  unit: 'bag',
+  quantity: '3',
+  unitPrice: '2500.00',
+  lineSubtotal: '7500.00',
+  discount: '0.00',
+  lineTotal: '7500.00',
+};
 
 /** A PDF is only complete if it carries its trailer. */
 function expectCompletePdf(bytes: Buffer): void {
@@ -150,6 +164,68 @@ describe('renderInvoicePdf', () => {
     expect(long.byteLength).toBeGreaterThan(single.byteLength * 2);
   });
 
+  it('gives a long product name a taller row instead of truncating it', async () => {
+    // The description column wraps, so a name that needs three lines makes its
+    // row three lines tall. A renderer that clipped instead would produce the
+    // same byte count whatever the name length — and could name a product the
+    // invoice is not actually for.
+    const short = await renderInvoicePdf(
+      invoiceDocument({ lines: [{ ...oneLine, productName: 'Rice' }] }),
+    );
+    const long = await renderInvoicePdf(
+      invoiceDocument({
+        lines: [
+          {
+            ...oneLine,
+            productName:
+              'Premium extra long grain aged basmati rice, export quality, 5 kilogram jute bag with handle',
+          },
+        ],
+      }),
+    );
+
+    expectCompletePdf(long);
+    expect(long.byteLength).toBeGreaterThan(short.byteLength);
+    // Still one page: a taller row is not a reason to paginate.
+    expect(countPages(long)).toBe(1);
+  });
+
+  it('keeps a name too long for any page from breaking pagination', async () => {
+    // The row height is capped at what an empty page can hold. Without the cap
+    // a single unbroken name could ask for a row that never fits, and the
+    // paginator would add pages until it ran out of memory.
+    const monstrous = 'Extremely long product description segment '.repeat(60);
+    const bytes = await renderInvoicePdf(
+      invoiceDocument({ lines: [{ ...oneLine, productName: monstrous }] }),
+    );
+
+    expectCompletePdf(bytes);
+    // Two pages, and only two: the row is capped at what one page holds, so it
+    // fills the first and the balance block follows on the second. Before the
+    // row was clipped to its height the text kept wrapping past the rules meant
+    // to enclose it and the document ran to three.
+    expect(countPages(bytes)).toBe(2);
+  });
+
+  it('prints every stored contact number on the letterhead', async () => {
+    const four = await renderInvoicePdf(
+      invoiceDocument({
+        business: {
+          name: 'Naimat Traders',
+          address: '12 Market Road, Lahore',
+          phones: ['+92 300 1111111', '+92 300 2222222', '+92 300 3333333', '+92 300 4444444'],
+          currency: 'PKR',
+          timezone: 'Asia/Karachi',
+          logo: null,
+          note: null,
+        },
+      }),
+    );
+
+    expectCompletePdf(four);
+    expect(countPages(four)).toBe(1);
+  });
+
   it('renders a cancelled invoice, so a reprint cannot pass as valid', async () => {
     expectCompletePdf(await renderInvoicePdf(invoiceDocument({ status: 'CANCELLED', voidLabel: 'CANCELLED' })));
   });
@@ -161,7 +237,7 @@ describe('renderInvoicePdf', () => {
       business: {
         name: 'Naimat Traders',
         address: null,
-        phone: null,
+        phones: [],
         currency: 'PKR',
         timezone: 'Asia/Karachi',
         logo: null,
@@ -252,10 +328,18 @@ describe('renderReportExcel', () => {
     expect(sheet.getRow(5).getCell(4).value).toBeInstanceOf(Date);
   });
 
-  it('records the period and time zone in the sheet, so the file explains itself', async () => {
+  it('records the period in the sheet, so the file explains itself', async () => {
     const sheet = await readBack(reportResult());
     expect(String(sheet.getCell(3, 1).value)).toContain('2026-08-01 to 2026-08-31');
-    expect(String(sheet.getCell(3, 1).value)).toContain('Asia/Karachi');
+    expect(String(sheet.getCell(3, 1).value)).toContain('Currency: PKR');
+  });
+
+  it('leaves the time zone out of the file', async () => {
+    // Every date in the sheet is already written in the business zone, so
+    // naming the zone was a line the reader could do nothing with.
+    const sheet = await readBack(reportResult());
+    expect(String(sheet.getCell(3, 1).value)).not.toContain('Asia/Karachi');
+    expect(String(sheet.getCell(3, 1).value)).not.toContain('Time zone');
   });
 
   it('sanitises a title Excel would refuse as a sheet name', async () => {

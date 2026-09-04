@@ -26,15 +26,21 @@ import type { InvoiceDocument } from './invoice-document.service.js';
 const LEFT = PAGE.margin;
 const RIGHT = PAGE.margin + PAGE.width;
 
-/** Items grid. Widths sum to the usable page width. */
+/**
+ * Items grid. Widths sum to the usable page width.
+ *
+ * The product code and the per-line discount columns were removed: the code
+ * repeats what the description already says for anyone reading the paper, and
+ * the discount is now reported once in the summary rather than per line. Their
+ * 110pt went to Description, which is the column that actually runs out of room
+ * — a long product name is the common case in this trade, not the exception.
+ */
 const COLUMNS = [
   { key: 'index', label: '#', width: 22, align: 'right' },
-  { key: 'sku', label: 'Code', width: 64, align: 'left' },
-  { key: 'productName', label: 'Description', width: 171.28, align: 'left' },
+  { key: 'productName', label: 'Description', width: 281.28, align: 'left' },
   { key: 'quantity', label: 'Qty', width: 48, align: 'right' },
   { key: 'unit', label: 'Unit', width: 44, align: 'left' },
   { key: 'unitPrice', label: 'Rate', width: 56, align: 'right' },
-  { key: 'discount', label: 'Disc', width: 46, align: 'right' },
   { key: 'lineTotal', label: 'Amount', width: 60, align: 'right' },
 ] as const;
 
@@ -65,8 +71,21 @@ function band(doc: Pdf, x: number, y: number, width: number, height: number): vo
   doc.save().fillColor(INK.band).rect(x, y, width, height).fill().restore();
 }
 
-/** One grid cell's text, clipped to the column with an ellipsis. */
-function cell(doc: Pdf, key: ColumnKey, text: string, y: number): void {
+/** Text width available inside a column, once its padding is removed. */
+function innerWidth(key: ColumnKey): number {
+  const column = COLUMNS.find((entry) => entry.key === key);
+  return column ? column.width - CELL_PAD * 2 : 0;
+}
+
+/**
+ * One grid cell's text.
+ *
+ * `wrap` decides between the two behaviours the grid needs. Figures and codes
+ * are single-line and clipped with an ellipsis — a rate that wrapped would be
+ * unreadable. The description wraps instead, because a truncated product name
+ * can name the wrong product, which is the one thing an invoice may not do.
+ */
+function cell(doc: Pdf, key: ColumnKey, text: string, y: number, wrap = false, maxHeight?: number): void {
   const index = COLUMNS.findIndex((column) => column.key === key);
   const column = COLUMNS[index];
   const x = COLUMN_X[index];
@@ -74,8 +93,12 @@ function cell(doc: Pdf, key: ColumnKey, text: string, y: number): void {
   doc.text(text, x + CELL_PAD, y, {
     width: column.width - CELL_PAD * 2,
     align: column.align,
-    lineBreak: false,
-    ellipsis: true,
+    lineBreak: wrap,
+    ellipsis: !wrap,
+    // Bounds a wrapped cell to its row. Without it a name longer than the row
+    // cap keeps wrapping past the rules that are supposed to enclose it, and
+    // pdfkit adds pages for the overflow — the grid and its contents diverge.
+    ...(maxHeight === undefined ? {} : { height: maxHeight }),
   });
 }
 
@@ -95,9 +118,12 @@ function header(doc: Pdf, document: InvoiceDocument): number {
   doc.text(document.business.name, textLeft, top + pad, { width: textWidth });
 
   doc.font('Helvetica').fontSize(8.5).fillColor(INK.muted);
-  const identity = [document.business.address, document.business.phone ? `Phone: ${document.business.phone}` : null]
-    .filter(Boolean)
-    .join('\n');
+  // Numbers only, joined on one line — the names a shop gives its lines are for
+  // the settings screen, and printing them would push the list past the width
+  // available beside the logo. The label is singular or plural to match.
+  const phones = document.business.phones;
+  const phoneLine = phones.length > 0 ? `${phones.length === 1 ? 'Phone' : 'Phones'}: ${phones.join(' · ')}` : null;
+  const identity = [document.business.address, phoneLine].filter(Boolean).join('\n');
   if (identity) doc.text(identity, textLeft, doc.y + 2, { width: textWidth });
 
   const bottom = Math.max(doc.y, top + pad + 46) + pad;
@@ -188,20 +214,32 @@ function items(doc: Pdf, document: InvoiceDocument, startY: number): number {
     y = tableHead(doc, top);
   };
 
-  for (const item of document.lines) {
-    if (y + ROW_HEIGHT > limit) breakPage();
+  // A row is as tall as its description needs. The ceiling is what one empty
+  // page can hold, so a pathologically long name cannot ask for a row that
+  // would never fit and loop the pagination.
+  const maxRowHeight = limit - PAGE.margin - HEAD_HEIGHT - ROW_HEIGHT;
 
+  for (const item of document.lines) {
     doc.font('Helvetica').fontSize(8.5).fillColor(INK.text);
+
+    // Measured with the row's own font already selected — `heightOfString`
+    // answers for whatever font is current, not for the one used later.
+    const nameHeight = doc.heightOfString(item.productName, { width: innerWidth('productName') });
+    const rowHeight = Math.min(Math.max(ROW_HEIGHT, nameHeight + 10), maxRowHeight);
+
+    if (y + rowHeight > limit) {
+      breakPage();
+      doc.font('Helvetica').fontSize(8.5).fillColor(INK.text);
+    }
+
     cell(doc, 'index', String(item.index), y + 6);
-    cell(doc, 'sku', item.sku, y + 6);
-    cell(doc, 'productName', item.productName, y + 6);
+    cell(doc, 'productName', item.productName, y + 6, true, rowHeight - 10);
     cell(doc, 'quantity', formatQuantity(item.quantity), y + 6);
     cell(doc, 'unit', item.unit, y + 6);
     cell(doc, 'unitPrice', formatMoney(item.unitPrice), y + 6);
-    cell(doc, 'discount', formatMoney(item.discount), y + 6);
     cell(doc, 'lineTotal', formatMoney(item.lineTotal), y + 6);
 
-    y += ROW_HEIGHT;
+    y += rowHeight;
     line(doc, LEFT, y, RIGHT, y);
   }
 
@@ -219,7 +257,6 @@ function items(doc: Pdf, document: InvoiceDocument, startY: number): number {
   doc.font('Helvetica-Bold').fontSize(8.5).fillColor(INK.text);
   const count = document.lines.length;
   cell(doc, 'productName', `Total — ${count} ${count === 1 ? 'item' : 'items'}`, y + 6);
-  cell(doc, 'discount', formatMoney(document.itemDiscount), y + 6);
   cell(doc, 'lineTotal', formatMoney(document.itemsTotal), y + 6);
   y += ROW_HEIGHT;
   line(doc, LEFT, y, RIGHT, y);
@@ -240,8 +277,10 @@ function closing(doc: Pdf, document: InvoiceDocument, startY: number): number {
 
   const rows: Fact[] = [
     { label: 'Subtotal', value: formatMoney(document.subtotal) },
-    { label: 'Line discounts', value: formatMoney(document.itemDiscount) },
-    { label: 'Invoice discount', value: formatMoney(document.discount) },
+    // One Discount line rather than a per-line and an invoice-level row. The
+    // figure is the sum of both, so subtotal − discount still equals the invoice
+    // total; splitting it told the customer nothing they could act on.
+    { label: 'Discount', value: formatMoney(document.totalDiscount) },
     { label: 'This invoice', value: formatMoney(document.total), strong: true },
     { label: 'Previous balance', value: formatMoney(document.previousBalance) },
     { label: 'Total balance', value: formatMoney(document.totalBalance), strong: true },
