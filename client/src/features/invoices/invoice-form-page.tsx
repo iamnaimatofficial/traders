@@ -471,7 +471,7 @@ export function InvoiceFormPage() {
               description="Prices follow the unit chosen and can be adjusted per line."
             />
             <CardBody className="grid gap-4">
-              <div className="flex flex-wrap items-end gap-2 rounded-md border border-line bg-surface-sunken p-3">
+              {/* <div className="flex flex-wrap items-end gap-2 rounded-md border border-line bg-surface-sunken p-3">
                 <Field label="Scan barcode or SKU" className="min-w-56 flex-1">
                   {(controlProps) => (
                     <Input
@@ -498,7 +498,7 @@ export function InvoiceFormPage() {
                   <ScanLine aria-hidden className="h-4 w-4" />
                   Add
                 </Button>
-              </div>
+              </div> */}
 
               {scanError && <Callout tone="warning">{scanError}</Callout>}
 
