@@ -389,7 +389,7 @@ export function InvoiceFormPage() {
       >
         <div className="grid gap-6">
           <Card>
-            <CardHeader title="Customer" />
+            {/* <CardHeader title="Customer" /> */}
             <CardBody className="grid gap-5 sm:grid-cols-2">
               <Field label="Customer" required error={form.formState.errors.customerId?.message}>
                 {(controlProps) => (
@@ -433,7 +433,7 @@ export function InvoiceFormPage() {
               }
             />
             <CardBody className="grid gap-4">
-              <div className="flex flex-wrap items-end gap-2 rounded-md border border-line bg-surface-sunken p-3">
+              {/* <div className="flex flex-wrap items-end gap-2 rounded-md border border-line bg-surface-sunken p-3">
                 <Field label="Scan barcode or SKU" className="min-w-56 flex-1">
                   {(controlProps) => (
                     <Input
@@ -460,9 +460,9 @@ export function InvoiceFormPage() {
                   <ScanLine aria-hidden className="h-4 w-4" />
                   Add
                 </Button>
-              </div>
+              </div> */}
 
-              {scanError && <Callout tone="warning">{scanError}</Callout>}
+              {/* {scanError && <Callout tone="warning">{scanError}</Callout>} */}
 
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[56rem] border-separate border-spacing-0 text-sm">
@@ -654,7 +654,7 @@ export function InvoiceFormPage() {
           </Card>
 
           <Card>
-            <CardHeader title="Notes" />
+            {/* <CardHeader title="Notes" /> */}
             <CardBody>
               <Field label="Notes" error={form.formState.errors.notes?.message}>
                 {(controlProps) => <Textarea {...controlProps} rows={2} {...form.register('notes')} />}
@@ -737,7 +737,7 @@ export function InvoiceFormPage() {
               )}
             </div>
 
-            <Field
+            {/* <Field
               label="Paid now"
               description="Leave blank for a full credit sale."
               error={form.formState.errors.paidAmount?.message}
@@ -745,7 +745,7 @@ export function InvoiceFormPage() {
               {(controlProps) => (
                 <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('paidAmount')} />
               )}
-            </Field>
+            </Field> */}
 
             <Field label="Payment method" error={form.formState.errors.paymentMethod?.message}>
               {(controlProps) => (
