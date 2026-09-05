@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ImageUp, Plus, Trash2 } from 'lucide-react';
 import { z } from 'zod';
 import { ActiveToggle, FormDialog } from '@/components/ui/form-dialog';
+import { cn } from '@/lib/cn';
 import { Button } from '@/components/ui/button';
 import { Field, FormAlert, Input, Select, Textarea } from '@/components/ui/field';
 import {
@@ -100,6 +101,15 @@ const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 
 const emptyUnit = { unitId: '', conversion: '', sellingPrice: '', wholesalePrice: '', barcode: '' };
 
+/**
+ * The selling-unit row grid.
+ *
+ * Declared once and used by both the header and the rows, so a column can never
+ * drift out of step with its heading.
+ */
+const UNIT_ROW =
+  'grid gap-3 sm:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto]';
+
 const emptyValues: ProductFormValues = {
   name: '',
   sku: '',
@@ -149,7 +159,6 @@ export function ProductFormDialog({
   const { control, reset } = form;
   const sellingUnits = useFieldArray({ control, name: 'units' });
   const baseUnitId = useWatch({ control, name: 'baseUnitId' });
-  const watchedUnits = useWatch({ control, name: 'units' });
 
   useEffect(() => {
     if (!open) return;
@@ -240,6 +249,7 @@ export function ProductFormDialog({
 
   return (
     <FormDialog
+      size="lg"
       open={open}
       onClose={onClose}
       title={product ? `Edit ${product.name}` : 'Add product'}
@@ -364,15 +374,36 @@ export function ProductFormDialog({
           </Button>
         </div>
 
+        {/* Column headings once, not per row.
+            Each row used to repeat its full label — "Unit 2 wholesale price" —
+            inside a narrow column, so every label wrapped onto two or three
+            lines and no two rows agreed on where their inputs sat. The headings
+            move out to a header row and the per-row labels stay for screen
+            readers only, which is what `labelHidden` is for. */}
+        {sellingUnits.fields.length > 0 && (
+          <div className={cn(UNIT_ROW, 'hidden pb-1 sm:grid')} aria-hidden>
+            <span className="overline">Unit</span>
+            <span className="overline">{baseUnitName} per unit</span>
+            <span className="overline">Selling price</span>
+            <span className="overline">Wholesale</span>
+            <span className="overline">Barcode</span>
+            <span />
+          </div>
+        )}
+
         {sellingUnits.fields.map((field, index) => {
           const rowErrors = form.formState.errors.units?.[index];
-          const chosen = watchedUnits?.[index]?.unitId;
           return (
             <div
               key={field.id}
-              className="grid gap-3 rounded-md border border-line bg-surface-sunken p-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto] sm:items-end"
+              className={cn(
+                UNIT_ROW,
+                // `items-start`, not `items-end`: a validation message under one
+                // field must push only that field's column, never drag the row.
+                'items-start rounded-md border border-line bg-surface-sunken p-3 sm:border-0 sm:bg-transparent sm:p-0',
+              )}
             >
-              <Field label={`Unit ${index + 1}`} required error={rowErrors?.unitId?.message}>
+              <Field label={`Unit ${index + 1}`} labelHidden required error={rowErrors?.unitId?.message}>
                 {(controlProps) => (
                   <Select {...controlProps} {...form.register(`units.${index}.unitId`)}>
                     <option value="">Select</option>
@@ -388,25 +419,25 @@ export function ProductFormDialog({
               </Field>
               <Field
                 label={`Unit ${index + 1} conversion`}
+                labelHidden
                 required
-                description={chosen ? `${baseUnitName} per unit` : undefined}
                 error={rowErrors?.conversion?.message}
               >
                 {(controlProps) => (
                   <Input {...controlProps} inputMode="decimal" placeholder="24" {...form.register(`units.${index}.conversion`)} />
                 )}
               </Field>
-              <Field label={`Unit ${index + 1} selling price`} required error={rowErrors?.sellingPrice?.message}>
+              <Field label={`Unit ${index + 1} selling price`} labelHidden required error={rowErrors?.sellingPrice?.message}>
                 {(controlProps) => (
                   <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register(`units.${index}.sellingPrice`)} />
                 )}
               </Field>
-              <Field label={`Unit ${index + 1} wholesale price`} error={rowErrors?.wholesalePrice?.message}>
+              <Field label={`Unit ${index + 1} wholesale price`} labelHidden error={rowErrors?.wholesalePrice?.message}>
                 {(controlProps) => (
                   <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register(`units.${index}.wholesalePrice`)} />
                 )}
               </Field>
-              <Field label={`Unit ${index + 1} barcode`} error={rowErrors?.barcode?.message}>
+              <Field label={`Unit ${index + 1} barcode`} labelHidden error={rowErrors?.barcode?.message}>
                 {(controlProps) => (
                   <Input {...controlProps} autoComplete="off" {...form.register(`units.${index}.barcode`)} />
                 )}
@@ -414,11 +445,11 @@ export function ProductFormDialog({
               <Button
                 size="sm"
                 variant="ghost"
-                className="sm:mb-1"
+                className="h-11 w-11 shrink-0 p-0"
                 onClick={() => sellingUnits.remove(index)}
                 aria-label={`Remove selling unit ${index + 1}`}
               >
-                <Trash2 aria-hidden className="h-3.5 w-3.5" />
+                <Trash2 aria-hidden className="h-4 w-4" />
               </Button>
             </div>
           );
