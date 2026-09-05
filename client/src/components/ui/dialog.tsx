@@ -8,7 +8,7 @@ import { cn } from '@/lib/cn';
  *
  * Built on the native `<dialog>` element so focus trapping, the top layer and
  * inert background content come from the platform rather than a hand-rolled
- * implementation. Escape and backdrop clicks both close it.
+ * implementation. Escape closes it; a backdrop click does not.
  *
  * The body scrolls; the header and footer do not. Previously the footer was
  * passed in as part of `children` and therefore lived inside the scrolling
@@ -47,6 +47,11 @@ export function Dialog({ open, onClose, title, description, children, footer, si
 
   // `cancel` fires for the Escape key; preventing the default keeps React the
   // single owner of open state instead of the DOM closing behind its back.
+  //
+  // A click on the backdrop deliberately does nothing. These dialogs hold work
+  // in progress — a half-entered payment, a product being edited — and a stray
+  // click just outside the panel used to discard it with no warning and no way
+  // back. Leaving is now an explicit act: Cancel, the close button, or Escape.
   const handleCancel = useCallback(
     (event: React.SyntheticEvent<HTMLDialogElement>) => {
       event.preventDefault();
@@ -80,11 +85,6 @@ export function Dialog({ open, onClose, title, description, children, footer, si
         SIZES[size],
         className,
       )}
-      onClick={(event) => {
-        // A click landing on the dialog element itself is a backdrop click:
-        // the content sits inside child elements.
-        if (event.target === ref.current) onClose();
-      }}
     >
       <div className="flex shrink-0 items-start justify-between gap-4 border-b border-line bg-surface px-5 py-4">
         <div className="min-w-0">

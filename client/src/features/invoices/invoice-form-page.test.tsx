@@ -447,6 +447,12 @@ describe('InvoiceFormPage', () => {
 
     // 2 × 49.25 = 98.50 settled; 401.50 back.
     expect(await screen.findByText(/change due/i)).toHaveTextContent('401.50');
-    expect(screen.getByLabelText(/paid now/i)).toHaveValue('98.50');
+
+    // The settled amount is asserted through what the screen actually shows.
+    // There is no "Paid now" input any more: the amount recorded is driven by
+    // the tender controls, and the server refuses an overpayment, so nothing
+    // above the total can be entered. Owing nothing is the proof it took 98.50
+    // of the 500 offered rather than the whole note.
+    expect(screen.getByText(/on credit/i).closest('div')).toHaveTextContent(/0.00/);
   });
 });

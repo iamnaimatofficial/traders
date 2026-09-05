@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -229,6 +229,8 @@ export function InvoiceFormPage() {
   };
 
   const scanRef = useRef<HTMLInputElement>(null);
+  /** Scopes the focus move after Add line to this table. */
+  const itemsRef = useRef<HTMLDivElement>(null);
   const [scanTerm, setScanTerm] = useState('');
   const [scanError, setScanError] = useState<string | null>(null);
 
@@ -253,6 +255,22 @@ export function InvoiceFormPage() {
   // Ctrl+P (⌘P on a Mac) opens the picker while this screen is mounted. The
   // browser's print shortcut is suppressed only here, on a page that has
   // nothing to print, never anywhere else in the app.
+
+  /**
+   * Appends an empty line and puts the cursor in its product select.
+   *
+   * A counter adding a line always wants to type into it next, so the focus
+   * move is part of the action rather than a second step. The append has to
+   * commit before the new row exists in the DOM, hence the frame wait.
+   */
+  const appendBlankLine = useCallback(() => {
+    append({ ...emptyItem });
+    requestAnimationFrame(() => {
+      const rows = itemsRef.current?.querySelectorAll<HTMLSelectElement>('select[aria-label$="product"]');
+      rows?.[rows.length - 1]?.focus();
+    });
+  }, [append]);
+
   const [pickerOpen, setPickerOpen] = useState(false);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -260,10 +278,16 @@ export function InvoiceFormPage() {
         event.preventDefault();
         setPickerOpen(true);
       }
+      // Alt rather than Ctrl: Ctrl+A is select-all, and a till operator uses
+      // that in the very fields this screen is made of.
+      if (event.altKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'a') {
+        event.preventDefault();
+        appendBlankLine();
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [appendBlankLine]);
 
   useEffect(() => {
     if (business.data?.defaultPaymentMethod && form.getValues('paymentMethod') === '') {
@@ -334,6 +358,24 @@ export function InvoiceFormPage() {
     const next = Math.max((Number.isFinite(current) ? current : 0) + delta, 0);
     setValue(`items.${index}.quantity`, formatQuantity(String(next)), { shouldDirty: true, shouldValidate: true });
   };
+  /**
+   * Arrow keys step the quantity in the field itself.
+   *
+   * The +/- buttons are reachable by Tab, but a till operator with a hand on the
+   * number pad should not have to leave it to change a quantity by one. Up and
+   * down mirror what the buttons do; the default caret movement in a text input
+   * has nothing to do here.
+   */
+  const quantityKeys = (index: number) => (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      stepQuantity(index, 1);
+    }
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      stepQuantity(index, -1);
+    }
+  };
 
   if (customers.isPending || products.isPending) {
     return <LoadingState label="Preparing the invoice form…" />;
@@ -355,7 +397,9 @@ export function InvoiceFormPage() {
   if (customers.data.length === 0) blockers.push('no active customers');
   if (products.data.length === 0) blockers.push('no active products');
 
-  const cellInput = 'h-9 px-2 text-sm';
+  // A shade smaller than body text: eight columns of entry have to fit on one
+  // line, and a price that wraps is a price that gets misread.
+  const cellInput = 'h-9 px-2 text-body-sm';
 
   return (
     <>
@@ -425,15 +469,9 @@ export function InvoiceFormPage() {
             <CardHeader
               title="Items"
               description="Prices follow the unit chosen and can be adjusted per line."
-              actions={
-                <Button size="sm" variant="secondary" onClick={() => append({ ...emptyItem })}>
-                  <Plus aria-hidden className="h-4 w-4" />
-                  Add line
-                </Button>
-              }
             />
             <CardBody className="grid gap-4">
-              {/* <div className="flex flex-wrap items-end gap-2 rounded-md border border-line bg-surface-sunken p-3">
+              <div className="flex flex-wrap items-end gap-2 rounded-md border border-line bg-surface-sunken p-3">
                 <Field label="Scan barcode or SKU" className="min-w-56 flex-1">
                   {(controlProps) => (
                     <Input
@@ -460,12 +498,12 @@ export function InvoiceFormPage() {
                   <ScanLine aria-hidden className="h-4 w-4" />
                   Add
                 </Button>
-              </div> */}
+              </div>
 
-              {/* {scanError && <Callout tone="warning">{scanError}</Callout>} */}
+              {scanError && <Callout tone="warning">{scanError}</Callout>}
 
-              <div className="overflow-x-auto">
-                <table className="w-full min-w-[56rem] border-separate border-spacing-0 text-sm">
+              <div ref={itemsRef} className="overflow-x-auto">
+                <table className="w-full min-w-[46rem] border-separate border-spacing-0 text-body-sm">
                   <thead>
                     <tr className="text-left text-caption text-ink-muted">
                       <th className="pb-2 pr-2 font-medium">Product</th>
@@ -560,6 +598,7 @@ export function InvoiceFormPage() {
                               <Input
                                 aria-label="Quantity"
                                 inputMode="decimal"
+                                onKeyDown={quantityKeys(index)}
                                 className={cn(cellInput, 'w-16 text-right')}
                                 {...form.register(`items.${index}.quantity`)}
                               />
@@ -588,7 +627,7 @@ export function InvoiceFormPage() {
                               aria-label="Price"
                               inputMode="decimal"
                               placeholder="0.00"
-                              className={cn(cellInput, 'w-24 text-right')}
+                              className={cn(cellInput, 'w-20 text-right')}
                               {...form.register(`items.${index}.unitPrice`)}
                             />
                             {errors?.unitPrice?.message && (
@@ -643,6 +682,26 @@ export function InvoiceFormPage() {
                       );
                     })}
                   </tbody>
+
+                  {/* The control sits where the next line will appear rather
+                      than in the card header: filling a list downwards, the
+                      button stays under the cursor and under the eye. */}
+                  <tfoot>
+                    <tr>
+                      <td colSpan={8} className="border-t border-line pt-3">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={appendBlankLine}
+                          className="w-full justify-center border-dashed sm:w-auto sm:justify-start"
+                        >
+                          <Plus aria-hidden className="h-4 w-4" />
+                          Add line
+                          <kbd className="ml-1 rounded border border-line px-1 text-[10px] text-ink-muted">Alt+A</kbd>
+                        </Button>
+                      </td>
+                    </tr>
+                  </tfoot>
                 </table>
               </div>
 

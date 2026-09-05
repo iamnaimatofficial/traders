@@ -52,9 +52,12 @@
     color-scheme: light;
 
     /* -- SURFACES ------------------------------------------------------- */
-    --canvas: 0 0% 99%; /* #FCFCFC — the app background */
+    /* A soft white rather than a neutral one: a trace of the accent's warmth in
+       the ground stops the golden reading as an unrelated sticker on grey.
+       Ink measures 17.1:1 on it. */
+    --canvas: 40 33% 98%; /* #FCFAF8 */
     --surface: 0 0% 100%; /* cards, inputs, table body */
-    --surface-sunken: 229 20% 97%; /* wells, hovered rows, disabled fills */
+    --surface-sunken: 36 24% 97%; /* wells, hovered rows, disabled fills */
     --surface-raised: 0 0% 100%; /* dialogs and popovers; differs under dark */
     --overlay: 229 31% 11%; /* scrim — always used with alpha */
 
@@ -75,15 +78,25 @@
     --brand-surface: 229 24% 96%;
 
     /* -- ACCENT (the one chromatic hue) --------------------------------- */
-    /* #3449B0 — the value the charts already hard-coded, promoted into the
-       system. Links, selected rows, the single chart hue and the sidebar mark
-       all draw from here, so the charts stop being outside the theme. */
-    --accent: 230 54% 45%; /* 7.49:1 on surface */
-    --accent-hover: 230 54% 39%;
-    --accent-active: 230 56% 34%;
-    --accent-ink: 0 0% 100%; /* 7.49:1 on --accent */
-    --accent-surface: 230 54% 96%; /* 6.66:1 with --accent as text */
-    --accent-line: 230 40% 87%;
+    /* Golden. The system is navy and soft white; this is the single warm hue
+       that carries action — links, the active nav item, the primary action on
+       the sale screen, the one chart hue.
+
+       Apple's systemOrange (#FF9500) is the reference for the look, but white
+       on it measures 2.2:1, so it cannot carry text or a meaningful mark. The
+       hue is kept and the lightness taken down until white clears 4.5:1; the
+       vivid value survives as `--accent-solid` below, which is only ever used
+       as a fill under navy ink. */
+    --accent: 30 95% 36%; /* #B35C05 · 4.72:1 on surface */
+    --accent-hover: 30 95% 30%; /* 6.29:1 on surface */
+    --accent-active: 30 95% 25%;
+    --accent-ink: 0 0% 100%; /* 4.72:1 on --accent */
+    --accent-surface: 38 100% 97%; /* 4.51:1 with --accent as text */
+    --accent-line: 36 70% 86%;
+    /* The vivid golden, for a filled tile or a chart mark. Navy on it is
+       7.45:1; white on it is 2.4:1 and must never be used. */
+    --accent-solid: 32 100% 50%; /* #FF8800 */
+    --accent-solid-ink: 229 31% 11%;
 
     /* -- FOCUS ---------------------------------------------------------- */
     /* Deliberately neither the brand navy nor any line colour. A focus ring
@@ -121,14 +134,17 @@
     /* Amber cannot carry white text (2.45:1) — the previous config only got
        away with `--warning-foreground: 99%` because its warning was a muddy
        brown rather than a real amber. Split: ink for text, solid for the mark,
-       and navy rather than white as the ink *on* the amber. */
-    --warning: 30 88% 30%; /* 6.49:1 on surface */
-    --warning-solid: 36 92% 48%; /* true amber · 7.31:1 with --ink on it */
-    --warning-surface: 40 90% 95%; /* 6.04:1 with --warning as text */
-    --warning-line: 38 70% 82%;
+       and navy rather than white as the ink *on* the amber. The hue sits at 45–48°
+       rather than 30° so a warning never reads as the golden accent. */
+    --warning: 45 95% 28%; /* 5.10:1 on surface */
+    --warning-solid: 48 96% 50%; /* true amber · 11.40:1 with --ink on it */
+    --warning-surface: 48 100% 95%; /* 4.87:1 with --warning as text */
+    --warning-line: 46 70% 80%;
     --warning-solid-ink: 229 31% 11%;
 
-    --info: 230 54% 45%; /* the accent family, named so the status API is symmetric */
+    /* Information stays blue. It was the accent family; the accent is golden now,
+       and a golden "info" would be indistinguishable from a warning. */
+    --info: 230 54% 45%;
     --info-solid: 230 54% 45%;
     --info-surface: 230 54% 96%;
     --info-line: 230 40% 87%;
@@ -159,7 +175,7 @@
     --sidebar-ink-muted: 229 18% 72%; /* 8.26:1 — idle nav labels */
     --sidebar-ink-subtle: 229 16% 58%; /* 5.18:1 — group labels */
     --sidebar-line: 229 22% 22%;
-    --sidebar-brand: 230 60% 55%; /* the brand tile — 5.40:1 with white */
+    --sidebar-brand: 32 100% 50%; /* the golden tile on navy — 7.45:1 with --ink */
     --sidebar-marker: 214 90% 66%; /* active-item indicator */
     --sidebar-focus: 210 96% 72%; /* 8.49:1 — fixes the invisible navy ring */
 
@@ -167,7 +183,7 @@
     /* Chart hues live apart from UI hues so they can be retuned without moving
        a button. --chart-1 is the accent: one hue per single-measure chart is a
        deliberate rule. Grid and axis are never the series colour. */
-    --chart-1: 230 54% 45%;
+    --chart-1: 30 95% 36%; /* follows the accent */
     --chart-2: 190 68% 34%;
     --chart-3: 36 92% 48%;
     --chart-4: 340 58% 48%;
@@ -194,7 +210,10 @@
     --shell-sidebar-w: 16rem;
     --shell-rail-w: 4.25rem;
     --shell-header-h: 3.5rem;
-    --shell-max: 1480px;
+    /* The sale screen is the widest thing in the app: eight columns of line
+       entry beside a summary panel. 1480 forced it to scroll sideways on a
+       normal shop monitor. */
+    --shell-max: 1760px;
 
     /* -- LEGACY ALIASES ------------------------------------------------- */
     /* Existing call sites resolve through these. Every one is equal to or
