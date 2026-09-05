@@ -33,6 +33,8 @@ implemented, integrated, tested and verified against its acceptance criteria.
 | 7 | Reports, PDF invoice, Excel export | **Complete** |
 | 7b | Units of measure, multi-unit products, line discounts, POS sale screen | **Complete** |
 | 8 | Hardening, QA and deployment | **Complete** |
+| 9 | Expenses and net profit | **Complete** |
+| 10 | Recovery routes and the collector's challan | **Complete** |
 
 Every module is live. Nothing in the interface displays placeholder or sample
 business data.

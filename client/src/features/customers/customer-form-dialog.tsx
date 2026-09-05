@@ -8,6 +8,11 @@ import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { blankToNull, moneyInput, optionalTextInput, requiredSelect, requiredText } from '@/lib/form-schema';
 import { useServerErrors } from '@/lib/use-server-errors';
 import { activeCustomerTypesQueryKey, fetchActiveCustomerTypes } from '@/features/customer-types/customer-types.api';
+import {
+  ROUTE_DAY_LABELS,
+  activeRecoveryAreasQueryKey,
+  fetchActiveRecoveryAreas,
+} from '@/features/recovery/recovery.api';
 import { createCustomer, updateCustomer } from './customers.api';
 import type { Customer } from './customers.api';
 
@@ -24,6 +29,8 @@ const customerFormSchema = z.object({
   phone: optionalTextInput('Phone number', 50),
   address: optionalTextInput('Address', 500),
   typeId: requiredSelect('customer type'),
+  /** Empty means "no round covers this customer"; the server stores null. */
+  areaId: z.string(),
   openingBalance: moneyInput('Opening balance'),
   creditLimit: moneyInput('Credit limit'),
   notes: optionalTextInput('Notes', 1000),
@@ -32,13 +39,24 @@ const customerFormSchema = z.object({
 
 type CustomerFormValues = z.infer<typeof customerFormSchema>;
 
-const FIELDS = ['name', 'phone', 'address', 'typeId', 'openingBalance', 'creditLimit', 'notes', 'active'] as const;
+const FIELDS = [
+  'name',
+  'phone',
+  'address',
+  'typeId',
+  'areaId',
+  'openingBalance',
+  'creditLimit',
+  'notes',
+  'active',
+] as const;
 
 const emptyValues: CustomerFormValues = {
   name: '',
   phone: '',
   address: '',
   typeId: '',
+  areaId: '',
   openingBalance: '',
   creditLimit: '',
   notes: '',
@@ -65,6 +83,13 @@ export function CustomerFormDialog({
     enabled: open,
   });
 
+  const areas = useQuery({
+    queryKey: activeRecoveryAreasQueryKey,
+    queryFn: ({ signal }) => fetchActiveRecoveryAreas(signal),
+    staleTime: 5 * 60_000,
+    enabled: open,
+  });
+
   const form = useForm<CustomerFormValues>({
     resolver: zodResolver(customerFormSchema),
     defaultValues: emptyValues,
@@ -80,6 +105,7 @@ export function CustomerFormDialog({
             phone: customer.phone ?? '',
             address: customer.address ?? '',
             typeId: customer.typeId,
+            areaId: customer.areaId ?? '',
             openingBalance: customer.openingBalance,
             creditLimit: customer.creditLimit ?? '',
             notes: customer.notes ?? '',
@@ -99,6 +125,7 @@ export function CustomerFormDialog({
           phone: blankToNull(values.phone),
           address: blankToNull(values.address),
           typeId: values.typeId,
+          areaId: values.areaId === '' ? null : values.areaId,
           openingBalance: values.openingBalance.trim() === '' ? '0' : values.openingBalance.trim(),
           creditLimit: blankToNull(values.creditLimit),
           notes: blankToNull(values.notes),
@@ -112,6 +139,12 @@ export function CustomerFormDialog({
         ...(blankToNull(values.phone) === customer.phone ? {} : { phone: blankToNull(values.phone) }),
         ...(blankToNull(values.address) === customer.address ? {} : { address: blankToNull(values.address) }),
         ...(values.typeId === customer.typeId ? {} : { typeId: values.typeId }),
+        // `?? null` so a record without the field behaves like one with no
+        // area, rather than diffing `null` against `undefined` and sending a
+        // change the user never made.
+        ...((values.areaId === '' ? null : values.areaId) === (customer.areaId ?? null)
+          ? {}
+          : { areaId: values.areaId === '' ? null : values.areaId }),
         ...(blankToNull(values.creditLimit) === customer.creditLimit
           ? {}
           : { creditLimit: blankToNull(values.creditLimit) }),
@@ -176,6 +209,27 @@ export function CustomerFormDialog({
 
       <Field label="Phone" error={form.formState.errors.phone?.message}>
         {(controlProps) => <Input {...controlProps} type="tel" autoComplete="off" {...form.register('phone')} />}
+      </Field>
+
+      <Field
+        label="Recovery area"
+        description="The round a collector walks to reach this customer. Optional."
+        error={form.formState.errors.areaId?.message}
+      >
+        {(controlProps) => (
+          <Select {...controlProps} disabled={areas.isPending} {...form.register('areaId')}>
+            <option value="">{areas.isPending ? 'Loading…' : 'No area'}</option>
+            {(areas.data ?? []).map((area) => (
+              <option key={area.id} value={area.id}>
+                {area.name} · {ROUTE_DAY_LABELS[area.routeDay]}
+              </option>
+            ))}
+            {/* An inactive area stays selectable on a customer that already has it. */}
+            {customer?.area && !(areas.data ?? []).some((area) => area.id === customer.area?.id) && (
+              <option value={customer.area.id}>{customer.area.name} (inactive)</option>
+            )}
+          </Select>
+        )}
       </Field>
 
       <Field

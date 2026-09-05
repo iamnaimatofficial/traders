@@ -1,4 +1,4 @@
-import { PaymentPartyType, StockMovementType, UserRole } from '@prisma/client';
+import { PaymentPartyType, RouteDay, StockMovementType, UserRole } from '@prisma/client';
 import { prisma } from '../src/config/prisma.js';
 import { env } from '../src/config/env.js';
 import { hashPassword } from '../src/modules/auth/auth.service.js';
@@ -66,7 +66,7 @@ async function main(): Promise<void> {
       TRUNCATE TABLE
         "CustomerTransaction", "SupplierTransaction", "StockTransaction",
         "InvoiceItem", "Invoice", "Payment", "Expense", "ExpenseCategory",
-        "ProductUnit", "Product", "Unit", "Category", "Customer", "CustomerType", "Supplier",
+        "ProductUnit", "Product", "Unit", "Category", "Customer", "CustomerType", "RecoveryArea", "Supplier",
         "Business", "User"
       RESTART IDENTITY CASCADE
     `);
@@ -191,13 +191,30 @@ async function main(): Promise<void> {
     admin.id,
   );
 
+  // --- Recovery areas ----------------------------------------------------
+  // Two rounds on different days, so the recovery screen's day filter has
+  // something to filter. The walk-in customer is deliberately left off both.
+  const areaSpecs = [
+    { name: 'Iqbal Town', routeDay: RouteDay.MONDAY, notes: 'Collect before 2pm — shops close early.' },
+    { name: 'Cantt Bazaar', routeDay: RouteDay.FRIDAY, notes: null },
+  ];
+  const areaIds = new Map<string, string>();
+  for (const spec of areaSpecs) {
+    const area = await prisma.recoveryArea.create({
+      data: { name: spec.name, routeDay: spec.routeDay, notes: spec.notes },
+      select: { id: true },
+    });
+    areaIds.set(spec.name, area.id);
+  }
+  console.log(`Created ${areaSpecs.length} recovery areas.`);
+
   // --- Customers ---------------------------------------------------------
   const customerSpecs = [
-    { name: 'Ali Traders', phone: '0300 1234567', type: wholesale.id, opening: '25000', limit: '100000' },
-    { name: 'Bilal General Store', phone: '0321 9876543', type: wholesale.id, opening: '12500', limit: '50000' },
-    { name: 'Ayesha Khan', phone: '0333 5551234', type: regular.id, opening: '0', limit: null },
-    { name: 'Hassan Mart', phone: '0345 7778888', type: wholesale.id, opening: '0', limit: '75000' },
-    { name: 'Walk-in Customer', phone: null, type: regular.id, opening: '0', limit: null },
+    { name: 'Ali Traders', phone: '0300 1234567', type: wholesale.id, opening: '25000', limit: '100000', address: 'Shop 4, Iqbal Town Main Road', area: 'Iqbal Town' },
+    { name: 'Bilal General Store', phone: '0321 9876543', type: wholesale.id, opening: '12500', limit: '50000', address: 'Near the clock tower, Iqbal Town', area: 'Iqbal Town' },
+    { name: 'Ayesha Khan', phone: '0333 5551234', type: regular.id, opening: '0', limit: null, address: 'Street 7, Cantt Bazaar', area: 'Cantt Bazaar' },
+    { name: 'Hassan Mart', phone: '0345 7778888', type: wholesale.id, opening: '0', limit: '75000', address: 'Block C, Cantt Bazaar', area: 'Cantt Bazaar' },
+    { name: 'Walk-in Customer', phone: null, type: regular.id, opening: '0', limit: null, address: null, area: null },
   ];
 
   const customerIds = new Map<string, string>();
@@ -206,8 +223,9 @@ async function main(): Promise<void> {
       {
         name: spec.name,
         phone: spec.phone,
-        address: null,
+        address: spec.address,
         typeId: spec.type,
+        areaId: spec.area ? (areaIds.get(spec.area) as string) : null,
         openingBalance: spec.opening,
         creditLimit: spec.limit,
         notes: null,

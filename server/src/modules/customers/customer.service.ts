@@ -1,5 +1,5 @@
 import { LedgerEntryType } from '@prisma/client';
-import type { Prisma } from '@prisma/client';
+import type { Prisma, RouteDay } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
 import { notFound, unprocessable } from '../../utils/app-error.js';
@@ -23,6 +23,7 @@ const customerSelect = {
   phone: true,
   address: true,
   typeId: true,
+  areaId: true,
   openingBalance: true,
   creditLimit: true,
   notes: true,
@@ -30,6 +31,7 @@ const customerSelect = {
   createdAt: true,
   updatedAt: true,
   type: { select: { id: true, name: true, active: true } },
+  area: { select: { id: true, name: true, routeDay: true, active: true } },
 } satisfies Prisma.CustomerSelect;
 
 type CustomerRow = Prisma.CustomerGetPayload<{ select: typeof customerSelect }>;
@@ -41,6 +43,9 @@ export interface CustomerView {
   address: string | null;
   typeId: string;
   type: { id: string; name: string; active: boolean };
+  /** The recovery round this customer sits on; null when no round covers them. */
+  areaId: string | null;
+  area: { id: string; name: string; routeDay: RouteDay; active: boolean } | null;
   /** Decimal columns are serialised as strings so no precision is lost in JSON. */
   openingBalance: string;
   creditLimit: string | null;
@@ -75,11 +80,28 @@ async function assertAssignableType(
   }
 }
 
+/**
+ * An inactive area may remain on an existing customer but cannot be newly
+ * assigned — the same rule the customer type follows.
+ */
+async function assertAssignableArea(
+  client: Prisma.TransactionClient | typeof prisma,
+  areaId: string,
+): Promise<void> {
+  const area = await client.recoveryArea.findUnique({ where: { id: areaId }, select: { id: true, active: true } });
+  if (!area || !area.active) {
+    throw unprocessable('The selected area is not available.', {
+      fieldErrors: { areaId: ['Choose an active area.'] },
+    });
+  }
+}
+
 export async function listCustomers(query: ListCustomersQuery): Promise<{ rows: CustomerView[]; total: number }> {
   const where: Prisma.CustomerWhereInput = {
     ...searchFilter(query.search, ['name', 'phone', 'address']),
     ...activeFilter(query.status),
     ...(query.typeId === 'all' ? {} : { typeId: query.typeId }),
+    ...(query.areaId === 'all' ? {} : query.areaId === 'none' ? { areaId: null } : { areaId: query.areaId }),
   };
 
   const [rows, total] = await prisma.$transaction([
@@ -105,6 +127,7 @@ export async function getCustomer(id: string): Promise<CustomerView> {
 export async function createCustomer(input: CreateCustomerInput, actorId: string): Promise<CustomerView> {
   return prisma.$transaction(async (tx) => {
     await assertAssignableType(tx, input.typeId);
+    if (input.areaId) await assertAssignableArea(tx, input.areaId);
 
     const customer = await tx.customer.create({
       data: {
@@ -112,6 +135,7 @@ export async function createCustomer(input: CreateCustomerInput, actorId: string
         phone: input.phone ?? null,
         address: input.address ?? null,
         typeId: input.typeId,
+        areaId: input.areaId ?? null,
         openingBalance: toDecimal(input.openingBalance),
         creditLimit: toOptionalDecimal(input.creditLimit),
         notes: input.notes ?? null,
@@ -146,13 +170,22 @@ export async function updateCustomer(
   input: UpdateCustomerInput,
   actorId: string,
 ): Promise<CustomerView> {
-  const existing = await prisma.customer.findUnique({ where: { id }, select: { id: true, typeId: true } });
+  const existing = await prisma.customer.findUnique({
+    where: { id },
+    select: { id: true, typeId: true, areaId: true },
+  });
   if (!existing) throw notFound('That customer was not found.');
 
   // Only re-check when the type is actually changing, so a customer whose type
   // was later deactivated can still be edited in every other respect.
   if (input.typeId && input.typeId !== existing.typeId) {
     await assertAssignableType(prisma, input.typeId);
+  }
+
+  // Same rule for the area, and clearing it (null) is always allowed —
+  // taking a customer off a deactivated round must never be blocked.
+  if (input.areaId && input.areaId !== existing.areaId) {
+    await assertAssignableArea(prisma, input.areaId);
   }
 
   const row = await prisma.customer.update({
@@ -162,6 +195,7 @@ export async function updateCustomer(
       ...(input.phone === undefined ? {} : { phone: input.phone }),
       ...(input.address === undefined ? {} : { address: input.address }),
       ...(input.typeId === undefined ? {} : { typeId: input.typeId }),
+      ...(input.areaId === undefined ? {} : { areaId: input.areaId }),
       ...(input.creditLimit === undefined ? {} : { creditLimit: toOptionalDecimal(input.creditLimit) }),
       ...(input.notes === undefined ? {} : { notes: input.notes }),
       ...(input.active === undefined ? {} : { active: input.active }),

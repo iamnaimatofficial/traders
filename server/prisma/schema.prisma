@@ -67,6 +67,19 @@ enum PaymentPartyType {
   SUPPLIER
 }
 
+/// The day a recovery route is walked. A genuinely fixed set — unlike units or
+/// categories, a business cannot invent an eighth weekday — so it is an enum
+/// rather than configurable reference data.
+enum RouteDay {
+  MONDAY
+  TUESDAY
+  WEDNESDAY
+  THURSDAY
+  FRIDAY
+  SATURDAY
+  SUNDAY
+}
+
 model User {
   id           String   @id @default(uuid()) @db.Uuid
   name         String
@@ -150,6 +163,9 @@ model Customer {
   phone          String?
   address        String?
   typeId         String                @db.Uuid
+  /// The recovery route this customer sits on. Optional: a walk-in has no
+  /// route, and a shop can adopt routes long after its customers exist.
+  areaId         String?               @db.Uuid
   openingBalance Decimal               @default(0) @db.Decimal(14, 2)
   creditLimit    Decimal?              @db.Decimal(14, 2)
   notes          String?
@@ -157,12 +173,32 @@ model Customer {
   createdAt      DateTime              @default(now())
   updatedAt      DateTime              @updatedAt
   type           CustomerType          @relation(fields: [typeId], references: [id], onDelete: Restrict)
+  area           RecoveryArea?         @relation(fields: [areaId], references: [id], onDelete: SetNull)
   invoices       Invoice[]
   payments       Payment[]
   transactions   CustomerTransaction[]
 
   @@index([name])
   @@index([typeId, active])
+  @@index([areaId, active])
+}
+
+/// A recovery route: the area a collector walks, and the day they walk it.
+///
+/// Configurable data rather than an enum — every business names its own areas.
+/// Deactivated rather than deleted, like every other reference record; a
+/// customer keeps the area they were assigned to.
+model RecoveryArea {
+  id        String     @id @default(uuid()) @db.Uuid
+  name      String     @unique
+  routeDay  RouteDay
+  notes     String?
+  active    Boolean    @default(true)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  customers Customer[]
+
+  @@index([routeDay, active])
 }
 
 model Category {

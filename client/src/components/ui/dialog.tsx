@@ -23,6 +23,52 @@ const SIZES = {
   xl: 'w-[min(72rem,calc(100vw-2rem))]',
 } as const;
 
+/**
+ * How many dialogs are currently holding the background still.
+ *
+ * A counter rather than a boolean: the sale screen can open a picker over a
+ * form, and the inner one closing must not hand scrolling back while the outer
+ * one is still up.
+ */
+let openDialogCount = 0;
+
+/**
+ * Stops the page behind a modal from scrolling.
+ *
+ * `showModal()` puts the dialog in the top layer and makes the rest of the
+ * document inert, but it does not lock scrolling — so a long page kept its own
+ * scrollbar next to the dialog's, and a wheel gesture aimed at the dialog moved
+ * the page behind it. Two scrollbars side by side is also simply confusing about
+ * which one is yours.
+ *
+ * The scrollbar's width is replaced as padding so locking does not shift the
+ * layout sideways by the width of the bar that just disappeared.
+ */
+function useBackgroundScrollLock(active: boolean): void {
+  useEffect(() => {
+    if (!active) return;
+
+    openDialogCount += 1;
+    const { body } = document;
+
+    if (openDialogCount === 1) {
+      const gap = window.innerWidth - document.documentElement.clientWidth;
+      body.dataset.scrollLocked = 'true';
+      body.style.overflow = 'hidden';
+      if (gap > 0) body.style.paddingRight = `${gap}px`;
+    }
+
+    return () => {
+      openDialogCount -= 1;
+      if (openDialogCount === 0) {
+        delete body.dataset.scrollLocked;
+        body.style.removeProperty('overflow');
+        body.style.removeProperty('padding-right');
+      }
+    };
+  }, [active]);
+}
+
 export interface DialogProps {
   open: boolean;
   onClose: () => void;
@@ -37,6 +83,7 @@ export interface DialogProps {
 
 export function Dialog({ open, onClose, title, description, children, footer, size = 'md', className }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
+  useBackgroundScrollLock(open);
 
   useEffect(() => {
     const element = ref.current;

@@ -2,6 +2,7 @@ import { useId } from 'react';
 import type { FormEventHandler, ReactNode } from 'react';
 import { Button } from './button';
 import { Dialog } from './dialog';
+import type { DialogProps } from './dialog';
 import { FormAlert } from './field';
 
 /**
@@ -20,6 +21,7 @@ export function FormDialog({
   isPending,
   submitDisabled,
   formError,
+  size = 'md',
   children,
 }: {
   open: boolean;
@@ -32,6 +34,8 @@ export function FormDialog({
   isPending: boolean;
   submitDisabled?: boolean;
   formError?: string | null;
+  /** Widen it for a form that carries a repeating row, such as selling units. */
+  size?: DialogProps['size'];
   children: ReactNode;
 }) {
   const formId = useId();
@@ -42,6 +46,7 @@ export function FormDialog({
       onClose={onClose}
       title={title}
       description={description}
+      size={size}
       /*
        * The footer is handed to Dialog rather than nested inside the form, so it
        * sits outside the scrolling body and stays reachable on a long form. The

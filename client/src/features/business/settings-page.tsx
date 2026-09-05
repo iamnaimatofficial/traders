@@ -17,6 +17,7 @@ import { CategoriesPanel } from '@/features/categories/categories-panel';
 import { CustomerTypesPanel } from '@/features/customer-types/customer-types-panel';
 import { UnitsPanel } from '@/features/units/units-panel';
 import { ExpenseCategoriesPanel } from '@/features/expenses/expense-categories-panel';
+import { RecoveryAreasPanel } from '@/features/recovery/recovery-areas-panel';
 import { BusinessSettingsForm } from './business-settings-form';
 
 type Tab = 'business' | 'reference' | 'users' | 'security';
@@ -47,6 +48,7 @@ export function SettingsPage() {
             <CustomerTypesPanel />
             <UnitsPanel />
             <ExpenseCategoriesPanel />
+            <RecoveryAreasPanel />
           </div>
         )}
         {tab === 'users' && <UsersPanel />}

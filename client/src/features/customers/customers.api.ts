@@ -1,5 +1,6 @@
 import { apiList, apiRequest } from '@/lib/api';
 import type { Paginated } from '@/lib/api';
+import type { RouteDay } from '@/features/recovery/recovery.api';
 
 export interface Customer {
   id: string;
@@ -8,6 +9,9 @@ export interface Customer {
   address: string | null;
   typeId: string;
   type: { id: string; name: string; active: boolean };
+  /** The recovery round this customer sits on; null when no round covers them. */
+  areaId: string | null;
+  area: { id: string; name: string; routeDay: RouteDay; active: boolean } | null;
   /** Decimal values arrive as strings so no precision is lost in JSON. */
   openingBalance: string;
   creditLimit: string | null;
@@ -21,6 +25,8 @@ export interface CustomersQuery {
   search: string;
   status: 'active' | 'inactive' | 'all';
   typeId: string;
+  /** An area id, `all`, or `none` for the customers no round covers. */
+  areaId: string;
   page: number;
   pageSize: number;
 }
@@ -30,6 +36,7 @@ export interface CreateCustomerPayload {
   phone: string | null;
   address: string | null;
   typeId: string;
+  areaId: string | null;
   openingBalance: string;
   creditLimit: string | null;
   notes: string | null;

@@ -1,0 +1,129 @@
+import type { Prisma, RouteDay } from '@prisma/client';
+import { prisma } from '../../config/prisma.js';
+import { logger } from '../../config/logger.js';
+import { duplicateField, notFound } from '../../utils/app-error.js';
+import { activeFilter, searchFilter, skipFor } from '../../utils/query.js';
+import type {
+  CreateRecoveryAreaInput,
+  ListRecoveryAreasQuery,
+  UpdateRecoveryAreaInput,
+} from './recovery-area.schema.js';
+
+/**
+ * Recovery area administration.
+ *
+ * Areas are referenced by customers, so they are deactivated rather than
+ * deleted — the same rule every reference record in this system follows.
+ * Deactivating stops new assignments and hides the area from the challan
+ * picker while leaving the customers already on it exactly as they were.
+ */
+
+const areaSelect = {
+  id: true,
+  name: true,
+  routeDay: true,
+  notes: true,
+  active: true,
+  createdAt: true,
+  updatedAt: true,
+  _count: { select: { customers: true } },
+} satisfies Prisma.RecoveryAreaSelect;
+
+type AreaRow = Prisma.RecoveryAreaGetPayload<{ select: typeof areaSelect }>;
+
+export interface RecoveryAreaView {
+  id: string;
+  name: string;
+  routeDay: RouteDay;
+  notes: string | null;
+  active: boolean;
+  /** Customers assigned to this area — shown so an admin can judge impact. */
+  customerCount: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+function toView(row: AreaRow): RecoveryAreaView {
+  const { _count, ...rest } = row;
+  return { ...rest, customerCount: _count.customers };
+}
+
+/**
+ * Rejects a name that already exists, ignoring case. The database's unique
+ * constraint is case-sensitive, so "Iqbal Town" and "iqbal town" would both
+ * pass it and leave a collector with two rounds for one place.
+ */
+async function assertNameAvailable(name: string, excludeId?: string): Promise<void> {
+  const clash = await prisma.recoveryArea.findFirst({
+    where: { name: { equals: name, mode: 'insensitive' }, ...(excludeId ? { id: { not: excludeId } } : {}) },
+    select: { id: true },
+  });
+  if (clash) throw duplicateField('name', 'An area with this name already exists.');
+}
+
+export async function listRecoveryAreas(
+  query: ListRecoveryAreasQuery,
+): Promise<{ rows: RecoveryAreaView[]; total: number }> {
+  const where: Prisma.RecoveryAreaWhereInput = {
+    ...searchFilter(query.search, ['name']),
+    ...activeFilter(query.status),
+    ...(query.routeDay === 'all' ? {} : { routeDay: query.routeDay }),
+  };
+
+  const [rows, total] = await prisma.$transaction([
+    prisma.recoveryArea.findMany({
+      where,
+      select: areaSelect,
+      orderBy: [{ active: 'desc' }, { name: 'asc' }],
+      skip: skipFor(query),
+      take: query.pageSize,
+    }),
+    prisma.recoveryArea.count({ where }),
+  ]);
+
+  return { rows: rows.map(toView), total };
+}
+
+export async function getRecoveryArea(id: string): Promise<RecoveryAreaView> {
+  const row = await prisma.recoveryArea.findUnique({ where: { id }, select: areaSelect });
+  if (!row) throw notFound('That area was not found.');
+  return toView(row);
+}
+
+export async function createRecoveryArea(input: CreateRecoveryAreaInput): Promise<RecoveryAreaView> {
+  await assertNameAvailable(input.name);
+
+  const row = await prisma.recoveryArea.create({
+    data: {
+      name: input.name,
+      routeDay: input.routeDay,
+      notes: input.notes ?? null,
+      active: input.active,
+    },
+    select: areaSelect,
+  });
+
+  logger.info({ areaId: row.id, routeDay: row.routeDay }, 'Recovery area created');
+  return toView(row);
+}
+
+export async function updateRecoveryArea(id: string, input: UpdateRecoveryAreaInput): Promise<RecoveryAreaView> {
+  const existing = await prisma.recoveryArea.findUnique({ where: { id }, select: { id: true } });
+  if (!existing) throw notFound('That area was not found.');
+
+  if (input.name) await assertNameAvailable(input.name, id);
+
+  const row = await prisma.recoveryArea.update({
+    where: { id },
+    data: {
+      ...(input.name === undefined ? {} : { name: input.name }),
+      ...(input.routeDay === undefined ? {} : { routeDay: input.routeDay }),
+      ...(input.notes === undefined ? {} : { notes: input.notes }),
+      ...(input.active === undefined ? {} : { active: input.active }),
+    },
+    select: areaSelect,
+  });
+
+  logger.info({ areaId: row.id }, 'Recovery area updated');
+  return toView(row);
+}
