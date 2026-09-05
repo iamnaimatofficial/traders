@@ -232,6 +232,13 @@ model ProductUnit {
   wholesalePrice Decimal? @db.Decimal(14, 2)
   /// A unit-specific barcode: scanning it selects the product *and* this unit.
   barcode        String?  @unique
+  /// Retiring a pack size rather than deleting it, per the `active` convention
+  /// at the top of this file. Removing a selling unit from a product used to
+  /// delete the row outright, which threw away the pack's conversion and freed
+  /// its barcode while sold invoice lines still referred to it by name. An
+  /// inactive unit leaves the sale picker and stops scanning; re-adding it in
+  /// settings brings the same row back.
+  active         Boolean  @default(true)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -333,6 +340,21 @@ model StockTransaction {
   productId      String            @db.Uuid
   movementType   StockMovementType
   direction      StockDirection
+
+  /// The unit the movement was entered in, as it was named at the time. A
+  /// denormalised copy for the same reason `InvoiceItem.unitName` is one: the
+  /// unit can be renamed or retired, and history must still read as it did.
+  unitName        String
+  /// Base units in one entered unit, snapshotted. A later change to the
+  /// product's packing cannot rewrite what this movement actually moved.
+  conversion      Decimal @default(1) @db.Decimal(14, 3)
+  /// What the person actually entered, counted in `unitName` — "50" when they
+  /// received 50 cartons. Kept alongside the base figure so the log can show the
+  /// movement the way it was made rather than only its canonical form.
+  enteredQuantity Decimal @db.Decimal(14, 3)
+
+  /// `enteredQuantity × conversion`: the movement in base units. This is the
+  /// only figure stock arithmetic ever uses.
   quantity       Decimal           @db.Decimal(14, 3)
   resultingStock Decimal           @db.Decimal(14, 3)
   referenceType  String?

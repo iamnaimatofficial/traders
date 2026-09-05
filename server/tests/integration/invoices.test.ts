@@ -457,6 +457,53 @@ suite('/api/invoices', () => {
     });
   });
 
+  describe('a full-size invoice', () => {
+    const LINES = 200;
+
+    it('posts the documented maximum of 200 lines, and cancels it, in one transaction each', async () => {
+      // Nothing else exercises the ceiling the schema allows. Each line costs
+      // several round trips inside the transaction — lock, read, update the
+      // cache, insert a movement — so this is the case that runs closest to the
+      // interactive-transaction timeout.
+      //
+      // Honest scope note: this does not by itself prove the raised timeout is
+      // needed. A local database finishes 200 lines well inside Prisma's 5s
+      // default, so the old setting passes too; the default is a risk on a busy
+      // or remote database, not on this one. What the test does pin is that the
+      // documented maximum posts and cancels correctly at full size.
+      const categoryId = (await createCategoryRecord({ name: 'Bulk' })).id;
+      const productIds: string[] = [];
+      for (let index = 0; index < LINES; index += 1) {
+        const product = await createProductRecord(categoryId, { name: 'Bulk ' + index, sku: 'BULK-' + index });
+        productIds.push(product.id);
+      }
+      // Stock straight into the cache: this test is about the invoice, and 200
+      // opening movements would dwarf it.
+      await prisma.product.updateMany({ where: { id: { in: productIds } }, data: { currentStock: '10' } });
+
+      const created = await createInvoice({
+        customerId,
+        items: productIds.map((productId) => ({ productId, quantity: '2', unitPrice: '10' })),
+      }).expect(201);
+
+      const invoiceId = created.body.data.invoice.id as string;
+      expect(created.body.data.invoice.total).toBe(String(LINES * 20));
+      expect(await prisma.invoiceItem.count({ where: { invoiceId } })).toBe(LINES);
+      expect(
+        await prisma.stockTransaction.count({ where: { referenceId: invoiceId, movementType: StockMovementType.SALE } }),
+      ).toBe(LINES);
+      expect(await getCurrentStock(productIds[0] as string)).toBe('8');
+
+      // The reversal side is the same size and the same shape.
+      await request(app).post('/api/invoices/' + invoiceId + '/cancel').set('Cookie', adminCookies).send({}).expect(200);
+      expect(
+        await prisma.stockTransaction.count({
+          where: { referenceId: invoiceId, movementType: StockMovementType.REVERSAL },
+        }),
+      ).toBe(LINES);
+      expect(await getCurrentStock(productIds[0] as string)).toBe('10');
+    });
+  });
   describe('cancellation', () => {
     let invoiceId: string;
 
@@ -527,6 +574,33 @@ suite('/api/invoices', () => {
       expect(await prisma.customerTransaction.count({ where: { type: LedgerEntryType.REVERSAL } })).toBe(2);
     });
 
+    it('still reports an unknown invoice as not found', async () => {
+      // The row lock is now taken before the existence check. Locking nothing
+      // must stay a no-op rather than an error, so this path keeps its 404.
+      const missing = '00000000-0000-4000-8000-000000000000';
+      await request(app).post('/api/invoices/' + missing + '/cancel').set('Cookie', adminCookies).send({}).expect(404);
+    });
+    it('restores stock only once when two cancellations race', async () => {
+      // Regression: the status was read before the invoice row was locked, so
+      // two concurrent cancellations both saw POSTED, both passed the guard and
+      // each posted a full set of reversals — stock restored twice and the
+      // ledger credited twice. The lock now precedes the read.
+      const results = await Promise.all([cancel(), cancel()]);
+      const codes = results.map((response) => response.status).sort();
+
+      expect(codes).toEqual([200, 409]);
+
+      // Restored to the pre-sale figures exactly once.
+      expect(await getCurrentStock(riceId)).toBe('100');
+      expect(await getCurrentStock(flourId)).toBe('50');
+
+      const movements = await prisma.stockTransaction.findMany({ where: { referenceId: invoiceId } });
+      expect(movements.filter((m) => m.movementType === StockMovementType.REVERSAL)).toHaveLength(2);
+
+      // And the money came back exactly once too.
+      expect((await getCustomerBalance(customerId)).toString()).toBe('0');
+      expect(await prisma.customerTransaction.count({ where: { type: LedgerEntryType.REVERSAL } })).toBe(2);
+    });
     it('refuses to edit a cancelled invoice', async () => {
       await cancel().expect(200);
       await request(app).patch(`/api/invoices/${invoiceId}`).set('Cookie', staffCookies).send({ notes: 'x' }).expect(409);

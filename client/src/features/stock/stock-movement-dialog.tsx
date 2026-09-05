@@ -8,7 +8,7 @@ import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { blankToNull, optionalTextInput, quantityInput, requiredSelect } from '@/lib/form-schema';
 import { useServerErrors } from '@/lib/use-server-errors';
 import { formatQuantity } from '@/lib/format';
-import { activeProductOptionsQueryKey, fetchActiveProductOptions } from './product-options';
+import { activeProductOptionsQueryKey, fetchActiveProductOptions, sellingUnitsOf } from './product-options';
 import { createMovement } from './stock.api';
 import type { ManualMovementType } from './stock.api';
 
@@ -52,6 +52,8 @@ const movementFormSchema = z
     productId: requiredSelect('product'),
     movementType: z.enum(['ENTRY', 'OPENING', 'RETURN', 'ADJUSTMENT']),
     direction: z.union([z.literal('IN'), z.literal('OUT'), z.literal('')]),
+    /** Empty means the product's base unit. */
+    unitId: z.string(),
     quantity: quantityInput('Quantity').refine((value) => value.trim() !== '', 'Quantity is required.'),
     notes: optionalTextInput('Notes', 500),
   })
@@ -66,12 +68,13 @@ const movementFormSchema = z
 
 type MovementFormValues = z.infer<typeof movementFormSchema>;
 
-const FIELDS = ['productId', 'movementType', 'direction', 'quantity', 'notes'] as const;
+const FIELDS = ['productId', 'movementType', 'direction', 'unitId', 'quantity', 'notes'] as const;
 
 const emptyValues: MovementFormValues = {
   productId: '',
   movementType: 'ENTRY',
   direction: '',
+  unitId: '',
   quantity: '',
   notes: '',
 };
@@ -81,10 +84,20 @@ export function StockMovementDialog({
   onClose,
   /** Pre-selects a product when opened from its row. */
   productId,
+  onRecorded,
 }: {
   open: boolean;
   onClose: () => void;
   productId?: string;
+  /**
+   * Reports what the movement actually left on the shelf.
+   *
+   * The server computes the new balance under the row lock and returns it. The
+   * dialog used to discard that, so the one number the user most wanted to see
+   * was thrown away and they had to go and look. It is handed up rather than
+   * shown here because the dialog closes on success.
+   */
+  onRecorded?: (result: { productName: string; unit: string; resultingStock: string }) => void;
 }) {
   const queryClient = useQueryClient();
   const [formError, setFormError] = useState<string | null>(null);
@@ -117,12 +130,25 @@ export function StockMovementDialog({
         movementType: values.movementType,
         // Sent only where it is meaningful; the server derives it otherwise.
         ...(values.movementType === 'ADJUSTMENT' && values.direction !== '' ? { direction: values.direction } : {}),
+        // Omitted for the base unit, matching the invoice form. Only the id
+        // travels: the server reads the conversion from the product.
+        ...(values.unitId === '' ? {} : { unitId: values.unitId }),
         quantity: values.quantity.trim(),
         notes: blankToNull(values.notes),
       }),
-    onSuccess: async () => {
+    onSuccess: async (result, values) => {
+      const product = (products.data ?? []).find((candidate) => candidate.id === values.productId);
+      // Reported before the caches are dropped, so the figure shown is the one
+      // the server just committed rather than whatever a refetch settles on.
+      onRecorded?.({
+        productName: product?.name ?? 'The product',
+        unit: product?.unit ?? '',
+        resultingStock: result.resultingStock,
+      });
+
       // Stock touches several views at once: levels, the summary counts, the
-      // movement log and the product catalogue's cached quantity.
+      // movement log and the product catalogue's cached quantity. Invalidating
+      // ['products'] also refreshes the picker's cached on-hand figures.
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['stock'] }),
         queryClient.invalidateQueries({ queryKey: ['products'] }),
@@ -138,6 +164,20 @@ export function StockMovementDialog({
   const selected = options.find((product) => product.id === selectedId);
   const hint = MOVEMENT_OPTIONS.find((option) => option.value === movementType)?.hint;
   const noProducts = products.isSuccess && options.length === 0;
+
+  // Every unit this product is handled in, base unit first. The same helper the
+  // sale screen uses, so the two offer the same list.
+  const units = selected ? sellingUnitsOf(selected) : [];
+  const unitId = form.watch('unitId');
+  const enteredUnit = units.find((unit) => unit.unitId === unitId) ?? units[0];
+  const enteredQuantity = Number(form.watch('quantity'));
+
+  // Shown, never sent: the server converts from the product's own packing. It
+  // exists so nobody has to trust a multiplication they cannot see.
+  const basePreview =
+    selected && enteredUnit && !enteredUnit.isBase && Number.isFinite(enteredQuantity) && enteredQuantity > 0
+      ? formatQuantity(String(enteredQuantity * Number(enteredUnit.conversion)))
+      : null;
 
   return (
     <FormDialog
@@ -205,10 +245,27 @@ export function StockMovementDialog({
             : undefined
         }
         error={form.formState.errors.quantity?.message}
-        className="md:col-span-2"
       >
         {(controlProps) => (
           <Input {...controlProps} inputMode="decimal" placeholder="0" {...form.register('quantity')} />
+        )}
+      </Field>
+
+      {/* Receiving 50 cartons should be entered as 50 cartons. Stock is still
+          kept in the base unit; the server does the conversion. */}
+      <Field
+        label="Unit"
+        description={basePreview ? `= ${basePreview} ${selected?.unit ?? ''}` : 'Counted in the base unit.'}
+        error={form.formState.errors.unitId?.message}
+      >
+        {(controlProps) => (
+          <Select {...controlProps} disabled={!selected || units.length <= 1} {...form.register('unitId')}>
+            {units.map((unit) => (
+              <option key={unit.unitId} value={unit.isBase ? '' : unit.unitId}>
+                {unit.isBase ? unit.unitName : `${unit.unitName} (${formatQuantity(unit.conversion)} ${selected?.unit ?? ''})`}
+              </option>
+            ))}
+          </Select>
         )}
       </Field>
 

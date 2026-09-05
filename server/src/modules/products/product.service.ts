@@ -53,7 +53,10 @@ const productSelect = {
   updatedAt: true,
   category: { select: { id: true, name: true, active: true } },
   baseUnit: { select: { name: true } },
-  units: { select: productUnitSelect, orderBy: { conversion: 'asc' } },
+  // Retired packs are excluded here rather than filtered by each caller:
+  // the catalogue's contract is 'the units this product can be sold in'. The
+  // rows still exist, so an old invoice line and the pack's barcode are safe.
+  units: { where: { active: true }, select: productUnitSelect, orderBy: { conversion: 'asc' } },
 } satisfies Prisma.ProductSelect;
 
 type ProductRow = Prisma.ProductGetPayload<{ select: typeof productSelect }>;
@@ -183,6 +186,42 @@ async function assertSellingUnits(units: readonly ProductUnitInput[], baseUnitId
 }
 
 /**
+ * Refuses to re-base a product that already has history.
+ *
+ * The base unit is not a label on the quantity — it *is* the quantity's meaning.
+ * `Product.currentStock` and every `StockTransaction.quantity` are plain numbers
+ * counted in it, and the unit they are displayed with is joined live from
+ * `Product.baseUnitId` at read time. Switching a product from pieces to cartons
+ * therefore rewrites the past: 1200 pieces on the shelf silently become 1200
+ * cartons, and every historical movement is relabelled with it. The product's
+ * own prices are per base unit too, and its selling-unit conversions are all
+ * expressed against the old base, so both are left describing something that no
+ * longer exists.
+ *
+ * Nothing can be rebased safely after the fact, because the entered quantities
+ * were never recorded with the unit they were entered in. So the change is
+ * refused outright once any movement or sale exists. A product that has never
+ * held stock has nothing to corrupt and may still be corrected freely.
+ */
+async function assertBaseUnitChangeable(productId: string): Promise<void> {
+  const [movements, soldLines] = await Promise.all([
+    prisma.stockTransaction.count({ where: { productId } }),
+    // Checked as well as movements, not instead of them: today every invoice
+    // line posts a movement in the same transaction, but a line is the record
+    // that carries a snapshotted conversion, and it must never be orphaned from
+    // the base it was calculated against.
+    prisma.invoiceItem.count({ where: { productId } }),
+  ]);
+
+  if (movements === 0 && soldLines === 0) return;
+
+  throw unprocessable(
+    'This product already has stock history, so its base unit can no longer be changed. Create a new product instead.',
+    { fieldErrors: { baseUnitId: ['Cannot be changed once the product has stock movements or sales.'] } },
+  );
+}
+
+/**
  * SKU and barcodes are the catalogue's identifying codes, so a collision is
  * reported against the specific field rather than as a generic conflict — the
  * form can then highlight the input the user has to change.
@@ -255,7 +294,7 @@ export async function listProducts(query: ListProductsQuery): Promise<{ rows: Pr
     ...(search.OR
       ? // A unit-level barcode must find the product too: a scanner does not
         // know which table the code lives in.
-        { OR: [...search.OR, { units: { some: { barcode: { contains: query.search, mode: 'insensitive' } } } }] }
+        { OR: [...search.OR, { units: { some: { active: true, barcode: { contains: query.search, mode: 'insensitive' } } } }] }
       : {}),
     ...activeFilter(query.status),
     ...(query.categoryId === 'all' ? {} : { categoryId: query.categoryId }),
@@ -335,6 +374,10 @@ export async function updateProduct(id: string, input: UpdateProductInput): Prom
   const baseUnitId =
     input.baseUnitId || input.unit ? await resolveBaseUnit(input, existing.baseUnitId) : existing.baseUnitId;
 
+  if (baseUnitId !== existing.baseUnitId) {
+    await assertBaseUnitChangeable(id);
+  }
+
   if (input.units) {
     await assertSellingUnits(input.units, baseUnitId);
   } else if (baseUnitId !== existing.baseUnitId && existing.units.some((unit) => unit.unitId === baseUnitId)) {
@@ -358,18 +401,29 @@ export async function updateProduct(id: string, input: UpdateProductInput): Prom
 
   const row = await prisma.$transaction(async (tx) => {
     if (input.units) {
-      // The submitted list is the whole set: units left out are removed, the
+      // The submitted list is the whole set: units left out are retired, the
       // rest are updated in place. Historical invoice lines are unaffected —
       // they carry their own copy of the unit name and conversion.
-      await tx.productUnit.deleteMany({
-        where: { productId: id, unitId: { notIn: input.units.map((unit) => unit.unitId) } },
+      //
+      // Retired rather than deleted, and deliberately without first asking
+      // whether the pack was ever sold. That question cannot be answered
+      // reliably: an invoice line records `unitName` as text and a unit can be
+      // renamed, so a "has this been sold?" check matching the current name
+      // would miss the very history it is meant to protect and delete the row
+      // anyway. Keeping the row costs nothing — `@@unique([productId, unitId])`
+      // means re-adding the unit revives this same record — and it keeps the
+      // pack's conversion and its barcode from being handed to something else.
+      await tx.productUnit.updateMany({
+        where: { productId: id, unitId: { notIn: input.units.map((unit) => unit.unitId) }, active: true },
+        data: { active: false },
       });
       for (const unit of input.units) {
         const data = toUnitData(unit);
         await tx.productUnit.upsert({
           where: { productId_unitId: { productId: id, unitId: unit.unitId } },
           create: { productId: id, ...data },
-          update: data,
+          // `active: true` revives a pack size that was retired earlier.
+          update: { ...data, active: true },
         });
       }
     }

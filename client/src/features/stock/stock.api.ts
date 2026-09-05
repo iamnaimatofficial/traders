@@ -43,7 +43,14 @@ export interface StockMovement {
   unit: string;
   movementType: MovementType;
   direction: MovementDirection;
+  /** The movement in base units — what the balance moved by. */
   quantity: string;
+  /** The unit it was entered in, as named at the time. */
+  enteredUnit: string;
+  /** Base units in one entered unit, as it stood at the time. */
+  conversion: string;
+  /** What was actually entered, counted in enteredUnit. */
+  enteredQuantity: string;
   /** Balance immediately after this movement, recorded when it was written. */
   resultingStock: string;
   referenceType: string | null;
@@ -73,6 +80,12 @@ export interface CreateMovementPayload {
   productId: string;
   movementType: ManualMovementType;
   direction?: MovementDirection;
+  /**
+   * Which of the product's units the quantity is counted in. Omitted means the
+   * base unit. Only the id is sent — the server reads the conversion from the
+   * product, so the browser never decides what a pack is worth.
+   */
+  unitId?: string;
   quantity: string;
   notes: string | null;
 }

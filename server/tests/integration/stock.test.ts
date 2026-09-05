@@ -19,7 +19,6 @@ import {
   getCurrentStock,
   listStockLevels,
   postStockTransaction,
-  validateAvailableStock,
 } from '../../src/modules/stock/stock.service.js';
 
 const suite = databaseAvailable ? describe : describe.skip;
@@ -224,6 +223,30 @@ suite('/api/stock', () => {
       expect(await prisma.stockTransaction.count({ where: { productId, direction: StockDirection.OUT } })).toBe(5);
     });
 
+    it('lets only one of two simultaneous opening entries through', async () => {
+      // Pins the invariant under concurrency: one opening entry per product, no
+      // matter how many requests arrive together.
+      //
+      // Honest scope note: this does NOT reproduce the defect it guards. The
+      // check used to run on the global client before the transaction opened,
+      // which made it advisory, but at four concurrent requests the later
+      // counts still land after the first has committed, so the old code passes
+      // this too. The check now sits behind the product row lock, which makes
+      // it binding by construction rather than by timing.
+      const attempts = Array.from({ length: 4 }, () =>
+        postMovement({ productId, movementType: 'OPENING', quantity: '10' }),
+      );
+      const responses = await Promise.all(attempts.map((attempt) => attempt.then((r) => r.status)));
+
+      expect(responses.filter((status) => status === 201)).toHaveLength(1);
+      expect(responses.filter((status) => status === 409)).toHaveLength(3);
+
+      // One opening movement, and the cache agrees with it.
+      expect(
+        await prisma.stockTransaction.count({ where: { productId, movementType: StockMovementType.OPENING } }),
+      ).toBe(1);
+      expect(await getCurrentStock(productId)).toBe('10');
+    });
     it('keeps the cache and the movement history in step under concurrent inbound movements', async () => {
       const attempts = Array.from({ length: 8 }, () => postMovement({ productId, movementType: 'ENTRY', quantity: '5' }));
       await Promise.all(attempts);
@@ -467,12 +490,39 @@ suite('/api/stock', () => {
     });
   });
 
-  describe('service helpers', () => {
-    it('reports availability without changing anything', async () => {
-      await postMovement({ productId, movementType: 'OPENING', quantity: '10' }).expect(201);
+  describe('the database backstop', () => {
+    it('refuses a negative quantity written straight to the table', async () => {
+      // The rule users meet is in postStockTransaction, under the row lock, and
+      // that is what produces a readable error. This asserts the constraint
+      // underneath it: a seed, a repair script or a future service that writes
+      // currentStock without going through the stock service still cannot leave
+      // the catalogue in a state the business rules call impossible.
+      await expect(
+        prisma.product.update({ where: { id: productId }, data: { currentStock: '-1' } }),
+      ).rejects.toThrow(/Product_currentStock_non_negative|check constraint/i);
+    });
 
-      await expect(validateAvailableStock(productId, '10')).resolves.toEqual({ available: '10', sufficient: true });
-      await expect(validateAvailableStock(productId, '10.001')).resolves.toEqual({ available: '10', sufficient: false });
+    it('allows exactly zero, which is a legitimate resting state', async () => {
+      await expect(
+        prisma.product.update({ where: { id: productId }, data: { currentStock: '0' } }),
+      ).resolves.toMatchObject({ id: productId });
+    });
+
+    it('leaves the quantity untouched when the write is refused', async () => {
+      await postMovement({ productId, movementType: 'OPENING', quantity: '7' }).expect(201);
+      await expect(
+        prisma.product.update({ where: { id: productId }, data: { currentStock: '-0.001' } }),
+      ).rejects.toThrow();
+      expect(await getCurrentStock(productId)).toBe('7');
+    });
+  });
+  describe('service helpers', () => {
+    it('reads the cached quantity without changing anything', async () => {
+      // validateAvailableStock used to live here as a pre-flight helper. It
+      // was removed: nothing called it, and an exported function shaped like a
+      // stock gate invites a future caller to treat it as one. Availability is
+      // decided in postStockTransaction, under the row lock, and nowhere else.
+      await postMovement({ productId, movementType: 'OPENING', quantity: '10' }).expect(201);
 
       expect(await getCurrentStock(productId)).toBe('10');
       expect(await prisma.stockTransaction.count({ where: { productId } })).toBe(1);

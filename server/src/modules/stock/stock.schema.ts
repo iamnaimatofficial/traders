@@ -42,6 +42,14 @@ export const createMovementSchema = z
     }),
     /** Required for adjustments; ignored for the types with a fixed direction. */
     direction: z.nativeEnum(StockDirection).optional(),
+    /**
+     * Which of the product's units the quantity is counted in.
+     *
+     * Omitted means the base unit, which is what every movement was before this
+     * existed. Only the id travels: the conversion is read from the product
+     * server-side, so a request cannot decide what a carton is worth.
+     */
+    unitId: z.string().uuid('Choose a valid unit.').optional(),
     quantity: quantityField('Quantity'),
     notes: optionalText(500, 'Notes'),
   })

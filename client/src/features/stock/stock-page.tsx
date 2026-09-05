@@ -5,6 +5,7 @@ import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
 import { Button } from '@/components/ui/button';
+import { Callout } from '@/components/ui/callout';
 
 import { DataTable } from '@/components/ui/data-table';
 import { StatGrid, StatTile } from '@/components/ui/stat-tile';
@@ -37,6 +38,9 @@ export function StockPage() {
   });
 
   const [movementOpen, setMovementOpen] = useState(false);
+  // What the last recorded movement left on the shelf, as the server reported
+  // it. Held here rather than in the dialog because the dialog closes on success.
+  const [recorded, setRecorded] = useState<{ productName: string; unit: string; resultingStock: string } | null>(null);
   const [movementProductId, setMovementProductId] = useState<string | undefined>(undefined);
   const [historyFor, setHistoryFor] = useState<StockLevel | null>(null);
 
@@ -72,6 +76,9 @@ export function StockPage() {
   });
 
   const openMovement = (productId?: string) => {
+    // The previous confirmation is about a movement that is now finished; leaving
+    // it up while a new one is being entered invites reading the wrong figure.
+    setRecorded(null);
     setMovementProductId(productId);
     setMovementOpen(true);
   };
@@ -161,6 +168,12 @@ export function StockPage() {
         <StatTile label="Out of stock" value={counts?.outOfStock} tone="danger" />
       </StatGrid>
 
+      {recorded && (
+        <Callout tone="success" role="status" className="mb-4">
+          Recorded. {recorded.productName} now has {formatQuantity(recorded.resultingStock)} {recorded.unit} on hand.
+        </Callout>
+      )}
+
       <Card>
         <CardHeader
           title="Stock levels"
@@ -236,7 +249,12 @@ export function StockPage() {
         />
       </Card>
 
-      <StockMovementDialog open={movementOpen} onClose={() => setMovementOpen(false)} productId={movementProductId} />
+      <StockMovementDialog
+        open={movementOpen}
+        onClose={() => setMovementOpen(false)}
+        productId={movementProductId}
+        onRecorded={setRecorded}
+      />
 
       <StockHistoryDialog
         open={historyFor !== null}

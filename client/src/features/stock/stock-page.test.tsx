@@ -60,7 +60,17 @@ const outSugar = {
 
 const summary = { totalProducts: 3, inStock: 1, lowStock: 1, outOfStock: 1 };
 
-const productOptions = page([{ id: PRODUCT_ID, name: 'Basmati Rice 5kg', sku: 'RICE-5KG', unit: 'bag', currentStock: '42.5' }]);
+const productOptions = page([
+  {
+    id: PRODUCT_ID,
+    name: 'Basmati Rice 5kg',
+    sku: 'RICE-5KG',
+    unit: 'bag',
+    baseUnitId: 'base-unit',
+    currentStock: '42.5',
+    units: [{ unitId: 'ctn-unit', unitName: 'ctn', conversion: '24', sellingPrice: '450', barcode: null }],
+  },
+]);
 
 const BASE = {
   'GET /api/auth/me': dataResponse(admin),
@@ -147,6 +157,95 @@ describe('StockPage', () => {
     });
   });
 
+  it('confirms the new balance the server reported, rather than discarding it', async () => {
+    // Regression: the response carries the quantity the movement actually left
+    // on the shelf, computed under the row lock. The dialog threw it away, so
+    // the one figure the user wanted was never shown.
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/stock': page([rice]),
+      'POST /api/stock/movements': dataResponse({ movementId: 'm1', productId: PRODUCT_ID, resultingStock: '52.5' }),
+    });
+    renderWithProviders(<StockPage />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('button', { name: /record movement/i }));
+    await userEvent.selectOptions(await screen.findByLabelText(/^product$/i), PRODUCT_ID);
+    await userEvent.type(screen.getByLabelText(/^quantity$/i), '10');
+    await userEvent.click(screen.getAllByRole('button', { name: /record movement/i }).at(-1) as HTMLElement);
+
+    // The server's figure, not a number the browser worked out for itself.
+    const confirmation = await screen.findByRole('status');
+    expect(confirmation).toHaveTextContent(/Basmati Rice 5kg now has 52.5 bag on hand/i);
+  });
+
+  it('clears the confirmation when the next movement is started', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/stock': page([rice]),
+      'POST /api/stock/movements': dataResponse({ movementId: 'm1', productId: PRODUCT_ID, resultingStock: '52.5' }),
+    });
+    renderWithProviders(<StockPage />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('button', { name: /record movement/i }));
+    await userEvent.selectOptions(await screen.findByLabelText(/^product$/i), PRODUCT_ID);
+    await userEvent.type(screen.getByLabelText(/^quantity$/i), '10');
+    await userEvent.click(screen.getAllByRole('button', { name: /record movement/i }).at(-1) as HTMLElement);
+    await screen.findByRole('status');
+
+    // A stale figure next to a form for a different movement is a misread
+    // waiting to happen.
+    await userEvent.click(screen.getByRole('button', { name: /record movement/i }));
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+  it('receives stock in a pack unit, sending the unit id and never a conversion', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/stock': page([rice]),
+      'POST /api/stock/movements': dataResponse({ movementId: 'm1', productId: PRODUCT_ID, resultingStock: '1242.5' }),
+    });
+    renderWithProviders(<StockPage />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('button', { name: /record movement/i }));
+    await userEvent.selectOptions(await screen.findByLabelText(/^product$/i), PRODUCT_ID);
+    await userEvent.selectOptions(screen.getByLabelText(/^unit$/i), 'ctn-unit');
+    await userEvent.type(screen.getByLabelText(/^quantity$/i), '50');
+
+    // The multiplication is shown so nobody has to trust it unseen.
+    expect(screen.getByLabelText(/^unit$/i).closest('div')).toHaveTextContent(/= 1,?200 bag/);
+
+    await userEvent.click(screen.getAllByRole('button', { name: /record movement/i }).at(-1) as HTMLElement);
+
+    await waitFor(() => {
+      const post = stub?.calls.find((call) => call.key === 'POST /api/stock/movements');
+      // The id, and only the id: the conversion is the server's to decide.
+      expect(post?.body).toEqual({
+        productId: PRODUCT_ID,
+        movementType: 'ENTRY',
+        unitId: 'ctn-unit',
+        quantity: '50',
+        notes: null,
+      });
+    });
+  });
+
+  it('omits the unit id when the base unit is used', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/stock': page([rice]),
+      'POST /api/stock/movements': dataResponse({ movementId: 'm1', productId: PRODUCT_ID, resultingStock: '52.5' }),
+    });
+    renderWithProviders(<StockPage />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('button', { name: /record movement/i }));
+    await userEvent.selectOptions(await screen.findByLabelText(/^product$/i), PRODUCT_ID);
+    await userEvent.type(screen.getByLabelText(/^quantity$/i), '10');
+    await userEvent.click(screen.getAllByRole('button', { name: /record movement/i }).at(-1) as HTMLElement);
+
+    await waitFor(() => {
+      const post = stub?.calls.find((call) => call.key === 'POST /api/stock/movements');
+      expect(post?.body).not.toHaveProperty('unitId');
+    });
+  });
   it('requires a direction for an adjustment and sends it', async () => {
     stub = stubFetch({
       ...BASE,

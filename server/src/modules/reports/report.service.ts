@@ -583,8 +583,15 @@ const BUILDERS: Record<ReportKey, { title: string; description: string; filters:
         SELECT
           p.name                     AS "product",
           p.sku                      AS "sku",
-          SUM(item.quantity)::text   AS "quantity",
+          -- Base units, so a carton and a piece of the same product add up.
+          -- item.quantity is in whatever unit the line was sold in, so summing
+          -- it across a product sold in both adds cartons to pieces.
+          SUM(item."baseQuantity")::text AS "quantity",
           SUM(item."lineTotal")::text AS "revenue",
+          -- Cost stays on item.quantity: purchasePrice is the cost of one SOLD
+          -- unit, snapshotted at the time of sale, so the two are already in
+          -- step. Pairing it with baseQuantity would multiply the cost of a
+          -- carton by the number of pieces in it.
           SUM(item.quantity * item."purchasePrice")::text AS "cost",
           (SUM(item."lineTotal") - SUM(item.quantity * item."purchasePrice"))::text AS "grossProfit"
         FROM "InvoiceItem" item

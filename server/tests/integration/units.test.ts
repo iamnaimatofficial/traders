@@ -196,6 +196,270 @@ suite('units, selling units and multi-unit sales', () => {
     });
   });
 
+  describe('receiving stock in a pack unit', () => {
+    const postMovement = (body: Record<string, unknown>) =>
+      request(app).post('/api/stock/movements').set('Cookie', adminCookies).send(body);
+
+    it('converts an entry in cartons to base units and records both', async () => {
+      const product = await createProductRecord(categoryId, { unit: 'pkt' });
+      const carton = await createProductUnitRecord(product.id, 'ctn', { conversion: '24', sellingPrice: '450' });
+
+      await postMovement({ productId: product.id, movementType: 'ENTRY', quantity: '50', unitId: carton.unitId }).expect(201);
+
+      // 50 cartons of 24 is 1200 packets on the shelf.
+      expect((await getCurrentStock(product.id)).toString()).toBe('1200');
+
+      const movement = await prisma.stockTransaction.findFirstOrThrow({ where: { productId: product.id } });
+      expect(movement.quantity.toString()).toBe('1200');
+      expect(movement.enteredQuantity.toString()).toBe('50');
+      expect(movement.conversion.toString()).toBe('24');
+      expect(movement.unitName).toBe('ctn');
+      expect(movement.resultingStock.toString()).toBe('1200');
+    });
+
+    it('works for any unit the product defines, not just cartons', async () => {
+      const product = await createProductRecord(categoryId, { unit: 'pcs' });
+      const box = await createProductUnitRecord(product.id, 'box', { conversion: '12', sellingPrice: '200' });
+      const dozen = await createProductUnitRecord(product.id, 'dozen', { conversion: '12', sellingPrice: '210' });
+      const bag = await createProductUnitRecord(product.id, 'bag', { conversion: '2.5', sellingPrice: '60' });
+
+      await postMovement({ productId: product.id, movementType: 'OPENING', quantity: '10', unitId: box.unitId }).expect(201);
+      await postMovement({ productId: product.id, movementType: 'ENTRY', quantity: '2', unitId: dozen.unitId }).expect(201);
+      // A fractional conversion is legitimate: a bag holding two and a half.
+      await postMovement({ productId: product.id, movementType: 'ENTRY', quantity: '4', unitId: bag.unitId }).expect(201);
+
+      // 120 + 24 + 10 = 154
+      expect((await getCurrentStock(product.id)).toString()).toBe('154');
+
+      const units = (
+        await prisma.stockTransaction.findMany({ where: { productId: product.id }, orderBy: { createdAt: 'asc' } })
+      ).map((m) => m.unitName + ':' + m.enteredQuantity.toString() + '=' + m.quantity.toString());
+      expect(units).toEqual(['box:10=120', 'dozen:2=24', 'bag:4=10']);
+    });
+
+    it('refuses a unit the product is not handled in, and a retired one', async () => {
+      const product = await createProductRecord(categoryId, { unit: 'pkt' });
+      const carton = await createProductUnitRecord(product.id, 'ctn', { conversion: '24', sellingPrice: '450' });
+      const stranger = await ensureUnitRecord('bundle');
+
+      const unknown = await postMovement({
+        productId: product.id, movementType: 'ENTRY', quantity: '5', unitId: stranger.id,
+      }).expect(422);
+      expect(unknown.body.error.details.fieldErrors.unitId).toBeDefined();
+
+      // Retire the carton, then try to receive in it. The row still exists so
+      // old movements read, which is exactly why it must be refused explicitly.
+      await request(app).patch('/api/products/' + product.id).set('Cookie', staffCookies).send({ units: [] }).expect(200);
+      await postMovement({ productId: product.id, movementType: 'ENTRY', quantity: '5', unitId: carton.unitId }).expect(422);
+
+      expect((await getCurrentStock(product.id)).toString()).toBe('0');
+    });
+
+    it('takes the conversion from the product, never from the request', async () => {
+      const product = await createProductRecord(categoryId, { unit: 'pkt' });
+      const carton = await createProductUnitRecord(product.id, 'ctn', { conversion: '24', sellingPrice: '450' });
+
+      // A caller inventing its own conversion could otherwise move any quantity
+      // of stock it liked by claiming a carton holds a thousand.
+      await postMovement({
+        productId: product.id,
+        movementType: 'ENTRY',
+        quantity: '1',
+        unitId: carton.unitId,
+        conversion: '1000',
+        baseQuantity: '1000',
+      }).expect(201);
+
+      expect((await getCurrentStock(product.id)).toString()).toBe('24');
+    });
+
+    it('carries a distributor through a repack without rewriting the past', async () => {
+      // The scenario end to end, in one product's life.
+      const product = await createProductRecord(categoryId, { unit: 'pkt', sellingPrice: '10' });
+      const carton = await createProductUnitRecord(product.id, 'ctn', { conversion: '24', sellingPrice: '240' });
+
+      await postMovement({ productId: product.id, movementType: 'OPENING', quantity: '100' }).expect(201);
+      await postMovement({ productId: product.id, movementType: 'ENTRY', quantity: '50', unitId: carton.unitId }).expect(201);
+      expect((await getCurrentStock(product.id)).toString()).toBe('1300');
+
+      await createInvoice({
+        customerId,
+        items: [{ productId: product.id, unitId: carton.unitId, quantity: '10', unitPrice: '240' }],
+      }).expect(201);
+      expect((await getCurrentStock(product.id)).toString()).toBe('1060');
+
+      await postMovement({ productId: product.id, movementType: 'RETURN', quantity: '2', unitId: carton.unitId }).expect(201);
+      expect((await getCurrentStock(product.id)).toString()).toBe('1108');
+
+      await postMovement({ productId: product.id, movementType: 'ADJUSTMENT', direction: 'OUT', quantity: '8' }).expect(201);
+      expect((await getCurrentStock(product.id)).toString()).toBe('1100');
+
+      // The supplier repacks: a carton is now 30. Future entries use the new
+      // figure; nothing already recorded moves.
+      await request(app)
+        .patch('/api/products/' + product.id)
+        .set('Cookie', staffCookies)
+        .send({ units: [{ unitId: carton.unitId, conversion: '30', sellingPrice: '300' }] })
+        .expect(200);
+
+      await postMovement({ productId: product.id, movementType: 'ENTRY', quantity: '10', unitId: carton.unitId }).expect(201);
+      expect((await getCurrentStock(product.id)).toString()).toBe('1400');
+
+      // The 50-carton receipt still says what it said when it was made.
+      const first = await prisma.stockTransaction.findFirstOrThrow({
+        where: { productId: product.id, movementType: 'ENTRY' },
+        orderBy: { createdAt: 'asc' },
+      });
+      expect(first.conversion.toString()).toBe('24');
+      expect(first.enteredQuantity.toString()).toBe('50');
+      expect(first.quantity.toString()).toBe('1200');
+
+      // And the cache still reconciles with the sum of every movement.
+      const detail = await request(app).get('/api/stock/' + product.id).set('Cookie', adminCookies).expect(200);
+      expect(detail.body.data).toMatchObject({ currentStock: '1400', movementsTotal: '1400', reconciles: true });
+    });
+    it('still accepts a plain base-unit entry, and records the base unit on it', async () => {
+      const product = await createProductRecord(categoryId, { unit: 'pkt' });
+      await postMovement({ productId: product.id, movementType: 'ENTRY', quantity: '30' }).expect(201);
+
+      const movement = await prisma.stockTransaction.findFirstOrThrow({ where: { productId: product.id } });
+      expect(movement.unitName).toBe('pkt');
+      expect(movement.conversion.toString()).toBe('1');
+      expect(movement.enteredQuantity.toString()).toBe('30');
+      expect(movement.quantity.toString()).toBe('30');
+    });
+  });
+  describe('retiring a selling unit', () => {
+    it('retires a removed pack instead of deleting it, and stops it being sold', async () => {
+      // Regression: removing a unit deleted the row outright, throwing away the
+      // pack's conversion and freeing its barcode while sold invoice lines still
+      // referred to it by name.
+      const product = await createProductRecord(categoryId, { unit: 'pcs' });
+      const carton = await createProductUnitRecord(product.id, 'ctn', { conversion: '24', sellingPrice: '450' });
+      await stockUp(product.id, '100');
+
+      await createInvoice({
+        customerId,
+        items: [{ productId: product.id, unitId: carton.unitId, quantity: '1', unitPrice: '450' }],
+      }).expect(201);
+
+      // Saving the product with an empty unit list removes the carton.
+      await request(app)
+        .patch('/api/products/' + product.id)
+        .set('Cookie', staffCookies)
+        .send({ units: [] })
+        .expect(200);
+
+      // The row survives, carrying its conversion and its barcode.
+      const retired = await prisma.productUnit.findFirstOrThrow({
+        where: { productId: product.id, unitId: carton.unitId },
+      });
+      expect(retired.active).toBe(false);
+      expect(retired.conversion.toString()).toBe('24');
+
+      // And it can no longer be sold, even by id from a stale form.
+      const refused = await createInvoice({
+        customerId,
+        items: [{ productId: product.id, unitId: carton.unitId, quantity: '1', unitPrice: '450' }],
+      }).expect(422);
+      expect(refused.body.error.details.fieldErrors['items.0.unitId']).toBeDefined();
+    });
+
+    it('leaves the sale that used the retired pack reading exactly as it did', async () => {
+      const product = await createProductRecord(categoryId, { unit: 'pcs' });
+      const carton = await createProductUnitRecord(product.id, 'ctn', { conversion: '24', sellingPrice: '450' });
+      await stockUp(product.id, '100');
+
+      const sale = await createInvoice({
+        customerId,
+        items: [{ productId: product.id, unitId: carton.unitId, quantity: '2', unitPrice: '450' }],
+      }).expect(201);
+
+      await request(app).patch('/api/products/' + product.id).set('Cookie', staffCookies).send({ units: [] }).expect(200);
+
+      const detail = await request(app)
+        .get('/api/invoices/' + sale.body.data.invoice.id)
+        .set('Cookie', staffCookies)
+        .expect(200);
+      expect(detail.body.data.items[0]).toMatchObject({ unit: 'ctn', conversion: '24', quantity: '2', baseQuantity: '48' });
+      expect((await getCurrentStock(product.id)).toString()).toBe('52');
+    });
+
+    it('revives the same row when the pack is added back', async () => {
+      const product = await createProductRecord(categoryId, { unit: 'pcs' });
+      const carton = await createProductUnitRecord(product.id, 'ctn', { conversion: '24', sellingPrice: '450' });
+      const originalId = (await prisma.productUnit.findFirstOrThrow({ where: { productId: product.id } })).id;
+
+      await request(app).patch('/api/products/' + product.id).set('Cookie', staffCookies).send({ units: [] }).expect(200);
+      await request(app)
+        .patch('/api/products/' + product.id)
+        .set('Cookie', staffCookies)
+        .send({ units: [{ unitId: carton.unitId, conversion: '30', sellingPrice: '560' }] })
+        .expect(200);
+
+      const revived = await prisma.productUnit.findFirstOrThrow({ where: { productId: product.id } });
+      expect(revived.id).toBe(originalId);
+      expect(revived.active).toBe(true);
+      // A pack size may still be redefined — that is a legitimate trade change.
+      expect(revived.conversion.toString()).toBe('30');
+    });
+  });
+  describe('changing the base unit', () => {
+    const createProduct = async (sku: string) => {
+      await ensureUnitRecord('pcs');
+      const response = await request(app)
+        .post('/api/products')
+        .set('Cookie', staffCookies)
+        .send({ name: 'Salad Maza', sku, categoryId, unit: 'pcs', purchasePrice: '15', sellingPrice: '20' })
+        .expect(201);
+      return response.body.data.id as string;
+    };
+
+    const rebaseTo = (productId: string, unit: string) =>
+      request(app).patch('/api/products/' + productId).set('Cookie', staffCookies).send({ unit });
+
+    it('allows it while the product has never held stock', async () => {
+      await ensureUnitRecord('ctn');
+      const productId = await createProduct('sm-clean');
+
+      const response = await rebaseTo(productId, 'ctn').expect(200);
+      expect(response.body.data.unit).toBe('ctn');
+    });
+
+    it('refuses it once a movement exists, because the quantity would change meaning', async () => {
+      // Regression: this was unguarded. Stock and every movement are plain
+      // numbers whose unit is joined live from the product, so re-basing
+      // silently relabels history — 100 pieces on the shelf become 100 cartons.
+      await ensureUnitRecord('ctn');
+      const productId = await createProduct('sm-stocked');
+      await stockUp(productId, '100');
+
+      const refused = await rebaseTo(productId, 'ctn').expect(422);
+      expect(refused.body.error.details.fieldErrors.baseUnitId).toBeDefined();
+      expect(refused.body.error.message).toMatch(/stock history/i);
+
+      // The product is untouched: same base unit, same quantity, same meaning.
+      const stored = await prisma.product.findUniqueOrThrow({
+        where: { id: productId },
+        select: { currentStock: true, baseUnit: { select: { name: true } } },
+      });
+      expect(stored.baseUnit.name).toBe('pcs');
+      expect(stored.currentStock.toString()).toBe('100');
+    });
+
+    it('still allows every other edit on a product that has stock', async () => {
+      // The guard is specific to the base unit; it must not freeze the product.
+      const productId = await createProduct('sm-editable');
+      await stockUp(productId, '10');
+
+      const response = await request(app)
+        .patch('/api/products/' + productId)
+        .set('Cookie', staffCookies)
+        .send({ name: 'Salad Maza 26g', sellingPrice: '25' })
+        .expect(200);
+      expect(response.body.data).toMatchObject({ name: 'Salad Maza 26g', sellingPrice: '25', unit: 'pcs' });
+    });
+  });
   describe('selling in another unit', () => {
     it('deducts stock in base units, snapshots the unit, and restores it on cancellation', async () => {
       const product = await createProductRecord(categoryId, { unit: 'pcs', purchasePrice: '15', sellingPrice: '20' });
@@ -256,6 +520,38 @@ suite('units, selling units and multi-unit sales', () => {
       expect(duplicate.body.error.details.fieldErrors.items).toBeDefined();
     });
 
+    it('reports quantity in base units when one product sold in two units', async () => {
+      // Regression: the profit report and the dashboard summed item.quantity,
+      // which is in whatever unit each line was sold in. A product sold as both
+      // a carton and a piece therefore reported cartons + pieces as one number.
+      const product = await createProductRecord(categoryId, { unit: 'pcs', purchasePrice: '15', sellingPrice: '20' });
+      const carton = await createProductUnitRecord(product.id, 'ctn', { conversion: '24', sellingPrice: '450' });
+      await stockUp(product.id, '100');
+
+      await createInvoice({
+        customerId,
+        items: [
+          { productId: product.id, quantity: '5', unitPrice: '20' },
+          { productId: product.id, unitId: carton.unitId, quantity: '2', unitPrice: '450' },
+        ],
+      }).expect(201);
+
+      // 5 pieces + 2 cartons of 24 = 53 pieces. Summing the raw line quantities
+      // would have said 7.
+      const profit = await request(app).get('/api/reports/profit').set('Cookie', adminCookies).expect(200);
+      const row = profit.body.data.rows.find((entry: { sku: string }) => entry.sku === product.sku);
+      expect(row.quantity).toBe('53');
+
+      // The money is unaffected: purchasePrice is per sold unit, so cost is
+      // 5x15 + 2x(15x24) = 795, and revenue 5x20 + 2x450 = 1000.
+      expect(row.revenue).toBe('1000');
+      expect(row.cost).toBe('795');
+      expect(row.grossProfit).toBe('205');
+
+      const charts = await request(app).get('/api/dashboard/charts').set('Cookie', adminCookies).expect(200);
+      const top = charts.body.data.topProducts.find((entry: { sku: string }) => entry.sku === product.sku);
+      expect(top.quantity).toBe('53');
+    });
     it('refuses a unit the product is not sold in, and a carton that exceeds stock in pieces', async () => {
       const product = await createProductRecord(categoryId, { unit: 'pcs' });
       const carton = await createProductUnitRecord(product.id, 'ctn', { conversion: '24', sellingPrice: '450' });

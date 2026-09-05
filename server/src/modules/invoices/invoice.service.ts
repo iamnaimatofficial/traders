@@ -27,8 +27,22 @@ import type { CreateInvoiceInput, ListInvoicesQuery, UpdateInvoiceInput } from '
  * Lock ordering is fixed and must not be varied: products first (sorted, via the
  * stock service), then the business row for invoice numbering. Two concurrent
  * sales therefore queue in the same order and cannot deadlock against each
- * other.
+ * other. Cancellation locks the invoice row first and products second; it never
+ * takes the business lock, so it cannot form a cycle with a sale.
  */
+
+/**
+ * Locks one invoice row for the rest of the transaction.
+ *
+ * Cancellation is a check-then-act on the invoice's status, and the check is
+ * only binding if the row cannot change underneath it. Prisma has no `FOR
+ * UPDATE`, so this is raw SQL, exactly as `lockProducts` is in the stock
+ * service. A missing id locks nothing and the caller's own `findUnique`
+ * reports it.
+ */
+async function lockInvoice(tx: Prisma.TransactionClient, invoiceId: string): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM "Invoice" WHERE id = ${invoiceId}::uuid FOR UPDATE`;
+}
 
 /**
  * Credit-limit policy.
@@ -39,6 +53,29 @@ import type { CreateInvoiceInput, ListInvoicesQuery, UpdateInvoiceInput } from '
  * business that wants hard enforcement changes 'advisory' to 'blocking'.
  */
 const CREDIT_LIMIT_ENFORCEMENT: 'advisory' | 'blocking' = 'advisory';
+
+/**
+ * Transaction limits for the two invoice operations that scale with line count.
+ *
+ * An invoice may hold 200 items (`invoice.schema.ts`), and each line costs
+ * several round trips inside the transaction — the stock service locks, reads,
+ * updates the cache and inserts a movement for every one of them. Prisma's
+ * default interactive-transaction timeout is 5 seconds, which a large wholesale
+ * order can exceed on a busy or remote database. The whole sale then rolls back
+ * and the counter sees a failure with nothing obviously wrong.
+ *
+ * The ceiling is raised rather than removed: a transaction that has genuinely
+ * hung still has to end, because it holds product row locks that every other
+ * sale of those products is queued behind. Thirty seconds is far beyond what a
+ * healthy database needs for 200 lines and far below a hang anyone would wait
+ * out. `maxWait` is the time spent waiting for a free connection before giving
+ * up, raised for the same reason: a burst of concurrent sales should queue
+ * rather than fail.
+ *
+ * Retrying a timed-out sale is safe: `clientRequestId` is unique, so a replay
+ * returns the invoice already posted instead of selling the stock twice.
+ */
+const INVOICE_TRANSACTION_OPTIONS = { timeout: 30_000, maxWait: 10_000 } as const;
 
 export interface CreditEvaluation {
   creditLimit: string | null;
@@ -287,7 +324,7 @@ export async function createInvoice(input: CreateInvoiceInput, actorId: string):
           purchasePrice: true,
           baseUnitId: true,
           baseUnit: { select: { name: true } },
-          units: { select: { unitId: true, conversion: true, unit: { select: { name: true } } } },
+          units: { where: { active: true }, select: { unitId: true, conversion: true, unit: { select: { name: true } } } },
         },
       });
       const productById = new Map(products.map((product) => [product.id, product]));
@@ -305,6 +342,9 @@ export async function createInvoice(input: CreateInvoiceInput, actorId: string):
         if (!item.unitId || item.unitId === product.baseUnitId) {
           return { unitName: product.baseUnit.name, conversion: new Prisma.Decimal(1) };
         }
+        // A retired pack size is refused here as well as hidden in the picker.
+        // The row survives so old invoices still read correctly, which means it
+        // is still reachable by id from a stale form or a direct request.
         const unit = product.units.find((candidate) => candidate.unitId === item.unitId);
         if (!unit) {
           throw unprocessable(`Line ${index + 1}: ${product.name} is not sold in that unit.`, {
@@ -396,6 +436,13 @@ export async function createInvoice(input: CreateInvoiceInput, actorId: string):
           productId: item.productId,
           // Stock is kept in the base unit: two cartons of 24 leave as 48.
           quantity: totals.lines[index]!.quantity.mul(soldUnits[index]!.conversion).toDecimalPlaces(3).toString(),
+          // The same snapshot the invoice line carries, so the stock log shows
+          // the sale as it was made — "2 ctn" — and not only its base figure.
+          entered: {
+            unitName: soldUnits[index]!.unitName,
+            conversion: soldUnits[index]!.conversion,
+            quantity: totals.lines[index]!.quantity,
+          },
           direction: StockDirection.OUT,
           movementType: StockMovementType.SALE,
           referenceType: 'INVOICE',
@@ -456,7 +503,7 @@ export async function createInvoice(input: CreateInvoiceInput, actorId: string):
         'Invoice created',
       );
       return invoice.id;
-    });
+    }, INVOICE_TRANSACTION_OPTIONS);
 
     const invoice = await getInvoice(invoiceId);
     return { invoice, credit: await evaluateCreditLimit(input.customerId), replayed: false };
@@ -556,6 +603,17 @@ export async function updateInvoice(id: string, input: UpdateInvoiceInput): Prom
  */
 export async function cancelInvoice(id: string, reason: string | null, actorId: string): Promise<InvoiceDetailView> {
   await prisma.$transaction(async (tx) => {
+    // The invoice row is locked before its status is read, and that ordering is
+    // the whole guard. Read first and two concurrent cancellations both see
+    // POSTED, both pass the check below, and both post a full set of reversals —
+    // stock restored twice and the customer's ledger credited twice. Locking
+    // first serialises them, so the second transaction reads CANCELLED and stops.
+    //
+    // Lock order is invoice → products, and nothing takes those in the opposite
+    // order: `createInvoice` locks products then Business and only ever inserts
+    // an invoice row, so the two paths cannot deadlock against each other.
+    await lockInvoice(tx, id);
+
     const invoice = await tx.invoice.findUnique({
       where: { id },
       select: {
@@ -565,7 +623,7 @@ export async function cancelInvoice(id: string, reason: string | null, actorId: 
         total: true,
         paidAmount: true,
         status: true,
-        items: { select: { productId: true, baseQuantity: true } },
+        items: { select: { productId: true, baseQuantity: true, unitName: true, conversion: true, quantity: true } },
       },
     });
     if (!invoice) throw notFound('That invoice was not found.');
@@ -589,6 +647,10 @@ export async function cancelInvoice(id: string, reason: string | null, actorId: 
         // The base-unit quantity the sale removed, so a carton comes back as
         // the pieces it left as.
         quantity: item.baseQuantity.toString(),
+        // Replayed from the line's own snapshot, not re-derived from the
+        // product: the reversal has to describe the sale it undoes, even if the
+        // pack has been repacked or retired since.
+        entered: { unitName: item.unitName, conversion: item.conversion, quantity: item.quantity },
         direction: StockDirection.IN,
         movementType: StockMovementType.REVERSAL,
         referenceType: 'INVOICE',
@@ -640,7 +702,7 @@ export async function cancelInvoice(id: string, reason: string | null, actorId: 
     });
 
     logger.info({ invoiceId: invoice.id, invoiceNumber: invoice.invoiceNumber, by: actorId }, 'Invoice cancelled');
-  });
+  }, INVOICE_TRANSACTION_OPTIONS);
 
   return getInvoice(id);
 }

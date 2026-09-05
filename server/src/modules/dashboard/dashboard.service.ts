@@ -292,7 +292,9 @@ export async function getCharts(query: ChartsQuery, now: Date = new Date()): Pro
         -- into two bars; the quantities still come from the sale itself.
         p.name                AS "name",
         p.sku                 AS "sku",
-        SUM(item.quantity)::text  AS "quantity",
+        -- Base units, so a product sold in both cartons and pieces adds up to
+        -- one comparable figure rather than cartons plus pieces.
+        SUM(item."baseQuantity")::text AS "quantity",
         SUM(item."lineTotal")::text AS "revenue"
       FROM "InvoiceItem" item
       JOIN "Invoice" i ON i.id = item."invoiceId"

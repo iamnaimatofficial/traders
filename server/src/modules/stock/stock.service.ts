@@ -32,8 +32,22 @@ export type StockStatus = 'IN_STOCK' | 'LOW_STOCK' | 'OUT_OF_STOCK';
 
 export interface PostStockInput {
   productId: string;
-  /** Canonical decimal string; must be greater than zero. */
+  /**
+   * The movement in BASE units. Canonical decimal string, greater than zero.
+   *
+   * This is what stock arithmetic uses. Callers that took an entry in another
+   * unit — a carton, a dozen, a bag — convert before calling and pass the
+   * conversion alongside, so the ledger records both.
+   */
   quantity: string;
+  /**
+   * How the movement was entered, when it was not entered in the base unit.
+   *
+   * Snapshotted onto the row exactly as an invoice line snapshots its unit, so
+   * renaming, retiring or repacking the unit later cannot change what this
+   * movement says it moved. Omitted means the base unit at a conversion of 1.
+   */
+  entered?: { unitName: string; conversion: Prisma.Decimal; quantity: Prisma.Decimal };
   direction: StockDirection;
   movementType: StockMovementType;
   /** What caused the movement, e.g. `INVOICE`, `MANUAL`. */
@@ -118,11 +132,23 @@ export async function postStockTransaction(tx: Tx, input: PostStockInput): Promi
 
   await tx.product.update({ where: { id: product.id }, data: { currentStock: resultingStock } });
 
+  // Every movement records the unit it was entered in, even a base-unit one:
+  // a log where some rows carry their unit and others do not is a log you have
+  // to reason about before you can read it.
+  const entered = input.entered ?? {
+    unitName: product.baseUnit.name,
+    conversion: new Prisma.Decimal(1),
+    quantity,
+  };
+
   const movement = await tx.stockTransaction.create({
     data: {
       productId: product.id,
       movementType: input.movementType,
       direction: input.direction,
+      unitName: entered.unitName,
+      conversion: entered.conversion,
+      enteredQuantity: entered.quantity,
       quantity,
       resultingStock,
       referenceType: input.referenceType,
@@ -164,21 +190,60 @@ export async function getCurrentStock(productId: string, client: Tx | typeof pri
 }
 
 /**
- * Checks availability without changing anything.
+ * Works out what a typed quantity means in base units.
  *
- * Useful for pre-flight feedback, but it is never the safeguard: only
- * `postStockTransaction`, holding the row lock, can decide that a movement is
- * allowed. A check made before the lock is advisory by definition.
+ * A product is counted in one base unit and may be handled in any number of
+ * others — a carton of 24, a box of 12, a dozen, a bag. Whichever the person
+ * chose, stock is only ever moved in the base unit, so the entry is converted
+ * here and both figures are handed on: the base amount for the arithmetic, and
+ * the entry itself for the record.
+ *
+ * The conversion comes from the product, never from the request. A client that
+ * could name its own conversion could move any quantity it liked by claiming a
+ * carton holds a thousand.
+ *
+ * A retired pack is refused. Its row survives so old movements still read, which
+ * is exactly why it stays reachable by id and has to be rejected explicitly.
  */
-export async function validateAvailableStock(
+async function resolveEnteredUnit(
+  tx: Tx,
   productId: string,
+  unitId: string | undefined,
   quantity: string,
-  client: Tx | typeof prisma = prisma,
-): Promise<{ available: string; sufficient: boolean }> {
-  const available = await getCurrentStock(productId, client);
-  return { available, sufficient: toDecimal(available).gte(toDecimal(quantity)) };
-}
+): Promise<{ unitName: string; conversion: Prisma.Decimal; quantity: Prisma.Decimal; baseQuantity: Prisma.Decimal }> {
+  const entered = toDecimal(quantity);
 
+  const product = await tx.product.findUnique({
+    where: { id: productId },
+    select: {
+      baseUnitId: true,
+      baseUnit: { select: { name: true } },
+      units: { where: { active: true }, select: { unitId: true, conversion: true, unit: { select: { name: true } } } },
+    },
+  });
+  if (!product) throw notFound('That product was not found.');
+
+  // No unit, or the base unit itself: the number is already in base units.
+  if (!unitId || unitId === product.baseUnitId) {
+    return { unitName: product.baseUnit.name, conversion: new Prisma.Decimal(1), quantity: entered, baseQuantity: entered };
+  }
+
+  const unit = product.units.find((candidate) => candidate.unitId === unitId);
+  if (!unit) {
+    throw unprocessable('That product is not handled in that unit.', {
+      fieldErrors: { unitId: ['Choose one of the product’s units.'] },
+    });
+  }
+
+  return {
+    unitName: unit.unit.name,
+    conversion: unit.conversion,
+    quantity: entered,
+    // Three decimal places, matching the column and the sale path, so a
+    // fractional conversion cannot smuggle in precision the column cannot hold.
+    baseQuantity: entered.mul(unit.conversion).toDecimalPlaces(3),
+  };
+}
 /**
  * Records a movement entered by a person, in its own transaction.
  *
@@ -197,31 +262,49 @@ export async function recordManualMovement(
     });
   }
 
-  // Opening stock is a one-off: allowing a second one would let a product's
-  // history claim two different starting points.
-  if (input.movementType === StockMovementType.OPENING) {
-    const existing = await prisma.stockTransaction.count({
-      where: { productId: input.productId, movementType: StockMovementType.OPENING },
-    });
-    if (existing > 0) {
-      throw conflict('This product already has an opening stock entry. Use a stock entry or adjustment instead.', 'CONFLICT', {
-        fieldErrors: { movementType: ['Opening stock has already been recorded for this product.'] },
-      });
-    }
-  }
+  const result = await prisma.$transaction(async (tx) => {
+    // The product is locked before the opening-stock check reads anything, for
+    // the same reason the negative-stock guard is: a check that runs outside the
+    // transaction is advisory. This one used to run on the global client before
+    // the transaction opened, so two concurrent opening entries could both count
+    // zero and both be written, leaving a product whose history claims two
+    // different starting points.
+    //
+    // The lock is what makes it binding. `postStockTransaction` takes the same
+    // lock again below, which costs nothing — the transaction already holds it.
+    await lockProducts(tx, [input.productId]);
 
-  const result = await prisma.$transaction(async (tx) =>
-    postStockTransaction(tx, {
+    // Opening stock is a one-off: allowing a second one would let a product's
+    // history claim two different starting points.
+    if (input.movementType === StockMovementType.OPENING) {
+      const existing = await tx.stockTransaction.count({
+        where: { productId: input.productId, movementType: StockMovementType.OPENING },
+      });
+      if (existing > 0) {
+        throw conflict('This product already has an opening stock entry. Use a stock entry or adjustment instead.', 'CONFLICT', {
+          fieldErrors: { movementType: ['Opening stock has already been recorded for this product.'] },
+        });
+      }
+    }
+
+    // The entered unit is resolved from the product's own packing, never from
+    // the request: the client sends which unit, the server decides what it is
+    // worth. A conversion supplied by the browser would let anyone move any
+    // quantity of stock by claiming a carton holds a thousand.
+    const entered = await resolveEnteredUnit(tx, input.productId, input.unitId, input.quantity);
+
+    return postStockTransaction(tx, {
       productId: input.productId,
-      quantity: input.quantity,
+      quantity: decimalToString(entered.baseQuantity),
+      entered: { unitName: entered.unitName, conversion: entered.conversion, quantity: entered.quantity },
       direction,
       movementType: input.movementType,
       referenceType: 'MANUAL',
       referenceId: null,
       notes: input.notes ?? null,
       createdById: actorId,
-    }),
-  );
+    });
+  });
 
   logger.info(
     { productId: input.productId, movementType: input.movementType, direction, quantity: input.quantity, by: actorId },
@@ -437,10 +520,18 @@ export interface StockMovementView {
   productId: string;
   productName: string;
   sku: string;
+  /** The product's base unit — what quantity and resultingStock are counted in. */
   unit: string;
   movementType: StockMovementType;
   direction: StockDirection;
+  /** The movement in base units. */
   quantity: string;
+  /** The unit it was entered in, as named at the time. */
+  enteredUnit: string;
+  /** Base units in one entered unit, as it stood at the time. */
+  conversion: string;
+  /** What was actually entered, counted in enteredUnit. */
+  enteredQuantity: string;
   /** Balance immediately after this movement, captured when it was written. */
   resultingStock: string;
   referenceType: string | null;
@@ -470,6 +561,9 @@ export async function listMovements(
         productId: true,
         movementType: true,
         direction: true,
+        unitName: true,
+        conversion: true,
+        enteredQuantity: true,
         quantity: true,
         resultingStock: true,
         referenceType: true,
@@ -496,6 +590,9 @@ export async function listMovements(
       movementType: row.movementType,
       direction: row.direction,
       quantity: decimalToString(row.quantity),
+      enteredUnit: row.unitName,
+      conversion: decimalToString(row.conversion),
+      enteredQuantity: decimalToString(row.enteredQuantity),
       resultingStock: decimalToString(row.resultingStock),
       referenceType: row.referenceType,
       referenceId: row.referenceId,
