@@ -652,3 +652,43 @@ object URL. Changing what the SPA loads means changing that file.
 `deploy/deploy.sh` is the only supported way to update production. It takes a
 database backup first; migrations never roll back, so that backup is the
 rollback. `server/scripts/smoke.mjs` is the definition of "the deploy worked".
+
+## Recovery routes and the collector's challan
+
+`server/src/modules/recovery/` holds the round sheet a collector carries: pick
+an area, get everyone on it who still owes money, print it with a blank column
+to write collections into.
+
+### The area is reference data; the day is an enum
+
+`RecoveryArea` (name + `routeDay` + notes) follows the same shape as categories,
+units and customer types — deactivated rather than deleted, admin-write and
+read-open. `RouteDay` is an enum instead, because a business names its own
+areas but cannot invent an eighth weekday. `Customer.areaId` is nullable and
+`ON DELETE SET NULL`: a walk-in belongs to no round.
+
+### The balance is not a new derivation
+
+The challan sums `CustomerTransaction.amount` exactly as the credits screen,
+the dashboard and the invoice document do — positive means the customer owes
+the business, and `HAVING … > 0` is what keeps settled and in-advance accounts
+off the sheet. The one genuinely new figure is the **last payment date**, read
+from `Payment` rather than the ledger: a cancelled invoice reverses its ledger
+entries but deliberately keeps its payment row, because the cash really was
+received.
+
+### Why the last payment is a subquery, not a join
+
+`Payment` is read with a correlated scalar subquery, not a second `LEFT JOIN`
+beside `CustomerTransaction`. Joining both fans out — every ledger row is
+multiplied by every payment row — and `SUM(t.amount)` then reports a customer
+with three payments as owing three times what they do. The integration suite
+pins this with a customer who has several of each.
+
+### The sheet is a working document
+
+`documents/recovery-challan-pdf.ts` renders A4 portrait with the same
+letterhead as the invoice. The Recovery column is deliberately empty and the
+rows are taller than the invoice's, because a person writes into them with a
+pen. The totals row leaves Recovery blank too: the collector adds up what they
+actually took and signs against their own figure.

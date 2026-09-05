@@ -13,6 +13,11 @@ import { ListToolbar } from '@/components/ui/list-toolbar';
 import { useListFilters } from '@/lib/use-list-filters';
 import { formatMoney } from '@/lib/format';
 import { activeCustomerTypesQueryKey, fetchActiveCustomerTypes } from '@/features/customer-types/customer-types.api';
+import {
+  ROUTE_DAY_LABELS,
+  activeRecoveryAreasQueryKey,
+  fetchActiveRecoveryAreas,
+} from '@/features/recovery/recovery.api';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { customersQueryKey, fetchCustomers } from './customers.api';
 import type { Customer, CustomersQuery } from './customers.api';
@@ -24,6 +29,7 @@ export function CustomersPage() {
   const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({
     status: 'all' as CustomersQuery['status'],
     typeId: 'all',
+    areaId: 'all',
   });
 
   const [editing, setEditing] = useState<Customer | null>(null);
@@ -34,6 +40,7 @@ export function CustomersPage() {
     search: debouncedSearch,
     status: filters.status,
     typeId: filters.typeId,
+    areaId: filters.areaId,
     page,
     pageSize: PAGE_SIZE,
   };
@@ -49,6 +56,12 @@ export function CustomersPage() {
   const customerTypes = useQuery({
     queryKey: activeCustomerTypesQueryKey,
     queryFn: ({ signal }) => fetchActiveCustomerTypes(signal),
+    staleTime: 5 * 60_000,
+  });
+
+  const areas = useQuery({
+    queryKey: activeRecoveryAreasQueryKey,
+    queryFn: ({ signal }) => fetchActiveRecoveryAreas(signal),
     staleTime: 5 * 60_000,
   });
 
@@ -82,6 +95,20 @@ export function CustomersPage() {
       priority: 2,
       header: 'Type',
       render: (row) => row.type.name,
+    },
+    {
+      key: 'area',
+      priority: 2,
+      header: 'Recovery area',
+      render: (row) =>
+        row.area ? (
+          <>
+            <span className="block">{row.area.name}</span>
+            <span className="block text-xs text-muted-foreground">{ROUTE_DAY_LABELS[row.area.routeDay]}</span>
+          </>
+        ) : (
+          <span className="text-muted-foreground">No area</span>
+        ),
     },
     {
       key: 'openingBalance',
@@ -170,6 +197,21 @@ export function CustomersPage() {
             {(customerTypes.data ?? []).map((type) => (
               <option key={type.id} value={type.id}>
                 {type.name}
+              </option>
+            ))}
+          </FilterSelect>
+
+          <FilterSelect
+            label="Filter by recovery area"
+            value={filters.areaId}
+            onChange={(event) => setFilter('areaId', event.target.value)}
+          >
+            <option value="all">All areas</option>
+            {/* The list an admin needs when setting rounds up. */}
+            <option value="none">No area assigned</option>
+            {(areas.data ?? []).map((area) => (
+              <option key={area.id} value={area.id}>
+                {area.name} · {ROUTE_DAY_LABELS[area.routeDay]}
               </option>
             ))}
           </FilterSelect>

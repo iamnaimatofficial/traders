@@ -18,6 +18,7 @@ import { PaymentsPage } from '@/features/payments/payments-page';
 import { LedgerPage } from '@/features/payments/ledger-page';
 import { ReportsPage } from '@/features/reports/reports-page';
 import { ExpensesPage } from '@/features/expenses/expenses-page';
+import { RecoveryPage } from '@/features/recovery/recovery-page';
 
 /**
  * Route configuration.
@@ -71,6 +72,11 @@ export function AppRoutes() {
               read, so the screen is open to any signed-in user; recording,
               editing and deleting one is administrator-only on the API. */}
           <Route path="/expenses" element={<ExpensesPage />} />
+
+          {/* Walking a round and collecting is field work, so the challan is
+              open to Staff. The areas behind it are configuration, gated to
+              administrators on the API. */}
+          <Route path="/recovery" element={<RecoveryPage />} />
 
           <Route element={<RequireRole roles={['ADMIN']} />}>
             <Route path="/settings" element={<SettingsPage />} />

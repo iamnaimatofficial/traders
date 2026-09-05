@@ -29,6 +29,8 @@ const ali = {
   address: null,
   typeId: '11111111-1111-4111-8111-111111111111',
   type: { id: '11111111-1111-4111-8111-111111111111', name: 'Regular', active: true },
+  areaId: null,
+  area: null,
   openingBalance: '25000.50',
   creditLimit: '50000',
   notes: null,
@@ -39,9 +41,21 @@ const ali = {
 
 const closed = { ...ali, id: '33333333-3333-4333-8333-333333333333', name: 'Closed Shop', phone: null, creditLimit: null, active: false };
 
+const iqbalTown = {
+  id: '44444444-4444-4444-8444-444444444444',
+  name: 'Iqbal Town',
+  routeDay: 'MONDAY' as const,
+  notes: null,
+  active: true,
+  customerCount: 1,
+  createdAt: '2026-08-01T09:00:00.000Z',
+  updatedAt: '2026-08-01T09:00:00.000Z',
+};
+
 const BASE = {
   'GET /api/auth/me': dataResponse(currentUser),
   'GET /api/customer-types': page([regularType]),
+  'GET /api/recovery-areas': page([iqbalTown]),
   'GET /api/business': dataResponse({ id: 'b1', currency: 'PKR', name: 'Naimat Traders' }),
 };
 
@@ -107,6 +121,7 @@ describe('CustomersPage', () => {
         phone: null,
         address: null,
         typeId: '11111111-1111-4111-8111-111111111111',
+        areaId: null,
         openingBalance: '25000.50',
         creditLimit: null,
         notes: null,
@@ -187,6 +202,40 @@ describe('CustomersPage', () => {
       const patch = stub?.calls.find((call) => call.key === 'PATCH /api/customers/22222222-2222-4222-8222-222222222222');
       expect(patch?.body).toEqual({ phone: '03119876543' });
     });
+  });
+
+  it('puts a customer on a recovery round, and takes them off it again', async () => {
+    const onRound = { ...ali, areaId: iqbalTown.id, area: { ...iqbalTown, id: iqbalTown.id } };
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/customers': page([ali]),
+      'PATCH /api/customers/22222222-2222-4222-8222-222222222222': dataResponse(onRound),
+    });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    // Nobody has assigned a round yet, so the column says so rather than blank.
+    expect(within(row).getByText('No area')).toBeInTheDocument();
+
+    await userEvent.click(within(row).getByRole('button', { name: /edit/i }));
+    // Anchored: the toolbar filter is also labelled "Filter by recovery area".
+    await userEvent.selectOptions(await screen.findByLabelText(/^recovery area$/i), iqbalTown.id);
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => {
+      const patch = stub?.calls.find((call) => call.key === 'PATCH /api/customers/22222222-2222-4222-8222-222222222222');
+      expect(patch?.body).toEqual({ areaId: iqbalTown.id });
+    });
+  });
+
+  it('shows which round a customer is on, and the day it is walked', async () => {
+    const onRound = { ...ali, areaId: iqbalTown.id, area: { ...iqbalTown, id: iqbalTown.id } };
+    stub = stubFetch({ ...BASE, 'GET /api/customers': page([onRound]) });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    expect(within(row).getByText('Iqbal Town')).toBeInTheDocument();
+    expect(within(row).getByText('Monday')).toBeInTheDocument();
   });
 
   it('maps a server field error back onto the input that caused it', async () => {
