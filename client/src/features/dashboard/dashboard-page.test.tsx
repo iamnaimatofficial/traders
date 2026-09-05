@@ -73,12 +73,26 @@ const charts = (days: number) => ({
   salesOverview: Array.from({ length: days }, (_, index) => ({
     date: `2026-08-${String(index + 1).padStart(2, '0')}`,
     total: index === days - 1 ? '4350' : '0',
+    cost: index === days - 1 ? '2610' : '0',
+    profit: index === days - 1 ? '1740' : '0',
     invoices: index === days - 1 ? 3 : 0,
   })),
   topProducts: [
     { productId: 'p1', name: 'Basmati Rice 5kg', sku: 'RICE-BAS-5', quantity: '25', revenue: '51250' },
     { productId: 'p2', name: 'Wheat Flour 10kg', sku: 'FLOUR-10', quantity: '16', revenue: '20800' },
   ],
+  profitSummary: {
+    revenue: '4350',
+    costOfGoodsSold: '2610',
+    grossProfit: '1740',
+    expenses: '500',
+    expenseCount: 2,
+    netProfit: '1240',
+    byCategory: [
+      { categoryId: 'c1', categoryName: 'Rent', amount: '300', count: 1 },
+      { categoryId: 'c2', categoryName: 'Utilities', amount: '200', count: 1 },
+    ],
+  },
 });
 
 const BASE = {
@@ -157,7 +171,7 @@ describe('DashboardPage', () => {
     stub = stubFetch({ ...BASE, 'GET /api/dashboard/charts': dataResponse(charts(7)) });
     renderDashboard();
 
-    await screen.findByText('Sales overview');
+    await screen.findByText('Revenue & profit');
     const summaryCallsBefore = stub.calls.filter((call) => call.key === 'GET /api/dashboard/summary').length;
 
     await userEvent.click(screen.getByRole('button', { name: '7 days' }));
@@ -204,12 +218,20 @@ describe('DashboardPage', () => {
     renderDashboard();
 
     // The sales figures must be reachable without seeing the chart.
-    const salesTable = await screen.findByRole('table', { name: /daily sales for the last 30 days/i });
+    const salesTable = await screen.findByRole('table', { name: /daily revenue and profit for the last 30 days/i });
     expect(within(salesTable).getByText(/4,350\.00/)).toBeInTheDocument();
+    expect(within(salesTable).getByText(/1,740\.00/)).toBeInTheDocument();
 
     const productsTable = screen.getByRole('table', { name: /best-selling products/i });
     expect(within(productsTable).getByText('Basmati Rice 5kg')).toBeInTheDocument();
     expect(within(productsTable).getByText(/51,250\.00/)).toBeInTheDocument();
+
+    const expensesTable = screen.getByRole('table', { name: /expenses by category/i });
+    expect(within(expensesTable).getByText('Rent')).toBeInTheDocument();
+    expect(within(expensesTable).getByText(/300\.00/)).toBeInTheDocument();
+
+    const stockTable = screen.getByRole('table', { name: /stock health/i });
+    expect(within(stockTable).getByText('In stock')).toBeInTheDocument();
   });
 
   it('explains an empty top-products chart instead of drawing nothing', async () => {
@@ -220,6 +242,63 @@ describe('DashboardPage', () => {
     renderDashboard();
 
     expect(await screen.findByText('No sales in this period')).toBeInTheDocument();
+  });
+
+  it('explains an empty expenses-by-category chart instead of drawing nothing', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/dashboard/charts': dataResponse({ ...charts(30), profitSummary: { ...charts(30).profitSummary, byCategory: [] } }),
+    });
+    renderDashboard();
+
+    expect(await screen.findByText('No expenses in this period')).toBeInTheDocument();
+  });
+
+  it('shows revenue, gross profit, expenses and net profit for the charted period, using the Expenses screen’s own wording', async () => {
+    stub = stubFetch({ ...BASE });
+    renderDashboard();
+
+    const netProfitTile = (await screen.findByText('Net profit')).closest('div') as HTMLElement;
+    expect(within(netProfitTile).getByText(/1,240\.00/)).toBeInTheDocument();
+
+    const expensesTile = screen.getByText('Expenses', { selector: 'p' }).closest('div') as HTMLElement;
+    expect(within(expensesTile).getByText(/500\.00/)).toBeInTheDocument();
+    expect(within(expensesTile).getByText('2 recorded')).toBeInTheDocument();
+  });
+
+  it('tints net profit as a loss when expenses outrun what was made', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/dashboard/charts': dataResponse({
+        ...charts(30),
+        profitSummary: { ...charts(30).profitSummary, expenses: '5000', netProfit: '-3260' },
+      }),
+    });
+    renderDashboard();
+
+    const netProfitTile = (await screen.findByText('Net profit')).closest('div') as HTMLElement;
+    // The exact currency symbol is Intl's choice; the minus sign ahead of the
+    // figure is the thing actually under test.
+    expect(within(netProfitTile).getByText(/-\D*3,260\.00/)).toBeInTheDocument();
+  });
+
+  it('shows the stock health breakdown by status, with counts and a percentage, not colour alone', async () => {
+    stub = stubFetch({ ...BASE });
+    renderDashboard();
+
+    // Scoped by the chart's own <figure>, not the card's title — a card's
+    // header and body are sibling elements, so climbing from the title with
+    // `closest('div')` lands on the header row, not the body beside it.
+    const caption = await screen.findByText(/stock health across 9 active products/i);
+    const stockChart = caption.closest('figure') as HTMLElement;
+
+    // Each label appears twice inside the figure: once in the visible legend,
+    // once in the sr-only table fallback beside it.
+    expect(within(stockChart).getAllByText('In stock').length).toBeGreaterThan(0);
+    expect(within(stockChart).getAllByText('Low stock').length).toBeGreaterThan(0);
+    expect(within(stockChart).getAllByText('Out of stock').length).toBeGreaterThan(0);
+    // The centre of the donut names the total the ring represents.
+    expect(within(stockChart).getByText('9')).toBeInTheDocument();
   });
 
   it('reports an all-stocked catalogue rather than showing a blank card', async () => {

@@ -8,10 +8,13 @@ import {
   Boxes,
   CalendarRange,
   CircleDollarSign,
+  Coins,
   HandCoins,
   Plus,
   PackageX,
+  Receipt,
   ReceiptText,
+  TrendingUp,
   Users,
   Wallet,
 } from 'lucide-react';
@@ -33,9 +36,11 @@ import {
   fetchDashboardCharts,
   fetchDashboardSummary,
 } from './dashboard.api';
-import type { ChartWindow, DashboardSummary } from './dashboard.api';
+import type { ChartWindow, DashboardCharts, DashboardSummary } from './dashboard.api';
 import { SalesOverviewChart } from './sales-overview-chart';
 import { TopProductsChart } from './top-products-chart';
+import { ExpensesByCategoryChart } from './expenses-by-category-chart';
+import { StockHealthChart } from './stock-health-chart';
 
 /**
  * The dashboard.
@@ -194,8 +199,8 @@ export function DashboardPage() {
 
       <Card className="mb-6">
         <CardHeader
-          title="Sales overview"
-          description="Daily takings from posted invoices. Cancelled sales are excluded."
+          title="Revenue & profit"
+          description={`Daily takings and what they left after cost, over the last ${days} days. Cancelled sales are excluded.`}
           actions={
             // One segmented control with a shared edge, rather than three
             // separate outlines competing for attention.
@@ -220,26 +225,31 @@ export function DashboardPage() {
             </div>
           }
         />
-        <CardBody>
+        <CardBody className="grid gap-6">
           {charts.isPending ? (
             <LoadingState label="Loading sales…" />
           ) : charts.isError ? (
             <ErrorState message={charts.error.message} onRetry={() => void charts.refetch()} />
-          ) : charts.data.salesOverview.every((point) => Number(point.total) === 0) ? (
-            // Every day in the window is a real zero. Drawing that as a line
-            // flat on the baseline looks like a rendering failure rather than a
-            // fact, so it is stated instead.
-            <EmptyState
-              title="No sales in this period"
-              description={`Nothing was invoiced in the last ${days} days. Record a sale and it will appear here.`}
-            />
           ) : (
-            <SalesOverviewChart data={charts.data.salesOverview} currency={currency} days={charts.data.days} />
+            <>
+              <ProfitStatRow profit={charts.data.profitSummary} currency={currency} days={days} />
+              {charts.data.salesOverview.every((point) => Number(point.total) === 0) ? (
+                // Every day in the window is a real zero. Drawing that as a line
+                // flat on the baseline looks like a rendering failure rather than
+                // a fact, so it is stated instead.
+                <EmptyState
+                  title="No sales in this period"
+                  description={`Nothing was invoiced in the last ${days} days. Record a sale and it will appear here.`}
+                />
+              ) : (
+                <SalesOverviewChart data={charts.data.salesOverview} currency={currency} days={charts.data.days} />
+              )}
+            </>
           )}
         </CardBody>
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+      <div className="mb-6 grid gap-6 lg:grid-cols-2 lg:items-start">
         <Card>
           <CardHeader title="Top selling products" description={`By revenue over the last ${days} days.`} />
           <CardBody>
@@ -258,12 +268,94 @@ export function DashboardPage() {
           </CardBody>
         </Card>
 
+        <Card>
+          <CardHeader title="Expenses by category" description={`By amount over the last ${days} days.`} />
+          <CardBody>
+            {charts.isPending ? (
+              <LoadingState label="Loading expenses…" />
+            ) : charts.isError ? (
+              <ErrorState message={charts.error.message} onRetry={() => void charts.refetch()} />
+            ) : charts.data.profitSummary.byCategory.length === 0 ? (
+              <EmptyState
+                title="No expenses in this period"
+                description="Record an expense and where it went will appear here."
+              />
+            ) : (
+              <ExpensesByCategoryChart data={charts.data.profitSummary.byCategory} currency={currency} days={days} />
+            )}
+          </CardBody>
+        </Card>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+        <RecentInvoicesCard invoices={data.recentInvoices} currency={currency} />
+
         <div className="grid gap-6">
-          <RecentInvoicesCard invoices={data.recentInvoices} currency={currency} />
+          <Card>
+            <CardHeader title="Stock health" description="Every active product, by status." />
+            <CardBody>
+              <StockHealthChart data={data.stock} />
+            </CardBody>
+          </Card>
           <LowStockCard products={data.lowStockProducts} />
         </div>
       </div>
     </>
+  );
+}
+
+/**
+ * Sales, gross profit, expenses and what is left — the same four figures and
+ * wording the Expenses screen uses, so the vocabulary agrees wherever profit
+ * is shown. Secondary emphasis: this row explains the chart beneath it, it is
+ * not the page's headline.
+ */
+function ProfitStatRow({
+  profit,
+  currency,
+  days,
+}: {
+  profit: DashboardCharts['profitSummary'];
+  currency: string;
+  days: number;
+}) {
+  const netProfit = Number(profit.netProfit);
+  return (
+    <StatGrid className="mb-0">
+      <StatTile
+        icon={Coins}
+        accent="blue"
+        label="Sales"
+        value={formatMoney(profit.revenue, currency)}
+        detail={`Last ${days} days`}
+        emphasis="secondary"
+      />
+      <StatTile
+        icon={TrendingUp}
+        accent="teal"
+        label="Gross profit"
+        value={formatMoney(profit.grossProfit, currency)}
+        detail={`Goods cost ${formatMoney(profit.costOfGoodsSold, currency)}`}
+        emphasis="secondary"
+      />
+      <StatTile
+        icon={Receipt}
+        accent="amber"
+        label="Expenses"
+        value={formatMoney(profit.expenses, currency)}
+        detail={`${profit.expenseCount} recorded`}
+        emphasis="secondary"
+        to="/expenses"
+      />
+      <StatTile
+        icon={Wallet}
+        label="Net profit"
+        value={formatMoney(profit.netProfit, currency)}
+        detail="Gross profit less expenses"
+        emphasis="secondary"
+        tone={netProfit < 0 ? 'danger' : 'success'}
+      />
+    </StatGrid>
   );
 }
 function PanelLink({ to, children }: { to: string; children: ReactNode }) {

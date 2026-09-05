@@ -1,9 +1,11 @@
 import { InvoiceStatus, Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { conflict } from '../../utils/app-error.js';
-import { decimalToString, normaliseDecimalString } from '../../utils/numeric.js';
+import { decimalToString, normaliseDecimalString, toDecimal } from '../../utils/numeric.js';
 import { dayRange, enumerateDateKeys, monthRange, trailingDaysRange } from '../../utils/date-range.js';
 import { utcInstant } from '../../utils/sql.js';
+import { getExpenseSummary } from '../expenses/expense.service.js';
+import type { ExpenseSummary } from '../expenses/expense.service.js';
 import type { ChartsQuery } from './dashboard.schema.js';
 
 /**
@@ -236,15 +238,20 @@ export interface DashboardCharts {
   currency: string;
   days: number;
   /** One point per local day, including days with no sales. */
-  salesOverview: { date: string; total: string; invoices: number }[];
+  salesOverview: { date: string; total: string; cost: string; profit: string; invoices: number }[];
   topProducts: { productId: string; name: string; sku: string; quantity: string; revenue: string }[];
+  /** Revenue, cost, expenses and what is left, over the same window as the charts above. */
+  profitSummary: ExpenseSummary;
 }
 
 export async function getCharts(query: ChartsQuery, now: Date = new Date()): Promise<DashboardCharts> {
   const business = await businessContext();
   const window = trailingDaysRange(now, query.days, business.timezone);
+  const dateKeys = enumerateDateKeys(window, business.timezone);
+  const firstDate = dateKeys[0];
+  const lastDate = dateKeys[dateKeys.length - 1];
 
-  const [rows, topProducts] = await Promise.all([
+  const [rows, dailyCost, topProducts, profitSummary] = await Promise.all([
     // Bucketing happens in PostgreSQL, converting each UTC instant into the
     // business's local date first. Doing this in Node would mean shipping every
     // invoice in the window to the server process to add them up.
@@ -259,6 +266,23 @@ export async function getCharts(query: ChartsQuery, now: Date = new Date()): Pro
         AND i.date <  ${utcInstant(window.end)}
       GROUP BY 1
       ORDER BY 1
+    `,
+
+    // Cost of goods sold, bucketed the same way but queried separately: joining
+    // InvoiceItem into the query above would multiply each invoice row by its
+    // item count, inflating `total` and `invoices` by however many lines the
+    // sale had. Two queries cost one extra round trip; a silently wrong revenue
+    // figure costs the whole chart's credibility.
+    prisma.$queryRaw<{ date: string; cost: string }[]>`
+      SELECT
+        to_char((i.date AT TIME ZONE 'UTC' AT TIME ZONE ${business.timezone})::date, 'YYYY-MM-DD') AS "date",
+        SUM(item.quantity * item."purchasePrice")::text AS "cost"
+      FROM "InvoiceItem" item
+      JOIN "Invoice" i ON i.id = item."invoiceId"
+      WHERE i.status = 'POSTED'::"InvoiceStatus"
+        AND i.date >= ${utcInstant(window.start)}
+        AND i.date <  ${utcInstant(window.end)}
+      GROUP BY 1
     `,
 
     prisma.$queryRaw<{ productId: string; name: string; sku: string; quantity: string; revenue: string }[]>`
@@ -280,16 +304,26 @@ export async function getCharts(query: ChartsQuery, now: Date = new Date()): Pro
       ORDER BY SUM(item."lineTotal") DESC, p.name ASC
       LIMIT ${query.topProducts}
     `,
+
+    // The same derivation the Expenses screen reads, over the identical window
+    // the charts above use — net profit has exactly one definition, called from
+    // both places rather than reworked here.
+    getExpenseSummary({ dateFrom: firstDate, dateTo: lastDate }),
   ]);
 
   // A day with no sales is a real zero, not a gap. Left unfilled, the chart
   // would join across the missing days and imply trade that did not happen.
-  const byDate = new Map(rows.map((row) => [row.date, row]));
-  const salesOverview = enumerateDateKeys(window, business.timezone).map((date) => {
-    const row = byDate.get(date);
+  const totalsByDate = new Map(rows.map((row) => [row.date, row]));
+  const costByDate = new Map(dailyCost.map((row) => [row.date, row.cost]));
+  const salesOverview = dateKeys.map((date) => {
+    const row = totalsByDate.get(date);
+    const total = row ? toDecimal(row.total) : new Prisma.Decimal(0);
+    const cost = toDecimal(costByDate.get(date) ?? '0');
     return {
       date,
-      total: row ? normaliseDecimalString(row.total) : '0',
+      total: decimalToString(total),
+      cost: decimalToString(cost),
+      profit: decimalToString(total.sub(cost)),
       invoices: row?.invoices ?? 0,
     };
   });
@@ -303,5 +337,6 @@ export async function getCharts(query: ChartsQuery, now: Date = new Date()): Pro
       quantity: normaliseDecimalString(row.quantity),
       revenue: normaliseDecimalString(row.revenue),
     })),
+    profitSummary,
   };
 }

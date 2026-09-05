@@ -1,5 +1,6 @@
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
-import { ErrorState, ForbiddenState, LoadingState } from '@/components/ui/states';
+import { ErrorState, ForbiddenState } from '@/components/ui/states';
+import { WorkspaceLoader, WorkspaceScreen } from '@/components/ui/workspace-loader';
 import { useSession } from './session';
 import type { UserRole } from './auth.api';
 
@@ -12,20 +13,15 @@ import type { UserRole } from './auth.api';
  * from the API rather than data.
  */
 
-/** Full-screen state used while the session is being established. */
-function Splash({ children }: { children: React.ReactNode }) {
-  return <div className="grid min-h-screen place-items-center bg-background">{children}</div>;
-}
-
 export function RequireAuth() {
   const { status, error, refresh } = useSession();
   const location = useLocation();
 
   if (status === 'loading') {
     return (
-      <Splash>
-        <LoadingState label="Opening your workspace…" />
-      </Splash>
+      <WorkspaceScreen>
+        <WorkspaceLoader label="Opening your workspace…" />
+      </WorkspaceScreen>
     );
   }
 
@@ -33,13 +29,13 @@ export function RequireAuth() {
     // The server is unreachable or failing. Signing the user out here would
     // discard a session that is probably still valid, so offer a retry instead.
     return (
-      <Splash>
+      <WorkspaceScreen>
         <ErrorState
           title="Cannot reach the server"
           message={error?.message ?? 'The application could not verify your session.'}
           onRetry={() => void refresh()}
         />
-      </Splash>
+      </WorkspaceScreen>
     );
   }
 
@@ -63,9 +59,9 @@ export function RedirectIfAuthenticated() {
 
   if (status === 'loading') {
     return (
-      <Splash>
-        <LoadingState label="Checking your session…" />
-      </Splash>
+      <WorkspaceScreen>
+        <WorkspaceLoader label="Checking your session…" />
+      </WorkspaceScreen>
     );
   }
 

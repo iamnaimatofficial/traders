@@ -184,3 +184,78 @@ describe('UsersPanel', () => {
     expect(await screen.findByText('At least one active administrator must remain.')).toBeInTheDocument();
   });
 });
+
+describe('changing your own sign-in details', () => {
+  it('tells the user to sign in again instead of leaving them on a dead session', async () => {
+    // The server ends every session for this account when the email changes, and
+    // issues no replacement cookie. Before this, the dialog closed on success and
+    // the next refetch answered 401, so the user was bounced to the sign-in
+    // screen with no idea why.
+    stub = stubFetch({
+      ...SESSION,
+      'GET /api/users': usersPage([owner, sara]),
+      'PATCH /api/users/u1': dataResponse({ ...owner, email: 'newowner@naimat.test' }),
+    });
+    renderWithProviders(<UsersPanel />, { user: currentUser });
+
+    const ownerRow = (await screen.findByText('(you)')).closest('tr') as HTMLElement;
+    await userEvent.click(within(ownerRow).getByRole('button', { name: /edit/i }));
+
+    const email = await screen.findByLabelText(/email address/i);
+    await userEvent.clear(email);
+    await userEvent.type(email, 'newowner@naimat.test');
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    expect(await screen.findByRole('heading', { name: /sign in again/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /sign in again/i })).toBeInTheDocument();
+  });
+
+  it('leaves the dialog alone when the edit cannot end the session', async () => {
+    // Renaming somebody — including yourself — is a label change, not a
+    // credential change, so it must not interrupt the work in progress.
+    stub = stubFetch({
+      ...SESSION,
+      'GET /api/users': usersPage([owner, sara]),
+      'PATCH /api/users/u1': dataResponse({ ...owner, name: 'Owner Renamed' }),
+    });
+    renderWithProviders(<UsersPanel />, { user: currentUser });
+
+    const ownerRow = (await screen.findByText('(you)')).closest('tr') as HTMLElement;
+    await userEvent.click(within(ownerRow).getByRole('button', { name: /edit/i }));
+
+    const name = await screen.findByLabelText(/full name/i);
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Owner Renamed');
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => {
+      const patched = stub?.calls.find((call) => call.key === 'PATCH /api/users/u1');
+      expect(patched).toBeDefined();
+    });
+    expect(screen.queryByRole('heading', { name: /sign in again/i })).not.toBeInTheDocument();
+  });
+
+  it('does not interrupt an administrator editing somebody else', async () => {
+    stub = stubFetch({
+      ...SESSION,
+      'GET /api/users': usersPage([owner, sara]),
+      'PATCH /api/users/u2': dataResponse({ ...sara, email: 'sara.new@naimat.test' }),
+    });
+    renderWithProviders(<UsersPanel />, { user: currentUser });
+
+    const saraRow = (await screen.findByText('Sara Iqbal')).closest('tr') as HTMLElement;
+    await userEvent.click(within(saraRow).getByRole('button', { name: /edit/i }));
+
+    const email = await screen.findByLabelText(/email address/i);
+    await userEvent.clear(email);
+    await userEvent.type(email, 'sara.new@naimat.test');
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => {
+      const patched = stub?.calls.find((call) => call.key === 'PATCH /api/users/u2');
+      expect(patched).toBeDefined();
+    });
+    // Their session ends, not the administrator's.
+    expect(screen.queryByRole('heading', { name: /sign in again/i })).not.toBeInTheDocument();
+  });
+});

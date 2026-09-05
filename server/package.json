@@ -27,7 +27,8 @@
     "db:seed:demo": "tsx prisma/seed-demo.ts",
     "db:status": "node scripts/with-env.mjs prisma migrate status",
     "db:provision": "node scripts/provision-databases.mjs",
-    "db:clean": "node scripts/reset-databases.mjs"
+    "db:clean": "node scripts/reset-databases.mjs",
+    "db:seed:products": "tsx prisma/seed-products.ts"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.0",

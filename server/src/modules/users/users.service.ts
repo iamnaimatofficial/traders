@@ -132,9 +132,18 @@ export async function updateUser(id: string, input: UpdateUserInput, actingUserI
     if (clash) throw duplicateField('email', 'A user with this email address already exists.');
   }
 
-  // Changing the password or revoking access must end every session that user
+  // Changing a credential or revoking access must end every session that user
   // already holds, which `tokenVersion` does without a server-side session store.
-  const invalidatesSessions = input.password !== undefined || input.active === false || input.role !== undefined;
+  //
+  // The email counts as a credential: it is what the user signs in with, so
+  // leaving old sessions alive after it changes means an account can still be
+  // used under an identity that no longer exists. The name is not — it is a
+  // label, and renaming someone should not sign them out mid-sale.
+  const invalidatesSessions =
+    input.password !== undefined ||
+    input.email !== undefined ||
+    input.active === false ||
+    input.role !== undefined;
 
   const user = await prisma.user.update({
     where: { id },

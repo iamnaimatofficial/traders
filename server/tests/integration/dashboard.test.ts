@@ -446,6 +446,49 @@ suite('/api/dashboard', () => {
 
       await request(app).get('/api/dashboard/charts?topProducts=100').set('Cookie', adminCookies).expect(422);
     });
+
+    it('splits each day into revenue, cost and profit without the item join inflating the day total', async () => {
+      // Two lines on one invoice: a join between Invoice and InvoiceItem in the
+      // same grouped query would double the invoice's total and its count.
+      // rice: 3 × 1000 = 3000 revenue, cost 3 × 100 = 300.
+      // flour: 2 × 500 = 1000 revenue, cost 2 × 100 = 200.
+      await sell([
+        [riceId, '3', '1000'],
+        [flourId, '2', '500'],
+      ]).expect(201);
+
+      const response = await request(app)
+        .get('/api/dashboard/charts?days=7')
+        .set('Cookie', adminCookies)
+        .expect(200);
+
+      const today = response.body.data.salesOverview.at(-1);
+      expect(today).toMatchObject({ total: '4000', invoices: 1, cost: '500', profit: '3500' });
+    });
+
+    it('carries the same net-profit derivation the Expenses screen uses, over the charted window', async () => {
+      const rentId = (await prisma.expenseCategory.create({ data: { name: 'Shop rent' }, select: { id: true } })).id;
+
+      // Revenue 2000, cost 200 → gross profit 1800; one expense of 500.
+      await sell([[riceId, '2', '1000']]).expect(201);
+      await request(app)
+        .post('/api/expenses')
+        .set('Cookie', adminCookies)
+        .send({ categoryId: rentId, amount: '500', paymentMethod: 'Cash' })
+        .expect(201);
+
+      const response = await request(app).get('/api/dashboard/charts?days=7').set('Cookie', adminCookies).expect(200);
+
+      expect(response.body.data.profitSummary).toMatchObject({
+        revenue: '2000',
+        costOfGoodsSold: '200',
+        grossProfit: '1800',
+        expenses: '500',
+        expenseCount: 1,
+        netProfit: '1300',
+        byCategory: [{ categoryId: rentId, categoryName: 'Shop rent', amount: '500', count: 1 }],
+      });
+    });
   });
 
   describe('phase gate — every figure traces to persisted data', () => {

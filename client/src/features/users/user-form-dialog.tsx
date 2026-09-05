@@ -1,13 +1,18 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { LogOut } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
+import { Callout } from '@/components/ui/callout';
 import { ActiveToggle } from '@/components/ui/form-dialog';
 import { Field, FormAlert, Input, Select } from '@/components/ui/field';
 import { useServerErrors } from '@/lib/use-server-errors';
+import { useSession } from '@/features/auth/session';
+import { reportSessionEnded } from '@/features/auth/session-expiry';
 import { createUser, updateUser } from './users.api';
 import type { ManagedUser } from './users.api';
 
@@ -64,6 +69,7 @@ export function UserFormDialog({
   const mode = user ? 'edit' : 'create';
   const queryClient = useQueryClient();
   const [formError, setFormError] = useState<string | null>(null);
+  const [mustSignInAgain, setMustSignInAgain] = useState(false);
 
   const form = useForm<UserFormValues>({
     resolver: zodResolver(buildSchema(mode)),
@@ -115,7 +121,23 @@ export function UserFormDialog({
         ...(values.password === '' ? {} : { password: values.password }),
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (_saved, values) => {
+      // Changing your own email, password or role ends every session you hold —
+      // the server bumps `tokenVersion` and issues no replacement cookie, so the
+      // session this tab is using died the moment the save succeeded.
+      //
+      // Nothing may be refetched in that case: the next request would 401 and
+      // bounce the user to the sign-in screen with no explanation of what they
+      // had just done. The dialog says it plainly instead, and signs them out
+      // when they acknowledge it.
+      const endsThisSession =
+        isSelf && (values.password !== '' || values.email !== user?.email || values.role !== user?.role);
+
+      if (endsThisSession) {
+        setMustSignInAgain(true);
+        return;
+      }
+
       await queryClient.invalidateQueries({ queryKey: ['users'] });
       onClose();
     },
@@ -123,6 +145,12 @@ export function UserFormDialog({
   });
 
   const noChanges = mode === 'edit' && !form.formState.isDirty;
+
+  // Replaces the form rather than stacking a second dialog over it: the edit is
+  // already saved, so there is nothing left to go back to.
+  if (mustSignInAgain) {
+    return <ReauthNotice />;
+  }
 
   return (
     <Dialog
@@ -198,6 +226,61 @@ export function UserFormDialog({
           </Button>
         </div>
       </form>
+    </Dialog>
+  );
+}
+
+/**
+ * Shown after a user changes their own sign-in details.
+ *
+ * The save succeeded and the session it was made with no longer exists, so this
+ * is not a question — there is no "cancel" that gets the session back. It states
+ * what happened and does the one thing left to do.
+ *
+ * Not dismissible: Escape and the backdrop are both inert, because leaving the
+ * dialog would drop the user onto a screen whose every request now fails.
+ */
+function ReauthNotice() {
+  const { signOut } = useSession();
+  const navigate = useNavigate();
+  const [leaving, setLeaving] = useState(false);
+
+  const finish = async () => {
+    setLeaving(true);
+    try {
+      await signOut();
+    } catch {
+      // The cookie is already worthless; the cache is cleared either way, so a
+      // failed logout call must not strand the user in this dialog.
+    }
+    // Reported after signing out: the logout request can itself answer 401 and
+    // record the generic "expired" reason, and this one is more accurate.
+    reportSessionEnded({ reason: 'credentials-changed' });
+    navigate('/login', { replace: true });
+  };
+
+  return (
+    <Dialog
+      open
+      onClose={() => {
+        /* Deliberately inert — the only way out is to sign in again. */
+      }}
+      title="Sign in again"
+      description="Your sign-in details were changed, which ends every session on this account."
+    >
+      <div className="p-5">
+        <Callout tone="warning">
+          The change has been saved. This session ended with it, so you need to sign in with your new details to carry
+          on.
+        </Callout>
+      </div>
+
+      <div className="flex justify-end gap-3 border-t border-border bg-card px-5 py-4">
+        <Button onClick={() => void finish()} loading={leaving}>
+          <LogOut aria-hidden className="h-4 w-4" />
+          {leaving ? 'Signing out…' : 'Sign in again'}
+        </Button>
+      </div>
     </Dialog>
   );
 }

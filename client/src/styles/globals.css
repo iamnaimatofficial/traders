@@ -172,6 +172,14 @@
     --chart-3: 36 92% 48%;
     --chart-4: 340 58% 48%;
     --chart-5: 152 52% 30%;
+    /* The one two-series chart on the dashboard (revenue vs. profit) needs a
+       second hue that actually separates from --chart-1 for a colour-blind
+       reader, not just a normal one. Validated as a pair with the palette
+       validator (`node scripts/validate_palette.js "#3549b1,#008300"`):
+       CVD ΔE 27.9 (deutan), normal-vision ΔE 32.0, contrast 5.7:1 — clears
+       every gate. --chart-2..5 were not: their chroma reads as near-grey, so
+       they stay reserved rather than pressed into a pairing that would fail. */
+    --chart-profit: 120 100% 26%;
     --chart-grid: 229 18% 92%;
     --chart-axis: 229 11% 48%; /* 4.77:1 — 11px tick labels pass AA */
     --chart-surface: 0 0% 100%;

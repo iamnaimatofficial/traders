@@ -6,9 +6,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field, FormAlert, Input } from '@/components/ui/field';
+import { Callout } from '@/components/ui/callout';
 import { useServerErrors } from '@/lib/use-server-errors';
 import { AuthLayout } from './auth-layout';
 import { fetchSetupStatus, login, sessionQueryKey } from './auth.api';
+import { SESSION_END_MESSAGE, clearSessionEnd, takeSessionEnd } from './session-expiry';
 import { loginFormSchema } from './auth.schema';
 import type { LoginFormValues } from './auth.schema';
 
@@ -19,6 +21,10 @@ export function LoginPage() {
   const location = useLocation();
   const queryClient = useQueryClient();
   const [formError, setFormError] = useState<string | null>(null);
+
+  // Read in the initialiser rather than an effect: the notice is part of the
+  // first paint, and taking it clears it, so a re-render cannot consume it twice.
+  const [sessionEnd] = useState(takeSessionEnd);
 
   // If no user exists yet, sending someone to a sign-in form they cannot pass
   // is a dead end — route them to first-run setup instead.
@@ -41,6 +47,8 @@ export function LoginPage() {
     onSuccess: async (user) => {
       // Seed the cache so the app shell renders immediately without a second
       // round trip, then let the session query revalidate in the background.
+      // A fresh sign-in answers whatever ended the last session.
+      clearSessionEnd();
       queryClient.setQueryData(sessionQueryKey, user);
       await queryClient.invalidateQueries({ queryKey: sessionQueryKey });
 
@@ -65,6 +73,15 @@ export function LoginPage() {
         </>
       }
     >
+      {/* Why the user is looking at this screen, when they did not ask to be.
+          Read once on mount and cleared, so it explains this arrival and does
+          not linger on the next one. */}
+      {sessionEnd && (
+        <Callout tone="warning" role="status" className="mt-6">
+          {sessionEnd.message ?? SESSION_END_MESSAGE[sessionEnd.reason]}
+        </Callout>
+      )}
+
       <form
         noValidate
         className="mt-8 space-y-5"

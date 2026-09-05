@@ -33,12 +33,25 @@ export interface DashboardSummary {
   }[];
 }
 
+/** Revenue, cost, expenses and what is left, over the same window as the charts. */
+export interface DashboardProfitSummary {
+  revenue: string;
+  costOfGoodsSold: string;
+  grossProfit: string;
+  expenses: string;
+  expenseCount: number;
+  netProfit: string;
+  /** Largest first. */
+  byCategory: { categoryId: string; categoryName: string; amount: string; count: number }[];
+}
+
 export interface DashboardCharts {
   currency: string;
   days: number;
   /** One point per local day, including days with no sales. */
-  salesOverview: { date: string; total: string; invoices: number }[];
+  salesOverview: { date: string; total: string; cost: string; profit: string; invoices: number }[];
   topProducts: { productId: string; name: string; sku: string; quantity: string; revenue: string }[];
+  profitSummary: DashboardProfitSummary;
 }
 
 /** Windows the server accepts; anything else is rejected. */

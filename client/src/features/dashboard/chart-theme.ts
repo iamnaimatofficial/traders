@@ -19,16 +19,25 @@ import { readToken } from '@/lib/theme-tokens';
  * inactive scaffold. When a toggle ships, this hook is where it gets wired.
  */
 export interface ChartTheme {
-  /** The one hue every data mark uses. */
+  /** The one hue every single-measure chart uses. */
   DATA: string;
   /** Fill for the area under the line, at low alpha so the line stays dominant. */
   DATA_FILL: string;
+  /**
+   * The second series on the one chart that plots two: revenue vs. profit.
+   * Validated as a pair with `DATA` — `node scripts/validate_palette.js
+   * "#3549b1,#008300"` — not picked from the unused chart-2..5 slots, whose
+   * chroma reads as near-grey and fails the pairing check.
+   */
+  PROFIT: string;
+  /** A single hue for the "money going out" chart, distinct from revenue. */
+  EXPENSE: string;
   /** Hairline grid, one shade off the surface. Solid — never dashed. */
   GRID: string;
   /** Axis labels wear text tokens, never the series colour. */
   AXIS_TEXT: string;
   SURFACE: string;
-  /** Recharts axis tick styling, kept in one place so both charts agree. */
+  /** Recharts axis tick styling, kept in one place so every chart agrees. */
   AXIS_TICK: { fill: string; fontSize: number };
 }
 
@@ -40,6 +49,8 @@ export function useChartTheme(): ChartTheme {
     return {
       DATA,
       DATA_FILL: DATA,
+      PROFIT: readToken('--chart-profit', '120 100% 26%'),
+      EXPENSE: readToken('--chart-4', '340 58% 48%'),
       GRID: readToken('--chart-grid', '229 18% 92%'),
       AXIS_TEXT,
       SURFACE: readToken('--chart-surface', '0 0% 100%'),
