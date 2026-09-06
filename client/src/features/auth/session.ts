@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react';
-import type { AuthenticatedUser, UserRole } from './auth.api';
+import type { AuthenticatedUser } from './auth.api';
+import type { Permission } from './permissions';
 
 /**
  * Session context and hooks.
@@ -13,8 +14,17 @@ export interface SessionContextValue {
   status: 'loading' | 'authenticated' | 'anonymous' | 'error';
   /** Non-auth failure (network, server) — distinct from simply being signed out. */
   error: Error | null;
-  isAdmin: boolean;
-  hasRole: (...roles: UserRole[]) => boolean;
+  /**
+   * True when the user holds *any* of the given permissions.
+   *
+   * This replaced an `isAdmin` flag. A flag could only ever ask "is this person
+   * the one role we shipped", which stops being a meaningful question the
+   * moment a business defines its own roles. Asking what someone may do keeps
+   * every screen correct no matter how the roles are arranged.
+   *
+   * Signed out is false, not an error: guards render before the redirect lands.
+   */
+  can: (...permissions: Permission[]) => boolean;
   signOut: () => Promise<void>;
   refresh: () => Promise<unknown>;
 }

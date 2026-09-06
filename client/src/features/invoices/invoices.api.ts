@@ -48,6 +48,12 @@ export interface InvoiceSummary {
   status: InvoiceStatus;
   itemCount: number;
   createdByName: string;
+  /**
+   * The order booker credited with the sale, or null when it was not booked on
+   * a round. Null means the field is hidden, never shown as "N/A".
+   */
+  orderBookerId: string | null;
+  orderBookerName: string | null;
   createdAt: string;
 }
 
@@ -91,6 +97,12 @@ export interface CreateInvoicePayload {
   paidAmount: string;
   paymentMethod?: string;
   notes: string | null;
+  /**
+   * The order booker to credit. Omitted when the person posting is themselves
+   * a booker — the server credits them — or when the sale was not booked on a
+   * round at all.
+   */
+  orderBookerId?: string;
   /** Idempotency key; a retry with the same value returns the existing invoice. */
   clientRequestId: string;
 }

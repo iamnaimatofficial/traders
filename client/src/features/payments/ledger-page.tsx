@@ -13,6 +13,7 @@ import { ErrorState, LoadingState } from '@/components/ui/states';
 import { cn } from '@/lib/cn';
 import { formatDateTime, formatMoney } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
+import { PERMISSIONS } from '@/features/auth/permissions';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { LEDGER_ENTRY_LABELS, fetchLedger, ledgerQueryKey } from './payments.api';
 import type { LedgerEntry, OutstandingRow, PartyType } from './payments.api';
@@ -43,7 +44,7 @@ export function LedgerPage() {
     partyId: string;
   }>();
   const navigate = useNavigate();
-  const { isAdmin } = useSession();
+  const { can } = useSession();
 
   const partyType: PartyType = partyTypeParam === 'supplier' ? 'SUPPLIER' : 'CUSTOMER';
   const isCustomer = partyType === 'CUSTOMER';
@@ -155,15 +156,15 @@ export function LedgerPage() {
               <ArrowLeft aria-hidden className="h-4 w-4" />
               Back
             </Button>
-            {/* Receiving from a customer is a Staff capability; paying a supplier
-                and adjusting a balance are administrator-only on the server. */}
-            {(isCustomer || isAdmin) && (
+            {/* Receiving and paying are separate permissions on the server, as
+                is adjusting a balance by hand. Each control asks its own. */}
+            {can(isCustomer ? PERMISSIONS.PAYMENTS_RECEIVE : PERMISSIONS.PAYMENTS_PAY_SUPPLIER) && (
               <Button size="sm" onClick={() => setPayOpen(true)}>
                 <CircleDollarSign aria-hidden className="h-4 w-4" />
                 {isCustomer ? 'Receive' : 'Pay'}
               </Button>
             )}
-            {isAdmin && (
+            {can(PERMISSIONS.CREDITS_ADJUST) && (
               <Button size="sm" variant="secondary" onClick={() => setAdjustOpen(true)}>
                 <SlidersHorizontal aria-hidden className="h-4 w-4" />
                 Adjust

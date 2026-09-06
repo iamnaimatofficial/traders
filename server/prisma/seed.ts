@@ -1,7 +1,7 @@
-import { UserRole } from '@prisma/client';
 import { prisma } from '../src/config/prisma.js';
 import { env } from '../src/config/env.js';
 import { hashPassword } from '../src/modules/auth/auth.service.js';
+import { administratorRoleId, ensureSystemRoles } from '../src/modules/roles/role.service.js';
 import { ensureDefaultUnits } from '../src/modules/units/unit.service.js';
 import { ensureDefaultExpenseCategories } from '../src/modules/expenses/expense-category.service.js';
 
@@ -27,6 +27,11 @@ async function main(): Promise<void> {
     throw new Error('Refusing to seed a production database. Use the first-run setup screen instead.');
   }
 
+  // Roles first: a user cannot exist without one. Idempotent, so a database
+  // that already ran the migration is left exactly as it is.
+  const createdRoles = await ensureSystemRoles();
+  console.log(createdRoles > 0 ? `Created ${createdRoles} role(s).` : 'Seed skipped: roles already exist.');
+
   const existingUsers = await prisma.user.count();
   if (existingUsers > 0) {
     console.log(`Seed skipped: ${existingUsers} user(s) already exist.`);
@@ -36,7 +41,7 @@ async function main(): Promise<void> {
         name: SEED_ADMIN_NAME,
         email: SEED_ADMIN_EMAIL.toLowerCase(),
         passwordHash: await hashPassword(SEED_ADMIN_PASSWORD),
-        role: UserRole.ADMIN,
+        roleId: await administratorRoleId(),
       },
       select: { id: true, email: true },
     });

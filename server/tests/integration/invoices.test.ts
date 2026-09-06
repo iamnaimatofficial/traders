@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Express } from 'express';
 import request from 'supertest';
-import { InvoiceStatus, LedgerEntryType, StockMovementType, UserRole } from '@prisma/client';
+import { InvoiceStatus, LedgerEntryType, StockMovementType } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
 import {
@@ -51,10 +51,10 @@ suite('/api/invoices', () => {
   beforeEach(async () => {
     await resetDatabase();
     await createBusinessRecord();
-    const admin = await createTestUser({ role: UserRole.ADMIN });
+    const admin = await createTestUser({ role: 'administrator' });
     adminId = admin.id;
     adminCookies = await signIn(app, admin);
-    staffCookies = await signIn(app, await createTestUser({ role: UserRole.STAFF }));
+    staffCookies = await signIn(app, await createTestUser({ role: 'staff' }));
 
     const typeId = (await createCustomerTypeRecord({ name: 'Regular' })).id;
     customerId = (await prisma.customer.create({ data: { name: 'Ali Traders', typeId } })).id;

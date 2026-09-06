@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { Route, Routes } from 'react-router-dom';
 import { screen } from '@testing-library/react';
 import { renderWithProviders } from '@/test/render';
+import { administrator, staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub } from '@/test/api-mock';
-import { RedirectIfAuthenticated, RequireAuth, RequireRole } from './route-guards';
+import { RedirectIfAuthenticated, RequireAuth, RequirePermission } from './route-guards';
+import { PERMISSIONS } from './permissions';
 
 let stub: FetchStub | undefined;
 
@@ -13,8 +15,8 @@ afterEach(() => {
   stub = undefined;
 });
 
-const admin = { id: 'u1', name: 'Owner', email: 'owner@naimat.test', role: 'ADMIN' as const };
-const staff = { id: 'u2', name: 'Sara', email: 'sara@naimat.test', role: 'STAFF' as const };
+const admin = administrator({ id: 'u1', name: 'Owner', email: 'owner@naimat.test' });
+const staff = staffUser({ id: 'u2', name: 'Sara', email: 'sara@naimat.test' });
 
 /** Mirrors the real route tree closely enough to exercise the guards. */
 function GuardedApp() {
@@ -25,7 +27,7 @@ function GuardedApp() {
       </Route>
       <Route element={<RequireAuth />}>
         <Route path="/" element={<p>Dashboard</p>} />
-        <Route element={<RequireRole roles={['ADMIN']} />}>
+        <Route element={<RequirePermission anyOf={[PERMISSIONS.USERS_MANAGE]} />}>
           <Route path="/settings" element={<p>Settings screen</p>} />
         </Route>
       </Route>
@@ -63,14 +65,14 @@ describe('route guards', () => {
     expect(screen.getByRole('status')).toHaveTextContent(/opening your workspace/i);
   });
 
-  it('lets an administrator into an admin-only route', async () => {
+  it('lets a user holding the permission into a restricted route', async () => {
     stub = stubFetch({ 'GET /api/auth/me': dataResponse(admin) });
     renderWithProviders(<GuardedApp />, { route: '/settings' });
 
     expect(await screen.findByText('Settings screen')).toBeInTheDocument();
   });
 
-  it('blocks Staff from an admin-only route without leaking its content', async () => {
+  it('blocks a user without the permission, without leaking the content', async () => {
     stub = stubFetch({ 'GET /api/auth/me': dataResponse(staff) });
     renderWithProviders(<GuardedApp />, { route: '/settings' });
 

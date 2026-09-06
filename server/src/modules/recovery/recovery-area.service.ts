@@ -3,6 +3,7 @@ import { prisma } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
 import { duplicateField, notFound } from '../../utils/app-error.js';
 import { activeFilter, searchFilter, skipFor } from '../../utils/query.js';
+import { routeScopeFor } from '../roles/route-scope.js';
 import type {
   CreateRecoveryAreaInput,
   ListRecoveryAreasQuery,
@@ -61,13 +62,23 @@ async function assertNameAvailable(name: string, excludeId?: string): Promise<vo
   if (clash) throw duplicateField('name', 'An area with this name already exists.');
 }
 
+/** See `route-scope.ts`: a booker who works rounds is confined to their own. */
+export type Actor = { id: string; permissions: string[] };
+
 export async function listRecoveryAreas(
   query: ListRecoveryAreasQuery,
+  actor: Actor,
 ): Promise<{ rows: RecoveryAreaView[]; total: number }> {
+  // Scoped so a booker's pickers — the challan's area chooser, the area field on
+  // a customer — only offer rounds they can actually act on. Offering the rest
+  // would be offering choices the API then refuses.
+  const scope = await routeScopeFor(actor);
+
   const where: Prisma.RecoveryAreaWhereInput = {
     ...searchFilter(query.search, ['name']),
     ...activeFilter(query.status),
     ...(query.routeDay === 'all' ? {} : { routeDay: query.routeDay }),
+    ...(scope ? { id: { in: scope } } : {}),
   };
 
   const [rows, total] = await prisma.$transaction([
@@ -84,7 +95,10 @@ export async function listRecoveryAreas(
   return { rows: rows.map(toView), total };
 }
 
-export async function getRecoveryArea(id: string): Promise<RecoveryAreaView> {
+export async function getRecoveryArea(id: string, actor: Actor): Promise<RecoveryAreaView> {
+  const scope = await routeScopeFor(actor);
+  if (scope && !scope.includes(id)) throw notFound('That area was not found.');
+
   const row = await prisma.recoveryArea.findUnique({ where: { id }, select: areaSelect });
   if (!row) throw notFound('That area was not found.');
   return toView(row);

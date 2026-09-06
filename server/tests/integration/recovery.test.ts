@@ -1,6 +1,6 @@
 import type { Express } from 'express';
 import request from 'supertest';
-import { PaymentPartyType, UserRole } from '@prisma/client';
+import { PaymentPartyType } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
 import { countPages } from '../../src/modules/documents/pdf.js';
@@ -46,10 +46,10 @@ suite('recovery areas and challan', () => {
   beforeEach(async () => {
     await resetDatabase();
     await createBusinessRecord();
-    const admin = await createTestUser({ role: UserRole.ADMIN });
+    const admin = await createTestUser({ role: 'administrator' });
     adminId = admin.id;
     adminCookies = await signIn(app, admin);
-    staffCookies = await signIn(app, await createTestUser({ role: UserRole.STAFF }));
+    staffCookies = await signIn(app, await createTestUser({ role: 'staff' }));
 
     typeId = (await createCustomerTypeRecord({ name: 'Regular' })).id;
     categoryId = (await createCategoryRecord({ name: 'Grains' })).id;

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@/test/render';
+import { administrator, staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub, StubResponse } from '@/test/api-mock';
 import { StockPage } from './stock-page';
@@ -13,8 +14,8 @@ afterEach(() => {
   stub = undefined;
 });
 
-const admin = { id: 'u1', name: 'Owner', email: 'owner@naimat.test', role: 'ADMIN' as const };
-const staff = { id: 'u2', name: 'Sara', email: 'sara@naimat.test', role: 'STAFF' as const };
+const admin = administrator({ id: 'u1', name: 'Owner', email: 'owner@naimat.test' });
+const staff = staffUser({ id: 'u2', name: 'Sara', email: 'sara@naimat.test' });
 
 const PRODUCT_ID = '55555555-5555-4555-8555-555555555555';
 const CATEGORY_ID = '44444444-4444-4444-8444-444444444444';

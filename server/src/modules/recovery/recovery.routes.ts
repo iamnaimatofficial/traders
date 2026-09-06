@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { UserRole } from '@prisma/client';
-import { authenticate, authorize } from '../../middleware/authenticate.js';
+import { authenticate, requirePermission } from '../../middleware/authenticate.js';
+import { PERMISSIONS } from '../../modules/roles/permissions.js';
 import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/http.js';
 import { idParamSchema } from '../../utils/query.js';
@@ -26,14 +26,14 @@ recoveryAreasRouter.get('/:id', validate({ params: idParamSchema }), asyncHandle
 
 recoveryAreasRouter.post(
   '/',
-  authorize(UserRole.ADMIN),
+  requirePermission(PERMISSIONS.RECOVERY_AREAS_MANAGE),
   validate({ body: createRecoveryAreaSchema }),
   asyncHandler(controller.createArea),
 );
 
 recoveryAreasRouter.patch(
   '/:id',
-  authorize(UserRole.ADMIN),
+  requirePermission(PERMISSIONS.RECOVERY_AREAS_MANAGE),
   validate({ params: idParamSchema, body: updateRecoveryAreaSchema }),
   asyncHandler(controller.updateArea),
 );
@@ -41,12 +41,13 @@ recoveryAreasRouter.patch(
 /**
  * The challan itself.
  *
- * Open to Staff: walking a round and collecting from customers is field work,
- * and the sheet carries nothing the credits screen does not already show them.
+ * Gated on `recovery.view`: walking a round is field work, and the sheet lists
+ * every customer's outstanding balance — which is not something every role
+ * should be handed as a printable document.
  */
 export const recoveryRouter: Router = Router();
 
-recoveryRouter.use(authenticate);
+recoveryRouter.use(authenticate, requirePermission(PERMISSIONS.RECOVERY_VIEW));
 
 recoveryRouter.get('/challan', validate({ query: recoveryChallanQuerySchema }), asyncHandler(controller.challan));
 

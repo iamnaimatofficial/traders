@@ -58,6 +58,17 @@ export const createInvoiceSchema = z
     notes: optionalText(1000, 'Notes'),
 
     /**
+     * The order booker credited with the sale.
+     *
+     * Optional, because most sales are not booked on a round. When the person
+     * posting the invoice is themselves an order booker, omitting it credits
+     * them; a back-office user raising an invoice for an order taken in the
+     * field names the booker explicitly. The service checks the user really can
+     * book orders — the id alone proves nothing.
+     */
+    orderBookerId: z.string().uuid('Choose a valid order booker.').optional(),
+
+    /**
      * Idempotency key. The browser generates one per invoice being drafted, so a
      * retry or a double submit returns the invoice already posted rather than
      * selling the same stock twice.

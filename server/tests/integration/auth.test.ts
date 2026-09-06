@@ -1,6 +1,5 @@
 import type { Express } from 'express';
 import request from 'supertest';
-import { UserRole } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
 import {
@@ -40,8 +39,8 @@ suite('POST /api/auth — sessions', () => {
         .send({ name: 'Owner', email: 'Owner@Naimat.LOCAL', password: 'CorrectHorse1!', businessName: 'Naimat Traders' })
         .expect(201);
 
-      const user = await prisma.user.findFirstOrThrow();
-      expect(user.role).toBe(UserRole.ADMIN);
+      const user = await prisma.user.findFirstOrThrow({ include: { role: { select: { slug: true } } } });
+      expect(user.role.slug).toBe('administrator');
       expect(user.email).toBe('owner@naimat.local');
       expect(await prisma.business.count()).toBe(1);
     });
@@ -57,7 +56,7 @@ suite('POST /api/auth — sessions', () => {
     });
 
     it('refuses a second setup once a user exists', async () => {
-      await createTestUser({ role: UserRole.ADMIN });
+      await createTestUser({ role: 'administrator' });
       const response = await request(app)
         .post('/api/auth/setup')
         .send({ name: 'Intruder', email: 'intruder@naimat.local', password: 'CorrectHorse1!' })
@@ -80,14 +79,16 @@ suite('POST /api/auth — sessions', () => {
 
   describe('login', () => {
     it('signs in with correct credentials and sets an HTTP-only cookie', async () => {
-      const user = await createTestUser({ role: UserRole.ADMIN });
+      const user = await createTestUser({ role: 'administrator' });
 
       const response = await request(app)
         .post('/api/auth/login')
         .send({ email: user.email, password: user.password })
         .expect(200);
 
-      expect(response.body.data).toMatchObject({ id: user.id, role: UserRole.ADMIN });
+      expect(response.body.data).toMatchObject({ id: user.id, role: { slug: 'administrator' } });
+      // The session carries what the user may do, not just what they are called.
+      expect(response.body.data.permissions).toContain('users.manage');
       const cookie = (response.headers['set-cookie'] as unknown as string[])[0] ?? '';
       expect(cookie).toContain('naimat_session=');
       expect(cookie).toMatch(/HttpOnly/i);
@@ -132,11 +133,11 @@ suite('POST /api/auth — sessions', () => {
 
   describe('session lifecycle', () => {
     it('returns the signed-in user from /me', async () => {
-      const user = await createTestUser({ name: 'Sara', role: UserRole.STAFF });
+      const user = await createTestUser({ name: 'Sara', role: 'staff' });
       const cookies = await signIn(app, user);
 
       const response = await request(app).get('/api/auth/me').set('Cookie', cookies).expect(200);
-      expect(response.body.data).toMatchObject({ id: user.id, name: 'Sara', role: UserRole.STAFF });
+      expect(response.body.data).toMatchObject({ id: user.id, name: 'Sara', role: { slug: 'staff' } });
     });
 
     it('rejects /me without a session', async () => {
@@ -157,8 +158,8 @@ suite('POST /api/auth — sessions', () => {
     });
 
     it('invalidates an existing session when the user is deactivated', async () => {
-      const admin = await createTestUser({ role: UserRole.ADMIN });
-      const staff = await createTestUser({ role: UserRole.STAFF });
+      const admin = await createTestUser({ role: 'administrator' });
+      const staff = await createTestUser({ role: 'staff' });
       const staffCookies = await signIn(app, staff);
       const adminCookies = await signIn(app, admin);
 
@@ -177,7 +178,7 @@ suite('POST /api/auth — sessions', () => {
     });
 
     it('invalidates other sessions when the password changes, but keeps the caller signed in', async () => {
-      const user = await createTestUser({ role: UserRole.ADMIN });
+      const user = await createTestUser({ role: 'administrator' });
       const firstDevice = await signIn(app, user);
       const secondDevice = await signIn(app, user);
 

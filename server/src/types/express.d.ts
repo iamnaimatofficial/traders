@@ -1,5 +1,3 @@
-import type { UserRole } from '@prisma/client';
-
 declare global {
   namespace Express {
     /** Set by the `authenticate` middleware; present on every protected route. */
@@ -8,7 +6,10 @@ declare global {
         id: string;
         name: string;
         email: string;
-        role: UserRole;
+        /** The role held, for display and logging. Never for a gate — use `permissions`. */
+        role: { id: string; slug: string; name: string };
+        /** Permission keys granted by that role, resolved on this request. */
+        permissions: string[];
       };
     }
   }

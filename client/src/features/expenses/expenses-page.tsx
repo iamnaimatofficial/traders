@@ -14,6 +14,7 @@ import { FilterDate, FilterSelect } from '@/components/ui/toolbar';
 import { useListFilters } from '@/lib/use-list-filters';
 import { formatDate, formatMoney } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
+import { PERMISSIONS } from '@/features/auth/permissions';
 import {
   activeExpenseCategoriesQueryKey,
   currentMonthRange,
@@ -41,7 +42,8 @@ const PAGE_SIZE = 15;
  * derivation, and it is not in the browser.
  */
 export function ExpensesPage() {
-  const { isAdmin } = useSession();
+  const { can } = useSession();
+  const canManage = can(PERMISSIONS.EXPENSES_MANAGE);
 
   // Computed once per mount rather than on every render, so the default range
   // is stable while the screen is open.
@@ -133,7 +135,7 @@ export function ExpensesPage() {
       header: 'Reference',
       render: (row) => row.reference ?? <span className="text-muted-foreground">—</span>,
     },
-    ...(isAdmin
+    ...(canManage
       ? [
           {
             key: 'actions',
@@ -169,7 +171,7 @@ export function ExpensesPage() {
         title="Expenses"
         description="Running costs of the shop, and the profit that is left once they are taken off."
         actions={
-          isAdmin && (
+          canManage && (
             <Button size="sm" onClick={openCreate}>
               <Plus aria-hidden className="h-4 w-4" />
               Record expense
@@ -279,7 +281,7 @@ export function ExpensesPage() {
               title: isFiltered ? 'No matching expenses' : 'Nothing recorded this month',
               description: isFiltered
                 ? 'Try a different search term, category or date range.'
-                : isAdmin
+                : canManage
                   ? 'Record rent, salaries, electricity and the rest so the net profit figure means something.'
                   : 'No expense has been recorded for this month yet.',
             }}

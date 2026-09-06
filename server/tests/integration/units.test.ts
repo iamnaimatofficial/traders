@@ -1,6 +1,5 @@
 import type { Express } from 'express';
 import request from 'supertest';
-import { UserRole } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
 import { countPages } from '../../src/modules/documents/pdf.js';
@@ -47,8 +46,8 @@ suite('units, selling units and multi-unit sales', () => {
   beforeEach(async () => {
     await resetDatabase();
     await createBusinessRecord();
-    adminCookies = await signIn(app, await createTestUser({ role: UserRole.ADMIN }));
-    staffCookies = await signIn(app, await createTestUser({ role: UserRole.STAFF }));
+    adminCookies = await signIn(app, await createTestUser({ role: 'administrator' }));
+    staffCookies = await signIn(app, await createTestUser({ role: 'staff' }));
     categoryId = (await createCategoryRecord({ name: 'Snacks' })).id;
     const typeId = (await createCustomerTypeRecord({ name: 'Regular' })).id;
     customerId = (await prisma.customer.create({ data: { name: 'Naimat Store', typeId } })).id;

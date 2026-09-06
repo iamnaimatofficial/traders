@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { UserRole } from '@prisma/client';
 import { changePasswordSchema, loginSchema, setupSchema } from '../../src/modules/auth/auth.schema.js';
 import { createUserSchema, listUsersQuerySchema, updateUserSchema } from '../../src/modules/users/users.schema.js';
 import { updateBusinessSchema } from '../../src/modules/business/business.schema.js';
@@ -36,9 +35,12 @@ describe('auth schemas', () => {
 });
 
 describe('user schemas', () => {
+  const ROLE_ID = '22222222-2222-4222-8222-222222222222';
+  const AREA_ID = '33333333-3333-4333-8333-333333333333';
+
   it('applies list defaults so an unfiltered request is still paginated', () => {
     const parsed = listUsersQuerySchema.parse({});
-    expect(parsed).toMatchObject({ page: 1, pageSize: 25, status: 'all', role: 'all', search: '' });
+    expect(parsed).toMatchObject({ page: 1, pageSize: 25, status: 'all', roleId: 'all', search: '' });
   });
 
   it('caps page size so a client cannot request the whole table', () => {
@@ -50,10 +52,36 @@ describe('user schemas', () => {
   });
 
   it('requires a role when creating a user', () => {
-    expect(createUserSchema.safeParse({ name: 'Sara', email: 'a@b.co', password: 'LongEnough1' }).success).toBe(false);
+    const base = { name: 'Sara', email: 'a@b.co', password: 'LongEnough1' };
+    expect(createUserSchema.safeParse(base).success).toBe(false);
+    // A role name is not a role: roles are rows now, so only an id will do.
+    expect(createUserSchema.safeParse({ ...base, roleId: 'staff' }).success).toBe(false);
+    expect(createUserSchema.safeParse({ ...base, roleId: ROLE_ID }).success).toBe(true);
+  });
+
+  it('defaults a user to no routes, so a non-booker is never given a round', () => {
+    const parsed = createUserSchema.parse({ name: 'Sara', email: 'a@b.co', password: 'LongEnough1', roleId: ROLE_ID });
+    expect(parsed.routeIds).toEqual([]);
+  });
+
+  it('de-duplicates route ids so a double-click cannot violate the primary key', () => {
+    const parsed = createUserSchema.parse({
+      name: 'Sara',
+      email: 'a@b.co',
+      password: 'LongEnough1',
+      roleId: ROLE_ID,
+      routeIds: [AREA_ID, AREA_ID],
+    });
+    expect(parsed.routeIds).toEqual([AREA_ID]);
+  });
+
+  it('caps the number of routes one person can be given', () => {
+    const tooMany = Array.from({ length: 51 }, (_, index) =>
+      `11111111-1111-4111-8111-${String(index).padStart(12, '0')}`,
+    );
     expect(
-      createUserSchema.safeParse({ name: 'Sara', email: 'a@b.co', password: 'LongEnough1', role: UserRole.STAFF }).success,
-    ).toBe(true);
+      updateUserSchema.safeParse({ routeIds: tooMany }).success,
+    ).toBe(false);
   });
 
   it('rejects an empty update rather than issuing a no-op write', () => {

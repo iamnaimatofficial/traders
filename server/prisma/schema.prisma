@@ -22,11 +22,6 @@ datasource db {
   // here: the schema describes the shape of the data, not how to reach it.
 }
 
-enum UserRole {
-  ADMIN
-  STAFF
-}
-
 enum InvoiceStatus {
   POSTED
   CANCELLED
@@ -81,12 +76,14 @@ enum RouteDay {
 }
 
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
+  id           String  @id @default(uuid()) @db.Uuid
   name         String
-  email        String   @unique
+  email        String  @unique
   passwordHash String
-  role         UserRole @default(STAFF)
-  active       Boolean  @default(true)
+  /// Exactly one role per user. What that role may do is configuration, not
+  /// code: authorisation reads the role's permissions, never its name.
+  roleId       String  @db.Uuid
+  active       Boolean @default(true)
 
   /// Incremented whenever access changes (password reset, role change,
   /// deactivation). The value is embedded in the session JWT and compared on
@@ -96,14 +93,74 @@ model User {
 
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt
+  role                 Role                  @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  routes               UserRoute[]
   stockTransactions    StockTransaction[]
   invoices             Invoice[]
+  /// Invoices this user booked, which is not always the user who keyed them in.
+  bookedInvoices       Invoice[]             @relation("InvoiceOrderBooker")
   payments             Payment[]
   customerTransactions CustomerTransaction[]
   supplierTransactions SupplierTransaction[]
   expenses             Expense[]
 
-  @@index([active, role])
+  @@index([active, roleId])
+}
+
+/// A role, and through it a set of permissions.
+///
+/// Roles are data so a business can describe its own shape — a cashier, a
+/// storekeeper, an order booker — without a release. Permissions are not: a
+/// permission means something only because a route checks it, so the catalogue
+/// lives in `modules/roles/permissions.ts` and these rows reference it.
+model Role {
+  id          String  @id @default(uuid()) @db.Uuid
+  /// Stable machine key. Seeds and the few places that must recognise a role by
+  /// identity use this, so the display name stays free to be renamed.
+  slug        String  @unique
+  name        String  @unique
+  description String?
+  /// Created at first-run setup. A system role cannot be deleted or
+  /// deactivated; Administrator additionally keeps every permission, so the
+  /// last way back into the system cannot be closed by accident.
+  system      Boolean @default(false)
+  active      Boolean @default(true)
+
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  permissions RolePermission[]
+  users       User[]
+
+  @@index([active, name])
+}
+
+/// One granted permission. The key is validated against the code catalogue on
+/// write, so a role can never hold a permission nothing enforces.
+model RolePermission {
+  roleId     String @db.Uuid
+  permission String
+  role       Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permission])
+  @@index([permission])
+}
+
+/// An area route worked by an order booker.
+///
+/// A user may hold several rounds. An area may have only one booker: the
+/// challan names a single collector, and two people walking the same round on
+/// the same day is not a route. Assignment is deliberately *not* history —
+/// changing it must never alter an invoice or a challan already issued, which
+/// is why those records carry their own reference instead of reading this.
+model UserRoute {
+  userId     String       @db.Uuid
+  areaId     String       @db.Uuid
+  assignedAt DateTime     @default(now())
+  user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  area       RecoveryArea @relation(fields: [areaId], references: [id], onDelete: Cascade)
+
+  @@id([userId, areaId])
+  @@unique([areaId])
 }
 
 /// Singleton record holding business identity and system-wide defaults.
@@ -194,9 +251,11 @@ model RecoveryArea {
   routeDay  RouteDay
   notes     String?
   active    Boolean    @default(true)
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
   customers Customer[]
+  /// At most one, by the unique constraint on `UserRoute.areaId`.
+  bookers   UserRoute[]
 
   @@index([routeDay, active])
 }
@@ -325,15 +384,25 @@ model Invoice {
   /// instead of posting a second sale.
   clientRequestId      String?               @unique @db.Uuid
   createdById          String                @db.Uuid
+  /// The order booker this sale belongs to, captured when it was raised.
+  ///
+  /// Kept even after that user changes role or gives up the round: the document
+  /// records who booked the order, and re-deriving it from today's assignments
+  /// would rewrite history every time a route moved. Null when the sale was not
+  /// booked on a round — a counter sale has no booker, and the field is then
+  /// absent from the invoice rather than printed empty.
+  orderBookerId        String?               @db.Uuid
   createdAt            DateTime              @default(now())
   updatedAt            DateTime              @updatedAt
   customer             Customer              @relation(fields: [customerId], references: [id], onDelete: Restrict)
   createdBy            User                  @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  orderBooker          User?                 @relation("InvoiceOrderBooker", fields: [orderBookerId], references: [id], onDelete: Restrict)
   items                InvoiceItem[]
   customerTransactions CustomerTransaction[]
 
   @@index([date, status])
   @@index([customerId, date])
+  @@index([orderBookerId, date])
 }
 
 model InvoiceItem {

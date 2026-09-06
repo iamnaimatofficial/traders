@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { UserRole } from '@prisma/client';
-import { authenticate, authorize } from '../../middleware/authenticate.js';
+import { authenticate, requirePermission } from '../../middleware/authenticate.js';
+import { PERMISSIONS } from '../../modules/roles/permissions.js';
 import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/http.js';
 import { idParamSchema, listQuerySchema } from '../../utils/query.js';
@@ -17,11 +17,11 @@ unitsRouter.use(authenticate);
 unitsRouter.get('/', validate({ query: listQuerySchema }), asyncHandler(controller.list));
 unitsRouter.get('/:id', validate({ params: idParamSchema }), asyncHandler(controller.detail));
 
-unitsRouter.post('/', authorize(UserRole.ADMIN), validate({ body: createUnitSchema }), asyncHandler(controller.create));
+unitsRouter.post('/', requirePermission(PERMISSIONS.REFERENCE_MANAGE), validate({ body: createUnitSchema }), asyncHandler(controller.create));
 
 unitsRouter.patch(
   '/:id',
-  authorize(UserRole.ADMIN),
+  requirePermission(PERMISSIONS.REFERENCE_MANAGE),
   validate({ params: idParamSchema, body: updateUnitSchema }),
   asyncHandler(controller.update),
 );

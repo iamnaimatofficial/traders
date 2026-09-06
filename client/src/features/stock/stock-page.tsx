@@ -15,6 +15,7 @@ import { useListFilters } from '@/lib/use-list-filters';
 import { formatQuantity } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { useSession } from '@/features/auth/session';
+import { PERMISSIONS } from '@/features/auth/permissions';
 import { activeCategoriesQueryKey, fetchActiveCategories } from '@/features/categories/categories.api';
 import { STATUS_LABELS, fetchStockLevels, fetchStockSummary, stockQueryKey, stockSummaryQueryKey } from './stock.api';
 import type { StockLevel, StockQuery, StockStatus } from './stock.api';
@@ -30,7 +31,8 @@ const STATUS_TONE: Record<StockStatus, 'success' | 'warning' | 'danger'> = {
 };
 
 export function StockPage() {
-  const { isAdmin } = useSession();
+  const { can } = useSession();
+  const canRecord = can(PERMISSIONS.STOCK_RECORD);
   const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({
     status: 'active' as StockQuery['status'],
     categoryId: 'all',
@@ -134,7 +136,7 @@ export function StockPage() {
             <History aria-hidden className="h-3.5 w-3.5" />
             History
           </Button>
-          {isAdmin && (
+          {canRecord && (
             <Button size="sm" variant="ghost" onClick={() => openMovement(row.productId)}>
               <PackagePlus aria-hidden className="h-3.5 w-3.5" />
               Record
@@ -151,7 +153,7 @@ export function StockPage() {
         title="Stock"
         description="Quantities on hand, derived entirely from recorded movements."
         actions={
-          isAdmin ? (
+          canRecord ? (
             <Button size="sm" onClick={() => openMovement(undefined)}>
               <PackagePlus aria-hidden className="h-4 w-4" />
               Record movement
@@ -178,7 +180,7 @@ export function StockPage() {
         <CardHeader
           title="Stock levels"
           description={
-            isAdmin
+            canRecord
               ? 'Recording a movement writes it permanently — quantities are never edited directly.'
               : 'Quantities change through recorded movements and sales. Ask an administrator to record stock.'
           }

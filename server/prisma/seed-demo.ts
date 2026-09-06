@@ -1,10 +1,11 @@
-import { PaymentPartyType, RouteDay, StockMovementType, UserRole } from '@prisma/client';
+import { PaymentPartyType, RouteDay, StockMovementType } from '@prisma/client';
 import { prisma } from '../src/config/prisma.js';
 import { env } from '../src/config/env.js';
 import { hashPassword } from '../src/modules/auth/auth.service.js';
 import { createCustomer } from '../src/modules/customers/customer.service.js';
 import { createSupplier } from '../src/modules/suppliers/supplier.service.js';
 import { createProduct } from '../src/modules/products/product.service.js';
+import { ensureSystemRoles } from '../src/modules/roles/role.service.js';
 import { ensureDefaultUnits } from '../src/modules/units/unit.service.js';
 import { recordManualMovement } from '../src/modules/stock/stock.service.js';
 import { createInvoice } from '../src/modules/invoices/invoice.service.js';
@@ -34,6 +35,7 @@ const FORCE = process.argv.includes('--force');
 
 const ADMIN = { name: 'System Administrator', email: 'admin@naimat.local', password: 'ChangeMe123!' };
 const STAFF = { name: 'Sara Iqbal', email: 'sara@naimat.local', password: 'ChangeMe123!' };
+const BOOKER = { name: 'Imran Yousaf', email: 'imran@naimat.local', password: 'ChangeMe123!' };
 
 /** Dates spread over the last few weeks so reports and charts have a shape. */
 function daysAgo(days: number): Date {
@@ -66,19 +68,42 @@ async function main(): Promise<void> {
       TRUNCATE TABLE
         "CustomerTransaction", "SupplierTransaction", "StockTransaction",
         "InvoiceItem", "Invoice", "Payment", "Expense", "ExpenseCategory",
-        "ProductUnit", "Product", "Unit", "Category", "Customer", "CustomerType", "RecoveryArea", "Supplier",
-        "Business", "User"
+        "ProductUnit", "Product", "Unit", "Category", "Customer", "CustomerType",
+        "UserRoute", "RecoveryArea", "Supplier",
+        "Business", "User", "RolePermission", "Role"
       RESTART IDENTITY CASCADE
     `);
   }
 
-  // --- Users and business ------------------------------------------------
+  // --- Roles, users and business ------------------------------------------
+  // Roles come first: a user cannot exist without one.
+  await ensureSystemRoles();
+  const roleBySlug = new Map(
+    (await prisma.role.findMany({ select: { id: true, slug: true } })).map((role) => [role.slug, role.id]),
+  );
+  const roleId = (slug: string): string => {
+    const id = roleBySlug.get(slug);
+    if (!id) throw new Error(`The "${slug}" role is missing; the migration should have created it.`);
+    return id;
+  };
+
   const admin = await prisma.user.create({
-    data: { name: ADMIN.name, email: ADMIN.email, passwordHash: await hashPassword(ADMIN.password), role: UserRole.ADMIN },
+    data: { name: ADMIN.name, email: ADMIN.email, passwordHash: await hashPassword(ADMIN.password), roleId: roleId('administrator') },
     select: { id: true },
   });
   const staff = await prisma.user.create({
-    data: { name: STAFF.name, email: STAFF.email, passwordHash: await hashPassword(STAFF.password), role: UserRole.STAFF },
+    data: { name: STAFF.name, email: STAFF.email, passwordHash: await hashPassword(STAFF.password), roleId: roleId('staff') },
+    select: { id: true },
+  });
+  // A field salesman, so the order-booker path is visible in the demo without
+  // anyone having to construct it.
+  const booker = await prisma.user.create({
+    data: {
+      name: BOOKER.name,
+      email: BOOKER.email,
+      passwordHash: await hashPassword(BOOKER.password),
+      roleId: roleId('order-booker'),
+    },
     select: { id: true },
   });
 
@@ -206,7 +231,13 @@ async function main(): Promise<void> {
     });
     areaIds.set(spec.name, area.id);
   }
-  console.log(`Created ${areaSpecs.length} recovery areas.`);
+  // The order booker works one of the two rounds. Leaving the other unassigned
+  // is deliberate: the recovery challan must print correctly for an area with
+  // no booker, and the demo should show that state rather than hide it.
+  await prisma.userRoute.create({
+    data: { userId: booker.id, areaId: areaIds.get('Iqbal Town') as string },
+  });
+  console.log(`Created ${areaSpecs.length} recovery areas, one assigned to ${BOOKER.name}.`);
 
   // --- Customers ---------------------------------------------------------
   const customerSpecs = [
@@ -231,7 +262,9 @@ async function main(): Promise<void> {
         notes: null,
         active: true,
       },
-      admin.id,
+      // The seed acts as the administrator, who works no round and is therefore
+      // not confined to one.
+      { id: admin.id, permissions: [] },
     );
     customerIds.set(spec.name, customer.id);
   }

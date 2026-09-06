@@ -5,14 +5,13 @@ import { ApiError } from '@/lib/api';
 import { fetchSession, logout as logoutRequest, sessionQueryKey } from './auth.api';
 import { SessionContext } from './session';
 import type { SessionContextValue } from './session';
-import type { UserRole } from './auth.api';
 
 /**
  * Session state.
  *
  * The signed-in user is server state, so it is owned by TanStack Query rather
- * than duplicated into a client store. This provider exposes it plus the role
- * helpers that navigation and route guards need.
+ * than duplicated into a client store. This provider exposes it plus the
+ * permission test that navigation and route guards need.
  */
 export function SessionProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
@@ -39,6 +38,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const value = useMemo<SessionContextValue>(() => {
     const unauthenticated = query.error instanceof ApiError && query.error.isUnauthenticated;
     const user = query.data ?? null;
+    const granted = new Set(user?.permissions ?? []);
 
     const status: SessionContextValue['status'] = query.isPending
       ? 'loading'
@@ -54,8 +54,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       user,
       status,
       error: status === 'error' ? (query.error as Error) : null,
-      isAdmin: user?.role === 'ADMIN',
-      hasRole: (...roles: UserRole[]) => (user ? roles.includes(user.role) : false),
+      // A Set because navigation asks this a few dozen times per render pass.
+      can: (...permissions) => permissions.some((permission) => granted.has(permission)),
       signOut: async () => {
         await signOutMutation.mutateAsync();
       },

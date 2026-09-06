@@ -1,12 +1,31 @@
 import { apiList, apiRequest } from '@/lib/api';
 import type { Paginated } from '@/lib/api';
-import type { UserRole } from '@/features/auth/auth.api';
+import type { RouteDay } from '@/features/recovery/recovery.api';
+
+/** The area route a user works. Named the same way the recovery screens name it. */
+export interface AssignedRoute {
+  id: string;
+  name: string;
+  routeDay: RouteDay;
+  active: boolean;
+}
 
 export interface ManagedUser {
   id: string;
   name: string;
   email: string;
-  role: UserRole;
+  roleId: string;
+  role: { id: string; slug: string; name: string; active: boolean };
+  /**
+   * True when this user's role can book orders.
+   *
+   * Decided by the server from the role's permissions, not by its name, so the
+   * editor shows the route section for any role a business gives order-booking
+   * to — including one it invented and named something else entirely.
+   */
+  canBookOrders: boolean;
+  /** Empty unless they can book orders. */
+  routes: AssignedRoute[];
   active: boolean;
   lastLoginAt: string | null;
   createdAt: string;
@@ -16,7 +35,7 @@ export interface ManagedUser {
 export interface UsersQuery {
   search: string;
   status: 'active' | 'inactive' | 'all';
-  role: UserRole | 'all';
+  roleId: string | 'all';
   page: number;
   pageSize: number;
 }
@@ -25,7 +44,9 @@ export interface CreateUserPayload {
   name: string;
   email: string;
   password: string;
-  role: UserRole;
+  roleId: string;
+  /** Area routes to assign. Only accepted for a role that can book orders. */
+  routeIds: string[];
   active: boolean;
 }
 

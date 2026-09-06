@@ -13,25 +13,41 @@ import { changePassword } from '@/features/auth/auth.api';
 import { changePasswordFormSchema } from '@/features/auth/auth.schema';
 import type { ChangePasswordFormValues } from '@/features/auth/auth.schema';
 import { UsersPanel } from '@/features/users/users-panel';
+import { RolesPanel } from '@/features/roles/roles-panel';
 import { CategoriesPanel } from '@/features/categories/categories-panel';
 import { CustomerTypesPanel } from '@/features/customer-types/customer-types-panel';
 import { UnitsPanel } from '@/features/units/units-panel';
 import { ExpenseCategoriesPanel } from '@/features/expenses/expense-categories-panel';
 import { RecoveryAreasPanel } from '@/features/recovery/recovery-areas-panel';
+import { useSession } from '@/features/auth/session';
+import { PERMISSIONS } from '@/features/auth/permissions';
+import type { Permission } from '@/features/auth/permissions';
 import { BusinessSettingsForm } from './business-settings-form';
 
-type Tab = 'business' | 'reference' | 'users' | 'security';
+type Tab = 'business' | 'reference' | 'users' | 'roles' | 'security';
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'business', label: 'Business' },
-  { id: 'reference', label: 'Reference data' },
-  { id: 'users', label: 'Users' },
+/**
+ * Which permission each section needs.
+ *
+ * The tabs are built from what the signed-in user may actually do, so a role
+ * granted only reference-data management reaches Settings and sees exactly the
+ * one panel it can use — rather than four tabs, three of which answer 403.
+ * "Your account" is always present: changing your own password needs no
+ * permission beyond being signed in.
+ */
+const TABS: { id: Tab; label: string; needs?: Permission }[] = [
+  { id: 'business', label: 'Business', needs: PERMISSIONS.BUSINESS_MANAGE },
+  { id: 'reference', label: 'Reference data', needs: PERMISSIONS.REFERENCE_MANAGE },
+  { id: 'users', label: 'Users', needs: PERMISSIONS.USERS_MANAGE },
+  { id: 'roles', label: 'Roles', needs: PERMISSIONS.ROLES_MANAGE },
   { id: 'security', label: 'Your account' },
 ];
 
-/** Administrator settings: business identity, user administration and own password. */
+/** Settings: business identity, reference data, access administration and own password. */
 export function SettingsPage() {
-  const [tab, setTab] = useState<Tab>('business');
+  const { can } = useSession();
+  const tabs = TABS.filter((entry) => !entry.needs || can(entry.needs));
+  const [tab, setTab] = useState<Tab>(() => tabs[0]?.id ?? 'security');
 
   return (
     <>
@@ -40,7 +56,7 @@ export function SettingsPage() {
         description="Business identity, reference data, user access and your own account."
       />
 
-      <Tabs label="Settings sections" tabs={TABS} value={tab} onChange={setTab}>
+      <Tabs label="Settings sections" tabs={tabs} value={tab} onChange={setTab}>
         {tab === 'business' && <BusinessSettingsForm />}
         {tab === 'reference' && (
           <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
@@ -52,6 +68,7 @@ export function SettingsPage() {
           </div>
         )}
         {tab === 'users' && <UsersPanel />}
+        {tab === 'roles' && <RolesPanel />}
         {tab === 'security' && <ChangePasswordCard />}
       </Tabs>
     </>

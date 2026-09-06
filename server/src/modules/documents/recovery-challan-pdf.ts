@@ -173,6 +173,9 @@ function routeFacts(doc: Pdf, challan: RecoveryChallan, y: number): number {
   const left: Fact[] = [
     { label: 'Area', value: challan.area.name, strong: true },
     { label: 'Route day', value: DAY_LABELS[challan.area.routeDay] ?? challan.area.routeDay },
+    // Omitted when the round has no active assignee. The collector's sheet
+    // should not carry a field that names nobody.
+    ...(challan.orderBookerName ? [{ label: 'Order Booker', value: challan.orderBookerName }] : []),
     ...(challan.area.notes ? [{ label: 'Note', value: challan.area.notes }] : []),
   ];
 

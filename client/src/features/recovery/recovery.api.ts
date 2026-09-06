@@ -73,6 +73,11 @@ export interface RecoveryChallanLine {
 export interface RecoveryChallan {
   business: { name: string; address: string | null; phones: string[]; currency: string; timezone: string };
   area: { id: string; name: string; routeDay: RouteDay; notes: string | null };
+  /**
+   * The order booker who currently works this round, or null when nobody is
+   * assigned. Null hides the field — the sheet never prints a placeholder.
+   */
+  orderBookerName: string | null;
   lines: RecoveryChallanLine[];
   totalOutstanding: string;
   customerCount: number;

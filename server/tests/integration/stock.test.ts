@@ -1,6 +1,6 @@
 import type { Express } from 'express';
 import request from 'supertest';
-import { StockDirection, StockMovementType, UserRole } from '@prisma/client';
+import { StockDirection, StockMovementType } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
 import {
@@ -42,10 +42,10 @@ suite('/api/stock', () => {
   beforeEach(async () => {
     await resetDatabase();
     await createBusinessRecord();
-    const admin = await createTestUser({ role: UserRole.ADMIN });
+    const admin = await createTestUser({ role: 'administrator' });
     adminId = admin.id;
     adminCookies = await signIn(app, admin);
-    staffCookies = await signIn(app, await createTestUser({ role: UserRole.STAFF }));
+    staffCookies = await signIn(app, await createTestUser({ role: 'staff' }));
     categoryId = (await createCategoryRecord({ name: 'Grains' })).id;
     productId = (await createProductRecord(categoryId, { name: 'Basmati Rice 5kg', sku: 'RICE-5KG' })).id;
   });

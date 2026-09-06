@@ -46,7 +46,7 @@ function writeRailPreference(collapsed: boolean): void {
 }
 
 export function AppShell() {
-  const { user, hasRole, signOut } = useSession();
+  const { user, can, signOut } = useSession();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -80,7 +80,7 @@ export function AppShell() {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const canSee = useCallback((item: NavItem) => !item.roles || hasRole(...item.roles), [hasRole]);
+  const canSee = useCallback((item: NavItem) => !item.anyOf || can(...item.anyOf), [can]);
 
   if (!user) return null;
 
@@ -223,8 +223,9 @@ export function AppShell() {
             <span className="block truncate text-body-sm font-medium text-sidebar-ink" title={user.name}>
               {user.name}
             </span>
-            <span className="block text-caption text-sidebar-ink-subtle">
-              {user.role === 'ADMIN' ? 'Administrator' : 'Staff'}
+            {/* Whatever the business called the role, not a name compiled in here. */}
+            <span className="block truncate text-caption text-sidebar-ink-subtle" title={user.role.name}>
+              {user.role.name}
             </span>
           </span>
           <button

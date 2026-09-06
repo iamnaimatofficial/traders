@@ -33,7 +33,7 @@ server/src/
 │   ├── logger.ts             Pino, with sensitive fields redacted centrally
 │   └── prisma.ts             The single PrismaClient for the process
 ├── middleware/
-│   ├── authenticate.ts       Session verification and role authorisation
+│   ├── authenticate.ts       Session verification and permission checks
 │   ├── error-handler.ts      The only place that maps errors to HTTP
 │   ├── rate-limit.ts         Credential-endpoint throttling
 │   └── validate.ts           Zod request validation
@@ -51,7 +51,7 @@ server/src/
 A request flows in exactly one direction:
 
 ```
-route → validate → authenticate → authorize → controller → service → Prisma
+route → validate → authenticate → requirePermission → controller → service → Prisma
 ```
 
 Anything that reads or writes the database sits in a service. Controllers never
@@ -89,9 +89,11 @@ the database on every authenticated request. Incrementing that column — on
 password change, role change or deactivation — invalidates every outstanding
 session for that user immediately, without a server-side session store.
 
-`authenticate` re-reads the user rather than trusting the role in the token. For a
-single-store system the extra indexed lookup is negligible and it means a
-demotion takes effect on the next request.
+`authenticate` re-reads the user and their role's permissions on every request
+rather than trusting anything in the token — the token carries no role or
+permission claim at all, precisely so that a stale one cannot exist. For a
+single-store system the extra indexed lookup is negligible, and it means editing
+a role changes what its holders may do on their very next request.
 
 ### The error handler is the only place that decides HTTP
 
@@ -222,20 +224,23 @@ The pre-check leaves a theoretical race between two simultaneous creates of
 and for a single-store MVP the residual window is not worth an expression index
 that Prisma would then report as schema drift.
 
-### Role split for master data
+### Permissions for master data
 
 | Resource | Read | Write |
 | --- | --- | --- |
-| Customers | Any signed-in user | Any signed-in user |
-| Products | Any signed-in user | Any signed-in user |
-| Suppliers | Any signed-in user | Administrator |
-| Categories | Any signed-in user | Administrator |
-| Customer types | Any signed-in user | Administrator |
+| Customers | `customers.manage` | `customers.manage` |
+| Products | `products.manage`, `invoices.create` or `stock.view` | `products.manage` |
+| Suppliers | `suppliers.view` or `suppliers.manage` | `suppliers.manage` |
+| Categories | Any signed-in user | `reference.manage` |
+| Customer types | Any signed-in user | `reference.manage` |
+| Units | Any signed-in user | `reference.manage` |
+| Recovery areas | Any signed-in user | `recovery.areas.manage` |
 
-This follows the approved role rules, which name "manage customers" and "manage
-products" as Staff capabilities and do not extend that to suppliers or to the
-configuration tables. Staff still read categories and customer types because the
-product and customer forms need them as options.
+Two asymmetries are deliberate. The product catalogue is readable by anyone who
+can raise a sale or look at stock, because a role that could sell but not read
+the catalogue could not sell anything. The small configuration tables are
+readable by every signed-in user, because they are the options in pickers on
+screens whose own permissions already decide who gets there.
 
 ### Deactivation semantics
 
@@ -332,12 +337,12 @@ and a warning when they do not. This is the plan's "cached stock can be
 reconciled" checklist item made visible to the operator rather than left as an
 untested claim.
 
-### Role split
+### Permissions
 
-Viewing stock is a Staff capability in the approved role rules; changing it by
-hand is not, so `POST /api/stock/movements` is administrator-only. Staff still
-cause stock movements — through the sales flow they are authorised for, which
-posts them via the invoice service in Phase 4.
+Seeing what is on the shelf (`stock.view`) and adjusting it by hand
+(`stock.record`) are separate permissions. A role with only the first still
+causes stock movements — through the sales flow, which is authorised separately
+by `invoices.create` and posts them via the invoice service.
 
 ## Phase 4 notes — sales invoices and customer credit
 
@@ -512,18 +517,19 @@ per-party aggregate. One `balanceExpression` is reused by the row query, the
 count and the summary, so the three cannot disagree. The summary describes the
 whole book and deliberately ignores the balance filter and pagination.
 
-### Role split
+### Permissions
 
-| Action | Staff | Admin |
-| --- | --- | --- |
-| View balances and ledgers | ✓ | ✓ |
-| Receive a customer payment | ✓ | ✓ |
-| Pay a supplier | — | ✓ |
-| Adjust a balance | — | ✓ |
+| Action | Permission |
+| --- | --- |
+| View balances and ledgers | `credits.view` |
+| List and open payments | `payments.view` |
+| Receive a customer payment | `payments.receive` |
+| Pay a supplier | `payments.pay-supplier` |
+| Adjust a balance by hand | `credits.adjust` |
 
-Receiving customer payments is an explicit Staff capability; the others are not.
-The payment role check lives in the controller rather than in route middleware,
-because which permission applies depends on `partyType` in the request body.
+The payment check lives in the controller rather than in route middleware,
+because which of the two payment permissions applies depends on `partyType` in
+the request body — something no middleware can see before validation has run.
 
 ## Phase 7 notes — reports, invoice PDF, Excel export
 
@@ -692,3 +698,62 @@ letterhead as the invoice. The Recovery column is deliberately empty and the
 rows are taller than the invoice's, because a person writes into them with a
 pen. The totals row leaves Recovery blank too: the collector adds up what they
 actually took and signs against their own figure.
+
+## Dynamic roles and order-booker routes
+
+Full reasoning is in
+[`roles-and-order-bookers-notes.md`](./roles-and-order-bookers-notes.md). The
+decisions that affect the rest of the system:
+
+### Permissions are code; roles are data
+
+`server/src/modules/roles/permissions.ts` is the whole catalogue. A permission
+only means anything because some route checks it, so the set of permissions
+cannot be a table an administrator adds rows to — a grant nothing consults is a
+promise the system cannot keep. A role, by contrast, is a business's own word
+for a job, so `Role` and `RolePermission` are ordinary tables.
+
+The consequence is the rule to hold on to: **no route, screen or navigation
+entry names a role.** Every server gate is `requirePermission(PERMISSIONS.X)`;
+every client gate is `useSession().can(...)`. `permissions.ts` is the only file
+in the server that knows the seeded roles exist, because it seeds them.
+
+Reads are gated as well as writes. A `*.view` permission that nothing enforced
+would be a checkbox in the role editor that did nothing.
+
+### `authenticate` resolves permissions per request
+
+The session token carries only `sub` and `tokenVersion` — no role, no
+permissions — precisely so no stale claim can exist. `authenticate` reads the
+user's role and its grants on every request and puts them on `req.user`.
+Editing a role also bumps `tokenVersion` for its holders, so a change cannot be
+outrun by a cookie issued before it.
+
+Two rules stop an administrator locking everyone out, both enforced in services:
+a system role cannot be retired and Administrator's grants are not editable; and
+at least one active user must keep `users.manage` — counted by permission, not
+by role name.
+
+### An order booker is a permission, not a role name
+
+`orders.book` is what marks a role as field sales. `UserRoute` assigns area
+routes to a user, with a unique index on `areaId`: one booker per round, which
+is what lets the challan name a single person. Moving a user off an
+order-booking role releases their rounds.
+
+A user who can book orders **and** holds at least one route is confined to those
+rounds: customers, recovery areas and challans are all filtered to them, and
+anything outside answers 404 rather than 403 so the endpoints do not become a
+directory of the whole customer book. `roles/route-scope.ts` is the single place
+that rule is expressed; every module that applies it calls the same function.
+
+### The invoice snapshots its booker; the challan reads the current one
+
+`Invoice.orderBookerId` is written once when the sale is posted and never
+re-derived — not from the customer's area, not from anything. The challan reads
+the live `UserRoute` assignment, because it is a list of calls to make today.
+The two must stay opposite: that is what makes reassigning a round change
+tomorrow's sheet while leaving yesterday's invoice untouched.
+
+Both documents omit the Order Booker line entirely when there is none, rather
+than printing a placeholder.

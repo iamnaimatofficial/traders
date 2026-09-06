@@ -8,23 +8,25 @@ import type { idParamSchema } from '../../utils/query.js';
 
 export async function list(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof listCustomersQuerySchema }>(req);
-  const { rows, total } = await service.listCustomers(query);
+  if (!req.user) throw unauthenticated();
+  const { rows, total } = await service.listCustomers(query, req.user);
   ok(res, rows, paginationMeta(total, query.page, query.pageSize));
 }
 
 export async function detail(req: Request, res: Response): Promise<void> {
   const { params } = validated<{ params: typeof idParamSchema }>(req);
-  ok(res, await service.getCustomer(params.id));
+  if (!req.user) throw unauthenticated();
+  ok(res, await service.getCustomer(params.id, req.user));
 }
 
 export async function create(req: Request, res: Response): Promise<void> {
   if (!req.user) throw unauthenticated();
   const { body } = validated<{ body: typeof createCustomerSchema }>(req);
-  created(res, await service.createCustomer(body, req.user.id));
+  created(res, await service.createCustomer(body, req.user));
 }
 
 export async function update(req: Request, res: Response): Promise<void> {
   if (!req.user) throw unauthenticated();
   const { params, body } = validated<{ params: typeof idParamSchema; body: typeof updateCustomerSchema }>(req);
-  ok(res, await service.updateCustomer(params.id, body, req.user.id));
+  ok(res, await service.updateCustomer(params.id, body, req.user));
 }

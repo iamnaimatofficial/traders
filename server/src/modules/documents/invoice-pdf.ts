@@ -198,6 +198,10 @@ function parties(doc: Pdf, document: InvoiceDocument, y: number): number {
     { label: 'Invoice #', value: document.invoiceNumber, strong: true },
     { label: 'Dated', value: formatDate(document.date, document.business.timezone) },
     { label: 'Prepared by', value: document.preparedBy },
+    // Absent when the sale was not booked on a round. The line disappears
+    // rather than printing a placeholder — spreading the block's rows the same
+    // way the optional phone and address above already do.
+    ...(document.orderBookerName ? [{ label: 'Order Booker', value: document.orderBookerName }] : []),
   ];
 
   const leftBottom = facts(doc, customer, LEFT, y, rightX - LEFT - 16, 56);

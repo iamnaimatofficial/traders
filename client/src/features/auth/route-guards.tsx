@@ -2,7 +2,7 @@ import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import { ErrorState, ForbiddenState } from '@/components/ui/states';
 import { WorkspaceLoader, WorkspaceScreen } from '@/components/ui/workspace-loader';
 import { useSession } from './session';
-import type { UserRole } from './auth.api';
+import type { Permission } from './permissions';
 
 /**
  * Route guards.
@@ -47,10 +47,16 @@ export function RequireAuth() {
   return <Outlet />;
 }
 
-/** Nested inside `RequireAuth`; renders a clear message rather than redirecting. */
-export function RequireRole({ roles }: { roles: UserRole[] }) {
-  const { hasRole } = useSession();
-  return hasRole(...roles) ? <Outlet /> : <ForbiddenState />;
+/**
+ * Nested inside `RequireAuth`; renders a clear message rather than redirecting.
+ *
+ * Gates on what the user may do, never on which role they hold — a business
+ * that renames Administrator, or grants settings to a role of its own, keeps
+ * working without this file being told.
+ */
+export function RequirePermission({ anyOf }: { anyOf: Permission[] }) {
+  const { can } = useSession();
+  return can(...anyOf) ? <Outlet /> : <ForbiddenState />;
 }
 
 /** Keeps a signed-in user away from the login and setup screens. */

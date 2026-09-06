@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { UserRole } from '@prisma/client';
-import { authenticate, authorize } from '../../middleware/authenticate.js';
+import { authenticate, requirePermission } from '../../middleware/authenticate.js';
+import { PERMISSIONS } from '../../modules/roles/permissions.js';
 import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/http.js';
 import { updateBusinessSchema } from './business.schema.js';
@@ -24,10 +24,10 @@ businessRouter.get('/', asyncHandler(controller.detail));
 
 businessRouter.put(
   '/',
-  authorize(UserRole.ADMIN),
+  requirePermission(PERMISSIONS.BUSINESS_MANAGE),
   validate({ body: updateBusinessSchema }),
   asyncHandler(controller.update),
 );
 
-businessRouter.post('/logo', authorize(UserRole.ADMIN), logoUpload.single('logo'), asyncHandler(controller.uploadLogo));
-businessRouter.delete('/logo', authorize(UserRole.ADMIN), asyncHandler(controller.removeLogo));
+businessRouter.post('/logo', requirePermission(PERMISSIONS.BUSINESS_MANAGE), logoUpload.single('logo'), asyncHandler(controller.uploadLogo));
+businessRouter.delete('/logo', requirePermission(PERMISSIONS.BUSINESS_MANAGE), asyncHandler(controller.removeLogo));

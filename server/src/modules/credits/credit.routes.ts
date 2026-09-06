@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { UserRole } from '@prisma/client';
-import { authenticate, authorize } from '../../middleware/authenticate.js';
+import { authenticate, requirePermission } from '../../middleware/authenticate.js';
+import { PERMISSIONS } from '../../modules/roles/permissions.js';
 import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/http.js';
 import { idParamSchema } from '../../utils/query.js';
@@ -11,39 +11,43 @@ export const creditsRouter: Router = Router();
 
 creditsRouter.use(authenticate);
 
-// Reading balances and ledgers is open to any signed-in user: Staff need to see
-// what a customer owes before taking a payment. Adjusting a balance by hand
-// moves money without a document behind it, so it is administrator-only.
+// Reading balances and ledgers is one capability; adjusting a balance by hand
+// — moving money with no document behind it — is a different and much stronger
+// one. A role may hold the first without the second.
 creditsRouter.get(
   '/customers',
+  requirePermission(PERMISSIONS.CREDITS_VIEW),
   validate({ query: listOutstandingQuerySchema }),
   asyncHandler(customers.listOutstanding),
 );
 creditsRouter.get(
   '/customers/:id/ledger',
+  requirePermission(PERMISSIONS.CREDITS_VIEW),
   validate({ params: idParamSchema, query: listLedgerQuerySchema }),
   asyncHandler(customers.ledger),
 );
 creditsRouter.post(
   '/customers/:id/adjustments',
-  authorize(UserRole.ADMIN),
+  requirePermission(PERMISSIONS.CREDITS_ADJUST),
   validate({ params: idParamSchema, body: createAdjustmentSchema }),
   asyncHandler(customers.adjust),
 );
 
 creditsRouter.get(
   '/suppliers',
+  requirePermission(PERMISSIONS.CREDITS_VIEW),
   validate({ query: listOutstandingQuerySchema }),
   asyncHandler(suppliers.listOutstanding),
 );
 creditsRouter.get(
   '/suppliers/:id/ledger',
+  requirePermission(PERMISSIONS.CREDITS_VIEW),
   validate({ params: idParamSchema, query: listLedgerQuerySchema }),
   asyncHandler(suppliers.ledger),
 );
 creditsRouter.post(
   '/suppliers/:id/adjustments',
-  authorize(UserRole.ADMIN),
+  requirePermission(PERMISSIONS.CREDITS_ADJUST),
   validate({ params: idParamSchema, body: createAdjustmentSchema }),
   asyncHandler(suppliers.adjust),
 );

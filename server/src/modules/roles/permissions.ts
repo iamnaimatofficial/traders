@@ -1,0 +1,226 @@
+/**
+ * The permission catalogue.
+ *
+ * Permissions live in code, not in a table of their own. A permission only
+ * means anything because some route checks it, so the list of real permissions
+ * is exactly the list the code enforces — a row for a permission nothing checks
+ * would be a lie, and a check with no row would be unreachable. Roles are data;
+ * what a permission *is* is not.
+ *
+ * `RolePermission` rows therefore hold keys from this file, validated on write.
+ * Adding a capability means adding a key here and checking it on a route; the
+ * roles that should hold it are then configured by an administrator, not by a
+ * deployment.
+ */
+
+export const PERMISSIONS = {
+  // --- Selling ------------------------------------------------------------
+  INVOICES_VIEW: 'invoices.view',
+  INVOICES_CREATE: 'invoices.create',
+  /** Cancelling reverses stock and the ledger, which is why it is its own key. */
+  INVOICES_CANCEL: 'invoices.cancel',
+  /**
+   * Marks the holder as an order booker: someone who works a round, and who can
+   * be given area routes and named on the invoices and challans they raise.
+   */
+  ORDERS_BOOK: 'orders.book',
+
+  // --- Money --------------------------------------------------------------
+  PAYMENTS_VIEW: 'payments.view',
+  /** Receiving from a customer. */
+  PAYMENTS_RECEIVE: 'payments.receive',
+  /** Paying a supplier — money leaving the business. */
+  PAYMENTS_PAY_SUPPLIER: 'payments.pay-supplier',
+  CREDITS_VIEW: 'credits.view',
+  CREDITS_ADJUST: 'credits.adjust',
+  EXPENSES_VIEW: 'expenses.view',
+  EXPENSES_MANAGE: 'expenses.manage',
+
+  // --- Recovery -----------------------------------------------------------
+  RECOVERY_VIEW: 'recovery.view',
+  RECOVERY_AREAS_MANAGE: 'recovery.areas.manage',
+
+  // --- Records ------------------------------------------------------------
+  CUSTOMERS_MANAGE: 'customers.manage',
+  PRODUCTS_MANAGE: 'products.manage',
+  SUPPLIERS_VIEW: 'suppliers.view',
+  SUPPLIERS_MANAGE: 'suppliers.manage',
+  STOCK_VIEW: 'stock.view',
+  /** Recording a movement by hand, outside a sale. */
+  STOCK_RECORD: 'stock.record',
+  /** Categories, customer types and units — the configurable lists. */
+  REFERENCE_MANAGE: 'reference.manage',
+
+  // --- Insight ------------------------------------------------------------
+  DASHBOARD_VIEW: 'dashboard.view',
+  REPORTS_VIEW: 'reports.view',
+
+  // --- Administration -----------------------------------------------------
+  USERS_MANAGE: 'users.manage',
+  ROLES_MANAGE: 'roles.manage',
+  BUSINESS_MANAGE: 'business.manage',
+} as const;
+
+export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
+
+/**
+ * The catalogue, grouped for the role editor.
+ *
+ * The description is what an administrator reads when deciding whether to grant
+ * something, so it says what the holder will be able to *do*, not what the key
+ * is called.
+ */
+export interface PermissionDescriptor {
+  key: Permission;
+  label: string;
+  description: string;
+}
+
+export interface PermissionGroup {
+  group: string;
+  permissions: PermissionDescriptor[];
+}
+
+export const PERMISSION_CATALOGUE: PermissionGroup[] = [
+  {
+    group: 'Selling',
+    permissions: [
+      { key: PERMISSIONS.INVOICES_VIEW, label: 'View invoices', description: 'Open the sales invoice list and any invoice on it.' },
+      { key: PERMISSIONS.INVOICES_CREATE, label: 'Create invoices', description: 'Record a sale, taking stock off the shelf.' },
+      { key: PERMISSIONS.INVOICES_CANCEL, label: 'Cancel invoices', description: 'Reverse a posted sale, returning its stock and ledger entries.' },
+      {
+        key: PERMISSIONS.ORDERS_BOOK,
+        label: 'Book orders on a route',
+        description: 'Marks this role as an order booker. Users holding it can be assigned area routes and are named on the invoices and challans they raise.',
+      },
+    ],
+  },
+  {
+    group: 'Money',
+    permissions: [
+      { key: PERMISSIONS.PAYMENTS_VIEW, label: 'View payments', description: 'See the payment log and customer or supplier balances.' },
+      { key: PERMISSIONS.PAYMENTS_RECEIVE, label: 'Receive customer payments', description: 'Record money taken from a customer.' },
+      { key: PERMISSIONS.PAYMENTS_PAY_SUPPLIER, label: 'Pay suppliers', description: 'Record money paid out to a supplier.' },
+      { key: PERMISSIONS.CREDITS_VIEW, label: 'View ledgers', description: 'Read a customer or supplier ledger in full.' },
+      { key: PERMISSIONS.CREDITS_ADJUST, label: 'Adjust balances', description: 'Post a correcting entry against a customer or supplier balance.' },
+      { key: PERMISSIONS.EXPENSES_VIEW, label: 'View expenses', description: 'See recorded expenses and the profit left after them.' },
+      { key: PERMISSIONS.EXPENSES_MANAGE, label: 'Manage expenses', description: 'Record, edit and delete expenses and their categories.' },
+    ],
+  },
+  {
+    group: 'Recovery',
+    permissions: [
+      { key: PERMISSIONS.RECOVERY_VIEW, label: 'View recovery challans', description: 'Build and print the round sheet for an area.' },
+      { key: PERMISSIONS.RECOVERY_AREAS_MANAGE, label: 'Manage areas and routes', description: 'Create areas, set their route day, and assign them to order bookers.' },
+    ],
+  },
+  {
+    group: 'Records',
+    permissions: [
+      { key: PERMISSIONS.CUSTOMERS_MANAGE, label: 'Manage customers', description: 'Add and edit customers, including their credit limit and area.' },
+      { key: PERMISSIONS.PRODUCTS_MANAGE, label: 'Manage products', description: 'Add and edit the catalogue, its units and its prices.' },
+      { key: PERMISSIONS.SUPPLIERS_VIEW, label: 'View suppliers', description: 'See the supplier list and their balances.' },
+      { key: PERMISSIONS.SUPPLIERS_MANAGE, label: 'Manage suppliers', description: 'Add and edit suppliers.' },
+      { key: PERMISSIONS.STOCK_VIEW, label: 'View stock', description: 'See stock levels and movement history.' },
+      { key: PERMISSIONS.STOCK_RECORD, label: 'Record stock movements', description: 'Adjust stock by hand, outside a sale.' },
+      { key: PERMISSIONS.REFERENCE_MANAGE, label: 'Manage reference data', description: 'Categories, customer types and units of measure.' },
+    ],
+  },
+  {
+    group: 'Insight',
+    permissions: [
+      { key: PERMISSIONS.DASHBOARD_VIEW, label: 'View the dashboard', description: 'The landing page: takings, profit, stock health.' },
+      { key: PERMISSIONS.REPORTS_VIEW, label: 'View reports', description: 'Run and export any of the reports.' },
+    ],
+  },
+  {
+    group: 'Administration',
+    permissions: [
+      { key: PERMISSIONS.USERS_MANAGE, label: 'Manage users', description: 'Add users, change their role, and deactivate accounts.' },
+      { key: PERMISSIONS.ROLES_MANAGE, label: 'Manage roles', description: 'Create roles and decide what each one may do.' },
+      { key: PERMISSIONS.BUSINESS_MANAGE, label: 'Manage business settings', description: 'Business identity, logo, currency and document settings.' },
+    ],
+  },
+];
+
+/** Every valid key, for validating what a role is granted. */
+export const ALL_PERMISSIONS: Permission[] = PERMISSION_CATALOGUE.flatMap((group) =>
+  group.permissions.map((permission) => permission.key),
+);
+
+export function isPermission(value: string): value is Permission {
+  return (ALL_PERMISSIONS as string[]).includes(value);
+}
+
+/**
+ * The roles created at first-run setup.
+ *
+ * These are starting points, not fixtures: an administrator may rename them,
+ * change what Staff can do, or add roles of their own. Only `system` is
+ * protected, and only to the extent that the app would break without it —
+ * Administrator must keep every permission so the last way in cannot be closed.
+ */
+export const ADMINISTRATOR_SLUG = 'administrator';
+export const ORDER_BOOKER_SLUG = 'order-booker';
+
+export interface SystemRoleSeed {
+  slug: string;
+  name: string;
+  description: string;
+  permissions: Permission[];
+}
+
+/** Staff keep exactly the capabilities they had before roles became data. */
+const STAFF_PERMISSIONS: Permission[] = [
+  PERMISSIONS.DASHBOARD_VIEW,
+  PERMISSIONS.INVOICES_VIEW,
+  PERMISSIONS.INVOICES_CREATE,
+  PERMISSIONS.CUSTOMERS_MANAGE,
+  PERMISSIONS.PRODUCTS_MANAGE,
+  PERMISSIONS.SUPPLIERS_VIEW,
+  PERMISSIONS.STOCK_VIEW,
+  PERMISSIONS.PAYMENTS_VIEW,
+  PERMISSIONS.PAYMENTS_RECEIVE,
+  PERMISSIONS.CREDITS_VIEW,
+  PERMISSIONS.EXPENSES_VIEW,
+  PERMISSIONS.RECOVERY_VIEW,
+  PERMISSIONS.REPORTS_VIEW,
+];
+
+/**
+ * An order booker works a round: they raise orders for the customers on their
+ * areas and collect against them. They do not touch the catalogue or settings.
+ */
+const ORDER_BOOKER_PERMISSIONS: Permission[] = [
+  PERMISSIONS.ORDERS_BOOK,
+  PERMISSIONS.DASHBOARD_VIEW,
+  PERMISSIONS.INVOICES_VIEW,
+  PERMISSIONS.INVOICES_CREATE,
+  PERMISSIONS.CUSTOMERS_MANAGE,
+  PERMISSIONS.STOCK_VIEW,
+  PERMISSIONS.PAYMENTS_VIEW,
+  PERMISSIONS.PAYMENTS_RECEIVE,
+  PERMISSIONS.CREDITS_VIEW,
+  PERMISSIONS.RECOVERY_VIEW,
+];
+
+export const SYSTEM_ROLES: SystemRoleSeed[] = [
+  {
+    slug: ADMINISTRATOR_SLUG,
+    name: 'Administrator',
+    description: 'Full access to every part of the system, including users and settings.',
+    permissions: ALL_PERMISSIONS,
+  },
+  {
+    slug: 'staff',
+    name: 'Staff',
+    description: 'Day-to-day counter work: sales, customers, stock and payments.',
+    permissions: STAFF_PERMISSIONS,
+  },
+  {
+    slug: ORDER_BOOKER_SLUG,
+    name: 'Order Booker',
+    description: 'Works assigned area routes: books orders and collects against them in the field.',
+    permissions: ORDER_BOOKER_PERMISSIONS,
+  },
+];

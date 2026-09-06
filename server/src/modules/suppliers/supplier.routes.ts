@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { UserRole } from '@prisma/client';
-import { authenticate, authorize } from '../../middleware/authenticate.js';
+import { authenticate, requirePermission } from '../../middleware/authenticate.js';
+import { PERMISSIONS } from '../../modules/roles/permissions.js';
 import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/http.js';
 import { idParamSchema } from '../../utils/query.js';
@@ -11,23 +11,31 @@ export const suppliersRouter: Router = Router();
 
 suppliersRouter.use(authenticate);
 
-// Supplier records carry payables, and the approved Staff capabilities do not
-// include managing them, so writes are restricted to administrators. Reading is
-// open to any signed-in user: later phases surface suppliers in stock and
-// reporting screens Staff can see.
-suppliersRouter.get('/', validate({ query: listSuppliersQuerySchema }), asyncHandler(controller.list));
-suppliersRouter.get('/:id', validate({ params: idParamSchema }), asyncHandler(controller.detail));
+// Supplier records carry payables, so reading them and editing them are
+// separate capabilities — a counter role usually gets the first only.
+suppliersRouter.get(
+  '/',
+  requirePermission(PERMISSIONS.SUPPLIERS_VIEW, PERMISSIONS.SUPPLIERS_MANAGE),
+  validate({ query: listSuppliersQuerySchema }),
+  asyncHandler(controller.list),
+);
+suppliersRouter.get(
+  '/:id',
+  requirePermission(PERMISSIONS.SUPPLIERS_VIEW, PERMISSIONS.SUPPLIERS_MANAGE),
+  validate({ params: idParamSchema }),
+  asyncHandler(controller.detail),
+);
 
 suppliersRouter.post(
   '/',
-  authorize(UserRole.ADMIN),
+  requirePermission(PERMISSIONS.SUPPLIERS_MANAGE),
   validate({ body: createSupplierSchema }),
   asyncHandler(controller.create),
 );
 
 suppliersRouter.patch(
   '/:id',
-  authorize(UserRole.ADMIN),
+  requirePermission(PERMISSIONS.SUPPLIERS_MANAGE),
   validate({ params: idParamSchema, body: updateSupplierSchema }),
   asyncHandler(controller.update),
 );

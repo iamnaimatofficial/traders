@@ -12,7 +12,8 @@ import {
   Users,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import type { UserRole } from '@/features/auth/auth.api';
+import { PERMISSIONS } from '@/features/auth/permissions';
+import type { Permission } from '@/features/auth/permissions';
 
 /**
  * The navigation model.
@@ -31,7 +32,14 @@ export interface NavItem {
   to: string;
   label: string;
   icon: LucideIcon;
-  roles?: UserRole[];
+  /**
+   * Hide the destination unless the user holds one of these. Absent means every
+   * signed-in user sees it.
+   *
+   * Permissions, not roles: a business may call its roles anything, and the
+   * sidebar has no business knowing the names.
+   */
+  anyOf?: Permission[];
   available: boolean;
   /** Extra terms the command palette should match on, beyond the label. */
   keywords?: string[];
@@ -54,7 +62,16 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'overview',
     label: null,
-    items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, available: true, keywords: ['home', 'overview'] }],
+    items: [
+      {
+        to: '/',
+        label: 'Dashboard',
+        icon: LayoutDashboard,
+        anyOf: [PERMISSIONS.DASHBOARD_VIEW],
+        available: true,
+        keywords: ['home', 'overview'],
+      },
+    ],
   },
   {
     id: 'operations',
@@ -64,6 +81,7 @@ export const NAV_GROUPS: NavGroup[] = [
         to: '/sales-invoices',
         label: 'Sales invoices',
         icon: ReceiptText,
+        anyOf: [PERMISSIONS.INVOICES_VIEW],
         available: true,
         keywords: ['sell', 'sale', 'bill', 'invoice'],
       },
@@ -71,14 +89,23 @@ export const NAV_GROUPS: NavGroup[] = [
         to: '/payments',
         label: 'Payments & credits',
         icon: CircleDollarSign,
+        anyOf: [PERMISSIONS.PAYMENTS_VIEW],
         available: true,
         keywords: ['receive', 'pay', 'ledger', 'balance', 'receivable', 'payable'],
       },
-      { to: '/stock', label: 'Stock', icon: Boxes, available: true, keywords: ['inventory', 'movement'] },
+      {
+        to: '/stock',
+        label: 'Stock',
+        icon: Boxes,
+        anyOf: [PERMISSIONS.STOCK_VIEW],
+        available: true,
+        keywords: ['inventory', 'movement'],
+      },
       {
         to: '/expenses',
         label: 'Expenses',
         icon: Receipt,
+        anyOf: [PERMISSIONS.EXPENSES_VIEW, PERMISSIONS.EXPENSES_MANAGE],
         available: true,
         keywords: ['cost', 'rent', 'salary', 'bill', 'overhead', 'net profit'],
       },
@@ -86,6 +113,7 @@ export const NAV_GROUPS: NavGroup[] = [
         to: '/recovery',
         label: 'Recovery',
         icon: Route,
+        anyOf: [PERMISSIONS.RECOVERY_VIEW],
         available: true,
         keywords: ['challan', 'collection', 'area', 'round', 'route', 'outstanding', 'recovery'],
       },
@@ -95,16 +123,44 @@ export const NAV_GROUPS: NavGroup[] = [
     id: 'records',
     label: 'Records',
     items: [
-      { to: '/customers', label: 'Customers', icon: Users, available: true, keywords: ['client', 'buyer'] },
-      { to: '/products', label: 'Products', icon: Package, available: true, keywords: ['catalogue', 'item', 'sku'] },
-      { to: '/suppliers', label: 'Suppliers', icon: Truck, available: true, keywords: ['vendor'] },
+      {
+        to: '/customers',
+        label: 'Customers',
+        icon: Users,
+        anyOf: [PERMISSIONS.CUSTOMERS_MANAGE],
+        available: true,
+        keywords: ['client', 'buyer'],
+      },
+      {
+        to: '/products',
+        label: 'Products',
+        icon: Package,
+        anyOf: [PERMISSIONS.PRODUCTS_MANAGE, PERMISSIONS.INVOICES_CREATE, PERMISSIONS.STOCK_VIEW],
+        available: true,
+        keywords: ['catalogue', 'item', 'sku'],
+      },
+      {
+        to: '/suppliers',
+        label: 'Suppliers',
+        icon: Truck,
+        anyOf: [PERMISSIONS.SUPPLIERS_VIEW, PERMISSIONS.SUPPLIERS_MANAGE],
+        available: true,
+        keywords: ['vendor'],
+      },
     ],
   },
   {
     id: 'analysis',
     label: 'Analysis',
     items: [
-      { to: '/reports', label: 'Reports', icon: BarChart3, available: true, keywords: ['export', 'profit', 'pdf', 'excel'] },
+      {
+        to: '/reports',
+        label: 'Reports',
+        icon: BarChart3,
+        anyOf: [PERMISSIONS.REPORTS_VIEW],
+        available: true,
+        keywords: ['export', 'profit', 'pdf', 'excel'],
+      },
     ],
   },
   {
@@ -115,9 +171,9 @@ export const NAV_GROUPS: NavGroup[] = [
         to: '/settings',
         label: 'Settings',
         icon: Settings,
-        roles: ['ADMIN'],
+        anyOf: [PERMISSIONS.BUSINESS_MANAGE, PERMISSIONS.USERS_MANAGE, PERMISSIONS.ROLES_MANAGE, PERMISSIONS.REFERENCE_MANAGE],
         available: true,
-        keywords: ['business', 'users', 'categories', 'password', 'logo', 'timezone'],
+        keywords: ['business', 'users', 'roles', 'permissions', 'categories', 'password', 'logo', 'timezone'],
       },
     ],
   },

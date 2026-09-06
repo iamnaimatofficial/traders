@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { renderWithProviders } from '@/test/render';
+import { staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub, StubResponse } from '@/test/api-mock';
 import { RecoveryPage } from './recovery-page';
@@ -14,7 +15,7 @@ afterEach(() => {
   stub = undefined;
 });
 
-const staff = { id: 'u1', name: 'Sara', email: 'sara@naimat.test', role: 'STAFF' as const };
+const staff = staffUser({ id: 'u1', name: 'Sara', email: 'sara@naimat.test' });
 
 const IQBAL = '44444444-4444-4444-8444-444444444444';
 const CANTT = '55555555-5555-4555-8555-555555555555';

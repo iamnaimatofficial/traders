@@ -16,6 +16,7 @@ import { ListToolbar } from '@/components/ui/list-toolbar';
 import { useListFilters } from '@/lib/use-list-filters';
 import { formatDate, formatMoney } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
+import { PERMISSIONS } from '@/features/auth/permissions';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { fetchOutstanding, fetchPayments, outstandingQueryKey, paymentsQueryKey } from './payments.api';
 import type { OutstandingQuery, OutstandingRow, Payment, PartyType, PaymentsQuery } from './payments.api';
@@ -59,8 +60,9 @@ export function PaymentsPage() {
 }
 
 function OutstandingPanel({ partyType, currency }: { partyType: PartyType; currency: string }) {
-  const { isAdmin } = useSession();
+  const { can } = useSession();
   const isCustomer = partyType === 'CUSTOMER';
+  const canAdjust = can(PERMISSIONS.CREDITS_ADJUST);
 
   const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({
     balance: 'owing' as OutstandingQuery['balance'],
@@ -84,9 +86,8 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
     placeholderData: keepPreviousData,
   });
 
-  // Paying a supplier is administrator-only on the API, so the control is not
-  // offered to Staff. Receiving from a customer is an explicit Staff capability.
-  const canPay = isCustomer || isAdmin;
+  // Two different permissions on the API, so two different questions here.
+  const canPay = can(isCustomer ? PERMISSIONS.PAYMENTS_RECEIVE : PERMISSIONS.PAYMENTS_PAY_SUPPLIER);
 
   const columns: Column<OutstandingRow>[] = [
     {
@@ -145,7 +146,7 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
             <BookOpen aria-hidden className="h-3.5 w-3.5" />
             Ledger
           </ButtonLink>
-          {isAdmin && row.active && (
+          {canAdjust && row.active && (
             <Button size="sm" variant="ghost" onClick={() => setAdjustFor(row)}>
               <SlidersHorizontal aria-hidden className="h-3.5 w-3.5" />
               Adjust

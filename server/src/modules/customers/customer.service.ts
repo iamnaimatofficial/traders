@@ -5,6 +5,7 @@ import { logger } from '../../config/logger.js';
 import { notFound, unprocessable } from '../../utils/app-error.js';
 import { activeFilter, searchFilter, skipFor } from '../../utils/query.js';
 import { isPositive, optionalDecimalToString, decimalToString, toDecimal, toOptionalDecimal } from '../../utils/numeric.js';
+import { routeScopeFor } from '../roles/route-scope.js';
 import type { CreateCustomerInput, ListCustomersQuery, UpdateCustomerInput } from './customer.schema.js';
 
 /**
@@ -96,13 +97,43 @@ async function assertAssignableArea(
   }
 }
 
-export async function listCustomers(query: ListCustomersQuery): Promise<{ rows: CustomerView[]; total: number }> {
-  const where: Prisma.CustomerWhereInput = {
-    ...searchFilter(query.search, ['name', 'phone', 'address']),
-    ...activeFilter(query.status),
-    ...(query.typeId === 'all' ? {} : { typeId: query.typeId }),
-    ...(query.areaId === 'all' ? {} : query.areaId === 'none' ? { areaId: null } : { areaId: query.areaId }),
-  };
+/**
+ * The actor, for the route confinement described in `route-scope.ts`.
+ *
+ * Passed in rather than read from a request: services never see an HTTP
+ * request, and the rule has to hold for every caller.
+ */
+export type Actor = { id: string; permissions: string[] };
+
+/**
+ * Narrows a customer query to the actor's own rounds, when they have any.
+ *
+ * Applied as an extra `areaId` condition rather than by overwriting the
+ * caller's filter, so a booker filtering by one of their own areas still gets
+ * that area, and one asking for an area they do not work gets nothing rather
+ * than somebody else's round.
+ */
+async function confineToRoutes(
+  where: Prisma.CustomerWhereInput,
+  actor: Actor,
+): Promise<Prisma.CustomerWhereInput> {
+  const scope = await routeScopeFor(actor);
+  return scope ? { AND: [where, { areaId: { in: scope } }] } : where;
+}
+
+export async function listCustomers(
+  query: ListCustomersQuery,
+  actor: Actor,
+): Promise<{ rows: CustomerView[]; total: number }> {
+  const where = await confineToRoutes(
+    {
+      ...searchFilter(query.search, ['name', 'phone', 'address']),
+      ...activeFilter(query.status),
+      ...(query.typeId === 'all' ? {} : { typeId: query.typeId }),
+      ...(query.areaId === 'all' ? {} : query.areaId === 'none' ? { areaId: null } : { areaId: query.areaId }),
+    },
+    actor,
+  );
 
   const [rows, total] = await prisma.$transaction([
     prisma.customer.findMany({
@@ -118,13 +149,41 @@ export async function listCustomers(query: ListCustomersQuery): Promise<{ rows: 
   return { rows: rows.map(toView), total };
 }
 
-export async function getCustomer(id: string): Promise<CustomerView> {
+export async function getCustomer(id: string, actor: Actor): Promise<CustomerView> {
   const row = await prisma.customer.findUnique({ where: { id }, select: customerSelect });
   if (!row) throw notFound('That customer was not found.');
+
+  // "Not found" rather than "not allowed": a booker has no business learning
+  // that a customer exists on somebody else's round, and the two answers must
+  // be indistinguishable or the endpoint becomes a directory of the whole book.
+  const scope = await routeScopeFor(actor);
+  if (scope && (row.areaId === null || !scope.includes(row.areaId))) {
+    throw notFound('That customer was not found.');
+  }
+
   return toView(row);
 }
 
-export async function createCustomer(input: CreateCustomerInput, actorId: string): Promise<CustomerView> {
+/**
+ * Refuses a write that would put a customer outside the actor's own rounds.
+ *
+ * Includes the unrouted case: a confined booker cannot create a customer on no
+ * area at all, because that customer would immediately vanish from their own
+ * list — a record they could make and then never see again.
+ */
+async function assertWithinRoutes(areaId: string | null, actor: Actor): Promise<void> {
+  const scope = await routeScopeFor(actor);
+  if (!scope) return;
+  if (areaId !== null && scope.includes(areaId)) return;
+
+  throw unprocessable('You can only keep customers on the area routes assigned to you.', {
+    fieldErrors: { areaId: ['Choose one of your own area routes.'] },
+  });
+}
+
+export async function createCustomer(input: CreateCustomerInput, actor: Actor): Promise<CustomerView> {
+  await assertWithinRoutes(input.areaId ?? null, actor);
+
   return prisma.$transaction(async (tx) => {
     await assertAssignableType(tx, input.typeId);
     if (input.areaId) await assertAssignableArea(tx, input.areaId);
@@ -155,7 +214,7 @@ export async function createCustomer(input: CreateCustomerInput, actorId: string
           referenceType: 'CUSTOMER',
           referenceId: customer.id,
           notes: 'Opening balance',
-          createdById: actorId,
+          createdById: actor.id,
         },
       });
     }
@@ -168,13 +227,25 @@ export async function createCustomer(input: CreateCustomerInput, actorId: string
 export async function updateCustomer(
   id: string,
   input: UpdateCustomerInput,
-  actorId: string,
+  actor: Actor,
 ): Promise<CustomerView> {
   const existing = await prisma.customer.findUnique({
     where: { id },
     select: { id: true, typeId: true, areaId: true },
   });
   if (!existing) throw notFound('That customer was not found.');
+
+  // Both ends of the edit are checked. The customer has to be on one of the
+  // actor's rounds to begin with — hidden as "not found", the same answer the
+  // detail route gives — and cannot be moved off them, which would otherwise
+  // let a booker quietly hand somebody else's round a customer, or lose one.
+  const scope = await routeScopeFor(actor);
+  if (scope && (existing.areaId === null || !scope.includes(existing.areaId))) {
+    throw notFound('That customer was not found.');
+  }
+  if (input.areaId !== undefined) {
+    await assertWithinRoutes(input.areaId, actor);
+  }
 
   // Only re-check when the type is actually changing, so a customer whose type
   // was later deactivated can still be edited in every other respect.
@@ -203,6 +274,6 @@ export async function updateCustomer(
     select: customerSelect,
   });
 
-  logger.info({ customerId: row.id, by: actorId }, 'Customer updated');
+  logger.info({ customerId: row.id, by: actor.id }, 'Customer updated');
   return toView(row);
 }

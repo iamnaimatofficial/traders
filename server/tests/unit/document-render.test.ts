@@ -3,10 +3,12 @@ import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { renderInvoicePdf } from '../../src/modules/documents/invoice-pdf.js';
 import { renderReportPdf } from '../../src/modules/documents/report-pdf.js';
+import { renderRecoveryChallanPdf } from '../../src/modules/documents/recovery-challan-pdf.js';
 import { countPages } from '../../src/modules/documents/pdf.js';
 import { renderReportExcel } from '../../src/modules/documents/report-excel.js';
 import type { InvoiceDocument } from '../../src/modules/documents/invoice-document.service.js';
 import type { ReportResult } from '../../src/modules/reports/report.service.js';
+import type { RecoveryChallan } from '../../src/modules/recovery/recovery.service.js';
 
 /**
  * Renderer tests.
@@ -63,6 +65,7 @@ function invoiceDocument(overrides: Partial<InvoiceDocument> = {}): InvoiceDocum
     amountInWords: 'Seven Thousand',
     notes: 'Delivery on Tuesday.',
     preparedBy: 'Admin User',
+    orderBookerName: null,
     generatedAt: new Date('2026-09-01T10:00:00Z'),
     filename: 'invoice-NT-000012.pdf',
     ...overrides,
@@ -134,6 +137,18 @@ function contentStream(bytes: Buffer): string {
 /** Bezier curve operators. Both letterhead icons are built entirely from curves. */
 function curveOperators(bytes: Buffer): number {
   return (contentStream(bytes).match(/ c\n/g) ?? []).length;
+}
+
+/**
+ * How many separate runs of text the page shows.
+ *
+ * The glyphs themselves are subset-encoded — a hex string of font-specific ids,
+ * not the letters — so the text cannot be read back out of the bytes. What can
+ * be counted is the show-text operators, and that is enough to assert an
+ * optional field appeared or did not: a label/value pair is two more runs.
+ */
+function textRuns(bytes: Buffer): number {
+  return contentStream(bytes).split('TJ').length - 1;
 }
 
 /** A PDF is only complete if it carries its trailer. */
@@ -280,6 +295,20 @@ describe('renderInvoicePdf', () => {
     expect(countPages(four)).toBe(1);
   });
 
+  it('prints the order booker only when the sale has one', async () => {
+    // The brief is explicit: no "Order Booker: N/A". An absent booker must
+    // remove the line, not fill it with a placeholder — so the document without
+    // one has to draw strictly fewer text runs, not the same number.
+    const booked = await renderInvoicePdf(invoiceDocument({ orderBookerName: 'Imran Yousaf' }));
+    const counter = await renderInvoicePdf(invoiceDocument({ orderBookerName: null }));
+
+    expectCompletePdf(booked);
+    expectCompletePdf(counter);
+    // One label and one value.
+    expect(textRuns(booked)).toBe(textRuns(counter) + 2);
+    expect(countPages(booked)).toBe(1);
+  });
+
   it('renders a cancelled invoice, so a reprint cannot pass as valid', async () => {
     expectCompletePdf(await renderInvoicePdf(invoiceDocument({ status: 'CANCELLED', voidLabel: 'CANCELLED' })));
   });
@@ -405,5 +434,101 @@ describe('renderReportExcel', () => {
   it('produces a valid workbook with no rows', async () => {
     const sheet = await readBack(reportResult({ rows: [], totals: {} }));
     expect(sheet.getRow(4).getCell(1).value).toBe('Customer');
+  });
+});
+
+function recoveryChallan(overrides: Partial<RecoveryChallan> = {}): RecoveryChallan {
+  return {
+    business: {
+      name: 'Naimat Traders',
+      address: '12 Market Road, Lahore',
+      phones: ['+92 300 1234567'],
+      currency: 'PKR',
+      timezone: 'Asia/Karachi',
+      logo: null,
+    },
+    area: { id: 'a1', name: 'Iqbal Town', routeDay: 'MONDAY', notes: null },
+    orderBookerName: 'Imran Yousaf',
+    lines: [
+      {
+        index: 1,
+        customerId: 'c1',
+        name: 'Ali Traders',
+        address: 'Shop 4, Iqbal Town Main Road',
+        phone: '0300 1234567',
+        balance: '25000.00',
+        lastPaymentAt: new Date('2026-08-14T09:00:00Z'),
+      },
+      {
+        index: 2,
+        customerId: 'c2',
+        name: 'Bilal General Store',
+        address: null,
+        phone: null,
+        balance: '12500.00',
+        lastPaymentAt: null,
+      },
+    ],
+    totalOutstanding: '37500.00',
+    customerCount: 2,
+    generatedAt: new Date('2026-09-01T10:00:00Z'),
+    filename: 'recovery-challan-iqbal-town.pdf',
+    ...overrides,
+  };
+}
+
+describe('recovery challan renderer', () => {
+  it('renders a complete single-page sheet', async () => {
+    const bytes = await renderRecoveryChallanPdf(recoveryChallan());
+    expectCompletePdf(bytes);
+    expect(countPages(bytes)).toBe(1);
+  });
+
+  it('prints the order booker only when the round has one', async () => {
+    // Same rule as the invoice: an unassigned round drops the field rather than
+    // printing a name-shaped blank.
+    const assigned = await renderRecoveryChallanPdf(recoveryChallan());
+    const unassigned = await renderRecoveryChallanPdf(recoveryChallan({ orderBookerName: null }));
+
+    expectCompletePdf(unassigned);
+    expect(textRuns(assigned)).toBe(textRuns(unassigned) + 2);
+  });
+
+  it('renders a customer who has never paid, without inventing a date', async () => {
+    // A null last payment is a real state — an opening balance never paid
+    // against — and the sheet has to print something the collector can read
+    // without it looking like a missing value.
+    const bytes = await renderRecoveryChallanPdf(
+      recoveryChallan({ lines: [{ ...recoveryChallan().lines[1]!, index: 1 }], customerCount: 1 }),
+    );
+    expectCompletePdf(bytes);
+    expect(countPages(bytes)).toBe(1);
+  });
+
+  it('produces a valid sheet for a round with nobody to call on', async () => {
+    const bytes = await renderRecoveryChallanPdf(
+      recoveryChallan({ lines: [], customerCount: 0, totalOutstanding: '0.00' }),
+    );
+    expectCompletePdf(bytes);
+    expect(countPages(bytes)).toBe(1);
+  });
+
+  it('paginates a long round without appending a blank page', async () => {
+    const one = recoveryChallan().lines[0]!;
+    const many = Array.from({ length: 90 }, (_, index) => ({
+      ...one,
+      index: index + 1,
+      customerId: `c${index}`,
+      name: `Customer ${index + 1}`,
+    }));
+    const bytes = await renderRecoveryChallanPdf(
+      recoveryChallan({ lines: many, customerCount: many.length, totalOutstanding: '2250000.00' }),
+    );
+
+    expectCompletePdf(bytes);
+    // Exactly what the rows need. The footer is stamped below the bottom
+    // margin, and a renderer that let pdfkit react to that would interleave an
+    // empty page after every full one — turning this 4 into an 8.
+    expect(countPages(bytes)).toBe(4);
   });
 });

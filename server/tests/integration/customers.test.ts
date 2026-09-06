@@ -1,6 +1,6 @@
 import type { Express } from 'express';
 import request from 'supertest';
-import { LedgerEntryType, UserRole } from '@prisma/client';
+import { LedgerEntryType } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
 import {
@@ -35,7 +35,7 @@ suite('/api/customers', () => {
   beforeEach(async () => {
     await resetDatabase();
     await createBusinessRecord();
-    const staff = await createTestUser({ role: UserRole.STAFF });
+    const staff = await createTestUser({ role: 'staff' });
     staffId = staff.id;
     staffCookies = await signIn(app, staff);
     typeId = (await createCustomerTypeRecord({ name: 'Regular' })).id;
@@ -165,7 +165,7 @@ suite('/api/customers', () => {
             notes: null,
             active: true,
           },
-          '99999999-9999-4999-8999-999999999999',
+          { id: '99999999-9999-4999-8999-999999999999', permissions: [] },
         ),
       ).rejects.toThrowError();
 

@@ -198,6 +198,7 @@ After seeding, sign in as:
 | --- | --- | --- |
 | Administrator | `admin@naimat.local` | `ChangeMe123!` |
 | Staff | `sara@naimat.local` | `ChangeMe123!` |
+| Order Booker | `imran@naimat.local` | `ChangeMe123!` |
 
 `docs/LOCAL-DATABASE.md` covers the full workflow, including what the demo data
 contains and why each guard exists.
@@ -266,6 +267,9 @@ for a verified one.
   performance only.
 - **Deactivate, don't delete.** Records referenced by history are marked
   inactive so invoices, ledgers and stock movements stay traceable.
+- **Authorise on permissions, never on role names.** Permissions are defined in
+  code because a route has to check them; roles are rows, so a business can name
+  its own jobs. No route, screen or navigation entry names a role.
 - **Decimal money.** Amounts use `Decimal(14,2)` and quantities `Decimal(14,3)`.
   Floating-point arithmetic is never used for persisted values.
 - **One response shape.** Success is `{ data, meta? }`; failure is

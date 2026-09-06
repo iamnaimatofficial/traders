@@ -3,6 +3,7 @@ import { Route, Routes } from 'react-router-dom';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@/test/render';
+import { administrator, staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub } from '@/test/api-mock';
 import { InvoiceDetailPage } from './invoice-detail-page';
@@ -14,8 +15,8 @@ afterEach(() => {
   stub = undefined;
 });
 
-const admin = { id: 'u1', name: 'Owner', email: 'owner@naimat.test', role: 'ADMIN' as const };
-const staff = { id: 'u2', name: 'Sara', email: 'sara@naimat.test', role: 'STAFF' as const };
+const admin = administrator({ id: 'u1', name: 'Owner', email: 'owner@naimat.test' });
+const staff = staffUser({ id: 'u2', name: 'Sara', email: 'sara@naimat.test' });
 
 const INVOICE_ID = '99999999-9999-4999-8999-999999999999';
 

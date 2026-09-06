@@ -10,6 +10,7 @@ import { apiRateLimiter } from './middleware/rate-limit.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
+import { rolesRouter } from './modules/roles/role.routes.js';
 import { businessRouter } from './modules/business/business.routes.js';
 import { customerTypesRouter } from './modules/customer-types/customer-type.routes.js';
 import { categoriesRouter } from './modules/categories/category.routes.js';
@@ -99,6 +100,7 @@ export function createApp(): Express {
   api.use(apiRateLimiter);
   api.use('/auth', authRouter);
   api.use('/users', usersRouter);
+  api.use('/roles', rolesRouter);
   api.use('/business', businessRouter);
   api.use('/customer-types', customerTypesRouter);
   api.use('/categories', categoriesRouter);

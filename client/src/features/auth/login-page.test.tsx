@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@/test/render';
+import { administrator } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub } from '@/test/api-mock';
 import { LoginPage } from './login-page';
@@ -44,7 +45,7 @@ describe('LoginPage', () => {
     stub = stubFetch({
       ...SETUP_DONE,
       ...NO_SESSION,
-      'POST /api/auth/login': dataResponse({ id: 'u1', name: 'Owner', email: 'owner@naimat.test', role: 'ADMIN' }),
+      'POST /api/auth/login': dataResponse(administrator({ id: 'u1', name: 'Owner', email: 'owner@naimat.test' })),
     });
 
     renderWithProviders(<LoginPage />, { route: '/login' });
@@ -101,7 +102,7 @@ describe('LoginPage', () => {
       ...NO_SESSION,
       'POST /api/auth/login': () => {
         void pending;
-        return dataResponse({ id: 'u1', name: 'Owner', email: 'owner@naimat.test', role: 'ADMIN' });
+        return dataResponse(administrator({ id: 'u1', name: 'Owner', email: 'owner@naimat.test' }));
       },
     });
 

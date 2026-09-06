@@ -1,8 +1,10 @@
 import type { Request, Response } from 'express';
 import { PaymentPartyType } from '@prisma/client';
 import { validated } from '../../middleware/validate.js';
+import { hasPermission } from '../../middleware/authenticate.js';
 import { created, ok, paginationMeta } from '../../utils/http.js';
 import { forbidden, unauthenticated } from '../../utils/app-error.js';
+import { PERMISSIONS } from '../roles/permissions.js';
 import * as service from './payment.service.js';
 import type { createPaymentSchema, listPaymentsQuerySchema } from './payment.schema.js';
 import type { idParamSchema } from '../../utils/query.js';
@@ -22,11 +24,17 @@ export async function create(req: Request, res: Response): Promise<void> {
   if (!req.user) throw unauthenticated();
   const { body } = validated<{ body: typeof createPaymentSchema }>(req);
 
-  // "Receive customer payments" is a Staff capability; paying a supplier is not.
-  // The check lives here because the permitted role depends on the request body,
-  // which route-level middleware cannot see.
-  if (body.partyType === PaymentPartyType.SUPPLIER && req.user.role !== 'ADMIN') {
-    throw forbidden('Only an administrator can record a payment to a supplier.');
+  // Money coming in and money going out are separate capabilities. The check
+  // lives here rather than in route middleware because which one applies is
+  // decided by the request body, which middleware cannot see.
+  const required =
+    body.partyType === PaymentPartyType.SUPPLIER ? PERMISSIONS.PAYMENTS_PAY_SUPPLIER : PERMISSIONS.PAYMENTS_RECEIVE;
+  if (!hasPermission(req, required)) {
+    throw forbidden(
+      body.partyType === PaymentPartyType.SUPPLIER
+        ? 'You do not have permission to record a payment to a supplier.'
+        : 'You do not have permission to record a customer payment.',
+    );
   }
 
   const result = await service.recordPayment(body, req.user.id);

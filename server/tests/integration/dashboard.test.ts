@@ -1,6 +1,6 @@
 import type { Express } from 'express';
 import request from 'supertest';
-import { PaymentPartyType, UserRole } from '@prisma/client';
+import { PaymentPartyType } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
 import {
@@ -40,8 +40,8 @@ suite('/api/dashboard', () => {
   beforeEach(async () => {
     await resetDatabase();
     await createBusinessRecord();
-    adminCookies = await signIn(app, await createTestUser({ role: UserRole.ADMIN }));
-    staffCookies = await signIn(app, await createTestUser({ role: UserRole.STAFF }));
+    adminCookies = await signIn(app, await createTestUser({ role: 'administrator' }));
+    staffCookies = await signIn(app, await createTestUser({ role: 'staff' }));
 
     const typeId = (await createCustomerTypeRecord({ name: 'Regular' })).id;
     customerId = (await prisma.customer.create({ data: { name: 'Ali Traders', typeId } })).id;

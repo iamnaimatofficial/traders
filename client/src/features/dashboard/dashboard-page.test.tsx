@@ -3,6 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { renderWithProviders } from '@/test/render';
+import { administrator } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub } from '@/test/api-mock';
 import { DashboardPage } from './dashboard-page';
@@ -14,7 +15,7 @@ afterEach(() => {
   stub = undefined;
 });
 
-const admin = { id: 'u1', name: 'Owner Khan', email: 'owner@naimat.test', role: 'ADMIN' as const };
+const admin = administrator({ id: 'u1', name: 'Owner Khan', email: 'owner@naimat.test' });
 
 const summary = {
   currency: 'PKR',

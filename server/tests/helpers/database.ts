@@ -1,13 +1,14 @@
 import { execSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PrismaClient, UserRole } from '@prisma/client';
+import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import request from 'supertest';
 import type { Express } from 'express';
 import { prisma } from '../../src/config/prisma.js';
 import { createApp } from '../../src/app.js';
 import { hashPassword } from '../../src/modules/auth/auth.service.js';
+import { ensureSystemRoles } from '../../src/modules/roles/role.service.js';
 
 /**
  * Integration test harness.
@@ -85,8 +86,9 @@ export async function resetDatabase(): Promise<void> {
     TRUNCATE TABLE
       "CustomerTransaction", "SupplierTransaction", "StockTransaction",
       "InvoiceItem", "Invoice", "Payment", "Expense", "ExpenseCategory",
-      "ProductUnit", "Product", "Unit", "Category", "Customer", "CustomerType", "RecoveryArea", "Supplier",
-      "Business", "User"
+      "ProductUnit", "Product", "Unit", "Category", "Customer", "CustomerType",
+      "UserRoute", "RecoveryArea", "Supplier",
+      "Business", "User", "RolePermission", "Role"
     RESTART IDENTITY CASCADE
   `);
 }
@@ -95,24 +97,66 @@ export interface SeededUser {
   id: string;
   email: string;
   password: string;
-  role: UserRole;
+  /** The slug of the role the user holds. */
+  role: string;
+  roleId: string;
 }
 
-/** Creates a user directly, bypassing HTTP, so tests can arrange preconditions. */
-export async function createTestUser(overrides: Partial<{ name: string; email: string; password: string; role: UserRole; active: boolean }> = {}): Promise<SeededUser> {
+/**
+ * Creates a user directly, bypassing HTTP, so tests can arrange preconditions.
+ *
+ * `role` is a role *slug* — `administrator`, `staff`, `order-booker`, or one a
+ * test created itself. The system roles are seeded on demand, because
+ * `resetDatabase` truncates them along with everything else.
+ */
+export async function createTestUser(
+  overrides: Partial<{ name: string; email: string; password: string; role: string; roleId: string; active: boolean }> = {},
+): Promise<SeededUser> {
   const password = overrides.password ?? 'CorrectHorse1!';
   const email = (overrides.email ?? `user-${Math.random().toString(36).slice(2, 10)}@naimat.test`).toLowerCase();
+
+  let roleId = overrides.roleId;
+  let slug = overrides.role ?? 'staff';
+
+  if (!roleId) {
+    await ensureSystemRoles();
+    const role = await prisma.role.findUnique({ where: { slug }, select: { id: true } });
+    if (!role) throw new Error(`No role with slug "${slug}". Create it first, or use a system role.`);
+    roleId = role.id;
+  } else {
+    const role = await prisma.role.findUniqueOrThrow({ where: { id: roleId }, select: { slug: true } });
+    slug = role.slug;
+  }
+
   const user = await prisma.user.create({
     data: {
       name: overrides.name ?? 'Test User',
       email,
       passwordHash: await hashPassword(password),
-      role: overrides.role ?? UserRole.STAFF,
+      roleId,
       active: overrides.active ?? true,
     },
-    select: { id: true, email: true, role: true },
+    select: { id: true, email: true },
   });
-  return { ...user, password };
+  return { ...user, password, role: slug, roleId };
+}
+
+/**
+ * Resolves a role slug to its id, seeding the system roles if the last reset
+ * removed them. Tests assert on the slug because an id is unreadable, but the
+ * API only ever speaks in ids.
+ */
+export async function roleIdBySlug(slug: string): Promise<string> {
+  await ensureSystemRoles();
+  const role = await prisma.role.findUnique({ where: { slug }, select: { id: true } });
+  if (!role) throw new Error(`No role with slug "${slug}".`);
+  return role.id;
+}
+
+/** Reads back the slug of the role a user currently holds. */
+export async function roleSlugOf(userId: string): Promise<string> {
+  const user = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { role: { select: { slug: true } } } });
+  return user.role.slug;
 }
 
 export async function createBusinessRecord(name = 'Naimat Traders'): Promise<void> {

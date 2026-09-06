@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { authenticate } from '../../middleware/authenticate.js';
+import { authenticate, requirePermission } from '../../middleware/authenticate.js';
+import { PERMISSIONS } from '../roles/permissions.js';
 import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/http.js';
 import { idParamSchema } from '../../utils/query.js';
@@ -16,24 +17,55 @@ const imageUpload = multer({
   limits: { fileSize: 3 * 1024 * 1024, files: 1, fields: 4 },
 });
 
-// "Manage products" is an explicit Staff capability, so writes need no extra
-// role gate. Stock is not writable here at all — that belongs to the stock
-// service in Phase 3.
 productsRouter.use(authenticate);
 
-productsRouter.get('/', validate({ query: listProductsQuerySchema }), asyncHandler(controller.list));
-productsRouter.get('/:id', validate({ params: idParamSchema }), asyncHandler(controller.detail));
-productsRouter.post('/', validate({ body: createProductSchema }), asyncHandler(controller.create));
+// Editing the catalogue is `products.manage`. Reading it is not: anyone who can
+// raise a sale or look at stock has to be able to find out what a product is
+// called and what it costs, and a role that could sell but not read the
+// catalogue could not sell anything. Stock levels are not writable here at all —
+// that belongs to the stock service, behind its own permission.
+const READ_CATALOGUE = [
+  PERMISSIONS.PRODUCTS_MANAGE,
+  PERMISSIONS.INVOICES_CREATE,
+  PERMISSIONS.STOCK_VIEW,
+] as const;
+
+productsRouter.get(
+  '/',
+  requirePermission(...READ_CATALOGUE),
+  validate({ query: listProductsQuerySchema }),
+  asyncHandler(controller.list),
+);
+productsRouter.get(
+  '/:id',
+  requirePermission(...READ_CATALOGUE),
+  validate({ params: idParamSchema }),
+  asyncHandler(controller.detail),
+);
+
+productsRouter.post(
+  '/',
+  requirePermission(PERMISSIONS.PRODUCTS_MANAGE),
+  validate({ body: createProductSchema }),
+  asyncHandler(controller.create),
+);
 productsRouter.patch(
   '/:id',
+  requirePermission(PERMISSIONS.PRODUCTS_MANAGE),
   validate({ params: idParamSchema, body: updateProductSchema }),
   asyncHandler(controller.update),
 );
 
 productsRouter.post(
   '/:id/image',
+  requirePermission(PERMISSIONS.PRODUCTS_MANAGE),
   validate({ params: idParamSchema }),
   imageUpload.single('image'),
   asyncHandler(controller.uploadImage),
 );
-productsRouter.delete('/:id/image', validate({ params: idParamSchema }), asyncHandler(controller.removeImage));
+productsRouter.delete(
+  '/:id/image',
+  requirePermission(PERMISSIONS.PRODUCTS_MANAGE),
+  validate({ params: idParamSchema }),
+  asyncHandler(controller.removeImage),
+);

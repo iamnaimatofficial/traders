@@ -1,20 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import jwt from 'jsonwebtoken';
-import { UserRole } from '@prisma/client';
 import { AppError } from '../../src/utils/app-error.js';
 import { issueSessionToken, sessionTtlMs, verifySessionToken } from '../../src/modules/auth/session.js';
 import { env } from '../../src/config/env.js';
 
 describe('session tokens', () => {
-  const payload = { sub: '11111111-1111-4111-8111-111111111111', role: UserRole.ADMIN, tokenVersion: 3 };
+  const payload = { sub: '11111111-1111-4111-8111-111111111111', tokenVersion: 3 };
 
-  it('round-trips subject, role and token version', () => {
+  it('round-trips the subject and token version', () => {
     const verified = verifySessionToken(issueSessionToken(payload));
     expect(verified).toEqual(payload);
   });
 
   it('rejects a token signed with a different secret', () => {
-    const foreign = jwt.sign({ role: UserRole.ADMIN, tokenVersion: 0 }, 'a-different-secret-of-sufficient-length', {
+    const foreign = jwt.sign({ tokenVersion: 0 }, 'a-different-secret-of-sufficient-length', {
       subject: payload.sub,
       issuer: 'naimat-traders',
     });
@@ -22,7 +21,7 @@ describe('session tokens', () => {
   });
 
   it('rejects a token issued by a different issuer', () => {
-    const foreign = jwt.sign({ role: UserRole.ADMIN, tokenVersion: 0 }, env.JWT_SECRET, {
+    const foreign = jwt.sign({ tokenVersion: 0 }, env.JWT_SECRET, {
       subject: payload.sub,
       issuer: 'someone-else',
     });
@@ -30,7 +29,7 @@ describe('session tokens', () => {
   });
 
   it('rejects an expired token', () => {
-    const expired = jwt.sign({ role: UserRole.STAFF, tokenVersion: 0 }, env.JWT_SECRET, {
+    const expired = jwt.sign({ tokenVersion: 0 }, env.JWT_SECRET, {
       subject: payload.sub,
       issuer: 'naimat-traders',
       expiresIn: '-1s',
@@ -41,11 +40,23 @@ describe('session tokens', () => {
   it('rejects a well-signed token whose payload is the wrong shape', () => {
     // A token missing tokenVersion would otherwise sail past verification and
     // then compare `undefined` against the stored version.
-    const malformed = jwt.sign({ role: UserRole.ADMIN }, env.JWT_SECRET, {
+    const malformed = jwt.sign({ somethingElse: true }, env.JWT_SECRET, {
       subject: payload.sub,
       issuer: 'naimat-traders',
     });
     expect(() => verifySessionToken(malformed)).toThrowError(/session/i);
+  });
+
+  it('still accepts a token carrying the old role claim', () => {
+    // Tokens issued before roles became data embedded a `role` string. Nothing
+    // reads it any more — authorisation is resolved from the database on every
+    // request — so an extra claim is ignored rather than rejected, and a deploy
+    // does not sign the whole shop out mid-shift.
+    const legacy = jwt.sign({ role: 'ADMIN', tokenVersion: 3 }, env.JWT_SECRET, {
+      subject: payload.sub,
+      issuer: 'naimat-traders',
+    });
+    expect(verifySessionToken(legacy)).toEqual(payload);
   });
 
   it('surfaces token failures as 401s, not 500s', () => {

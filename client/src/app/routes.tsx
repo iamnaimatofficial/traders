@@ -2,7 +2,8 @@ import { Link, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/states';
-import { RedirectIfAuthenticated, RequireAuth, RequireRole } from '@/features/auth/route-guards';
+import { RedirectIfAuthenticated, RequireAuth, RequirePermission } from '@/features/auth/route-guards';
+import { PERMISSIONS } from '@/features/auth/permissions';
 import { LoginPage } from '@/features/auth/login-page';
 import { SetupPage } from '@/features/auth/setup-page';
 import { DashboardPage } from '@/features/dashboard/dashboard-page';
@@ -24,7 +25,7 @@ import { RecoveryPage } from '@/features/recovery/recovery-page';
  * Route configuration.
  *
  * Public routes are wrapped in `RedirectIfAuthenticated`; everything else sits
- * behind `RequireAuth`, with `RequireRole` for administrator-only areas. These
+ * behind `RequireAuth`, with `RequirePermission` for restricted areas. These
  * guards control what is rendered — the API independently enforces access on
  * every request.
  */
@@ -38,47 +39,78 @@ export function AppRoutes() {
 
       <Route element={<RequireAuth />}>
         <Route element={<AppShell />}>
-          <Route index element={<DashboardPage />} />
+          {/* Each screen sits behind the permission its own API calls need, so
+              a user who reaches one by typing its URL is told plainly rather
+              than shown a page that then fails every request it makes. */}
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.DASHBOARD_VIEW]} />}>
+            <Route index element={<DashboardPage />} />
+          </Route>
 
-          {/* Master data. Managing customers and products is an explicit Staff
-              capability; suppliers are readable by Staff and writable by
-              administrators, which the API enforces. */}
-          <Route path="/customers" element={<CustomersPage />} />
-          <Route path="/products" element={<ProductsPage />} />
-          <Route path="/suppliers" element={<SuppliersPage />} />
-          {/* Viewing stock is a Staff capability; recording a movement by hand
-              is administrator-only, which the API enforces. */}
-          <Route path="/stock" element={<StockPage />} />
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.CUSTOMERS_MANAGE]} />}>
+            <Route path="/customers" element={<CustomersPage />} />
+          </Route>
+          <Route
+            element={
+              <RequirePermission
+                anyOf={[PERMISSIONS.PRODUCTS_MANAGE, PERMISSIONS.INVOICES_CREATE, PERMISSIONS.STOCK_VIEW]}
+              />
+            }
+          >
+            <Route path="/products" element={<ProductsPage />} />
+          </Route>
+          <Route
+            element={<RequirePermission anyOf={[PERMISSIONS.SUPPLIERS_VIEW, PERMISSIONS.SUPPLIERS_MANAGE]} />}
+          >
+            <Route path="/suppliers" element={<SuppliersPage />} />
+          </Route>
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.STOCK_VIEW]} />}>
+            <Route path="/stock" element={<StockPage />} />
+          </Route>
 
-          {/* Creating invoices is an explicit Staff capability; cancelling one
-              reverses money and stock and is administrator-only on the API. */}
-          <Route path="/sales-invoices" element={<InvoicesPage />} />
-          <Route path="/sales-invoices/new" element={<InvoiceFormPage />} />
-          <Route path="/sales-invoices/:id" element={<InvoiceDetailPage />} />
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.INVOICES_VIEW]} />}>
+            <Route path="/sales-invoices" element={<InvoicesPage />} />
+            <Route path="/sales-invoices/:id" element={<InvoiceDetailPage />} />
+          </Route>
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.INVOICES_CREATE]} />}>
+            <Route path="/sales-invoices/new" element={<InvoiceFormPage />} />
+          </Route>
 
-          {/* Receiving a customer payment is a Staff capability; paying a
-              supplier and adjusting a balance are administrator-only. */}
-          <Route path="/payments" element={<PaymentsPage />} />
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.PAYMENTS_VIEW]} />}>
+            <Route path="/payments" element={<PaymentsPage />} />
+          </Route>
           {/* A ledger is a document, not a modal: addressable, full width, and
-              openable in its own tab. Reading one is open to any signed-in user;
-              the actions on it are gated by role on the server. */}
-          <Route path="/ledger/:partyType/:partyId" element={<LedgerPage />} />
+              openable in its own tab. The actions on it are gated separately. */}
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.CREDITS_VIEW]} />}>
+            <Route path="/ledger/:partyType/:partyId" element={<LedgerPage />} />
+          </Route>
 
-          {/* Every report is a shaped view of a screen Staff can already open,
-              so reporting follows the same access rule the API applies. */}
-          <Route path="/reports" element={<ReportsPage />} />
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.REPORTS_VIEW]} />}>
+            <Route path="/reports" element={<ReportsPage />} />
+          </Route>
 
-          {/* Expense figures appear on the profit summary Staff can already
-              read, so the screen is open to any signed-in user; recording,
-              editing and deleting one is administrator-only on the API. */}
-          <Route path="/expenses" element={<ExpensesPage />} />
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.EXPENSES_VIEW, PERMISSIONS.EXPENSES_MANAGE]} />}>
+            <Route path="/expenses" element={<ExpensesPage />} />
+          </Route>
 
-          {/* Walking a round and collecting is field work, so the challan is
-              open to Staff. The areas behind it are configuration, gated to
-              administrators on the API. */}
-          <Route path="/recovery" element={<RecoveryPage />} />
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.RECOVERY_VIEW]} />}>
+            <Route path="/recovery" element={<RecoveryPage />} />
+          </Route>
 
-          <Route element={<RequireRole roles={['ADMIN']} />}>
+          {/* Settings is four panels behind four different permissions. The
+              guard admits anyone who can use at least one; each panel then
+              shows or hides itself on its own. */}
+          <Route
+            element={
+              <RequirePermission
+                anyOf={[
+                  PERMISSIONS.BUSINESS_MANAGE,
+                  PERMISSIONS.USERS_MANAGE,
+                  PERMISSIONS.ROLES_MANAGE,
+                  PERMISSIONS.REFERENCE_MANAGE,
+                ]}
+              />
+            }
+          >
             <Route path="/settings" element={<SettingsPage />} />
           </Route>
 

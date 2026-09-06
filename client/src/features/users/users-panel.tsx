@@ -11,6 +11,7 @@ import { ListToolbar } from '@/components/ui/list-toolbar';
 import { useListFilters } from '@/lib/use-list-filters';
 import { formatDateTime } from '@/lib/format';
 import { useCurrentUser } from '@/features/auth/session';
+import { fetchRoles, rolesQueryKey } from '@/features/roles/roles.api';
 import { fetchUsers, usersQueryKey } from './users.api';
 import type { ManagedUser, UsersQuery } from './users.api';
 import { UserFormDialog } from './user-form-dialog';
@@ -21,6 +22,14 @@ export function UsersPanel() {
   const currentUser = useCurrentUser();
   const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({
     status: 'all' as UsersQuery['status'],
+    roleId: 'all' as UsersQuery['roleId'],
+  });
+
+  // Roles are data, so the filter's options are fetched rather than listed.
+  const rolesQuery = useQuery({
+    queryKey: rolesQueryKey({ status: 'all', pageSize: 100 }),
+    queryFn: ({ signal }) => fetchRoles({ search: '', status: 'all', page: 1, pageSize: 100 }, signal),
+    staleTime: 60_000,
   });
 
   const [editing, setEditing] = useState<ManagedUser | null>(null);
@@ -29,7 +38,7 @@ export function UsersPanel() {
   const query: UsersQuery = {
     search: debouncedSearch,
     status: filters.status,
-    role: 'all',
+    roleId: filters.roleId,
     page,
     pageSize: PAGE_SIZE,
   };
@@ -63,7 +72,19 @@ export function UsersPanel() {
       key: 'role',
       priority: 2,
       header: 'Role',
-      render: (row) => (row.role === 'ADMIN' ? 'Administrator' : 'Staff'),
+      render: (row) => (
+        <>
+          <span className="block">{row.role.name}</span>
+          {/* Rounds are shown on the row itself: which areas a booker covers is
+              the thing an administrator most often opens this screen to check,
+              and making them open the editor to find out wastes the trip. */}
+          {row.routes.length > 0 && (
+            <span className="block text-xs text-muted-foreground">
+              {row.routes.map((route) => route.name).join(', ')}
+            </span>
+          )}
+        </>
+      ),
     },
     {
       key: 'status', align: 'center',
@@ -102,7 +123,7 @@ export function UsersPanel() {
     <Card>
       <CardHeader
         title="Users"
-        description="Control who can sign in and what they are allowed to do."
+        description="Control who can sign in, the role they hold, and the rounds they work."
         actions={
           <Button size="sm" onClick={openCreate}>
             <Plus aria-hidden className="h-4 w-4" />
@@ -125,6 +146,19 @@ export function UsersPanel() {
           <option value="all">All statuses</option>
           <option value="active">Active only</option>
           <option value="inactive">Inactive only</option>
+        </FilterSelect>
+
+        <FilterSelect
+          label="Filter by role"
+          value={filters.roleId}
+          onChange={(event) => setFilter('roleId', event.target.value as UsersQuery['roleId'])}
+        >
+          <option value="all">All roles</option>
+          {(rolesQuery.data?.data ?? []).map((role) => (
+            <option key={role.id} value={role.id}>
+              {role.name}
+            </option>
+          ))}
         </FilterSelect>
       </ListToolbar>
 

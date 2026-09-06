@@ -1,11 +1,11 @@
-import bcrypt from 'bcryptjs';
-import { UserRole } from '@prisma/client';
+import bcrypt from "bcryptjs";
 import { prisma } from '../../config/prisma.js';
 import { ensureDefaultUnits } from '../units/unit.service.js';
 import { ensureDefaultExpenseCategories } from '../expenses/expense-category.service.js';
 import { logger } from '../../config/logger.js';
 import { conflict, invalidSession, unauthenticated, unprocessable } from '../../utils/app-error.js';
-import { issueSessionToken } from './session.js';
+import { issueSessionToken } from "./session.js";
+import { administratorRoleId, ensureSystemRoles } from "../roles/role.service.js";
 import type { ChangePasswordInput, LoginInput, SetupInput } from './auth.schema.js';
 
 /**
@@ -29,7 +29,37 @@ export interface AuthenticatedUser {
   id: string;
   name: string;
   email: string;
-  role: UserRole;
+  /** The role held, for display. Screens gate on `permissions`, never on this. */
+  role: { id: string; slug: string; name: string };
+  /**
+   * What this user may do, resolved from their role. The client hides controls
+   * it does not see here; the server independently checks the same keys on
+   * every request, so this is a convenience, not the boundary.
+   */
+  permissions: string[];
+}
+
+/** The shape every read of a user for session purposes selects. */
+const authenticatedUserSelect = {
+  id: true,
+  name: true,
+  email: true,
+  role: { select: { id: true, slug: true, name: true, permissions: { select: { permission: true } } } },
+} as const;
+
+function toAuthenticatedUser(user: {
+  id: string;
+  name: string;
+  email: string;
+  role: { id: string; slug: string; name: string; permissions: { permission: string }[] };
+}): AuthenticatedUser {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: { id: user.role.id, slug: user.role.slug, name: user.role.name },
+    permissions: user.role.permissions.map((entry) => entry.permission).sort(),
+  };
 }
 
 export interface LoginResult {
@@ -63,9 +93,18 @@ export async function setupFirstAdministrator(input: SetupInput): Promise<Authen
       throw conflict('The system has already been set up. Please sign in instead.', 'SETUP_ALREADY_COMPLETE');
     }
 
+    // The starting roles have to exist before the first user can hold one.
+    // Idempotent, so a database seeded by migration is left alone.
+    await ensureSystemRoles(tx);
+
     const user = await tx.user.create({
-      data: { name: input.name, email: input.email, passwordHash, role: UserRole.ADMIN },
-      select: { id: true, name: true, email: true, role: true },
+      data: {
+        name: input.name,
+        email: input.email,
+        passwordHash,
+        roleId: await administratorRoleId(tx),
+      },
+      select: authenticatedUserSelect,
     });
 
     // The business record is the singleton that later phases read for invoice
@@ -90,42 +129,55 @@ export async function setupFirstAdministrator(input: SetupInput): Promise<Authen
     await ensureDefaultExpenseCategories(tx);
 
     logger.info({ userId: user.id }, 'Initial administrator created');
-    return user;
+    return toAuthenticatedUser(user);
   });
 }
 
 export async function login(input: LoginInput): Promise<LoginResult> {
   const user = await prisma.user.findUnique({
     where: { email: input.email },
-    select: { id: true, name: true, email: true, role: true, active: true, passwordHash: true, tokenVersion: true },
+    select: {
+      ...authenticatedUserSelect,
+      active: true,
+      passwordHash: true,
+      tokenVersion: true,
+      role: { ...authenticatedUserSelect.role, select: { ...authenticatedUserSelect.role.select, active: true } },
+    },
   });
 
   const passwordMatches = await verifyPassword(input.password, user?.passwordHash ?? DUMMY_HASH);
 
+  // A retired role is refused here as well as on every request. Letting the
+  // sign-in succeed and then failing everything after it would put the user in
+  // a loop with no explanation; and `authenticate` already refuses, so allowing
+  // it would only hand out a cookie that cannot be used.
+  //
   // One message for every failure mode. Distinguishing "unknown email" from
   // "wrong password" would tell an attacker which accounts exist.
-  if (!user || !passwordMatches || !user.active) {
-    logger.warn({ email: input.email, reason: !user ? 'unknown' : !passwordMatches ? 'password' : 'inactive' }, 'Failed sign-in attempt');
+  if (!user || !passwordMatches || !user.active || !user.role.active) {
+    const reason = !user ? 'unknown' : !passwordMatches ? 'password' : !user.active ? 'inactive' : 'role-inactive';
+    logger.warn({ email: input.email, reason }, 'Failed sign-in attempt');
     throw unauthenticated('Email or password is incorrect.');
   }
 
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
 
   return {
-    user: { id: user.id, name: user.name, email: user.email, role: user.role },
-    token: issueSessionToken({ sub: user.id, role: user.role, tokenVersion: user.tokenVersion }),
+    user: toAuthenticatedUser(user),
+    token: issueSessionToken({ sub: user.id, tokenVersion: user.tokenVersion }),
   };
 }
 
 export async function getAuthenticatedUser(id: string): Promise<AuthenticatedUser> {
   const user = await prisma.user.findUnique({
     where: { id },
-    select: { id: true, name: true, email: true, role: true, active: true },
+    select: { ...authenticatedUserSelect, active: true, role: { ...authenticatedUserSelect.role, select: { ...authenticatedUserSelect.role.select, active: true } } },
   });
 
   if (!user || !user.active) throw invalidSession('Your account is no longer active.');
+  if (!user.role.active) throw invalidSession('Your role is no longer active. Please contact an administrator.');
 
-  return { id: user.id, name: user.name, email: user.email, role: user.role };
+  return toAuthenticatedUser(user);
 }
 
 /**
@@ -136,7 +188,7 @@ export async function getAuthenticatedUser(id: string): Promise<AuthenticatedUse
 export async function changeOwnPassword(userId: string, input: ChangePasswordInput): Promise<string> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
-    select: { id: true, role: true, passwordHash: true },
+    select: { id: true, passwordHash: true },
   });
   if (!user) throw invalidSession();
 
@@ -149,9 +201,9 @@ export async function changeOwnPassword(userId: string, input: ChangePasswordInp
   const updated = await prisma.user.update({
     where: { id: user.id },
     data: { passwordHash: await hashPassword(input.newPassword), tokenVersion: { increment: 1 } },
-    select: { id: true, role: true, tokenVersion: true },
+    select: { id: true, tokenVersion: true },
   });
 
   logger.info({ userId: user.id }, 'Password changed; existing sessions invalidated');
-  return issueSessionToken({ sub: updated.id, role: updated.role, tokenVersion: updated.tokenVersion });
+  return issueSessionToken({ sub: updated.id, tokenVersion: updated.tokenVersion });
 }

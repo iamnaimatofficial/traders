@@ -3,6 +3,7 @@ import { createQueryClient } from './query-client';
 import { ApiError } from '@/lib/api';
 import { sessionQueryKey } from '@/features/auth/auth.api';
 import { clearSessionEnd, takeSessionEnd } from '@/features/auth/session-expiry';
+import { administrator } from '@/test/session';
 
 /**
  * The app's single response to a lost session.
@@ -18,7 +19,7 @@ afterEach(() => {
   clearSessionEnd();
 });
 
-const signedIn = { id: 'u1', name: 'Owner', email: 'owner@naimat.test', role: 'ADMIN' as const };
+const signedIn = administrator({ id: 'u1', name: 'Owner', email: 'owner@naimat.test' });
 
 /** Runs a query that fails with the given error and waits for it to settle. */
 async function failWith(client: ReturnType<typeof createQueryClient>, error: unknown) {

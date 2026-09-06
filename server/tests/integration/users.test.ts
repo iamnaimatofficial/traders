@@ -1,6 +1,5 @@
 import type { Express } from 'express';
 import request from 'supertest';
-import { UserRole } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
 import {
@@ -9,6 +8,8 @@ import {
   databaseAvailable,
   migrateTestDatabase,
   resetDatabase,
+  roleIdBySlug,
+  roleSlugOf,
   signIn,
   testApp,
 } from '../helpers/database.js';
@@ -20,6 +21,8 @@ suite('/api/users — administration', () => {
   let app: Express;
   let adminCookies: string[];
   let adminId: string;
+  let staffRoleId: string;
+  let administratorRole: string;
 
   beforeAll(() => {
     migrateTestDatabase();
@@ -30,9 +33,11 @@ suite('/api/users — administration', () => {
 
   beforeEach(async () => {
     await resetDatabase();
-    const admin = await createTestUser({ name: 'Owner', role: UserRole.ADMIN });
+    const admin = await createTestUser({ name: 'Owner', role: 'administrator' });
     adminId = admin.id;
     adminCookies = await signIn(app, admin);
+    staffRoleId = await roleIdBySlug('staff');
+    administratorRole = await roleIdBySlug('administrator');
   });
 
   describe('authorisation', () => {
@@ -40,8 +45,8 @@ suite('/api/users — administration', () => {
       await request(app).get('/api/users').expect(401);
     });
 
-    it('rejects Staff on every user route — enforcement is server-side, not a hidden button', async () => {
-      const staff = await createTestUser({ role: UserRole.STAFF });
+    it('rejects a role without users.manage on every user route — enforcement is server-side, not a hidden button', async () => {
+      const staff = await createTestUser({ role: 'staff' });
       const staffCookies = await signIn(app, staff);
 
       await request(app).get('/api/users').set('Cookie', staffCookies).expect(403);
@@ -49,7 +54,7 @@ suite('/api/users — administration', () => {
       await request(app)
         .post('/api/users')
         .set('Cookie', staffCookies)
-        .send({ name: 'New', email: 'new@naimat.test', password: 'CorrectHorse1!', role: UserRole.STAFF })
+        .send({ name: 'New', email: 'new@naimat.test', password: 'CorrectHorse1!', roleId: staffRoleId })
         .expect(403);
       await request(app).patch(`/api/users/${staff.id}`).set('Cookie', staffCookies).send({ name: 'Renamed' }).expect(403);
     });
@@ -72,8 +77,8 @@ suite('/api/users — administration', () => {
     });
 
     it('filters by search term, role and status', async () => {
-      await createTestUser({ name: 'Ayesha Khan', email: 'ayesha@naimat.test', role: UserRole.STAFF });
-      await createTestUser({ name: 'Bilal Ahmed', email: 'bilal@naimat.test', role: UserRole.STAFF, active: false });
+      await createTestUser({ name: 'Ayesha Khan', email: 'ayesha@naimat.test', role: 'staff' });
+      await createTestUser({ name: 'Bilal Ahmed', email: 'bilal@naimat.test', role: 'staff', active: false });
 
       const bySearch = await request(app).get('/api/users?search=ayesha').set('Cookie', adminCookies).expect(200);
       expect(bySearch.body.data).toHaveLength(1);
@@ -81,7 +86,10 @@ suite('/api/users — administration', () => {
       const byEmail = await request(app).get('/api/users?search=bilal@naimat').set('Cookie', adminCookies).expect(200);
       expect(byEmail.body.data).toHaveLength(1);
 
-      const byRole = await request(app).get(`/api/users?role=${UserRole.ADMIN}`).set('Cookie', adminCookies).expect(200);
+      const byRole = await request(app)
+        .get(`/api/users?roleId=${administratorRole}`)
+        .set('Cookie', adminCookies)
+        .expect(200);
       expect(byRole.body.data).toHaveLength(1);
 
       const inactive = await request(app).get('/api/users?status=inactive').set('Cookie', adminCookies).expect(200);
@@ -99,10 +107,16 @@ suite('/api/users — administration', () => {
       const response = await request(app)
         .post('/api/users')
         .set('Cookie', adminCookies)
-        .send({ name: 'Sara Iqbal', email: 'Sara@Naimat.TEST', password: 'CorrectHorse1!', role: UserRole.STAFF })
+        .send({ name: 'Sara Iqbal', email: 'Sara@Naimat.TEST', password: 'CorrectHorse1!', roleId: staffRoleId })
         .expect(201);
 
-      expect(response.body.data).toMatchObject({ name: 'Sara Iqbal', email: 'sara@naimat.test', role: UserRole.STAFF });
+      expect(response.body.data).toMatchObject({
+        name: 'Sara Iqbal',
+        email: 'sara@naimat.test',
+        role: { slug: 'staff' },
+        canBookOrders: false,
+        routes: [],
+      });
       await request(app).post('/api/auth/login').send({ email: 'sara@naimat.test', password: 'CorrectHorse1!' }).expect(200);
     });
 
@@ -111,7 +125,7 @@ suite('/api/users — administration', () => {
       const response = await request(app)
         .post('/api/users')
         .set('Cookie', adminCookies)
-        .send({ name: 'Clash', email: 'TAKEN@naimat.test', password: 'CorrectHorse1!', role: UserRole.STAFF })
+        .send({ name: 'Clash', email: 'TAKEN@naimat.test', password: 'CorrectHorse1!', roleId: staffRoleId })
         .expect(409);
 
       expect(response.body.error.code).toBe('DUPLICATE_RECORD');
@@ -121,23 +135,23 @@ suite('/api/users — administration', () => {
       const response = await request(app)
         .post('/api/users')
         .set('Cookie', adminCookies)
-        .send({ name: 'A', email: 'bad', password: 'short', role: 'OWNER' })
+        .send({ name: 'A', email: 'bad', password: 'short', roleId: 'not-a-role' })
         .expect(422);
 
       const fields = response.body.error.details.fieldErrors;
-      expect(Object.keys(fields).sort()).toEqual(['email', 'name', 'password', 'role']);
+      expect(Object.keys(fields).sort()).toEqual(['email', 'name', 'password', 'roleId']);
     });
   });
 
   describe('updates', () => {
     it('renames a user without touching their password', async () => {
-      const staff = await createTestUser({ role: UserRole.STAFF });
+      const staff = await createTestUser({ role: 'staff' });
       await request(app).patch(`/api/users/${staff.id}`).set('Cookie', adminCookies).send({ name: 'Renamed' }).expect(200);
       await request(app).post('/api/auth/login').send({ email: staff.email, password: staff.password }).expect(200);
     });
 
     it('resets a password and ends that user’s existing sessions', async () => {
-      const staff = await createTestUser({ role: UserRole.STAFF });
+      const staff = await createTestUser({ role: 'staff' });
       const staffCookies = await signIn(app, staff);
 
       await request(app)
@@ -151,13 +165,13 @@ suite('/api/users — administration', () => {
     });
 
     it('applies a role change immediately to an active session', async () => {
-      const staff = await createTestUser({ role: UserRole.STAFF });
+      const staff = await createTestUser({ role: 'staff' });
       await signIn(app, staff);
 
       await request(app)
         .patch(`/api/users/${staff.id}`)
         .set('Cookie', adminCookies)
-        .send({ role: UserRole.ADMIN })
+        .send({ roleId: administratorRole })
         .expect(200);
 
       const promoted = await signIn(app, staff);
@@ -175,32 +189,36 @@ suite('/api/users — administration', () => {
       await request(app)
         .patch(`/api/users/${adminId}`)
         .set('Cookie', adminCookies)
-        .send({ role: UserRole.STAFF })
+        .send({ roleId: await roleIdBySlug('staff') })
         .expect(422);
 
       const stored = await prisma.user.findUniqueOrThrow({ where: { id: adminId } });
       expect(stored.active).toBe(true);
-      expect(stored.role).toBe(UserRole.ADMIN);
+      expect(await roleSlugOf(adminId)).toBe('administrator');
     });
 
-    it('refuses to remove the last active administrator', async () => {
+    it('refuses to leave nobody able to manage users', async () => {
       // Reachable only when the actor is not the target: an administrator acting
       // on themselves is stopped earlier by the self-protection guard, and an
       // administrator acting on someone else always leaves themselves behind.
       // Driven at the service boundary for that reason.
+      //
+      // The guard counts the `users.manage` permission, not a role named
+      // "administrator" — a business that renames the role, or grants user
+      // administration to a second role of its own, is still protected.
       const { updateUser } = await import('../../src/modules/users/users.service.js');
-      const staff = await createTestUser({ role: UserRole.STAFF });
+      const staff = await createTestUser({ role: 'staff' });
 
       await expect(updateUser(adminId, { active: false }, staff.id)).rejects.toThrowError(
-        /at least one active administrator/i,
+        /at least one active user must be able to manage users/i,
       );
-      await expect(updateUser(adminId, { role: UserRole.STAFF }, staff.id)).rejects.toThrowError(
-        /at least one active administrator/i,
+      await expect(updateUser(adminId, { roleId: await roleIdBySlug('staff') }, staff.id)).rejects.toThrowError(
+        /at least one active user must be able to manage users/i,
       );
 
       const stored = await prisma.user.findUniqueOrThrow({ where: { id: adminId } });
       expect(stored.active).toBe(true);
-      expect(stored.role).toBe(UserRole.ADMIN);
+      expect(await roleSlugOf(adminId)).toBe('administrator');
     });
 
     it('rejects an unknown or malformed identifier', async () => {

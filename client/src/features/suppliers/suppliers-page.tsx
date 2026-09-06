@@ -20,6 +20,7 @@ import { formatMoney } from '@/lib/format';
 import { blankToNull, moneyInput, optionalTextInput, requiredText } from '@/lib/form-schema';
 import { useServerErrors } from '@/lib/use-server-errors';
 import { useSession } from '@/features/auth/session';
+import { PERMISSIONS } from '@/features/auth/permissions';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { createSupplier, fetchSuppliers, suppliersQueryKey, updateSupplier } from './suppliers.api';
 import type { Supplier, SuppliersQuery } from './suppliers.api';
@@ -27,7 +28,8 @@ import type { Supplier, SuppliersQuery } from './suppliers.api';
 const PAGE_SIZE = 15;
 
 export function SuppliersPage() {
-  const { isAdmin } = useSession();
+  const { can } = useSession();
+  const canManage = can(PERMISSIONS.SUPPLIERS_MANAGE);
   const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({
     status: 'all' as SuppliersQuery['status'],
   });
@@ -108,7 +110,7 @@ export function SuppliersPage() {
             <BookOpen aria-hidden className="h-3.5 w-3.5" />
             Ledger
           </ButtonLink>
-          {isAdmin && (
+          {canManage && (
             <Button
               size="sm"
               variant="ghost"
@@ -132,7 +134,7 @@ export function SuppliersPage() {
         title="Suppliers"
         description="Supplier contacts and the payables carried in from your previous records."
         actions={
-          isAdmin ? (
+          canManage ? (
             <Button size="sm" onClick={openCreate}>
               <Plus aria-hidden className="h-4 w-4" />
               Add supplier
@@ -183,11 +185,11 @@ export function SuppliersPage() {
             title: isFiltered ? 'No matching suppliers' : 'No suppliers yet',
             description: isFiltered
               ? 'Try a different search term or filter.'
-              : isAdmin
+              : canManage
                 ? 'Add your first supplier to start tracking what you owe.'
                 : 'An administrator has not added any suppliers yet.',
             action:
-              isFiltered || !isAdmin ? undefined : (
+              isFiltered || !canManage ? undefined : (
                 <Button size="sm" onClick={openCreate}>
                   <Plus aria-hidden className="h-4 w-4" />
                   Add supplier

@@ -2,7 +2,6 @@ import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Express } from 'express';
 import request from 'supertest';
-import { UserRole } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
 import { env } from '../../src/config/env.js';
@@ -55,8 +54,8 @@ suite('/api/business — settings', () => {
     await rm(env.UPLOAD_ROOT, { recursive: true, force: true });
     await resetDatabase();
     await createBusinessRecord();
-    adminCookies = await signIn(app, await createTestUser({ role: UserRole.ADMIN }));
-    staffCookies = await signIn(app, await createTestUser({ role: UserRole.STAFF }));
+    adminCookies = await signIn(app, await createTestUser({ role: 'administrator' }));
+    staffCookies = await signIn(app, await createTestUser({ role: 'staff' }));
   });
 
   describe('reading', () => {

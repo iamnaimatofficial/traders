@@ -11,6 +11,7 @@ import { prisma } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
 import { conflict, notFound, unprocessable } from '../../utils/app-error.js';
 import { decimalToString, optionalDecimalToString } from '../../utils/numeric.js';
+import { PERMISSIONS } from '../roles/permissions.js';
 import { lockProducts, postStockTransaction } from '../stock/stock.service.js';
 import { calculateInvoiceTotals, formatInvoiceNumber } from './invoice-totals.js';
 import type { CreateInvoiceInput, ListInvoicesQuery, UpdateInvoiceInput } from './invoice.schema.js';
@@ -101,6 +102,10 @@ const invoiceListSelect = {
   createdAt: true,
   customer: { select: { id: true, name: true, phone: true } },
   createdBy: { select: { name: true } },
+  // The booker credited with the sale, snapshotted at posting time. Read from
+  // the invoice's own column, never re-derived from the customer's area — so a
+  // route reassignment tomorrow leaves today's invoice saying what it said.
+  orderBooker: { select: { id: true, name: true } },
   _count: { select: { items: true } },
 } satisfies Prisma.InvoiceSelect;
 
@@ -152,6 +157,13 @@ export interface InvoiceSummaryView {
   status: InvoiceStatus;
   itemCount: number;
   createdByName: string;
+  /**
+   * The order booker credited with this sale, or null when it was not booked on
+   * a round — a counter sale, or an invoice raised before bookers existed.
+   * Null means "hide the field", not "print N/A".
+   */
+  orderBookerId: string | null;
+  orderBookerName: string | null;
   createdAt: Date;
 }
 
@@ -201,6 +213,8 @@ function toSummary(row: InvoiceListRow): InvoiceSummaryView {
     status: row.status,
     itemCount: row._count.items,
     createdByName: row.createdBy.name,
+    orderBookerId: row.orderBooker?.id ?? null,
+    orderBookerName: row.orderBooker?.name ?? null,
     createdAt: row.createdAt,
   };
 }
@@ -273,6 +287,59 @@ export async function evaluateCreditLimit(
     projectedBalance: decimalToString(projectedBalance),
     exceedsLimit: customer.creditLimit !== null && projectedBalance.gt(customer.creditLimit),
   };
+}
+
+/**
+ * Decides which order booker, if any, this sale is credited to.
+ *
+ * Two paths, and no third:
+ *
+ *  - the request named one. Used, once confirmed to be an active user who can
+ *    actually book orders — the office raises the invoice for an order taken in
+ *    the field, so the booker is often not the person typing. Naming somebody
+ *    who cannot book is an error the operator sees, not a value quietly dropped.
+ *
+ *  - the request named nobody. Credited to the person posting it, but only if
+ *    they actually work a round: they can book orders *and* hold at least one
+ *    area route. Permission alone is not enough — the Administrator role holds
+ *    every permission by construction, so testing it would put the owner's name
+ *    on every counter sale they rang up. Holding a route is a fact about the
+ *    person rather than about their role, which is what this needs to be.
+ *
+ * Deliberately *not* inferred from the customer's recovery area. That would
+ * credit a sale to whoever happens to walk that round today, which is a guess,
+ * and it would make the stored value drift in meaning as routes are reassigned.
+ * The column is a snapshot; it has to be a fact.
+ */
+async function resolveOrderBooker(
+  tx: Prisma.TransactionClient,
+  requestedId: string | undefined,
+  actorId: string,
+): Promise<string | null> {
+  const candidateId = requestedId ?? actorId;
+
+  const candidate = await tx.user.findUnique({
+    where: { id: candidateId },
+    select: {
+      active: true,
+      role: { select: { active: true, permissions: { select: { permission: true } } } },
+      _count: { select: { routes: true } },
+    },
+  });
+
+  const canBook =
+    candidate?.active === true &&
+    candidate.role.active &&
+    candidate.role.permissions.some((entry) => entry.permission === PERMISSIONS.ORDERS_BOOK);
+
+  if (requestedId) {
+    if (canBook) return requestedId;
+    throw unprocessable('That user cannot be credited as the order booker.', {
+      fieldErrors: { orderBookerId: ['Choose an active user whose role can book orders.'] },
+    });
+  }
+
+  return canBook && (candidate?._count.routes ?? 0) > 0 ? candidateId : null;
 }
 
 export interface CreateInvoiceResult {
@@ -354,6 +421,8 @@ export async function createInvoice(input: CreateInvoiceInput, actorId: string):
         return { unitName: unit.unit.name, conversion: unit.conversion };
       });
 
+      const orderBookerId = await resolveOrderBooker(tx, input.orderBookerId, actorId);
+
       const totals = calculateInvoiceTotals(input.items, input.discount, input.paidAmount);
 
       const credit = await evaluateCreditLimit(customer.id, totals.creditAmount, tx);
@@ -395,6 +464,7 @@ export async function createInvoice(input: CreateInvoiceInput, actorId: string):
           notes: input.notes ?? null,
           clientRequestId: input.clientRequestId ?? null,
           createdById: actorId,
+          orderBookerId,
           items: {
             create: input.items.map((item, index) => {
               const product = productById.get(item.productId)!;

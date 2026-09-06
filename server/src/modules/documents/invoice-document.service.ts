@@ -90,6 +90,14 @@ export interface InvoiceDocument {
   amountInWords: string;
   notes: string | null;
   preparedBy: string;
+  /**
+   * The order booker credited with the sale, or null when there is none.
+   *
+   * Null means the renderer omits the line entirely. Printing "Order Booker:
+   * N/A" would put a field on a customer's document that says nothing, and the
+   * brief is explicit that the absent case is a hidden field, not a placeholder.
+   */
+  orderBookerName: string | null;
   generatedAt: Date;
   /** Suggested download filename, without a directory. */
   filename: string;
@@ -225,6 +233,7 @@ export async function buildInvoiceDocument(invoiceId: string): Promise<InvoiceDo
     amountInWords: amountInWords(invoice.total, words.fraction ? { fractionName: words.fraction } : {}),
     notes: invoice.notes,
     preparedBy: invoice.createdByName,
+    orderBookerName: invoice.orderBookerName,
     generatedAt: new Date(),
     filename: safeFilename(invoice.invoiceNumber),
   };

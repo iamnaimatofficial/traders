@@ -210,7 +210,15 @@ export function RecoveryPage() {
               accent="blue"
               label="Area"
               value={challan.data.area.name}
-              detail={ROUTE_DAY_LABELS[challan.data.area.routeDay]}
+              /* The booker's name replaces the day when a round has one: the day
+                 is already in the card heading below, and who walks the round is
+                 the fact this tile has room to add. Unassigned rounds show the
+                 day, never an empty or placeholder name. */
+              detail={
+                challan.data.orderBookerName
+                  ? ` · `
+                  : ROUTE_DAY_LABELS[challan.data.area.routeDay]
+              }
             />
             <StatTile
               icon={Users}

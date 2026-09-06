@@ -17,6 +17,9 @@ import { formatMoney, formatQuantity } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { SUGGESTED_PAYMENT_METHODS } from '@/features/payments/payments.api';
+import { useSession } from '@/features/auth/session';
+import { PERMISSIONS } from '@/features/auth/permissions';
+import { fetchUsers, usersQueryKey } from '@/features/users/users.api';
 import {
   activeProductOptionsQueryKey,
   availableIn,
@@ -63,13 +66,15 @@ const invoiceFormSchema = z.object({
   discount: moneyInput('Discount'),
   paidAmount: moneyInput('Paid amount'),
   paymentMethod: z.string().trim().max(30, 'Payment method must be 30 characters or fewer.'),
+  /** Blank means "let the server decide" — see the picker below. */
+  orderBookerId: z.string(),
   notes: optionalTextInput('Notes', 1000),
 });
 
 type InvoiceFormValues = z.infer<typeof invoiceFormSchema>;
 type LineValues = InvoiceFormValues['items'][number];
 
-const FIELDS = ['customerId', 'items', 'discount', 'paidAmount', 'paymentMethod', 'notes'] as const;
+const FIELDS = ['customerId', 'items', 'discount', 'paidAmount', 'paymentMethod', 'orderBookerId', 'notes'] as const;
 
 const emptyItem: LineValues = {
   productId: '',
@@ -91,6 +96,21 @@ export function InvoiceFormPage() {
    * already posted instead of selling the stock twice.
    */
   const [clientRequestId] = useState(() => crypto.randomUUID());
+
+  // The picker only appears for someone who can look users up in the first
+  // place. A booker posting their own sale needs no picker — the server credits
+  // them — and a counter user has nobody to choose from.
+  const { can } = useSession();
+  const canNameBooker = can(PERMISSIONS.USERS_MANAGE);
+
+  const bookers = useQuery({
+    queryKey: usersQueryKey({ status: 'active', pageSize: 100 }),
+    queryFn: ({ signal }) =>
+      fetchUsers({ search: '', status: 'active', roleId: 'all', page: 1, pageSize: 100 }, signal),
+    enabled: canNameBooker,
+    staleTime: 60_000,
+    select: (page) => page.data.filter((user) => user.canBookOrders),
+  });
 
   const customers = useQuery({
     queryKey: activeCustomerOptionsQueryKey,
@@ -119,6 +139,7 @@ export function InvoiceFormPage() {
       discount: '',
       paidAmount: '',
       paymentMethod: '',
+      orderBookerId: '',
       notes: '',
     },
   });
@@ -318,6 +339,10 @@ export function InvoiceFormPage() {
         discount: values.discount.trim() === '' ? '0' : values.discount.trim(),
         paidAmount: values.paidAmount.trim() === '' ? '0' : values.paidAmount.trim(),
         ...(values.paymentMethod.trim() === '' ? {} : { paymentMethod: values.paymentMethod.trim() }),
+        // Omitted rather than sent as null: the server credits the person
+        // posting when they work a round, and an empty string would override
+        // that with nothing.
+        ...(values.orderBookerId === '' ? {} : { orderBookerId: values.orderBookerId }),
         notes: blankToNull(values.notes),
         clientRequestId,
       }),
@@ -448,6 +473,28 @@ export function InvoiceFormPage() {
                   </Select>
                 )}
               </Field>
+
+              {canNameBooker && (bookers.data?.length ?? 0) > 0 && (
+                <Field
+                  label="Order Booker"
+                  description="Who took this order in the field. Leave blank for a counter sale."
+                  error={form.formState.errors.orderBookerId?.message}
+                >
+                  {(controlProps) => (
+                    <Select {...controlProps} {...form.register('orderBookerId')}>
+                      <option value="">None</option>
+                      {(bookers.data ?? []).map((booker) => (
+                        <option key={booker.id} value={booker.id}>
+                          {booker.name}
+                          {booker.routes.length > 0
+                            ? ` — ${booker.routes.map((route) => route.name).join(', ')}`
+                            : ''}
+                        </option>
+                      ))}
+                    </Select>
+                  )}
+                </Field>
+              )}
 
               <div className="grid content-end gap-1 text-sm">
                 {credit.data && (

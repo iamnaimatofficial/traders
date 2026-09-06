@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@/test/render';
+import { administrator } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub, RouteMap } from '@/test/api-mock';
 import { ReportsPage } from './reports-page';
@@ -13,7 +14,7 @@ afterEach(() => {
   stub = undefined;
 });
 
-const admin = { id: 'u1', name: 'Owner', email: 'owner@naimat.test', role: 'ADMIN' as const };
+const admin = administrator({ id: 'u1', name: 'Owner', email: 'owner@naimat.test' });
 
 const CATALOGUE = dataResponse([
   { key: 'sales-daily', title: 'Daily sales', description: 'Posted invoices by day.', group: 'Sales' },

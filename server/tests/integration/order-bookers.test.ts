@@ -1,0 +1,516 @@
+import type { Express } from 'express';
+import request from 'supertest';
+import { RouteDay } from '@prisma/client';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { prisma } from '../../src/config/prisma.js';
+import { PERMISSIONS } from '../../src/modules/roles/permissions.js';
+import {
+  SKIP_REASON,
+  createBusinessRecord,
+  createTestUser,
+  databaseAvailable,
+  migrateTestDatabase,
+  resetDatabase,
+  roleIdBySlug,
+  signIn,
+  testApp,
+} from '../helpers/database.js';
+import { createCategoryRecord, createCustomerTypeRecord, createProductRecord } from '../helpers/master-data.js';
+
+const suite = databaseAvailable ? describe : describe.skip;
+if (!databaseAvailable) console.warn(SKIP_REASON);
+
+/**
+ * Order bookers: route assignment, and the booker recorded on a sale.
+ *
+ * The rule these tests exist to hold is the one that is easy to get wrong and
+ * expensive to discover late: an invoice's order booker is a snapshot taken
+ * when the sale was posted, while a challan's is read live from the current
+ * assignment. Reassigning a round tomorrow must therefore change tomorrow's
+ * sheet and leave yesterday's invoice exactly as it was.
+ */
+suite('order bookers and area routes', () => {
+  let app: Express;
+  let adminCookies: string[];
+  let bookerRoleId: string;
+  let staffRoleId: string;
+  let typeId: string;
+  let riceId: string;
+
+  beforeAll(() => {
+    migrateTestDatabase();
+    app = testApp();
+  });
+
+  afterAll(() => prisma.$disconnect());
+
+  beforeEach(async () => {
+    await resetDatabase();
+    await createBusinessRecord();
+    adminCookies = await signIn(app, await createTestUser({ name: 'Owner', role: 'administrator' }));
+    bookerRoleId = await roleIdBySlug('order-booker');
+    staffRoleId = await roleIdBySlug('staff');
+
+    typeId = (await createCustomerTypeRecord({ name: 'Regular' })).id;
+    const categoryId = (await createCategoryRecord({ name: 'Grains' })).id;
+    riceId = (await createProductRecord(categoryId, { name: 'Basmati Rice 5kg', sku: 'RICE-5KG' })).id;
+  });
+
+  const createArea = async (name: string, routeDay: RouteDay = RouteDay.MONDAY): Promise<string> => {
+    const response = await request(app)
+      .post('/api/recovery-areas')
+      .set('Cookie', adminCookies)
+      .send({ name, routeDay })
+      .expect(201);
+    return response.body.data.id as string;
+  };
+
+  const createBooker = async (name: string, routeIds: string[] = []) => {
+    const email = `${name.toLowerCase().replace(/\W+/g, '.')}@naimat.test`;
+    const response = await request(app)
+      .post('/api/users')
+      .set('Cookie', adminCookies)
+      .send({ name, email, password: 'CorrectHorse1!', roleId: bookerRoleId, routeIds })
+      .expect(201);
+    return { ...response.body.data, email, password: 'CorrectHorse1!' };
+  };
+
+  const createCustomer = async (name: string, areaId: string | null) => {
+    const response = await request(app)
+      .post('/api/customers')
+      .set('Cookie', adminCookies)
+      .send({ name, typeId, areaId, openingBalance: '0' })
+      .expect(201);
+    return response.body.data.id as string;
+  };
+
+  describe('route assignment', () => {
+    it('assigns rounds when the user is created and returns them on the record', async () => {
+      const iqbal = await createArea('Iqbal Town');
+      const cantt = await createArea('Cantt Bazaar', RouteDay.FRIDAY);
+
+      const booker = await createBooker('Imran Yousaf', [iqbal, cantt]);
+
+      expect(booker.canBookOrders).toBe(true);
+      expect((booker.routes as { name: string }[]).map((route) => route.name).sort()).toEqual([
+        'Cantt Bazaar',
+        'Iqbal Town',
+      ]);
+    });
+
+    it('refuses routes for a role that cannot book orders', async () => {
+      const iqbal = await createArea('Iqbal Town');
+
+      const response = await request(app)
+        .post('/api/users')
+        .set('Cookie', adminCookies)
+        .send({
+          name: 'Sara Iqbal',
+          email: 'sara@naimat.test',
+          password: 'CorrectHorse1!',
+          roleId: staffRoleId,
+          routeIds: [iqbal],
+        })
+        .expect(422);
+
+      expect(Object.keys(response.body.error.details.fieldErrors)).toContain('routeIds');
+    });
+
+    it('refuses a round already worked by somebody else, and names who holds it', async () => {
+      const iqbal = await createArea('Iqbal Town');
+      await createBooker('Imran Yousaf', [iqbal]);
+
+      const second = await request(app)
+        .post('/api/users')
+        .set('Cookie', adminCookies)
+        .send({
+          name: 'Zubair Ali',
+          email: 'zubair@naimat.test',
+          password: 'CorrectHorse1!',
+          roleId: bookerRoleId,
+          routeIds: [iqbal],
+        })
+        .expect(422);
+
+      // A field error rather than a bare conflict: the form can point at the
+      // route list, and the message has to say who holds it or the
+      // administrator has no way to act on it.
+      expect(second.body.error.details.fieldErrors.routeIds.join(' ')).toMatch(/Imran Yousaf/);
+    });
+
+    it('releases a round when it is unassigned, so it can be given to somebody else', async () => {
+      const iqbal = await createArea('Iqbal Town');
+      const imran = await createBooker('Imran Yousaf', [iqbal]);
+
+      await request(app)
+        .patch(`/api/users/${imran.id}`)
+        .set('Cookie', adminCookies)
+        .send({ routeIds: [] })
+        .expect(200);
+
+      const zubair = await createBooker('Zubair Ali', [iqbal]);
+      expect((zubair.routes as { id: string }[]).map((route) => route.id)).toEqual([iqbal]);
+    });
+
+    it('gives up a booker’s rounds when they move to a role that cannot book', async () => {
+      const iqbal = await createArea('Iqbal Town');
+      const imran = await createBooker('Imran Yousaf', [iqbal]);
+
+      const moved = await request(app)
+        .patch(`/api/users/${imran.id}`)
+        .set('Cookie', adminCookies)
+        .send({ roleId: staffRoleId })
+        .expect(200);
+
+      expect(moved.body.data.canBookOrders).toBe(false);
+      expect(moved.body.data.routes).toEqual([]);
+      expect(await prisma.userRoute.count({ where: { userId: imran.id } })).toBe(0);
+    });
+
+    it('refuses a round that does not exist or has been retired', async () => {
+      const retired = await createArea('Old Town');
+      await request(app)
+        .patch(`/api/recovery-areas/${retired}`)
+        .set('Cookie', adminCookies)
+        .send({ active: false })
+        .expect(200);
+
+      await request(app)
+        .post('/api/users')
+        .set('Cookie', adminCookies)
+        .send({
+          name: 'Imran Yousaf',
+          email: 'imran@naimat.test',
+          password: 'CorrectHorse1!',
+          roleId: bookerRoleId,
+          routeIds: [retired],
+        })
+        .expect(422);
+    });
+
+    it('works for a role a business invented, not only the seeded Order Booker', async () => {
+      // The whole point of `orders.book` being a permission: the field role can
+      // be called anything.
+      const field = await request(app)
+        .post('/api/roles')
+        .set('Cookie', adminCookies)
+        .send({
+          name: 'Van Salesman',
+          permissions: [PERMISSIONS.ORDERS_BOOK, PERMISSIONS.INVOICES_VIEW, PERMISSIONS.INVOICES_CREATE],
+        })
+        .expect(201);
+
+      const iqbal = await createArea('Iqbal Town');
+      const response = await request(app)
+        .post('/api/users')
+        .set('Cookie', adminCookies)
+        .send({
+          name: 'Kashif Raza',
+          email: 'kashif@naimat.test',
+          password: 'CorrectHorse1!',
+          roleId: field.body.data.id,
+          routeIds: [iqbal],
+        })
+        .expect(201);
+
+      expect(response.body.data.canBookOrders).toBe(true);
+      expect(response.body.data.routes).toHaveLength(1);
+    });
+  });
+
+  describe('the order booker on an invoice', () => {
+    const sell = (cookies: string[], customerId: string, body: Record<string, unknown> = {}) =>
+      request(app)
+        .post('/api/invoices')
+        .set('Cookie', cookies)
+        .send({
+          customerId,
+          items: [{ productId: riceId, quantity: '1', unitPrice: '2200' }],
+          paidAmount: '0',
+          ...body,
+        });
+
+    beforeEach(async () => {
+      await request(app)
+        .post('/api/stock/movements')
+        .set('Cookie', adminCookies)
+        .send({ productId: riceId, movementType: 'OPENING', quantity: '100' })
+        .expect(201);
+    });
+
+    it('credits the booker who posted the sale, without being told to', async () => {
+      const iqbal = await createArea('Iqbal Town');
+      const imran = await createBooker('Imran Yousaf', [iqbal]);
+      const cookies = await signIn(app, imran);
+
+      const customerId = await createCustomer('Ali Traders', iqbal);
+      const response = await sell(cookies, customerId).expect(201);
+
+      expect(response.body.data.invoice).toMatchObject({
+        orderBookerId: imran.id,
+        orderBookerName: 'Imran Yousaf',
+      });
+    });
+
+    it('records no booker for a counter sale, rather than inventing one', async () => {
+      const customerId = await createCustomer('Walk-in', null);
+      const response = await sell(adminCookies, customerId).expect(201);
+
+      // The administrator holds every permission, `orders.book` included, but
+      // works no round — so this is a counter sale with no booker. Null, not a
+      // placeholder: the document hides the field entirely.
+      expect(response.body.data.invoice.orderBookerId).toBeNull();
+      expect(response.body.data.invoice.orderBookerName).toBeNull();
+    });
+
+    it('lets the office name the booker who took the order in the field', async () => {
+      const iqbal = await createArea('Iqbal Town');
+      const imran = await createBooker('Imran Yousaf', [iqbal]);
+      const customerId = await createCustomer('Ali Traders', iqbal);
+
+      const response = await sell(adminCookies, customerId, { orderBookerId: imran.id }).expect(201);
+      expect(response.body.data.invoice.orderBookerName).toBe('Imran Yousaf');
+    });
+
+    it('refuses to credit somebody whose role cannot book orders', async () => {
+      const sara = await createTestUser({ name: 'Sara Iqbal', role: 'staff' });
+      const customerId = await createCustomer('Ali Traders', null);
+
+      const response = await sell(adminCookies, customerId, { orderBookerId: sara.id }).expect(422);
+      expect(Object.keys(response.body.error.details.fieldErrors)).toContain('orderBookerId');
+    });
+
+    it('keeps the booker on an old invoice when the route is reassigned', async () => {
+      // The requirement in one test: route assignment is not the source of
+      // truth for who sold something, so moving a round rewrites nothing.
+      const iqbal = await createArea('Iqbal Town');
+      const imran = await createBooker('Imran Yousaf', [iqbal]);
+      const customerId = await createCustomer('Ali Traders', iqbal);
+
+      const sale = await sell(await signIn(app, imran), customerId).expect(201);
+      const invoiceId = sale.body.data.invoice.id as string;
+
+      // Imran gives up the round; Zubair takes it.
+      await request(app).patch(`/api/users/${imran.id}`).set('Cookie', adminCookies).send({ routeIds: [] }).expect(200);
+      const zubair = await createBooker('Zubair Ali', [iqbal]);
+
+      const reread = await request(app).get(`/api/invoices/${invoiceId}`).set('Cookie', adminCookies).expect(200);
+      expect(reread.body.data.orderBookerId).toBe(imran.id);
+      expect(reread.body.data.orderBookerName).toBe('Imran Yousaf');
+      expect(reread.body.data.orderBookerId).not.toBe(zubair.id);
+    });
+
+    it('keeps the booker on an old invoice when they leave the role entirely', async () => {
+      const iqbal = await createArea('Iqbal Town');
+      const imran = await createBooker('Imran Yousaf', [iqbal]);
+      const customerId = await createCustomer('Ali Traders', iqbal);
+
+      const sale = await sell(await signIn(app, imran), customerId).expect(201);
+
+      await request(app)
+        .patch(`/api/users/${imran.id}`)
+        .set('Cookie', adminCookies)
+        .send({ roleId: staffRoleId, active: false })
+        .expect(200);
+
+      const reread = await request(app)
+        .get(`/api/invoices/${sale.body.data.invoice.id}`)
+        .set('Cookie', adminCookies)
+        .expect(200);
+      expect(reread.body.data.orderBookerName).toBe('Imran Yousaf');
+    });
+
+    it('prints the booker on the invoice PDF only when there is one', async () => {
+      const iqbal = await createArea('Iqbal Town');
+      const imran = await createBooker('Imran Yousaf', [iqbal]);
+      const booked = await sell(await signIn(app, imran), await createCustomer('Ali Traders', iqbal)).expect(201);
+      const counter = await sell(adminCookies, await createCustomer('Walk-in', null)).expect(201);
+
+      const withBooker = await request(app)
+        .get(`/api/invoices/${booked.body.data.invoice.id}/pdf`)
+        .set('Cookie', adminCookies)
+        .expect(200);
+      const without = await request(app)
+        .get(`/api/invoices/${counter.body.data.invoice.id}/pdf`)
+        .set('Cookie', adminCookies)
+        .expect(200);
+
+      // Both are real documents; the booked one carries one more field, which is
+      // the only difference between two otherwise identical single-line sales.
+      expect(withBooker.body.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      expect(without.body.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      expect(withBooker.body.byteLength).toBeGreaterThan(without.body.byteLength);
+    });
+  });
+
+  describe('a booker works only their own rounds', () => {
+    // Requirement: an order booker deals with the customers on the routes
+    // assigned to them. The confinement is keyed on actually holding a route,
+    // which is the same fact the invoice credit uses — so there is one concept
+    // in the system rather than two that can disagree.
+
+    it('lists only the customers on their own rounds', async () => {
+      const iqbal = await createArea('Iqbal Town');
+      const cantt = await createArea('Cantt Bazaar', RouteDay.FRIDAY);
+
+      await createCustomer('Ali Traders', iqbal);
+      await createCustomer('Hassan Mart', cantt);
+      await createCustomer('Walk-in', null);
+
+      const imran = await createBooker('Imran Yousaf', [iqbal]);
+      const cookies = await signIn(app, imran);
+
+      const response = await request(app).get('/api/customers').set('Cookie', cookies).expect(200);
+      expect((response.body.data as { name: string }[]).map((row) => row.name)).toEqual(['Ali Traders']);
+
+      // The administrator still sees the whole book.
+      const all = await request(app).get('/api/customers').set('Cookie', adminCookies).expect(200);
+      expect(all.body.data).toHaveLength(3);
+    });
+
+    it('hides a customer on somebody else’s round behind a 404, not a 403', async () => {
+      const iqbal = await createArea('Iqbal Town');
+      const cantt = await createArea('Cantt Bazaar', RouteDay.FRIDAY);
+      const theirs = await createCustomer('Ali Traders', iqbal);
+      const notTheirs = await createCustomer('Hassan Mart', cantt);
+
+      const cookies = await signIn(app, await createBooker('Imran Yousaf', [iqbal]));
+
+      await request(app).get(`/api/customers/${theirs}`).set('Cookie', cookies).expect(200);
+      // A 403 would confirm the record exists, turning the endpoint into a
+      // directory of the whole customer book.
+      await request(app).get(`/api/customers/${notTheirs}`).set('Cookie', cookies).expect(404);
+      await request(app)
+        .patch(`/api/customers/${notTheirs}`)
+        .set('Cookie', cookies)
+        .send({ name: 'Renamed' })
+        .expect(404);
+    });
+
+    it('refuses to let a booker create a customer off their rounds', async () => {
+      const iqbal = await createArea('Iqbal Town');
+      const cantt = await createArea('Cantt Bazaar', RouteDay.FRIDAY);
+      const cookies = await signIn(app, await createBooker('Imran Yousaf', [iqbal]));
+
+      // Their own round: fine.
+      await request(app)
+        .post('/api/customers')
+        .set('Cookie', cookies)
+        .send({ name: 'New Shop', typeId, areaId: iqbal, openingBalance: '0' })
+        .expect(201);
+
+      // Somebody else's, and no round at all — a customer they could create and
+      // then never see again.
+      await request(app)
+        .post('/api/customers')
+        .set('Cookie', cookies)
+        .send({ name: 'Elsewhere', typeId, areaId: cantt, openingBalance: '0' })
+        .expect(422);
+      await request(app)
+        .post('/api/customers')
+        .set('Cookie', cookies)
+        .send({ name: 'Nowhere', typeId, areaId: null, openingBalance: '0' })
+        .expect(422);
+    });
+
+    it('does not confine a booker who has not been given a round yet', async () => {
+      // Confining them to the empty set would leave them staring at a customer
+      // book with nothing in it and no way to tell why.
+      const iqbal = await createArea('Iqbal Town');
+      await createCustomer('Ali Traders', iqbal);
+
+      const cookies = await signIn(app, await createBooker('Imran Yousaf'));
+      const response = await request(app).get('/api/customers').set('Cookie', cookies).expect(200);
+      expect(response.body.data).toHaveLength(1);
+    });
+
+    it('widens them again when the round is taken away', async () => {
+      const iqbal = await createArea('Iqbal Town');
+      const cantt = await createArea('Cantt Bazaar', RouteDay.FRIDAY);
+      await createCustomer('Ali Traders', iqbal);
+      await createCustomer('Hassan Mart', cantt);
+
+      const imran = await createBooker('Imran Yousaf', [iqbal]);
+      const cookies = await signIn(app, imran);
+      expect((await request(app).get('/api/customers').set('Cookie', cookies).expect(200)).body.data).toHaveLength(1);
+
+      await request(app).patch(`/api/users/${imran.id}`).set('Cookie', adminCookies).send({ routeIds: [] }).expect(200);
+
+      const again = await signIn(app, imran);
+      expect((await request(app).get('/api/customers').set('Cookie', again).expect(200)).body.data).toHaveLength(2);
+    });
+
+    it('offers only their own rounds in the area picker', async () => {
+      const iqbal = await createArea('Iqbal Town');
+      await createArea('Cantt Bazaar', RouteDay.FRIDAY);
+      const cookies = await signIn(app, await createBooker('Imran Yousaf', [iqbal]));
+
+      const mine = await request(app).get('/api/recovery-areas').set('Cookie', cookies).expect(200);
+      expect((mine.body.data as { name: string }[]).map((row) => row.name)).toEqual(['Iqbal Town']);
+
+      const all = await request(app).get('/api/recovery-areas').set('Cookie', adminCookies).expect(200);
+      expect(all.body.data).toHaveLength(2);
+    });
+
+    it('refuses a challan for a round they do not work', async () => {
+      const iqbal = await createArea('Iqbal Town');
+      const cantt = await createArea('Cantt Bazaar', RouteDay.FRIDAY);
+      const cookies = await signIn(app, await createBooker('Imran Yousaf', [iqbal]));
+
+      await request(app).get(`/api/recovery/challan?areaId=${iqbal}`).set('Cookie', cookies).expect(200);
+      await request(app).get(`/api/recovery/challan?areaId=${cantt}`).set('Cookie', cookies).expect(404);
+      await request(app).get(`/api/recovery/challan/pdf?areaId=${cantt}`).set('Cookie', cookies).expect(404);
+
+      // The administrator can still pull either.
+      await request(app).get(`/api/recovery/challan?areaId=${cantt}`).set('Cookie', adminCookies).expect(200);
+    });
+  });
+
+  describe('the order booker on a recovery challan', () => {
+    it('names whoever works the round now, not whoever worked it before', async () => {
+      const iqbal = await createArea('Iqbal Town');
+      const imran = await createBooker('Imran Yousaf', [iqbal]);
+
+      const first = await request(app)
+        .get(`/api/recovery/challan?areaId=${iqbal}`)
+        .set('Cookie', adminCookies)
+        .expect(200);
+      expect(first.body.data.orderBookerName).toBe('Imran Yousaf');
+
+      await request(app).patch(`/api/users/${imran.id}`).set('Cookie', adminCookies).send({ routeIds: [] }).expect(200);
+      await createBooker('Zubair Ali', [iqbal]);
+
+      const second = await request(app)
+        .get(`/api/recovery/challan?areaId=${iqbal}`)
+        .set('Cookie', adminCookies)
+        .expect(200);
+      expect(second.body.data.orderBookerName).toBe('Zubair Ali');
+    });
+
+    it('reports no booker for an unassigned round', async () => {
+      const cantt = await createArea('Cantt Bazaar', RouteDay.FRIDAY);
+
+      const response = await request(app)
+        .get(`/api/recovery/challan?areaId=${cantt}`)
+        .set('Cookie', adminCookies)
+        .expect(200);
+
+      expect(response.body.data.orderBookerName).toBeNull();
+    });
+
+    it('reports no booker when the assignee has been deactivated', async () => {
+      // Their name on a sheet would be an instruction to send out somebody who
+      // no longer works here.
+      const iqbal = await createArea('Iqbal Town');
+      const imran = await createBooker('Imran Yousaf', [iqbal]);
+
+      await request(app).patch(`/api/users/${imran.id}`).set('Cookie', adminCookies).send({ active: false }).expect(200);
+
+      const response = await request(app)
+        .get(`/api/recovery/challan?areaId=${iqbal}`)
+        .set('Cookie', adminCookies)
+        .expect(200);
+      expect(response.body.data.orderBookerName).toBeNull();
+    });
+  });
+});

@@ -1,7 +1,6 @@
 import type { Express } from 'express';
 import request from 'supertest';
 import { loadSheet } from '../helpers/spreadsheet.js';
-import { UserRole } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
 import {
@@ -68,10 +67,10 @@ suite('/api/reports', () => {
     await createBusinessRecord();
     await prisma.business.updateMany({ data: { timezone: KARACHI, currency: 'PKR', lowStockThreshold: '5' } });
 
-    const admin = await createTestUser({ role: UserRole.ADMIN });
+    const admin = await createTestUser({ role: 'administrator' });
     adminId = admin.id;
     adminCookies = await signIn(app, admin);
-    staffCookies = await signIn(app, await createTestUser({ role: UserRole.STAFF }));
+    staffCookies = await signIn(app, await createTestUser({ role: 'staff' }));
 
     const typeId = (await createCustomerTypeRecord({ name: 'Regular' })).id;
     customerId = (await prisma.customer.create({ data: { name: 'Ali Traders', phone: '+92 300 1', typeId } })).id;

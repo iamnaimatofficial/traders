@@ -1,6 +1,5 @@
 import type { Express } from 'express';
 import request from 'supertest';
-import { UserRole } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
 import {
@@ -33,8 +32,8 @@ suite('/api/customer-types and /api/categories — reference data', () => {
   beforeEach(async () => {
     await resetDatabase();
     await createBusinessRecord();
-    adminCookies = await signIn(app, await createTestUser({ role: UserRole.ADMIN }));
-    staffCookies = await signIn(app, await createTestUser({ role: UserRole.STAFF }));
+    adminCookies = await signIn(app, await createTestUser({ role: 'administrator' }));
+    staffCookies = await signIn(app, await createTestUser({ role: 'staff' }));
   });
 
   describe('customer types', () => {

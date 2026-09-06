@@ -2,7 +2,6 @@ import { readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Express } from 'express';
 import request from 'supertest';
-import { UserRole } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
 import { env } from '../../src/config/env.js';
@@ -53,7 +52,7 @@ suite('/api/products', () => {
     await rm(env.UPLOAD_ROOT, { recursive: true, force: true });
     await resetDatabase();
     await createBusinessRecord();
-    staffCookies = await signIn(app, await createTestUser({ role: UserRole.STAFF }));
+    staffCookies = await signIn(app, await createTestUser({ role: 'staff' }));
     categoryId = (await createCategoryRecord({ name: 'Grains' })).id;
     // The fixtures name their base unit; it has to exist in Settings first.
     await ensureUnitRecord('bag');

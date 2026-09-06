@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import { validated } from '../../middleware/validate.js';
+import { unauthenticated } from '../../utils/app-error.js';
 import { CONTENT_TYPES, created, ok, paginationMeta, sendDocument } from '../../utils/http.js';
 import { renderRecoveryChallanPdf } from '../documents/recovery-challan-pdf.js';
 import * as areas from './recovery-area.service.js';
@@ -16,13 +17,15 @@ import type { idParamSchema } from '../../utils/query.js';
 
 export async function listAreas(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof listRecoveryAreasQuerySchema }>(req);
-  const { rows, total } = await areas.listRecoveryAreas(query);
+  if (!req.user) throw unauthenticated();
+  const { rows, total } = await areas.listRecoveryAreas(query, req.user);
   ok(res, rows, paginationMeta(total, query.page, query.pageSize));
 }
 
 export async function areaDetail(req: Request, res: Response): Promise<void> {
   const { params } = validated<{ params: typeof idParamSchema }>(req);
-  ok(res, await areas.getRecoveryArea(params.id));
+  if (!req.user) throw unauthenticated();
+  ok(res, await areas.getRecoveryArea(params.id, req.user));
 }
 
 export async function createArea(req: Request, res: Response): Promise<void> {
@@ -45,14 +48,16 @@ export async function updateArea(req: Request, res: Response): Promise<void> {
  */
 export async function challan(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof recoveryChallanQuerySchema }>(req);
-  const { business, ...rest } = await service.buildRecoveryChallan(query);
+  if (!req.user) throw unauthenticated();
+  const { business, ...rest } = await service.buildRecoveryChallan(query, req.user);
   const { logo: _logo, ...businessWithoutLogo } = business;
   ok(res, { ...rest, business: businessWithoutLogo });
 }
 
 export async function challanPdf(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof recoveryChallanPdfQuerySchema }>(req);
-  const document = await service.buildRecoveryChallan({ areaId: query.areaId });
+  if (!req.user) throw unauthenticated();
+  const document = await service.buildRecoveryChallan({ areaId: query.areaId }, req.user);
 
   sendDocument(res, await renderRecoveryChallanPdf(document), {
     filename: document.filename,

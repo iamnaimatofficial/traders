@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Express } from 'express';
 import request from 'supertest';
-import { LedgerEntryType, PaymentPartyType, UserRole } from '@prisma/client';
+import { LedgerEntryType, PaymentPartyType } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
 import {
@@ -37,8 +37,8 @@ suite('/api/payments and /api/credits', () => {
   beforeEach(async () => {
     await resetDatabase();
     await createBusinessRecord();
-    adminCookies = await signIn(app, await createTestUser({ role: UserRole.ADMIN }));
-    staffCookies = await signIn(app, await createTestUser({ role: UserRole.STAFF }));
+    adminCookies = await signIn(app, await createTestUser({ role: 'administrator' }));
+    staffCookies = await signIn(app, await createTestUser({ role: 'staff' }));
 
     typeId = (await createCustomerTypeRecord({ name: 'Regular' })).id;
 
@@ -97,9 +97,9 @@ suite('/api/payments and /api/credits', () => {
       await pay(customerPayment('2500')).expect(201);
     });
 
-    it('refuses to let Staff pay a supplier', async () => {
+    it('refuses to let a role without payments.pay-supplier pay a supplier', async () => {
       const response = await pay(supplierPayment('1000')).expect(403);
-      expect(response.body.error.message).toMatch(/administrator/i);
+      expect(response.body.error.message).toMatch(/permission/i);
 
       expect(await prisma.payment.count()).toBe(0);
       expect(await supplierBalance()).toBe('40000');

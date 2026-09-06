@@ -1,6 +1,5 @@
 import type { CookieOptions, Response } from 'express';
 import jwt from 'jsonwebtoken';
-import type { UserRole } from '@prisma/client';
 import { env } from '../../config/env.js';
 import { invalidSession } from '../../utils/app-error.js';
 
@@ -16,14 +15,23 @@ import { invalidSession } from '../../utils/app-error.js';
 
 export const SESSION_COOKIE = 'naimat_session';
 
+/**
+ * What the token carries.
+ *
+ * Deliberately only an identity and a revocation counter. The role used to ride
+ * along here and was never once read for a decision — `authenticate` always
+ * re-read it from the database — so carrying it only created a second, staler
+ * copy of the most security-sensitive fact in the system. Now that a role's
+ * permissions can be edited at any moment, a token that claimed a role would be
+ * actively misleading.
+ */
 export interface SessionPayload {
   sub: string;
-  role: UserRole;
   tokenVersion: number;
 }
 
 export function issueSessionToken(payload: SessionPayload): string {
-  return jwt.sign({ role: payload.role, tokenVersion: payload.tokenVersion }, env.JWT_SECRET, {
+  return jwt.sign({ tokenVersion: payload.tokenVersion }, env.JWT_SECRET, {
     subject: payload.sub,
     expiresIn: env.SESSION_TTL as jwt.SignOptions['expiresIn'],
     issuer: 'naimat-traders',
@@ -42,7 +50,6 @@ export function verifySessionToken(token: string): SessionPayload {
     typeof decoded !== 'object' ||
     decoded === null ||
     typeof (decoded as Record<string, unknown>).sub !== 'string' ||
-    typeof (decoded as Record<string, unknown>).role !== 'string' ||
     typeof (decoded as Record<string, unknown>).tokenVersion !== 'number'
   ) {
     throw invalidSession();
@@ -51,7 +58,6 @@ export function verifySessionToken(token: string): SessionPayload {
   const payload = decoded as Record<string, unknown>;
   return {
     sub: payload.sub as string,
-    role: payload.role as UserRole,
     tokenVersion: payload.tokenVersion as number,
   };
 }

@@ -1,6 +1,6 @@
 import { Router } from 'express';
-import { UserRole } from '@prisma/client';
-import { authenticate, authorize } from '../../middleware/authenticate.js';
+import { authenticate, requirePermission } from '../../middleware/authenticate.js';
+import { PERMISSIONS } from '../../modules/roles/permissions.js';
 import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/http.js';
 import { createUserSchema, idParamSchema, listUsersQuerySchema, updateUserSchema } from './users.schema.js';
@@ -10,7 +10,7 @@ export const usersRouter: Router = Router();
 
 // User administration is Admin-only in full: Staff cannot read the roster either,
 // because it exposes who holds elevated access.
-usersRouter.use(authenticate, authorize(UserRole.ADMIN));
+usersRouter.use(authenticate, requirePermission(PERMISSIONS.USERS_MANAGE));
 
 usersRouter.get('/', validate({ query: listUsersQuerySchema }), asyncHandler(controller.list));
 usersRouter.get('/:id', validate({ params: idParamSchema }), asyncHandler(controller.detail));

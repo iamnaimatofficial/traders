@@ -1,6 +1,6 @@
 import type { Express } from 'express';
 import request from 'supertest';
-import { LedgerEntryType, UserRole } from '@prisma/client';
+import { LedgerEntryType } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
 import {
@@ -34,10 +34,10 @@ suite('/api/suppliers', () => {
   beforeEach(async () => {
     await resetDatabase();
     await createBusinessRecord();
-    const admin = await createTestUser({ role: UserRole.ADMIN });
+    const admin = await createTestUser({ role: 'administrator' });
     adminId = admin.id;
     adminCookies = await signIn(app, admin);
-    staffCookies = await signIn(app, await createTestUser({ role: UserRole.STAFF }));
+    staffCookies = await signIn(app, await createTestUser({ role: 'staff' }));
   });
 
   describe('authorisation', () => {

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@/test/render';
+import { staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub, StubResponse } from '@/test/api-mock';
 import { CustomersPage } from './customers-page';
@@ -13,7 +14,7 @@ afterEach(() => {
   stub = undefined;
 });
 
-const currentUser = { id: 'u1', name: 'Sara', email: 'sara@naimat.test', role: 'STAFF' as const };
+const currentUser = staffUser({ id: 'u1', name: 'Sara', email: 'sara@naimat.test' });
 
 const page = (rows: unknown[], total = rows.length): StubResponse => ({
   status: 200,

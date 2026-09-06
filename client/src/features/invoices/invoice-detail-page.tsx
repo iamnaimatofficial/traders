@@ -12,6 +12,7 @@ import { Field, FormAlert, Textarea } from '@/components/ui/field';
 import { ErrorState, LoadingState } from '@/components/ui/states';
 import { formatDate, formatDateTime, formatMoney, formatQuantity } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
+import { PERMISSIONS } from '@/features/auth/permissions';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { cancelInvoice, fetchInvoice, invoicePdfUrl, invoiceQueryKey, updateInvoiceNotes } from './invoices.api';
 import type { InvoiceItem } from './invoices.api';
@@ -27,7 +28,8 @@ import { InvoicePrintDialog } from './invoice-print-dialog';
 export function InvoiceDetailPage() {
   const { id = '' } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { isAdmin } = useSession();
+  const { can } = useSession();
+  const canCancel = can(PERMISSIONS.INVOICES_CANCEL);
   const [cancelOpen, setCancelOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
 
@@ -75,7 +77,7 @@ export function InvoiceDetailPage() {
               <Download aria-hidden className="h-4 w-4" />
               Download PDF
             </ButtonLink>
-            {isAdmin && !cancelled && (
+            {canCancel && !cancelled && (
               <Button size="sm" variant="destructive" onClick={() => setCancelOpen(true)}>
                 <Ban aria-hidden className="h-4 w-4" />
                 Cancel invoice
@@ -149,6 +151,9 @@ export function InvoiceDetailPage() {
                 <Row label="Customer type" value={data.customerTypeName} />
                 {data.customerPhone && <Row label="Phone" value={data.customerPhone} />}
                 <Row label="Recorded by" value={data.createdByName} />
+                {/* Only when the sale was booked on a round. An unbooked sale
+                    drops the row rather than showing it empty. */}
+                {data.orderBookerName && <Row label="Order Booker" value={data.orderBookerName} />}
                 <Row label="Recorded at" value={formatDateTime(data.createdAt)} />
               </dl>
             </CardBody>
