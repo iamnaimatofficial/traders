@@ -14,7 +14,7 @@ PGPASSWORD=<postgres-password> npm run db:provision
 npm run db:deploy
 
 # 3. Load data to work with (see below for the two options).
-npm run db:seed:demo
+npm run db:seed:dev
 ```
 
 `db:provision` reads `DATABASE_URL` and `TEST_DATABASE_URL` from `.env`, creates
@@ -23,16 +23,30 @@ password with the one in `.env` if the role already exists.
 
 ## Seeding
 
-Two seeds, for two different purposes.
+Three seeds, for three different purposes. They are separate because only the
+first writes data a real shop should keep — an invented customer, sale or stock
+level still reaches the dashboard, the profit report and the recovery challan,
+and once it is mixed in with real trade nothing distinguishes it.
 
 | Command | Creates | Use when |
 | --- | --- | --- |
-| `npm run db:seed` | One administrator and the business record. Nothing else. | You want an empty system to enter your own data into. |
-| `npm run db:seed:demo` | Users, catalogue, stock, customers, suppliers, sales, payments and ledger entries. | You want to see every screen populated. |
+| `npm run db:seed:prod` | System roles, one administrator, the business record, customer types, units, expense categories. Nothing else. | Setting up any installation, including a live one. |
+| `npm run db:seed:products` | A sample product catalogue at **zero stock**. | You want a catalogue to start from rather than typing one. |
+| `npm run db:seed:dev` | Users, catalogue, stock, customers, suppliers, sales, payments and ledger entries. | You want to see every screen populated. |
+
+`db:seed:prod` is idempotent and safe against a live database: every step skips
+what already exists, so re-running it after an upgrade tops up whatever a newer
+version added and touches nothing that has been edited. In production it will
+not write the development password — set `SEED_ADMIN_PASSWORD`, or leave it
+unset and create the administrator through the first-run setup screen.
+
+`db:seed:products` deliberately creates no opening stock. A quantity no delivery
+justified is exactly the kind of invented figure this split exists to prevent;
+record the real quantities through Stock → Record movement.
 
 ```bash
-npm run db:seed:demo             # refuses if business records already exist
-npm run db:seed:demo -- --force  # clears them first, then seeds
+npm run db:seed:dev             # refuses if business records already exist
+npm run db:seed:dev -- --force  # clears them first, then seeds
 ```
 
 The demo seed creates its data by calling the same services the API calls —
@@ -64,9 +78,10 @@ figures.
 | --- | --- | --- |
 | Administrator | `admin@naimat.local` | `ChangeMe123!` |
 | Staff | `sara@naimat.local` | `ChangeMe123!` |
+| Order Booker | `imran@naimat.local` | `ChangeMe123!` |
 
-Override with `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` and `SEED_ADMIN_NAME`
-for `db:seed`.
+Override with `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_ADMIN_NAME` and
+`SEED_BUSINESS_NAME` for `db:seed:prod`.
 
 ## Cleaning
 
@@ -108,7 +123,7 @@ to type `yes`.
 
 ```bash
 npm run db:clean -- --yes
-npm run db:seed:demo
+npm run db:seed:dev
 ```
 
 **Rebuild after changing the schema:**
@@ -116,13 +131,13 @@ npm run db:seed:demo
 ```bash
 PGPASSWORD=<postgres-password> npm run db:clean -- --drop --yes
 npm run db:deploy
-npm run db:seed:demo
+npm run db:seed:dev
 ```
 
 **Before a demo or a manual test pass:**
 
 ```bash
-npm run db:seed:demo -- --force
+npm run db:seed:dev -- --force
 npm run dev
 ```
 

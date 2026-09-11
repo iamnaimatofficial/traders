@@ -113,8 +113,28 @@ After HTTPS is confirmed working, uncomment the `Strict-Transport-Security`
 line in the site config and reload Nginx.
 
 Open the site. It offers first-run setup: create the administrator and the
-business record there. Do **not** run `db:seed` or `db:seed:demo` in
-production — both refuse to, by design.
+business record there.
+
+If you would rather install the starting data from the command line — the
+system roles, the business record, customer types, units and expense categories,
+and optionally the administrator — run:
+
+```bash
+sudo -u naimat npm run db:seed:prod --prefix /var/www/naimat-traders/server
+```
+
+It is idempotent and safe to re-run, including after an upgrade, and it writes
+no customers, products, sales or stock. It will not create an administrator with
+the development password: either set `SEED_ADMIN_PASSWORD` (and optionally
+`SEED_ADMIN_EMAIL`, `SEED_ADMIN_NAME`, `SEED_BUSINESS_NAME`) for that one
+command, or leave it unset and use the first-run setup screen, which is the
+better option because the password is then never written to a file or a shell
+history.
+
+Do **not** run `db:seed:dev` in production — it fabricates customers, sales and
+stock, and refuses to run there by design. `db:seed:products` is safe but
+optional: it adds a sample catalogue at zero stock, which most shops will not
+want on a live system.
 
 Then run the full smoke check against the public origin:
 

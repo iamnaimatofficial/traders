@@ -198,5 +198,6 @@ if (!flags.keepUploads && !flags.testOnly) {
 
 console.log('\nDone. Next:');
 if (flags.drop) console.log('  npm run db:migrate            # recreate the schema');
-console.log('  npm run db:seed               # first administrator and business record');
-console.log('  npm run db:seed:demo          # realistic data for manual testing');
+console.log('  npm run db:seed:prod          # roles, an administrator, business settings, reference data');
+console.log('  npm run db:seed:products      # the sample product catalogue, if you want it');
+console.log('  npm run db:seed:dev           # fabricated customers, sales and stock for manual testing');

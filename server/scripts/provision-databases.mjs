@@ -136,4 +136,4 @@ for (const target of [dev, test].filter(Boolean)) {
 
 console.log('\nProvisioning complete. Next:');
 console.log('  npm run db:migrate -w server     # apply migrations');
-console.log('  npm run db:seed -w server        # create the first administrator');
+console.log('  npm run db:seed:prod -w server   # starting data and the first administrator');

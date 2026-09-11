@@ -28,8 +28,9 @@
     "db:deploy": "npm --prefix server run db:deploy",
     "db:status": "npm --prefix server run db:status",
     "db:studio": "npm --prefix server run db:studio",
-    "db:seed": "npm --prefix server run db:seed",
-    "db:seed:demo": "npm --prefix server run db:seed:demo",
+    "db:seed:prod": "npm --prefix server run db:seed:prod",
+    "db:seed:dev": "npm --prefix server run db:seed:dev",
+    "db:seed:products": "npm --prefix server run db:seed:products",
     "db:provision": "npm --prefix server run db:provision",
     "db:clean": "npm --prefix server run db:clean"
   },

@@ -7,7 +7,7 @@ reporting. Two self-contained applications in one repository:
 naimat-traders/
 ├── client/          React + TypeScript + Vite single-page application
 ├── server/          Node.js + TypeScript + Express API
-│   ├── prisma/      Schema, migrations and seed
+│   ├── prisma/      Schema, migrations and the three seeds
 │   ├── src/         Application source
 │   ├── scripts/     Operational scripts
 │   └── tests/       Unit and integration tests
@@ -125,16 +125,27 @@ as it will in production.
 Open <http://localhost:5180> and the app will offer first-run setup, where you
 create the initial administrator and the business record.
 
-### Alternative: seed a development administrator
+### Alternative: seed the starting data
 
 ```bash
-npm run db:seed
+npm run db:seed:prod
 ```
 
-Creates one administrator (`admin@naimat.local` / `ChangeMe123!` unless
-overridden via `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_ADMIN_NAME`) and
-the business record — nothing else. It refuses to run against
-`NODE_ENV=production`; use the first-run setup screen there instead.
+Creates the system roles, one administrator, the business record, and the
+starting customer types, units and expense categories. Nothing else — no
+customers, products, sales or stock. Idempotent, so re-running it after an
+upgrade tops up whatever a newer version added and touches nothing you have
+edited.
+
+In development the administrator is `admin@naimat.local` / `ChangeMe123!`,
+overridable via `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_ADMIN_NAME`
+and `SEED_BUSINESS_NAME`.
+
+Against `NODE_ENV=production` it is safe to run, with one difference: it will
+not write the development password, which is published in this repository. Set
+`SEED_ADMIN_PASSWORD` to one of your own, or leave it unset and create the
+administrator through the first-run setup screen instead — the rest of the
+starting data is seeded either way.
 
 ## Scripts
 
@@ -155,8 +166,9 @@ Run from the repository root.
 | `npm run db:migrate` | Create and apply a migration in development |
 | `npm run db:deploy` | Apply pending migrations (no shadow database needed) |
 | `npm run db:status` | Show which migrations are applied |
-| `npm run db:seed` | Create the first administrator and business record |
-| `npm run db:seed:demo` | Load realistic demo data for manual testing |
+| `npm run db:seed:prod` | Starting data only: roles, an administrator, business settings, reference data |
+| `npm run db:seed:products` | Optional sample product catalogue, at zero stock |
+| `npm run db:seed:dev` | Fabricated customers, sales, payments and stock for manual testing |
 | `npm run db:clean` | Empty the local databases (see below) |
 
 Workspace-scoped commands take `-w server` or `-w client`, for example
@@ -177,16 +189,37 @@ PGPASSWORD=<postgres-password> npm run db:clean -- --drop --yes
 npm run db:migrate
 
 # Load demo data: users, catalogue, stock, sales, payments and ledgers
-npm run db:seed:demo
-npm run db:seed:demo -- --force    # replace whatever is already there
+npm run db:seed:dev
+npm run db:seed:dev -- --force    # replace whatever is already there
 ```
+
+### The three seeds, and why they are separate
+
+| Seed | Writes | Run it when |
+| --- | --- | --- |
+| `db:seed:prod` | Roles, one administrator, business settings, customer types, units, expense categories | Setting up any installation, including a live one |
+| `db:seed:products` | A sample product catalogue, at **zero stock** | You want a catalogue to start from rather than typing one |
+| `db:seed:dev` | Customers, suppliers, products, stock movements, sales, payments, expenses | You want every screen populated for manual testing |
+
+The split exists because only the first is data a real shop should keep. A
+customer, a sale or a stock level that nobody actually recorded still reaches
+the dashboard, the profit report and the recovery challan, and once it is mixed
+in with real trade there is no way to tell which figures were invented. So the
+production seed writes none of it, and everything fabricated lives in
+`db:seed:dev`, which refuses to run against `NODE_ENV=production`.
+
+`db:seed:products` sits between the two: the catalogue is a starting point a
+shop might genuinely want, so it is offered — but it deliberately creates **no
+opening stock**, because a quantity no delivery justified is exactly the kind of
+invented figure the split is there to prevent. Record the real quantities
+through Stock → Record movement.
 
 `db:clean` refuses to run when `NODE_ENV=production`, refuses any database whose
 name does not begin with `naimat`, and asks for confirmation unless `--yes` is
 given. It also removes uploaded logos and product images, whose rows no longer
 exist — pass `--keep-uploads` to leave them.
 
-`db:seed:demo` builds its data by calling the same services the API calls, so a
+`db:seed:dev` builds its data by calling the same services the API calls, so a
 seeded sale genuinely deducts stock, writes movements and posts ledger entries.
 Every figure on every screen therefore reconciles the way a real one would. It
 refuses to run against a database that already holds business records unless

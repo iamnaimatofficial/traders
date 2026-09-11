@@ -6,9 +6,11 @@ import { ensureDefaultUnits } from '../src/modules/units/unit.service.js';
 /**
  * WOOW snack catalogue.
  *
- * A real product list, not demo data, so this is kept apart from `seed.ts` (which
- * creates only what the app cannot start without) and from `seed-demo.ts` (which
- * fabricates trade for manual testing). This script writes catalogue rows and
+ * A real product list, not demo data, so this is kept apart from `seed-prod.ts`
+ * (which creates only the starting data an installation cannot work without)
+ * and from `seed-dev.ts` (which fabricates trade for manual testing). It is the
+ * one seed a shop may genuinely want and may equally skip, which is why it is
+ * its own script. This script writes catalogue rows and
  * nothing else: no customers, no invoices, and — deliberately — no opening
  * stock. Inventing quantities would put figures on the dashboard and the stock
  * report that no delivery ever justified. Receive the real stock through Stock →

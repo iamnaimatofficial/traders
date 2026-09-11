@@ -15,7 +15,12 @@ import { createExpense } from '../src/modules/expenses/expense.service.js';
 import { ensureDefaultExpenseCategories } from '../src/modules/expenses/expense-category.service.js';
 
 /**
- * Demo data for manual testing.
+ * Development seed — fabricated trade, for manual testing.
+ *
+ * This is the counterpart to `seed-prod.ts`, and the split is the point. The
+ * production seed installs starting data and nothing else; everything invented
+ * lives here: customers, suppliers, a product catalogue, stock movements,
+ * sales, payments, credit adjustments and expenses.
  *
  * Everything is created by calling the same services the API calls, never by
  * inserting rows directly. That matters: a sale seeded this way really does
@@ -27,8 +32,8 @@ import { ensureDefaultExpenseCategories } from '../src/modules/expenses/expense-
  * already holds business records — so it can never quietly double a shop's
  * real figures.
  *
- *   npm run db:seed:demo
- *   npm run db:seed:demo -- --force   # wipe existing demo data first
+ *   npm run db:seed:dev
+ *   npm run db:seed:dev -- --force   # wipe existing demo data first
  */
 
 const FORCE = process.argv.includes('--force');
@@ -467,6 +472,7 @@ async function main(): Promise<void> {
   console.log('\nSign in with:');
   console.log(`  Administrator   ${ADMIN.email} / ${ADMIN.password}`);
   console.log(`  Staff           ${STAFF.email} / ${STAFF.password}`);
+  console.log(`  Order Booker    ${BOOKER.email} / ${BOOKER.password}   (works the Iqbal Town round)`);
   console.log('─────────────────────────────────────────────\n');
 }
 
