@@ -5,10 +5,13 @@ coverage/
 *.log
 *.tsbuildinfo
 
-# Environment — never commit real secrets
+# Environment — never commit real secrets.
+# The two example files are the exception: they hold placeholders, and they are
+# the only record of which variables a deployment needs.
 .env
 .env.*
 !.env.example
+!.env.docker.example
 
 # Runtime artefacts
 uploads/

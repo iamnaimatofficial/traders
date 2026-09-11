@@ -1,0 +1,36 @@
+# Everything the image must not carry, or must rebuild rather than inherit.
+#
+# node_modules is the important one: a Windows or macOS install contains
+# binaries for that platform, and copying it into a Linux image produces
+# failures that look like corrupted packages. The image installs its own from
+# the lockfile.
+
+node_modules
+dist
+uploads
+logs
+coverage
+
+# Tests and their tooling are not shipped. `tsconfig.build.json` excludes them
+# from the compile, so their absence cannot break the build.
+tests
+vitest.config.ts
+eslint.config.mjs
+
+# Operational scripts that talk to a developer machine's PostgreSQL, not the
+# container's. Kept out so nothing in the image can be pointed at them.
+scripts/provision-databases.mjs
+scripts/reset-databases.mjs
+
+# Secrets never belong in a layer: an image is a tarball anyone who can pull it
+# can read, and deleting the file in a later layer does not remove it.
+.env
+.env.*
+*.pem
+*.key
+
+.git
+.gitignore
+Dockerfile
+.dockerignore
+*.log

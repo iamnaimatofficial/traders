@@ -6,3 +6,9 @@
 *.conf text eol=lf
 *.yml text eol=lf
 *.sql text eol=lf
+
+# Extensionless, so the patterns above miss them. A CRLF in a Dockerfile ends up
+# inside the commands it declares, and the shell inside the image has no more
+# patience for a stray carriage return than the host's does.
+Dockerfile text eol=lf
+.dockerignore text eol=lf

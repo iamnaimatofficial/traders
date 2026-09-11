@@ -5,6 +5,11 @@ assumes one Linux host (Ubuntu 22.04 or 24.04) running PostgreSQL, the API under
 PM2, and Nginx in front serving the web app and proxying `/api`. Everything in
 `deploy/` is written for that shape.
 
+> Prefer containers? [`DOCKER.md`](./DOCKER.md) does the same job with
+> `docker compose`, including an automatically renewed TLS certificate, and is
+> the shorter route on a fresh VPS. The two are alternatives — running both
+> against one host means two things competing for ports 80 and 443.
+
 ```
 Browser ──HTTPS──▶ Nginx ──┬── static files ──▶ client/dist
                            └── /api, /uploads ──▶ Express (PM2, port 4010) ──▶ PostgreSQL

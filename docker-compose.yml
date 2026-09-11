@@ -1,0 +1,191 @@
+# Naimat Traders — the whole system on one host.
+#
+#   cp .env.docker.example .env.docker    # then edit it
+#   docker compose --env-file .env.docker up -d --build
+#
+# The runbook, including how to get a TLS certificate, is in docs/DOCKER.md.
+#
+# The services, in the order they have to happen:
+#
+#   db             PostgreSQL, on a named volume so data outlives every container.
+#   migrate        Runs once, applies pending migrations, exits. The API is not
+#                  allowed to start until it has exited successfully.
+#   api            The Express process. Never published to the host — the only
+#                  way in is through the proxy, so the rate limiter and the
+#                  session cookie always see traffic that came through one door.
+#   web            nginx: serves the SPA, proxies /api and /uploads to `api`.
+#   certbot-renew  Keeps the certificate alive.
+#
+# `certbot` is a sixth, under a profile, because it is run by hand once.
+
+name: naimat-traders
+
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      # `-U` and `-d` are given explicitly. Without them pg_isready checks the
+      # default database, which answers ready before ours has been created —
+      # and the migration would then run against a database that is not there.
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    # Deliberately not published to the host: nothing outside this network has
+    # any business reaching the database. Use `docker compose exec db psql`.
+    expose:
+      - "5432"
+
+  migrate:
+    build:
+      context: ./server
+      target: migrator
+    restart: "no"
+    environment:
+      # Built here rather than read from the environment file, so the URL and
+      # the credentials the database was created with cannot disagree. Pointing
+      # at an external database means replacing this line and the one in `api`.
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
+      # Not needed by `prisma migrate deploy`, which reads only the URL above.
+      # They are here because this is also the image the seed scripts run in
+      # (see docs/DOCKER.md), and those import the application's own validated
+      # environment module, which refuses to load without them.
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET — at least 32 characters}
+      APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN, e.g. https://shop.example.com}
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build:
+      context: ./server
+      target: runtime
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      DATABASE_URL: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}?schema=public
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET — at least 32 characters}
+      # The https URL the browser actually uses. It is the CORS origin, and the
+      # app refuses to start in production if it is not https.
+      APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN, e.g. https://shop.example.com}
+      SESSION_TTL: ${SESSION_TTL:-8h}
+      # Required in production — the app refuses to start without it, because a
+      # session cookie that is not Secure travels in clear text.
+      COOKIE_SECURE: "true"
+      UPLOAD_DIR: /app/uploads
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-10}
+      API_RATE_LIMIT_MAX: ${API_RATE_LIMIT_MAX:-600}
+    volumes:
+      # Logos and product images: business records that have to survive every
+      # rebuild of this image.
+      - uploads:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    expose:
+      - "4000"
+
+  web:
+    build:
+      context: ./client
+      args:
+        # Baked into the bundle at build time. Same origin, so a path, not a URL.
+        VITE_API_BASE_URL: /api
+    restart: unless-stopped
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:?set APP_DOMAIN, e.g. shop.example.com}
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - letsencrypt:/etc/letsencrypt:ro
+      - acme-challenge:/var/www/certbot
+    # No `depends_on` at all, deliberately. This container has to come up even
+    # when the rest of the stack cannot: it serves the ACME challenge that
+    # issues the certificate, and being unable to get one because the thing you
+    # are trying to fix is down is a trap worth avoiding. Declaring a dependency
+    # on `api` would chain this to `migrate` as well, so a failed migration
+    # would take the front door down with it.
+    #
+    # Nothing is lost by dropping it: nginx resolves `api` through Docker's DNS
+    # on each request rather than once at start-up, so it answers 502 until the
+    # API is listening and recovers by itself the moment it is.
+    #
+    # No `command:` override either. The nginx image only runs its
+    # /docker-entrypoint.d/ scripts when the command begins with `nginx`, so
+    # replacing it would silently skip rendering the site config. The periodic
+    # reload lives in one of those scripts instead.
+
+  # Run once, by hand:
+  #   docker compose --env-file .env.docker --profile certbot run --rm certbot
+  certbot:
+    image: certbot/certbot:latest
+    profiles: ["certbot"]
+    # `docker compose run` starts a service's dependencies, so this guarantees
+    # the proxy is up to answer the challenge it is about to be asked for.
+    depends_on:
+      web:
+        condition: service_started
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - acme-challenge:/var/www/certbot
+    # `--webroot` writes the challenge into the volume `web` is already serving
+    # from, so there is no port juggling and no downtime.
+    #
+    # Written as a list, not a sentence: a string command is split on whitespace
+    # by Compose, and one value containing a space would quietly become two
+    # arguments. A list says exactly where each argument ends.
+    command:
+      - certonly
+      - --webroot
+      - -w
+      - /var/www/certbot
+      - -d
+      - ${APP_DOMAIN:?set APP_DOMAIN}
+      - --email
+      - ${LETSENCRYPT_EMAIL:?set LETSENCRYPT_EMAIL}
+      - --agree-tos
+      - --no-eff-email
+      - --non-interactive
+
+  # Wakes twice a day. Let's Encrypt renews inside the last 30 days of a 90-day
+  # certificate, so this gets roughly sixty attempts before one could expire.
+  # `web` reloads on its own timer to pick up whatever this writes.
+  certbot-renew:
+    image: certbot/certbot:latest
+    restart: unless-stopped
+    volumes:
+      - letsencrypt:/etc/letsencrypt
+      - acme-challenge:/var/www/certbot
+    # List form with a literal block, so the script arrives as one argument
+    # exactly as written. `$$!` is Compose's escape for a literal `$!` — the
+    # shell needs it to wait on the sleep it just backgrounded, and the trap is
+    # what lets `docker compose down` stop this in a moment rather than in
+    # twelve hours.
+    entrypoint:
+      - sh
+      - -c
+      - |
+        trap exit TERM
+        while :; do
+          certbot renew --webroot -w /var/www/certbot --quiet
+          sleep 12h & wait $$!
+        done
+
+volumes:
+  db-data:
+  uploads:
+  letsencrypt:
+  acme-challenge:

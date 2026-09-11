@@ -1,0 +1,22 @@
+# See server/.dockerignore for why node_modules is excluded rather than copied:
+# a host install carries host binaries, and the image builds its own.
+
+node_modules
+dist
+coverage
+
+# Test files are deliberately NOT excluded. `npm run build` runs `tsc -b` over
+# the TypeScript project, and the project references the test setup; removing
+# those files would break the type-check rather than slim the output. Nothing
+# they contain reaches the bundle, which Vite builds from the entry graph.
+
+# Secrets never belong in a layer. Only VITE_-prefixed values reach the bundle
+# anyway, and those arrive as build arguments.
+.env
+.env.*
+
+.git
+.gitignore
+Dockerfile
+.dockerignore
+*.log

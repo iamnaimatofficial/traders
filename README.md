@@ -12,6 +12,8 @@ naimat-traders/
 │   ├── scripts/     Operational scripts
 │   └── tests/       Unit and integration tests
 ├── docs/            Architecture and delivery notes
+├── deploy/          PM2, Nginx and scripts for a host install
+├── docker-compose.yml   The containerised deployment (see docs/DOCKER.md)
 ├── _archive/        Superseded prototype, retained for reference only
 └── .env             Shared environment (git-ignored; copy from .env.example)
 ```
@@ -251,9 +253,29 @@ In production the API additionally refuses to start unless `COOKIE_SECURE=true`,
 
 ## Deployment
 
-`docs/DEPLOYMENT.md` is the runbook: one Linux host with PostgreSQL, the API
-under PM2 and Nginx serving the web app and proxying `/api`. The pieces live in
-`deploy/`:
+Two supported paths. Pick one; they are alternatives, not layers.
+
+**Docker** — `docs/DOCKER.md`. One `docker compose up` brings up PostgreSQL, the
+API, the web app and a TLS certificate that renews itself. This is the shorter
+route, and the one to use on a Hostinger VPS (their shared and cloud plans run
+PHP from a managed web root and cannot host this application at all).
+
+```bash
+cp .env.docker.example .env.docker    # then edit it
+docker compose --env-file .env.docker up -d --build
+```
+
+| File | Purpose |
+| --- | --- |
+| `docker-compose.yml` | The whole stack: database, migrations, API, proxy, certificate renewal |
+| `server/Dockerfile` | API image, plus the one-shot migration image |
+| `client/Dockerfile` | The SPA and the nginx reverse proxy in front of it |
+| `client/docker/` | Site config, and the entrypoint that picks HTTP or HTTPS |
+| `.env.docker.example` | Every variable a containerised deployment needs |
+
+**Directly on a host** — `docs/DEPLOYMENT.md` is the runbook: one Linux host
+with PostgreSQL, the API under PM2 and Nginx serving the web app and proxying
+`/api`. The pieces live in `deploy/`:
 
 | File | Purpose |
 | --- | --- |
