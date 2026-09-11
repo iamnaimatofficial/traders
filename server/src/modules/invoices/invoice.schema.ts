@@ -1,6 +1,6 @@
 import { InvoiceStatus, LineDiscountType } from '@prisma/client';
 import { z } from 'zod';
-import { hasAnyChange, listQuerySchemaWith, optionalText } from '../../utils/query.js';
+import { documentEncodingSchema, hasAnyChange, listQuerySchemaWith, optionalText } from '../../utils/query.js';
 import { moneyField, quantityField } from '../../utils/numeric.js';
 
 /**
@@ -111,7 +111,7 @@ export const cancelInvoiceSchema = z.object({
  * inline. An explicit pair of literals rather than `z.coerce.boolean()`, which
  * would read the string "false" as true.
  */
-export const invoicePdfQuerySchema = z.object({
+export const invoicePdfQuerySchema = documentEncodingSchema.extend({
   download: z
     .union([z.literal('true'), z.literal('false')])
     .optional()

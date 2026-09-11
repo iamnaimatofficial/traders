@@ -39,6 +39,7 @@ export async function exportReport(req: Request, res: Response): Promise<void> {
       filename: `${base}.pdf`,
       contentType: CONTENT_TYPES.pdf,
       inline: query.inline,
+      base64: query.encoding === 'base64',
     });
     return;
   }
@@ -47,5 +48,6 @@ export async function exportReport(req: Request, res: Response): Promise<void> {
   sendDocument(res, await renderReportExcel(result), {
     filename: `${base}.xlsx`,
     contentType: CONTENT_TYPES.xlsx,
+    base64: query.encoding === 'base64',
   });
 }

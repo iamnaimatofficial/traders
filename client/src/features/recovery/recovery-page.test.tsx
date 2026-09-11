@@ -173,7 +173,14 @@ describe('RecoveryPage', () => {
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: () => 'blob:challan' });
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: () => {} });
 
-    stub = stubFetch({ ...BASE, 'GET /api/recovery/challan/pdf': { status: 200, body: '%PDF-1.7' } });
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/recovery/challan/pdf': dataResponse({
+        filename: 'recovery-challan-iqbal-town.pdf',
+        contentType: 'application/pdf',
+        data: btoa('%PDF-1.7'),
+      }),
+    });
     renderRecovery();
 
     await screen.findByLabelText(/^area$/i);
@@ -190,11 +197,11 @@ describe('RecoveryPage', () => {
   it('opens a preview of the server-rendered sheet', async () => {
     stub = stubFetch({
       ...BASE,
-      'GET /api/recovery/challan/pdf': {
-        status: 200,
-        body: new Blob(['%PDF-1.7'], { type: 'application/pdf' }),
-        headers: { 'content-disposition': 'inline; filename="recovery-challan-iqbal-town.pdf"' },
-      },
+      'GET /api/recovery/challan/pdf': dataResponse({
+        filename: 'recovery-challan-iqbal-town.pdf',
+        contentType: 'application/pdf',
+        data: btoa('%PDF-1.7'),
+      }),
     });
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: () => 'blob:challan' });
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: () => undefined });

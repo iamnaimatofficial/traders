@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { documentEncodingSchema } from '../../utils/query.js';
 
 /**
  * Recovery challan request shapes.
@@ -18,7 +19,7 @@ export const recoveryChallanQuerySchema = z.object({
  * inline. Literals rather than `z.coerce.boolean()`, which would read the
  * string "false" as true.
  */
-export const recoveryChallanPdfQuerySchema = recoveryChallanQuerySchema.extend({
+export const recoveryChallanPdfQuerySchema = recoveryChallanQuerySchema.merge(documentEncodingSchema).extend({
   download: z
     .union([z.literal('true'), z.literal('false')])
     .optional()

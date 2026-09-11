@@ -182,7 +182,11 @@ it('fetches the PDF in the page rather than navigating to it', async () => {
       'GET /api/auth/me': dataResponse(staff),
       'GET /api/business': business,
       [`GET /api/invoices/${INVOICE_ID}`]: dataResponse(invoice),
-      [`GET /api/invoices/${INVOICE_ID}/pdf`]: { status: 200, body: '%PDF-1.7' },
+      [`GET /api/invoices/${INVOICE_ID}/pdf`]: dataResponse({
+        filename: 'invoice-NT-000010.pdf',
+        contentType: 'application/pdf',
+        data: btoa('%PDF-1.7'),
+      }),
     });
     renderDetail(staff);
 
@@ -200,7 +204,14 @@ it('fetches the PDF in the page rather than navigating to it', async () => {
       'GET /api/auth/me': dataResponse(admin),
       'GET /api/business': business,
       [`GET /api/invoices/${INVOICE_ID}`]: dataResponse(invoice),
-      [`GET /api/invoices/${INVOICE_ID}/pdf`]: { status: 200, body: new Blob(['%PDF-1.7'], { type: 'application/pdf' }) },
+      // The document arrives as base64 in a JSON envelope, not as a file: a
+      // download manager claims anything typed application/pdf, print preview
+      // included.
+      [`GET /api/invoices/${INVOICE_ID}/pdf`]: dataResponse({
+        filename: 'invoice-NT-000010.pdf',
+        contentType: 'application/pdf',
+        data: btoa('%PDF-1.7'),
+      }),
     });
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: () => 'blob:preview' });
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: () => undefined });

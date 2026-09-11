@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { documentEncodingSchema } from '../../utils/query.js';
 
 /**
  * Report request shapes.
@@ -101,6 +102,6 @@ export type DateRangeInput = z.infer<typeof dateRangeSchema>;
  * Merged rather than validated separately so an export can never be run against
  * a different filter set than the table the user is looking at.
  */
-export const reportExportQuerySchema = reportQuerySchema.merge(exportFormatSchema);
+export const reportExportQuerySchema = reportQuerySchema.merge(exportFormatSchema).merge(documentEncodingSchema);
 
 export type ReportExportQuery = z.infer<typeof reportExportQuerySchema>;

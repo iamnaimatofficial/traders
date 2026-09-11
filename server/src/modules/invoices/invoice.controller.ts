@@ -71,5 +71,8 @@ export async function pdf(req: Request, res: Response): Promise<void> {
     // `?download=true` is the "no printer here" path: the browser saves the
     // file so it can be printed later from a machine that has one.
     inline: !query.download,
+    // Set by the client for a download that a download-manager extension
+    // would otherwise claim before the page sees it.
+    base64: query.encoding === 'base64',
   });
 }

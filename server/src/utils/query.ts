@@ -83,3 +83,15 @@ export function skipFor(query: Pick<ListQuery, 'page' | 'pageSize'>): number {
 export function hasAnyChange(value: Record<string, unknown>): boolean {
   return Object.values(value).some((entry) => entry !== undefined);
 }
+
+/**
+ * Asks for the document as base64 inside a JSON envelope instead of as a file.
+ *
+ * The escape hatch from download-manager extensions: a response typed
+ * `application/pdf` is claimed by IDM's advanced integration before the page
+ * ever sees it, whatever the disposition and whether or not the request came
+ * from `fetch()`. JSON is not a file type, so nothing intercepts it.
+ */
+export const documentEncodingSchema = z.object({
+  encoding: z.union([z.literal('base64'), z.literal('binary')]).optional(),
+});

@@ -65,5 +65,6 @@ export async function challanPdf(req: Request, res: Response): Promise<void> {
     // `?download=true` is the "no printer here" path: the browser saves the
     // sheet so it can be printed later from a machine that has one.
     inline: !query.download,
+    base64: query.encoding === 'base64',
   });
 }

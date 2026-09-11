@@ -85,36 +85,38 @@ describe('apiList', () => {
 });
 
 describe('apiFile', () => {
-  it('rejects an empty 204 rather than saving a blank file', async () => {
-    // The IDM regression. A download-manager extension hooks the network layer,
-    // claims any response carrying `Content-Disposition: attachment`, and answers
-    // the page with `204 Intercepted by the IDM Advanced Integration` and no
-    // body. Returned as-is that becomes a 0-byte PDF on disk with no error
-    // anywhere — which is exactly what the user saw.
-    const stub = stubFetch({ 'GET /api/invoices/x/pdf': { status: 204, body: new Blob([]) } });
-    try {
-      await expect(apiFile('/invoices/x/pdf')).rejects.toThrow(/came back empty|download manager/i);
-    } finally {
-      stub.restore();
-    }
+  const encoded = (data: string) =>
+    dataResponse({ filename: 'invoice-NT-000010.pdf', contentType: 'application/pdf', data });
+
+  it('rebuilds the document from the base64 envelope', async () => {
+    // Requested as JSON rather than as a file so a download-manager extension
+    // has no file content type to claim. The bytes are reassembled here.
+    const pdf = '%PDF-1.7\n...binary...\n%%EOF';
+    stub = stubFetch({ 'GET /api/invoices/x/pdf': encoded(btoa(pdf)) });
+
+    const file = await apiFile('/invoices/x/pdf');
+
+    expect(file.filename).toBe('invoice-NT-000010.pdf');
+    expect(file.blob.type).toBe('application/pdf');
+    expect(await file.blob.text()).toBe(pdf);
   });
 
-  it('rejects a 200 that carries nothing, which is the same failure', async () => {
-    const stub = stubFetch({ 'GET /api/invoices/x/pdf': { status: 200, body: new Blob([]) } });
-    try {
-      await expect(apiFile('/invoices/x/pdf')).rejects.toThrow(/came back empty|download manager/i);
-    } finally {
-      stub.restore();
-    }
+  it('asks for base64, carrying the caller’s own query through', async () => {
+    stub = stubFetch({ 'GET /api/reports/stock-current/export': encoded(btoa('PK')) });
+
+    await apiFile('/reports/stock-current/export', { query: { format: 'xlsx' } });
+
+    const asked = stub.calls.find((call) => call.key === 'GET /api/reports/stock-current/export');
+    expect(asked?.url).toContain('encoding=base64');
+    expect(asked?.url).toContain('format=xlsx');
   });
 
-  it('returns the bytes when the response actually holds a file', async () => {
-    const stub = stubFetch({ 'GET /api/invoices/x/pdf': { status: 200, body: new Blob(['%PDF-1.7']) } });
-    try {
-      const file = await apiFile('/invoices/x/pdf');
-      expect(file.blob.size).toBeGreaterThan(0);
-    } finally {
-      stub.restore();
-    }
+  it('rejects an envelope that arrived without its payload', async () => {
+    // What an interception looks like once it gets past the JSON disguise: a
+    // 2xx with nothing in it. Saved blindly that becomes a 0-byte file on disk
+    // with no error anywhere, which is the defect this guards.
+    stub = stubFetch({ 'GET /api/invoices/x/pdf': encoded('') });
+
+    await expect(apiFile('/invoices/x/pdf')).rejects.toThrow(/came back empty|download manager/i);
   });
 });

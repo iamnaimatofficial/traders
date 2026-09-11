@@ -126,68 +126,75 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
 
 export interface FileResponse {
   blob: Blob;
-  /** From `Content-Disposition`, when the server suggested one. */
+  /** The name the server chose for the document. */
   filename: string | null;
 }
 
-/** Reads the filename the server suggested, preferring the RFC 5987 form. */
-function filenameFrom(disposition: string | null): string | null {
-  if (!disposition) return null;
-  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
-  if (encoded?.[1]) {
-    try {
-      return decodeURIComponent(encoded[1]);
-    } catch {
-      // Malformed encoding: fall back to the plain form.
-    }
+/** A document delivered as JSON: its bytes base64-encoded, with its real type. */
+interface EncodedDocument {
+  filename: string;
+  contentType: string;
+  data: string;
+}
+
+/**
+ * Rebuilds the file from the base64 the server sent.
+ *
+ * Decoded through a byte array rather than handed to `Blob` as a string: a PDF
+ * is binary, and `atob` yields a string of char codes that must be copied out
+ * one byte at a time or the blob ends up mangled by text encoding.
+ */
+function base64ToBlob(data: string, contentType: string): Blob {
+  const binary = atob(data);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
   }
-  const plain = /filename="([^"]+)"/i.exec(disposition);
-  return plain?.[1] ?? null;
+  return new Blob([bytes], { type: contentType });
 }
 
 /**
  * Fetches a generated document as bytes.
  *
- * Used where the browser must hold the file itself — an in-app preview, or a
- * download it can trigger without leaving the page. Plain links remain the
- * default for exports; this exists for the one screen that previews a PDF
- * before printing it.
+ * Asks the server for base64 inside a JSON envelope rather than for the file
+ * itself, and rebuilds the blob here. That indirection exists for one reason:
+ * download-manager extensions. IDM's "advanced browser integration" hooks the
+ * network layer and claims any response whose `Content-Type` is a file type it
+ * recognises — `application/pdf` included. It does so for a `fetch()` from
+ * inside the page exactly as for a navigation, and regardless of whether the
+ * disposition is `attachment` or `inline`. The page is answered with
+ * `204 Intercepted by the IDM Advanced Integration` and an empty body, while the
+ * extension re-requests the URL from its own process, where the session cookie
+ * does not exist, and is refused. The result is a 0-byte file and no error.
+ *
+ * Nothing the page can send opts out of that, because the decision is made on
+ * the response. JSON is not a file type, so there is nothing to match against;
+ * the bytes arrive intact and the blob is assembled here, with the real content
+ * type, from data the browser already holds.
+ *
+ * The cost is roughly a third more bytes on the wire. For the documents this app
+ * produces that is a rounding error against a download that silently fails.
  */
 export async function apiFile(
   path: string,
   options: { signal?: AbortSignal; query?: RequestOptions['query'] } = {},
 ): Promise<FileResponse> {
-  let response: Response;
-  try {
-    response = await fetch(buildUrl(path, options.query), { credentials: 'include', signal: options.signal });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    throw new ApiError(0, 'NETWORK_ERROR', 'Cannot reach the server. Check your connection and try again.');
-  }
+  const document = await apiRequest<EncodedDocument>(path, {
+    signal: options.signal,
+    query: { ...options.query, encoding: 'base64' },
+  });
 
-  if (!response.ok) throw await toApiError(response);
-
-  const blob = await response.blob();
-
-  // A 2xx with nothing in it is not a file. A download-manager extension — IDM's
-  // "advanced browser integration" is the one seen here — hooks the network
-  // layer, claims any response carrying `Content-Disposition: attachment`, and
-  // answers the page with `204 Intercepted by the IDM Advanced Integration`. The
-  // extension then re-fetches the URL from its own process, without the session
-  // cookie, and gets refused.
-  //
-  // Saved blindly that lands on disk as a 0-byte PDF with no error anywhere, so
-  // it is rejected here instead. Callers ask for `inline` precisely so this does
-  // not happen; this is the net under that.
-  if (response.status === 204 || blob.size === 0) {
+  // An envelope that arrived without its payload is a failure, not an empty
+  // file. Saving it blindly is what put a 0-byte PDF on disk.
+  if (!document?.data) {
     throw new ApiError(
-      response.status,
+      0,
       'EMPTY_FILE',
       'The file came back empty. A download manager extension may have intercepted it — disable it for this site, or use Print instead.',
     );
   }
 
-  return { blob, filename: filenameFrom(response.headers.get('content-disposition')) };
+  return { blob: base64ToBlob(document.data, document.contentType), filename: document.filename };
 }
 
 /** Variant that preserves pagination metadata alongside the rows. */

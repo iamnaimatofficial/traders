@@ -382,6 +382,43 @@ suite('recovery areas and challan', () => {
       expect(countPages(body)).toBe(1);
     });
 
+it('delivers the same sheet as base64 JSON, which a download manager cannot claim', async () => {
+      // The IDM defect. Its "advanced browser integration" hooks the network
+      // layer and takes any response typed `application/pdf` — from a `fetch()`
+      // as readily as from a navigation, inline or attachment alike — answering
+      // the page with `204 Intercepted by the IDM Advanced Integration` and an
+      // empty body. Nothing the request sends opts out, because the decision is
+      // made on the response. JSON is not a file type, so there is nothing to
+      // match on and the bytes arrive intact.
+      const area = (await createArea({ name: 'Iqbal Town', routeDay: 'MONDAY' }).expect(201)).body.data;
+      await createCustomer({ name: 'Naimat Store', typeId, areaId: area.id, openingBalance: '5000' }).expect(201);
+
+      const binary = await fetchPdf(`/api/recovery/challan/pdf?areaId=${area.id}`).expect(200);
+
+      const encoded = await request(app)
+        .get(`/api/recovery/challan/pdf?areaId=${area.id}&encoding=base64`)
+        .set('Cookie', staffCookies)
+        .expect(200);
+
+      // No file content type on the wire — that is the whole point.
+      expect(encoded.headers['content-type']).toContain('application/json');
+      expect(encoded.headers['content-disposition']).toBeUndefined();
+
+      expect(encoded.body.data).toMatchObject({
+        filename: 'recovery-challan-iqbal-town.pdf',
+        contentType: 'application/pdf',
+      });
+
+      // And it is the same document. Not compared byte for byte: each render
+      // stamps its own generation time, so two renders of one sheet legitimately
+      // differ by a few bytes. Same page count and same size to within that.
+      const rebuilt = Buffer.from(encoded.body.data.data as string, 'base64');
+      expect(rebuilt.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+      expect(rebuilt.subarray(-8).toString('latin1')).toContain('%%EOF');
+      expect(countPages(rebuilt)).toBe(1);
+      expect(Math.abs(rebuilt.length - (binary.body as Buffer).length)).toBeLessThan(64);
+    });
+
     it('offers the same sheet as an attachment for a till with no printer', async () => {
       const area = (await createArea({ name: 'Iqbal Town', routeDay: 'MONDAY' }).expect(201)).body.data;
 
