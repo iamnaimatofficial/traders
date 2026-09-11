@@ -86,12 +86,15 @@ administrator and the business record there.
 
 If you would rather not type the reference data in by hand:
 
+Set `SEED_ADMIN_EMAIL` and `SEED_ADMIN_PASSWORD` in `.env.docker`, then:
+
 ```bash
-docker compose --env-file .env.docker run --rm \
-  -e SEED_ADMIN_EMAIL=owner@your-domain \
-  -e SEED_ADMIN_PASSWORD='a-password-you-choose' \
-  migrate npx tsx prisma/seed-prod.ts
+docker compose --env-file .env.docker run --rm migrate npx tsx prisma/seed-prod.ts
 ```
+
+Put them in the file rather than on the command line with `-e`: a password typed
+into a shell stays in that shell's history, and on a server that history usually
+outlives the person who typed it.
 
 That creates the system roles, the business record, customer types, units and
 expense categories — and an administrator. It writes no customers, products,

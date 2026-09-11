@@ -60,6 +60,15 @@ services:
       # environment module, which refuses to load without them.
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET — at least 32 characters}
       APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN, e.g. https://shop.example.com}
+      # Optional, and only read by the seeds. Passed through from the env file
+      # so an administrator's password can be set there rather than typed on a
+      # `docker compose run` line, where it would be kept in shell history.
+      # Left unset they resolve to empty, which the seeds treat as absent.
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
+      SEED_ADMIN_NAME: ${SEED_ADMIN_NAME:-}
+      SEED_BUSINESS_NAME: ${SEED_BUSINESS_NAME:-}
+      SEED_COST_RATIO: ${SEED_COST_RATIO:-}
     depends_on:
       db:
         condition: service_healthy

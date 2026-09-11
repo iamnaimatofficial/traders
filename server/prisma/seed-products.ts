@@ -40,7 +40,14 @@ import { ensureDefaultUnits } from '../src/modules/units/unit.service.js';
  * difference between this ratio and your real trade margin. Nothing else is
  * affected — sales, stock and balances never read the purchase price.
  */
-const COST_RATIO = process.env.SEED_COST_RATIO ?? '0.8';
+// Blank counts as absent, not as a choice: a Compose file or a CI secret that
+// passes the variable through unset supplies "", and `??` would take that as a
+// deliberate ratio of nothing — which parses as NaN and is rejected in main(),
+// well after the operator has stopped wondering what they typed wrong.
+const COST_RATIO =
+  process.env.SEED_COST_RATIO === undefined || process.env.SEED_COST_RATIO.trim() === ''
+    ? '0.8'
+    : process.env.SEED_COST_RATIO;
 
 /** Parsed once. An unparseable value becomes NaN and is rejected in main(). */
 const ratio = new Prisma.Decimal(Number(COST_RATIO));

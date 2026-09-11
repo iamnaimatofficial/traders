@@ -33,9 +33,24 @@ import { ensureDefaultExpenseCategories } from '../src/modules/expenses/expense-
  *   npm run db:seed:prod
  */
 
-const SEED_ADMIN_EMAIL = process.env.SEED_ADMIN_EMAIL ?? 'admin@naimat.local';
-const SEED_ADMIN_NAME = process.env.SEED_ADMIN_NAME ?? 'System Administrator';
-const SEED_BUSINESS_NAME = process.env.SEED_BUSINESS_NAME ?? 'Naimat Traders';
+/**
+ * Reads a setting, treating blank as absent.
+ *
+ * `??` alone is not enough here. A variable set to the empty string is a normal
+ * outcome — a Compose file passing `${SEED_ADMIN_EMAIL:-}` through, a CI secret
+ * that did not resolve, an operator who deleted a value but left the line — and
+ * `??` would take all of those as a deliberate choice. That is how an
+ * administrator ends up created with no email address, which is a row nobody
+ * can ever sign in as and nobody thought they had asked for.
+ */
+function setting(name: string): string | undefined {
+  const value = process.env[name];
+  return value === undefined || value.trim() === '' ? undefined : value;
+}
+
+const SEED_ADMIN_EMAIL = setting('SEED_ADMIN_EMAIL') ?? 'admin@naimat.local';
+const SEED_ADMIN_NAME = setting('SEED_ADMIN_NAME') ?? 'System Administrator';
+const SEED_BUSINESS_NAME = setting('SEED_BUSINESS_NAME') ?? 'Naimat Traders';
 
 /**
  * The development fallback, and the one password this script will never write
@@ -56,7 +71,7 @@ const DEVELOPMENT_PASSWORD = 'ChangeMe123!';
  * password is typed by a person and never written to a file.
  */
 function resolveAdminPassword(): { password: string } | { skip: string } {
-  const supplied = process.env.SEED_ADMIN_PASSWORD;
+  const supplied = setting('SEED_ADMIN_PASSWORD');
 
   if (!env.isProduction) return { password: supplied ?? DEVELOPMENT_PASSWORD };
 
