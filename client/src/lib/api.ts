@@ -75,6 +75,17 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
   return search ? `${url}?${search}` : url;
 }
 
+/**
+ * The absolute URL an API path resolves to.
+ *
+ * Exported because a few places need the URL itself rather than a response: a
+ * preview opened in a new tab, and the fallback in DownloadButton when the
+ * in-page fetch cannot run. Built through the same helper as every request, so
+ * a link and a fetch can never disagree about where the API lives.
+ */
+export function apiUrl(path: string, query?: RequestOptions['query']): string {
+  return buildUrl(path, query);
+}
 async function toApiError(response: Response): Promise<ApiError> {
   let body: ErrorBody = {};
   try {

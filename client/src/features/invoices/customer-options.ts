@@ -5,6 +5,12 @@ export interface CustomerOption {
   id: string;
   name: string;
   phone: string | null;
+  /**
+   * Carried so the picker can be searched by it. A shopkeeper often knows the
+   * shop's street before its registered name, and the field already travels in
+   * the response — this only stops it being thrown away.
+   */
+  address: string | null;
   creditLimit: string | null;
 }
 

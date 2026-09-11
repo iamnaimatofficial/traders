@@ -4,7 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { CalendarDays, Download, HandCoins, MapPin, Printer, Users } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
-import { Button, ButtonLink } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
+import { DownloadButton } from '@/components/ui/download-button';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
@@ -19,7 +20,6 @@ import {
   activeRecoveryAreasQueryKey,
   fetchActiveRecoveryAreas,
   fetchRecoveryChallan,
-  recoveryChallanPdfUrl,
   recoveryChallanQueryKey,
 } from './recovery.api';
 import type { RecoveryChallanLine, RouteDay } from './recovery.api';
@@ -122,10 +122,14 @@ export function RecoveryPage() {
         actions={
           effectiveAreaId !== '' && (
             <div className="flex flex-wrap gap-2">
-              <ButtonLink href={recoveryChallanPdfUrl(effectiveAreaId, { download: true })}>
+              <DownloadButton
+                path="/recovery/challan/pdf"
+                query={{ areaId: effectiveAreaId, download: 'true' }}
+                filename="recovery-challan.pdf"
+              >
                 <Download aria-hidden className="h-4 w-4" />
                 Download PDF
-              </ButtonLink>
+              </DownloadButton>
               <Button size="sm" onClick={() => setPrintOpen(true)}>
                 <Printer aria-hidden className="h-4 w-4" />
                 View &amp; print

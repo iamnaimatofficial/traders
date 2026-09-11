@@ -159,13 +159,40 @@ describe('InvoiceDetailPage', () => {
     await screen.findByText('Items');
     expect(screen.queryByRole('button', { name: /cancel invoice/i })).not.toBeInTheDocument();
     // Staff raise the sales, so Staff may print them. Print opens the in-app
-    // preview; Download is a link because the server sets the disposition and
-    // the browser saves the file — the path when no printer is attached.
+    // preview; Download saves the document for a till with no printer.
     expect(screen.getByRole('button', { name: /^print$/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /download pdf/i })).toHaveAttribute(
-      'href',
-      `/api/invoices/${INVOICE_ID}/pdf?download=true`,
-    );
+    // A button, not a link. A plain href to the API is what a download-manager
+    // extension hooks: it answers the navigation itself and re-requests the URL
+    // without the session cookie, so the download fails and the page never
+    // learns of it. The bytes are fetched inside the page instead.
+    expect(screen.getByRole('button', { name: /download pdf/i })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /download pdf/i })).not.toBeInTheDocument();
+  });
+
+it('fetches the PDF in the page rather than navigating to it', async () => {
+    // The IDM regression. A download-manager extension intercepts a navigation
+    // to an API URL, answers it with 204, and re-requests the file from its own
+    // process — where the session cookie does not exist. Fetching the bytes here
+    // keeps the request cookied, and what reaches the browser is a blob with no
+    // remote URL left to intercept.
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: () => 'blob:saved' });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: () => {} });
+
+    stub = stubFetch({
+      'GET /api/auth/me': dataResponse(staff),
+      'GET /api/business': business,
+      [`GET /api/invoices/${INVOICE_ID}`]: dataResponse(invoice),
+      [`GET /api/invoices/${INVOICE_ID}/pdf`]: { status: 200, body: '%PDF-1.7' },
+    });
+    renderDetail(staff);
+
+    await screen.findByText('Items');
+    await userEvent.click(screen.getByRole('button', { name: /download pdf/i }));
+
+    await waitFor(() => {
+      const asked = stub?.calls.find((call) => call.key === `GET /api/invoices/${INVOICE_ID}/pdf`);
+      expect(asked).toBeDefined();
+    });
   });
 
   it('opens the print preview, which asks the server for the document', async () => {

@@ -67,10 +67,20 @@ export function CustomerFormDialog({
   open,
   onClose,
   customer,
+  defaultName,
+  onCreated,
 }: {
   open: boolean;
   onClose: () => void;
   customer: Customer | null;
+  /** Prefills the name when opened from a search that found nothing. */
+  defaultName?: string;
+  /**
+   * Called with the newly created customer, for a caller that opened this to
+   * fill a field it is in the middle of — the sale screen selects it rather
+   * than making the user find it again in a list they just failed to find it in.
+   */
+  onCreated?: (created: Customer) => void;
 }) {
   const isEdit = customer !== null;
   const queryClient = useQueryClient();
@@ -111,9 +121,9 @@ export function CustomerFormDialog({
             notes: customer.notes ?? '',
             active: customer.active,
           }
-        : emptyValues,
+        : { ...emptyValues, name: defaultName ?? '' },
     );
-  }, [open, customer, reset]);
+  }, [open, customer, defaultName, reset]);
 
   const applyServerErrors = useServerErrors<CustomerFormValues>(form.setError, FIELDS);
 
@@ -152,8 +162,10 @@ export function CustomerFormDialog({
         ...(values.active === customer.active ? {} : { active: values.active }),
       });
     },
-    onSuccess: async () => {
+    onSuccess: async (saved) => {
       await queryClient.invalidateQueries({ queryKey: ['customers'] });
+      // Only on create: an edit hands back a record the caller already had.
+      if (!customer) onCreated?.(saved);
       onClose();
     },
     onError: (error) => setFormError(applyServerErrors(error)),

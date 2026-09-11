@@ -10,6 +10,8 @@ import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Field, FormAlert, Input, Select, Textarea } from '@/components/ui/field';
+import { Combobox } from '@/components/ui/combobox';
+import type { ComboboxOption } from '@/components/ui/combobox';
 import { ErrorState, LoadingState } from '@/components/ui/states';
 import { blankToNull, moneyInput, optionalTextInput, quantityInput, requiredSelect } from '@/lib/form-schema';
 import { useServerErrors } from '@/lib/use-server-errors';
@@ -20,6 +22,9 @@ import { SUGGESTED_PAYMENT_METHODS } from '@/features/payments/payments.api';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { fetchUsers, usersQueryKey } from '@/features/users/users.api';
+import { UserFormDialog } from '@/features/users/user-form-dialog';
+import { fetchRoles, roleBooksOrders, rolesQueryKey } from '@/features/roles/roles.api';
+import { CustomerFormDialog } from '@/features/customers/customer-form-dialog';
 import {
   activeProductOptionsQueryKey,
   availableIn,
@@ -112,11 +117,30 @@ export function InvoiceFormPage() {
     select: (page) => page.data.filter((user) => user.canBookOrders),
   });
 
+  // Which role a quick-added booker should get. Read rather than assumed: the
+  // business may have renamed Order Booker or invented a field role of its own,
+  // and `orders.book` is the only thing that actually decides.
+  const bookingRoles = useQuery({
+    queryKey: rolesQueryKey({ status: 'active', pageSize: 100 }),
+    queryFn: ({ signal }) => fetchRoles({ search: '', status: 'active', page: 1, pageSize: 100 }, signal),
+    enabled: canNameBooker,
+    staleTime: 60_000,
+    select: (page) => page.data.filter(roleBooksOrders),
+  });
+
   const customers = useQuery({
     queryKey: activeCustomerOptionsQueryKey,
     queryFn: ({ signal }) => fetchActiveCustomerOptions(signal),
     staleTime: 5 * 60_000,
   });
+
+  /**
+   * Quick-add dialogs. `null` is closed; a string is open, carrying whatever
+   * had been typed into the search so the form opens part-filled rather than
+   * asking the user to type the name they just typed.
+   */
+  const [newCustomerName, setNewCustomerName] = useState<string | null>(null);
+  const [newBookerName, setNewBookerName] = useState<string | null>(null);
 
   const products = useQuery({
     queryKey: activeProductOptionsQueryKey,
@@ -152,6 +176,40 @@ export function InvoiceFormPage() {
   const watchedDiscount = useWatch({ control, name: 'discount' });
   const watchedPaid = useWatch({ control, name: 'paidAmount' });
   const customerId = useWatch({ control, name: 'customerId' });
+  const orderBookerId = useWatch({ control, name: 'orderBookerId' });
+
+  /**
+   * Both pickers search more than they show.
+   *
+   * A shopkeeper looks a customer up by whatever they happen to remember —
+   * usually the phone number, sometimes the street. Those go into `keywords` so
+   * they are matched, and into `description` so the row proves it matched for a
+   * reason the reader can see.
+   */
+  const customerOptions = useMemo<ComboboxOption[]>(
+    () =>
+      (customers.data ?? []).map((customer) => ({
+        value: customer.id,
+        label: customer.name,
+        description: [customer.phone, customer.address].filter(Boolean).join(' · ') || undefined,
+        keywords: `${customer.phone ?? ''} ${customer.address ?? ''}`,
+      })),
+    [customers.data],
+  );
+
+  const bookerOptions = useMemo<ComboboxOption[]>(
+    () =>
+      (bookers.data ?? []).map((booker) => {
+        const routes = booker.routes.map((route) => route.name).join(', ');
+        return {
+          value: booker.id,
+          label: booker.name,
+          description: routes || booker.email,
+          keywords: `${booker.email} ${routes}`,
+        };
+      }),
+    [bookers.data],
+  );
 
   const totals = useMemo(
     () => computeTotals(watchedItems ?? [], watchedDiscount ?? '', watchedPaid ?? ''),
@@ -460,38 +518,50 @@ export function InvoiceFormPage() {
           <Card>
             {/* <CardHeader title="Customer" /> */}
             <CardBody className="grid gap-5 sm:grid-cols-2">
-              <Field label="Customer" required error={form.formState.errors.customerId?.message}>
+              <Field
+                label="Customer"
+                required
+                description="Search by name, phone or address."
+                error={form.formState.errors.customerId?.message}
+              >
                 {(controlProps) => (
-                  <Select {...controlProps} {...form.register('customerId')}>
-                    <option value="">Select a customer</option>
-                    {customers.data.map((customer) => (
-                      <option key={customer.id} value={customer.id}>
-                        {customer.name}
-                        {customer.phone ? ` — ${customer.phone}` : ''}
-                      </option>
-                    ))}
-                  </Select>
+                  <Combobox
+                    {...controlProps}
+                    value={customerId}
+                    onChange={(next) => form.setValue('customerId', next, { shouldValidate: true })}
+                    options={customerOptions}
+                    loading={customers.isPending}
+                    placeholder="Search customers…"
+                    emptyMessage="No customer matches “{term}”."
+                    quickAdd={{
+                      label: 'Add a new customer',
+                      onSelect: (term) => setNewCustomerName(term),
+                    }}
+                  />
                 )}
               </Field>
 
-              {canNameBooker && (bookers.data?.length ?? 0) > 0 && (
+              {canNameBooker && (
                 <Field
                   label="Order Booker"
                   description="Who took this order in the field. Leave blank for a counter sale."
                   error={form.formState.errors.orderBookerId?.message}
                 >
                   {(controlProps) => (
-                    <Select {...controlProps} {...form.register('orderBookerId')}>
-                      <option value="">None</option>
-                      {(bookers.data ?? []).map((booker) => (
-                        <option key={booker.id} value={booker.id}>
-                          {booker.name}
-                          {booker.routes.length > 0
-                            ? ` — ${booker.routes.map((route) => route.name).join(', ')}`
-                            : ''}
-                        </option>
-                      ))}
-                    </Select>
+                    <Combobox
+                      {...controlProps}
+                      value={orderBookerId}
+                      onChange={(next) => form.setValue('orderBookerId', next)}
+                      options={bookerOptions}
+                      loading={bookers.isPending}
+                      allowClear
+                      placeholder="Search order bookers…"
+                      emptyMessage="No order booker matches “{term}”."
+                      quickAdd={{
+                        label: 'Add a new order booker',
+                        onSelect: (term) => setNewBookerName(term),
+                      }}
+                    />
                   )}
                 </Field>
               )}
@@ -903,6 +973,36 @@ export function InvoiceFormPage() {
         currency={currency}
         onPick={(product, unit) => addLine(product, unit)}
       />
+
+      {/* Quick add, without leaving the sale.
+          A customer who walks in and is not on file yet used to mean abandoning
+          a half-entered invoice, creating them on another screen and starting
+          again. Both dialogs are the real ones from Customers and Users — the
+          same validation, the same rules — and on success the record they
+          create is selected here, so the sale carries on where it left off.
+
+          Mounted only while open so each one starts from clean state. */}
+      {newCustomerName !== null && (
+        <CustomerFormDialog
+          open
+          customer={null}
+          defaultName={newCustomerName}
+          onClose={() => setNewCustomerName(null)}
+          onCreated={(created) => form.setValue('customerId', created.id, { shouldValidate: true })}
+        />
+      )}
+
+      {newBookerName !== null && (
+        <UserFormDialog
+          open
+          user={null}
+          isSelf={false}
+          defaultName={newBookerName}
+          defaultRoleId={bookingRoles.data?.[0]?.id}
+          onClose={() => setNewBookerName(null)}
+          onCreated={(created) => form.setValue('orderBookerId', created.id)}
+        />
+      )}
     </>
   );
 }

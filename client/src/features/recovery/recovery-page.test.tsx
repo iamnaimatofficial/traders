@@ -163,10 +163,28 @@ describe('RecoveryPage', () => {
     await userEvent.selectOptions(screen.getByLabelText(/^area$/i), IQBAL);
 
     expect(await screen.findByRole('button', { name: /view & print/i })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /download pdf/i })).toHaveAttribute(
-      'href',
-      `/api/recovery/challan/pdf?areaId=${IQBAL}&download=true`,
-    );
+    // A button, not a link: a plain href to the API is what a download-manager
+    // extension intercepts, re-requesting it without the session cookie.
+    expect(screen.getByRole('button', { name: /download pdf/i })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /download pdf/i })).not.toBeInTheDocument();
+  });
+
+  it('fetches the challan in the page rather than navigating to it', async () => {
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: () => 'blob:challan' });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: () => {} });
+
+    stub = stubFetch({ ...BASE, 'GET /api/recovery/challan/pdf': { status: 200, body: '%PDF-1.7' } });
+    renderRecovery();
+
+    await screen.findByLabelText(/^area$/i);
+    await userEvent.selectOptions(screen.getByLabelText(/^area$/i), IQBAL);
+    await userEvent.click(await screen.findByRole('button', { name: /download pdf/i }));
+
+    await waitFor(() => {
+      const asked = stub!.calls.find((call) => call.key === 'GET /api/recovery/challan/pdf');
+      expect(asked).toBeDefined();
+      expect(asked!.url).toContain(`areaId=${IQBAL}`);
+    });
   });
 
   it('opens a preview of the server-rendered sheet', async () => {

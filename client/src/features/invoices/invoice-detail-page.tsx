@@ -4,7 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Ban, Download, Printer } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardBody, CardHeader } from '@/components/ui/card';
-import { Button, ButtonLink } from '@/components/ui/button';
+import { Button } from '@/components/ui/button';
+import { DownloadButton } from '@/components/ui/download-button';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { Dialog } from '@/components/ui/dialog';
@@ -14,7 +15,7 @@ import { formatDate, formatDateTime, formatMoney, formatQuantity } from '@/lib/f
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
-import { cancelInvoice, fetchInvoice, invoicePdfUrl, invoiceQueryKey, updateInvoiceNotes } from './invoices.api';
+import { cancelInvoice, fetchInvoice,  invoiceQueryKey, updateInvoiceNotes } from './invoices.api';
 import type { InvoiceItem } from './invoices.api';
 import { InvoicePrintDialog } from './invoice-print-dialog';
 
@@ -66,17 +67,22 @@ export function InvoiceDetailPage() {
               All invoices
             </Button>
             {/* Print opens the in-app preview of the server-rendered PDF, which
-                prints the document itself. Download is a plain link: the server
-                sets the attachment disposition and the browser saves the file —
-                the path for a till with no printer attached. */}
+                prints the document itself. Download fetches the bytes in the
+                page and saves them from a blob, so a download-manager extension
+                has no remote URL to intercept and the session cookie still
+                travels with the request. */}
             <Button size="sm" onClick={() => setPrintOpen(true)}>
               <Printer aria-hidden className="h-4 w-4" />
               Print
             </Button>
-            <ButtonLink href={invoicePdfUrl(data.id, { download: true })}>
+            <DownloadButton
+              path={`/invoices/${data.id}/pdf`}
+              query={{ download: 'true' }}
+              filename={`invoice-${data.invoiceNumber}.pdf`}
+            >
               <Download aria-hidden className="h-4 w-4" />
               Download PDF
-            </ButtonLink>
+            </DownloadButton>
             {canCancel && !cancelled && (
               <Button size="sm" variant="destructive" onClick={() => setCancelOpen(true)}>
                 <Ban aria-hidden className="h-4 w-4" />

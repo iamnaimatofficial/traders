@@ -123,6 +123,16 @@ async function fillLine(index: number, productId: string, quantity: string) {
   await userEvent.type(quantities[index] as HTMLElement, quantity);
 }
 
+/**
+ * Picks the customer the way a person does now that the field is searchable:
+ * click it, type part of what you remember, take the row that comes back.
+ */
+async function pickCustomer(term = 'ali') {
+  await userEvent.click(screen.getByLabelText(/^customer$/i));
+  await userEvent.type(screen.getByLabelText(/^customer$/i), term);
+  await userEvent.click(await screen.findByRole('option', { name: /ali traders/i }));
+}
+
 const postedBody = () => stub?.calls.find((call) => call.key === 'POST /api/invoices')?.body as Record<string, unknown>;
 
 describe('InvoiceFormPage', () => {
@@ -158,7 +168,7 @@ describe('InvoiceFormPage', () => {
     renderWithProviders(<InvoiceFormPage />, { user: staff });
 
     await screen.findByLabelText(/line 1 product/i);
-    await userEvent.selectOptions(screen.getByLabelText(/^customer$/i), CUSTOMER_ID);
+    await pickCustomer();
     await fillLine(0, RICE_ID, '3');
     await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
 
@@ -183,7 +193,7 @@ describe('InvoiceFormPage', () => {
     renderWithProviders(<InvoiceFormPage />, { user: staff });
 
     await screen.findByLabelText(/line 1 product/i);
-    await userEvent.selectOptions(screen.getByLabelText(/^customer$/i), CUSTOMER_ID);
+    await pickCustomer();
     await fillLine(0, RICE_ID, '2');
     await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
 
@@ -201,7 +211,7 @@ describe('InvoiceFormPage', () => {
     renderWithProviders(<InvoiceFormPage />, { user: staff });
 
     await screen.findByLabelText(/line 1 product/i);
-    await userEvent.selectOptions(screen.getByLabelText(/^customer$/i), CUSTOMER_ID);
+    await pickCustomer();
     await fillLine(0, RICE_ID, '2');
     await userEvent.selectOptions(screen.getByLabelText(/line 1 unit/i), CTN);
 
@@ -235,7 +245,7 @@ describe('InvoiceFormPage', () => {
     renderWithProviders(<InvoiceFormPage />, { user: staff });
 
     await screen.findByLabelText(/line 1 product/i);
-    await userEvent.selectOptions(screen.getByLabelText(/^customer$/i), CUSTOMER_ID);
+    await pickCustomer();
     await fillLine(0, RICE_ID, '2');
     await userEvent.type(screen.getByLabelText(/line 1 discount$/i), '10');
     await userEvent.selectOptions(screen.getByLabelText(/line 1 discount type/i), 'PERCENT');
@@ -333,7 +343,7 @@ describe('InvoiceFormPage', () => {
     renderWithProviders(<InvoiceFormPage />, { user: staff });
 
     await screen.findByLabelText(/line 1 product/i);
-    await userEvent.selectOptions(screen.getByLabelText(/^customer$/i), CUSTOMER_ID);
+    await pickCustomer();
     await fillLine(0, RICE_ID, '1');
 
     const price = screen.getByLabelText(/^price$/i);
@@ -356,7 +366,7 @@ describe('InvoiceFormPage', () => {
     renderWithProviders(<InvoiceFormPage />, { user: staff });
 
     await screen.findByLabelText(/line 1 product/i);
-    await userEvent.selectOptions(screen.getByLabelText(/^customer$/i), CUSTOMER_ID);
+    await pickCustomer();
     await fillLine(0, RICE_ID, '1');
     await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
 
@@ -372,7 +382,7 @@ describe('InvoiceFormPage', () => {
     renderWithProviders(<InvoiceFormPage />, { user: staff });
 
     await screen.findByLabelText(/line 1 product/i);
-    await userEvent.selectOptions(screen.getByLabelText(/^customer$/i), CUSTOMER_ID);
+    await pickCustomer();
     await fillLine(0, RICE_ID, '50');
     await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
 
@@ -384,7 +394,7 @@ describe('InvoiceFormPage', () => {
     renderWithProviders(<InvoiceFormPage />, { user: staff });
 
     await screen.findByLabelText(/line 1 product/i);
-    await userEvent.selectOptions(screen.getByLabelText(/^customer$/i), CUSTOMER_ID);
+    await pickCustomer();
     await fillLine(0, RICE_ID, '20');
 
     // 20 × 125.50 = 2,510 against a limit of 1,000.
@@ -433,7 +443,8 @@ describe('InvoiceFormPage', () => {
     });
     renderWithProviders(<InvoiceFormPage />, { user: staff });
 
-    await userEvent.selectOptions(await screen.findByLabelText(/^customer$/i), CUSTOMER_ID);
+    await screen.findByLabelText(/^customer$/i);
+    await pickCustomer();
 
     expect(await screen.findByText(/250\.75/)).toBeInTheDocument();
   });
@@ -455,5 +466,94 @@ describe('InvoiceFormPage', () => {
     // above the total can be entered. Owing nothing is the proof it took 98.50
     // of the 500 offered rather than the whole note.
     expect(screen.getByText(/on credit/i).closest('div')).toHaveTextContent(/0.00/);
+  });
+});
+
+describe('finding and adding people without leaving the sale', () => {
+  it('searches customers by phone and address, not only by name', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/customers': page([
+        { id: CUSTOMER_ID, name: 'Ali Traders', phone: '03001234567', address: 'Iqbal Town', creditLimit: '1000' },
+        { id: 'c2', name: 'Bilal General Store', phone: '03219876543', address: 'Cantt Bazaar', creditLimit: null },
+      ]),
+    });
+    renderWithProviders(<InvoiceFormPage />, { user: staff });
+
+    await screen.findByLabelText(/line 1 product/i);
+    await userEvent.click(screen.getByLabelText(/^customer$/i));
+
+    // By phone.
+    await userEvent.type(screen.getByLabelText(/^customer$/i), '9876543');
+    expect(screen.getAllByRole('option', { name: /bilal/i })).toHaveLength(1);
+    expect(screen.queryByRole('option', { name: /ali traders/i })).not.toBeInTheDocument();
+
+    // By address.
+    await userEvent.clear(screen.getByLabelText(/^customer$/i));
+    await userEvent.type(screen.getByLabelText(/^customer$/i), 'iqbal');
+    expect(screen.getByRole('option', { name: /ali traders/i })).toBeInTheDocument();
+  });
+
+  it('creates a walk-in customer from the sale and selects them, without losing the lines already entered', async () => {
+    // The whole point: a customer who is not on file yet used to mean
+    // abandoning a half-entered invoice and starting again on another screen.
+    const NEW_ID = 'aaaaaaaa-1111-4111-8111-aaaaaaaaaaaa';
+    // A real UUID: the form's own schema requires one, exactly as the API does.
+    const TYPE_ID = 'bbbbbbbb-2222-4222-8222-bbbbbbbbbbbb';
+    const created = { id: NEW_ID, name: 'Naimat Store', phone: null, address: null, typeId: TYPE_ID, creditLimit: null };
+    stubRandomUuid();
+
+    // The customer list answers like the real one: once the record exists, it
+    // is in the list. A static stub would leave the picker unable to name the
+    // customer it had just been given, which is the server's behaviour nowhere.
+    let saved = false;
+    stub = stubFetch({
+      ...BASE,
+      ...posted(),
+      'GET /api/customers': () =>
+        page(saved ? [{ id: CUSTOMER_ID, name: 'Ali Traders', phone: '03001234567', creditLimit: '1000' }, created] : [
+          { id: CUSTOMER_ID, name: 'Ali Traders', phone: '03001234567', creditLimit: '1000' },
+        ]),
+      'GET /api/customer-types': page([{ id: TYPE_ID, name: 'Regular', active: true }]),
+      'GET /api/recovery-areas': page([]),
+      'POST /api/customers': () => {
+        saved = true;
+        return dataResponse(created, 201);
+      },
+      [`GET /api/invoices/customer-credit/${NEW_ID}`]: credit,
+    });
+    renderWithProviders(<InvoiceFormPage />, { user: staff });
+
+    await screen.findByLabelText(/line 1 product/i);
+    // A line is entered first, so the test proves it survives the detour.
+    await fillLine(0, RICE_ID, '3');
+
+    await userEvent.click(screen.getByLabelText(/^customer$/i));
+    await userEvent.type(screen.getByLabelText(/^customer$/i), 'Naimat Store');
+    await userEvent.click(screen.getByRole('option', { name: /add a new customer/i }));
+
+    // The dialog opens with the name already filled in from the search.
+    const nameField = await screen.findByLabelText(/customer name/i);
+    expect(nameField).toHaveValue('Naimat Store');
+
+    await userEvent.selectOptions(await screen.findByLabelText(/customer type/i), TYPE_ID);
+    await userEvent.click(screen.getByRole('button', { name: /create customer/i }));
+
+    // Selected on the sale, and the line is still there.
+    await waitFor(() => expect(screen.getByLabelText(/^customer$/i)).toHaveValue('Naimat Store'));
+    expect(screen.getByLabelText(/^quantity$/i)).toHaveValue('3');
+
+    await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
+    await waitFor(() => expect(postedBody()).toMatchObject({ customerId: NEW_ID }));
+  });
+
+  it('offers no order booker field to someone who cannot look users up', async () => {
+    // Staff cannot list users, so a picker would only ever be empty and a
+    // quick-add would be refused by the API.
+    stub = stubFetch({ ...BASE });
+    renderWithProviders(<InvoiceFormPage />, { user: staff });
+
+    await screen.findByLabelText(/line 1 product/i);
+    expect(screen.queryByLabelText(/order booker/i)).not.toBeInTheDocument();
   });
 });

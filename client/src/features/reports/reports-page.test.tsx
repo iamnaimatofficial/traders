@@ -68,6 +68,9 @@ const BASE: RouteMap = {
   'GET /api/reports/sales-daily': salesDaily,
   'GET /api/reports/stock-current': stockCurrent,
   'GET /api/categories': { status: 200, body: { data: [{ id: 'c1', name: 'Grains' }] } },
+  // The export endpoint answers with bytes, not an envelope: the page fetches
+  // the file itself rather than handing the URL to the browser.
+  'GET /api/reports/stock-current/export': { status: 200, body: 'PK-zip-bytes' },
 };
 
 const renderPage = (routes: RouteMap = BASE) => {
@@ -143,23 +146,27 @@ describe('ReportsPage', () => {
     });
   });
 
-  it('offers Print, Export PDF and Export Excel, each pointing at the export endpoint', async () => {
+  it('offers Print as a link and the two saves as in-page downloads', async () => {
     renderPage();
     await screen.findByRole('table');
 
+    // Print previews the document inline in a new tab, so it stays a real link.
     const print = await screen.findByRole('link', { name: 'Print' });
-    const pdf = screen.getByRole('link', { name: 'Export PDF' });
-    const excel = screen.getByRole('link', { name: 'Export Excel' });
-
-    // Print previews the same document; only the disposition differs.
     expect(print).toHaveAttribute('href', expect.stringContaining('/reports/sales-daily/export?format=pdf'));
     expect(print.getAttribute('href')).toContain('inline=true');
-    expect(pdf.getAttribute('href')).toContain('format=pdf');
-    expect(pdf.getAttribute('href')).not.toContain('inline');
-    expect(excel.getAttribute('href')).toContain('format=xlsx');
+
+    // The saves are buttons: a plain href to the API is what a download-manager
+    // extension intercepts, re-requesting it without the session cookie.
+    expect(screen.getByRole('button', { name: 'Export PDF' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Export Excel' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Export PDF' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Export Excel' })).not.toBeInTheDocument();
   });
 
-  it('carries the current filters into the export links', async () => {
+  it('carries the current filters into the exported file', async () => {
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: () => 'blob:export' });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: () => {} });
+
     renderPage();
     await screen.findByRole('table');
 
@@ -167,11 +174,16 @@ describe('ReportsPage', () => {
     await waitFor(() => expect(screen.getByLabelText('Category')).toBeInTheDocument());
     await userEvent.selectOptions(screen.getByLabelText('Category'), 'c1');
 
+    await userEvent.click(screen.getByRole('button', { name: 'Export Excel' }));
+
+    // An export that ignored the filters would hand the user a different report
+    // from the one on screen. Asserted on the request the page actually made,
+    // which is stronger than an href it merely rendered.
     await waitFor(() => {
-      const excel = screen.getByRole('link', { name: 'Export Excel' });
-      // An export that ignored the filters would hand the user a different
-      // report from the one on screen.
-      expect(excel.getAttribute('href')).toContain('categoryId=c1');
+      const asked = stub!.calls.filter((call) => call.key === 'GET /api/reports/stock-current/export');
+      expect(asked.length).toBeGreaterThan(0);
+      expect(asked.at(-1)!.url).toContain('categoryId=c1');
+      expect(asked.at(-1)!.url).toContain('format=xlsx');
     });
   });
 

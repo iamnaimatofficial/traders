@@ -3,6 +3,7 @@ import { FileSpreadsheet, FileText, Printer, RotateCcw, Search } from 'lucide-re
 import { Input, Select } from '@/components/ui/field';
 import { DateRangeField } from '@/components/ui/date-range-field';
 import { Button, ButtonLink } from '@/components/ui/button';
+import { DownloadButton } from '@/components/ui/download-button';
 import { activeCategoriesQueryKey, fetchActiveCategories } from '@/features/categories/categories.api';
 import { activeCustomerOptionsQueryKey, fetchActiveCustomerOptions } from '@/features/invoices/customer-options';
 import { activeProductOptionsQueryKey, fetchActiveProductOptions } from '@/features/stock/product-options';
@@ -201,18 +202,33 @@ export function ReportControls({
                 competing buttons. They cannot collapse into a dropdown — all
                 three accessible names must remain present. */}
             <div className="flex -space-x-px">
+              {/* Print stays a link: it opens the PDF inline in a new tab for the
+                  browser's own print view, which is a navigation, not a save. */}
               <ButtonLink href={exportHref('pdf', true)} target="_blank" rel="noreferrer" className="rounded-r-none">
                 <Printer aria-hidden className="h-4 w-4" />
                 Print
               </ButtonLink>
-              <ButtonLink href={exportHref('pdf')} className="rounded-none">
+              {/* The two saves fetch in the page, so a download-manager
+                  extension has no remote URL to take over and the request keeps
+                  its session cookie. */}
+              <DownloadButton
+                path={`/reports/${reportKey}/export`}
+                query={{ ...query, format: 'pdf' }}
+                filename={`${reportKey}.pdf`}
+                className="rounded-none"
+              >
                 <FileText aria-hidden className="h-4 w-4" />
                 Export PDF
-              </ButtonLink>
-              <ButtonLink href={exportHref('xlsx')} className="rounded-l-none">
+              </DownloadButton>
+              <DownloadButton
+                path={`/reports/${reportKey}/export`}
+                query={{ ...query, format: 'xlsx' }}
+                filename={`${reportKey}.xlsx`}
+                className="rounded-l-none"
+              >
                 <FileSpreadsheet aria-hidden className="h-4 w-4" />
                 Export Excel
-              </ButtonLink>
+              </DownloadButton>
             </div>
           </>
         )}

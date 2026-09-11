@@ -77,12 +77,24 @@ export function UserFormDialog({
   onClose,
   user,
   isSelf,
+  defaultName,
+  defaultRoleId,
+  onCreated,
 }: {
   open: boolean;
   onClose: () => void;
   /** Present when editing; absent when creating. */
   user: ManagedUser | null;
   isSelf: boolean;
+  /** Prefills the name when opened from a search that found nobody. */
+  defaultName?: string;
+  /** Preselects a role — the sale screen opens this wanting an order booker. */
+  defaultRoleId?: string;
+  /**
+   * Called with the newly created user, for a caller filling a field it is in
+   * the middle of. Create only: an edit hands back a record the caller has.
+   */
+  onCreated?: (created: ManagedUser) => void;
 }) {
   const mode = user ? 'edit' : 'create';
   const queryClient = useQueryClient();
@@ -119,9 +131,16 @@ export function UserFormDialog({
             routeIds: user.routes.map((route) => route.id),
             active: user.active,
           }
-        : { name: '', email: '', password: '', roleId: '', routeIds: [], active: true },
+        : {
+            name: defaultName ?? '',
+            email: '',
+            password: '',
+            roleId: defaultRoleId ?? '',
+            routeIds: [],
+            active: true,
+          },
     );
-  }, [open, user, reset]);
+  }, [open, user, defaultName, defaultRoleId, reset]);
 
   const selectedRoleId = form.watch('roleId');
   const selectedRoutes = form.watch('routeIds');
@@ -172,7 +191,7 @@ export function UserFormDialog({
         ...(values.password === '' ? {} : { password: values.password }),
       });
     },
-    onSuccess: async (_saved, values) => {
+    onSuccess: async (saved, values) => {
       // Changing your own email, password or role ends every session you hold —
       // the server bumps `tokenVersion` and issues no replacement cookie, so the
       // session this tab is using died the moment the save succeeded.
@@ -192,6 +211,7 @@ export function UserFormDialog({
       await queryClient.invalidateQueries({ queryKey: ['users'] });
       // A round may have moved between people, so anything listing areas is stale.
       await queryClient.invalidateQueries({ queryKey: ['recovery-areas'] });
+      if (!user) onCreated?.(saved);
       onClose();
     },
     onError: (error) => setFormError(applyServerErrors(error)),

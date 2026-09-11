@@ -6,7 +6,7 @@ import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
 import { Tabs } from '@/components/ui/tabs';
 import { Button, ButtonLink } from '@/components/ui/button';
-import { exportUrl } from '@/features/reports/reports.api';
+import { DownloadButton } from '@/components/ui/download-button';
 import { ledgerPath } from './ledger-page';
 
 import { DataTable } from '@/components/ui/data-table';
@@ -414,23 +414,19 @@ function CreditExports({
   balance: OutstandingQuery['balance'];
   status: OutstandingQuery['status'];
 }) {
-  const href = (format: 'pdf' | 'xlsx') =>
-    exportUrl(partyType === 'CUSTOMER' ? 'credit-customers' : 'credit-suppliers', {
-      search,
-      balance,
-      partyStatus: status,
-    }, format);
+  const key = partyType === 'CUSTOMER' ? 'credit-customers' : 'credit-suppliers';
+  const query = { search, balance, partyStatus: status };
 
   return (
     <div className="flex -space-x-px">
-      <ButtonLink variant="secondary" size="sm" href={href('pdf')} className="rounded-r-none">
+      <DownloadButton path={`/reports/${key}/export`} query={{ ...query, format: 'pdf' }} filename={`${key}.pdf`} className="rounded-r-none">
         <FileText aria-hidden className="h-4 w-4" />
         Export PDF
-      </ButtonLink>
-      <ButtonLink variant="secondary" size="sm" href={href('xlsx')} className="rounded-l-none">
+      </DownloadButton>
+      <DownloadButton path={`/reports/${key}/export`} query={{ ...query, format: 'xlsx' }} filename={`${key}.xlsx`} className="rounded-l-none">
         <FileSpreadsheet aria-hidden className="h-4 w-4" />
         Export Excel
-      </ButtonLink>
+      </DownloadButton>
     </div>
   );
 }
