@@ -77,7 +77,9 @@ export function InvoiceDetailPage() {
             </Button>
             <DownloadButton
               path={`/invoices/${data.id}/pdf`}
-              query={{ download: 'true' }}
+              // No download=true: that makes the server send an attachment, which is
+              // exactly what a download manager hooks. Fetched inline and saved
+              // under the name below.
               filename={`invoice-${data.invoiceNumber}.pdf`}
             >
               <Download aria-hidden className="h-4 w-4" />

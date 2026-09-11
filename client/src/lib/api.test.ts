@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { ApiError, apiList, apiRequest } from './api';
+import { ApiError, apiFile, apiList, apiRequest } from './api';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub } from '@/test/api-mock';
 
@@ -81,5 +81,40 @@ describe('apiList', () => {
     stub = stubFetch({ 'GET /api/customer-types': dataResponse([{ id: 'c1' }, { id: 'c2' }]) });
     const result = await apiList('/customer-types');
     expect(result.meta).toEqual({ total: 2, page: 1, pageSize: 2, pageCount: 1 });
+  });
+});
+
+describe('apiFile', () => {
+  it('rejects an empty 204 rather than saving a blank file', async () => {
+    // The IDM regression. A download-manager extension hooks the network layer,
+    // claims any response carrying `Content-Disposition: attachment`, and answers
+    // the page with `204 Intercepted by the IDM Advanced Integration` and no
+    // body. Returned as-is that becomes a 0-byte PDF on disk with no error
+    // anywhere — which is exactly what the user saw.
+    const stub = stubFetch({ 'GET /api/invoices/x/pdf': { status: 204, body: new Blob([]) } });
+    try {
+      await expect(apiFile('/invoices/x/pdf')).rejects.toThrow(/came back empty|download manager/i);
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('rejects a 200 that carries nothing, which is the same failure', async () => {
+    const stub = stubFetch({ 'GET /api/invoices/x/pdf': { status: 200, body: new Blob([]) } });
+    try {
+      await expect(apiFile('/invoices/x/pdf')).rejects.toThrow(/came back empty|download manager/i);
+    } finally {
+      stub.restore();
+    }
+  });
+
+  it('returns the bytes when the response actually holds a file', async () => {
+    const stub = stubFetch({ 'GET /api/invoices/x/pdf': { status: 200, body: new Blob(['%PDF-1.7']) } });
+    try {
+      const file = await apiFile('/invoices/x/pdf');
+      expect(file.blob.size).toBeGreaterThan(0);
+    } finally {
+      stub.restore();
+    }
   });
 });

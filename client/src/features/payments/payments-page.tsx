@@ -419,11 +419,11 @@ function CreditExports({
 
   return (
     <div className="flex -space-x-px">
-      <DownloadButton path={`/reports/${key}/export`} query={{ ...query, format: 'pdf' }} filename={`${key}.pdf`} className="rounded-r-none">
+      <DownloadButton path={`/reports/${key}/export`} query={{ ...query, format: 'pdf', inline: 'true' }} filename={`${key}.pdf`} className="rounded-r-none">
         <FileText aria-hidden className="h-4 w-4" />
         Export PDF
       </DownloadButton>
-      <DownloadButton path={`/reports/${key}/export`} query={{ ...query, format: 'xlsx' }} filename={`${key}.xlsx`} className="rounded-l-none">
+      <DownloadButton path={`/reports/${key}/export`} query={{ ...query, format: 'xlsx', inline: 'true' }} filename={`${key}.xlsx`} className="rounded-l-none">
         <FileSpreadsheet aria-hidden className="h-4 w-4" />
         Export Excel
       </DownloadButton>

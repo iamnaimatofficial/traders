@@ -213,7 +213,7 @@ export function ReportControls({
                   its session cookie. */}
               <DownloadButton
                 path={`/reports/${reportKey}/export`}
-                query={{ ...query, format: 'pdf' }}
+                query={{ ...query, format: 'pdf', inline: 'true' }}
                 filename={`${reportKey}.pdf`}
                 className="rounded-none"
               >
@@ -222,7 +222,7 @@ export function ReportControls({
               </DownloadButton>
               <DownloadButton
                 path={`/reports/${reportKey}/export`}
-                query={{ ...query, format: 'xlsx' }}
+                query={{ ...query, format: 'xlsx', inline: 'true' }}
                 filename={`${reportKey}.xlsx`}
                 className="rounded-l-none"
               >

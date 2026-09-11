@@ -75,17 +75,6 @@ function buildUrl(path: string, query?: RequestOptions['query']): string {
   return search ? `${url}?${search}` : url;
 }
 
-/**
- * The absolute URL an API path resolves to.
- *
- * Exported because a few places need the URL itself rather than a response: a
- * preview opened in a new tab, and the fallback in DownloadButton when the
- * in-page fetch cannot run. Built through the same helper as every request, so
- * a link and a fetch can never disagree about where the API lives.
- */
-export function apiUrl(path: string, query?: RequestOptions['query']): string {
-  return buildUrl(path, query);
-}
 async function toApiError(response: Response): Promise<ApiError> {
   let body: ErrorBody = {};
   try {
@@ -177,7 +166,28 @@ export async function apiFile(
   }
 
   if (!response.ok) throw await toApiError(response);
-  return { blob: await response.blob(), filename: filenameFrom(response.headers.get('content-disposition')) };
+
+  const blob = await response.blob();
+
+  // A 2xx with nothing in it is not a file. A download-manager extension — IDM's
+  // "advanced browser integration" is the one seen here — hooks the network
+  // layer, claims any response carrying `Content-Disposition: attachment`, and
+  // answers the page with `204 Intercepted by the IDM Advanced Integration`. The
+  // extension then re-fetches the URL from its own process, without the session
+  // cookie, and gets refused.
+  //
+  // Saved blindly that lands on disk as a 0-byte PDF with no error anywhere, so
+  // it is rejected here instead. Callers ask for `inline` precisely so this does
+  // not happen; this is the net under that.
+  if (response.status === 204 || blob.size === 0) {
+    throw new ApiError(
+      response.status,
+      'EMPTY_FILE',
+      'The file came back empty. A download manager extension may have intercepted it — disable it for this site, or use Print instead.',
+    );
+  }
+
+  return { blob, filename: filenameFrom(response.headers.get('content-disposition')) };
 }
 
 /** Variant that preserves pagination metadata alongside the rows. */

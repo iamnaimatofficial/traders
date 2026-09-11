@@ -124,7 +124,7 @@ export function RecoveryPage() {
             <div className="flex flex-wrap gap-2">
               <DownloadButton
                 path="/recovery/challan/pdf"
-                query={{ areaId: effectiveAreaId, download: 'true' }}
+                query={{ areaId: effectiveAreaId }}
                 filename="recovery-challan.pdf"
               >
                 <Download aria-hidden className="h-4 w-4" />
