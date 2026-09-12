@@ -382,7 +382,7 @@ function closing(doc: Pdf, document: InvoiceDocument, startY: number): number {
   // unlabelled figure that matches neither the goods nor the last row of the
   // box reads as an error on a document the customer signs.
   doc.font('Helvetica-Bold').fontSize(9).fillColor(INK.text);
-  doc.text(`Total balance in words — ${document.currencyName}: ${document.amountInWords} Only`, LEFT, bottom, {
+  doc.text(`${document.currencyName}: ${document.amountInWords} Only`, LEFT, bottom, {
     width: PAGE.width,
   });
 
