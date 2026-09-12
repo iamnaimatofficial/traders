@@ -1,6 +1,6 @@
-import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Pencil, Plus } from 'lucide-react';
+import { Link, useNavigate } from 'react-router-dom';
+import { Eye, Pencil, Plus } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
@@ -13,20 +13,24 @@ import { useListFilters } from '@/lib/use-list-filters';
 import { formatMoney, formatQuantity } from '@/lib/format';
 import { activeCategoriesQueryKey, fetchActiveCategories } from '@/features/categories/categories.api';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
+import { useSession } from '@/features/auth/session';
+import { PERMISSIONS } from '@/features/auth/permissions';
 import { fetchProducts, productsQueryKey } from './products.api';
 import type { Product, ProductsQuery } from './products.api';
-import { ProductFormDialog } from './product-form-dialog';
 
 const PAGE_SIZE = 15;
 
 export function ProductsPage() {
+  const navigate = useNavigate();
+  // Editing the catalogue is a narrower capability than reading it, so the row
+  // action changes rather than disappearing: a user who may look but not change
+  // still gets a way into the product.
+  const { can } = useSession();
+  const canManage = can(PERMISSIONS.PRODUCTS_MANAGE);
   const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({
     status: 'all' as ProductsQuery['status'],
     categoryId: 'all',
   });
-
-  const [editing, setEditing] = useState<Product | null>(null);
-  const [dialogOpen, setDialogOpen] = useState(false);
 
   const query: ProductsQuery = {
     search: debouncedSearch,
@@ -55,11 +59,6 @@ export function ProductsPage() {
   });
   const currency = business.data?.currency ?? 'PKR';
 
-  const openCreate = () => {
-    setEditing(null);
-    setDialogOpen(true);
-  };
-
   const columns: Column<Product>[] = [
     {
       key: 'name',
@@ -77,7 +76,9 @@ export function ProductsPage() {
             </span>
           )}
           <span className="min-w-0">
-            <span className="block truncate font-medium">{row.name}</span>
+            <Link to={`/products/${row.id}`} className="block truncate font-medium underline-offset-2 hover:underline">
+              {row.name}
+            </Link>
             <span className="block font-mono text-xs text-muted-foreground">{row.sku}</span>
           </span>
         </div>
@@ -128,19 +129,18 @@ export function ProductsPage() {
       header: 'Actions',
       srOnlyHeader: true,
       align: 'right',
-      render: (row) => (
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => {
-            setEditing(row);
-            setDialogOpen(true);
-          }}
-        >
-          <Pencil aria-hidden className="h-3.5 w-3.5" />
-          Edit
-        </Button>
-      ),
+      render: (row) =>
+        canManage ? (
+          <Button size="sm" variant="ghost" onClick={() => navigate(`/products/${row.id}/edit`)}>
+            <Pencil aria-hidden className="h-3.5 w-3.5" />
+            Edit
+          </Button>
+        ) : (
+          <Button size="sm" variant="ghost" onClick={() => navigate(`/products/${row.id}`)}>
+            <Eye aria-hidden className="h-3.5 w-3.5" />
+            View
+          </Button>
+        ),
     },
   ];
 
@@ -150,10 +150,12 @@ export function ProductsPage() {
         title="Products"
         description="Catalogue, pricing, units and low-stock thresholds."
         actions={
-          <Button size="sm" onClick={openCreate}>
-            <Plus aria-hidden className="h-4 w-4" />
-            Add product
-          </Button>
+          canManage && (
+            <Button size="sm" onClick={() => navigate('/products/new')}>
+              <Plus aria-hidden className="h-4 w-4" />
+              Add product
+            </Button>
+          )
         }
       />
 
@@ -213,20 +215,16 @@ export function ProductsPage() {
             description: isFiltered
               ? 'Try a different search term or filter.'
               : 'Add your first product to start building the catalogue.',
-            action: isFiltered ? undefined : (
-              <Button size="sm" onClick={openCreate}>
-                <Plus aria-hidden className="h-4 w-4" />
-                Add product
-              </Button>
-            ),
+            action:
+              isFiltered || !canManage ? undefined : (
+                <Button size="sm" onClick={() => navigate('/products/new')}>
+                  <Plus aria-hidden className="h-4 w-4" />
+                  Add product
+                </Button>
+              ),
           }}
         />
       </Card>
-
-      {/* Mounted only while open, so each session starts from clean state.
-          Resetting it afterwards in an effect writes state after a render has
-          already committed, which is what the React Compiler lint rules flag. */}
-      {dialogOpen && <ProductFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} product={editing} />}
     </>
   );
 }

@@ -75,8 +75,20 @@ export type UpdateProductPayload = Partial<CreateProductPayload>;
 
 export const productsQueryKey = (query?: Partial<ProductsQuery>) => ['products', query ?? {}] as const;
 
+/**
+ * One product, by id.
+ *
+ * Nested under the same `['products']` root as the list so that invalidating
+ * after a save refreshes both, rather than leaving a stale detail page behind a
+ * freshly updated table.
+ */
+export const productQueryKey = (id: string) => ['products', 'detail', id] as const;
+
 export const fetchProducts = (query: ProductsQuery, signal?: AbortSignal): Promise<Paginated<Product>> =>
   apiList<Product>('/products', { signal, query: { ...query } });
+
+export const fetchProduct = (id: string, signal?: AbortSignal) =>
+  apiRequest<Product>(`/products/${id}`, { signal });
 
 export const createProduct = (payload: CreateProductPayload) =>
   apiRequest<Product>('/products', { method: 'POST', body: payload });

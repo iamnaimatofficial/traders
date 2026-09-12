@@ -10,6 +10,8 @@ import { DashboardPage } from '@/features/dashboard/dashboard-page';
 import { SettingsPage } from '@/features/business/settings-page';
 import { CustomersPage } from '@/features/customers/customers-page';
 import { ProductsPage } from '@/features/products/products-page';
+import { ProductDetailPage } from '@/features/products/product-detail-page';
+import { ProductFormPage } from '@/features/products/product-form-page';
 import { SuppliersPage } from '@/features/suppliers/suppliers-page';
 import { StockPage } from '@/features/stock/stock-page';
 import { InvoicesPage } from '@/features/invoices/invoices-page';
@@ -57,6 +59,18 @@ export function AppRoutes() {
             }
           >
             <Route path="/products" element={<ProductsPage />} />
+            {/* Viewing is part of reading the catalogue: a role that can raise a
+                sale has to be able to look up what a product costs, and that is
+                a different capability from changing one. */}
+            <Route path="/products/:id" element={<ProductDetailPage />} />
+          </Route>
+          {/* Add and edit are the only catalogue routes behind products.manage.
+              `/products/new` and `/products/:id` both match "new", and the
+              static segment wins — the router ranks by specificity, not by
+              declaration order, so these two cannot collide. */}
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.PRODUCTS_MANAGE]} />}>
+            <Route path="/products/new" element={<ProductFormPage />} />
+            <Route path="/products/:id/edit" element={<ProductFormPage />} />
           </Route>
           <Route
             element={<RequirePermission anyOf={[PERMISSIONS.SUPPLIERS_VIEW, PERMISSIONS.SUPPLIERS_MANAGE]} />}

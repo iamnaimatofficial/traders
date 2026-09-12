@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Route, Routes } from 'react-router-dom';
 import { renderWithProviders } from '@/test/render';
 import { staffUser } from '@/test/session';
+import { PERMISSIONS } from '@/features/auth/permissions';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub, StubResponse } from '@/test/api-mock';
 import { ProductsPage } from './products-page';
@@ -93,146 +95,58 @@ describe('ProductsPage', () => {
     expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
   });
 
-  it('offers no stock input — stock is changed only through a recorded movement', async () => {
+  /**
+   * The catalogue form moved from a dialog to its own routes, so what the list
+   * owes the rest of the feature is navigation: a way in to view, and a way in
+   * to edit for whoever may edit.
+   */
+  const routed = (user = currentUser) =>
+    renderWithProviders(
+      <Routes>
+        <Route path="/products" element={<ProductsPage />} />
+        <Route path="/products/new" element={<div>add form</div>} />
+        <Route path="/products/:id" element={<div>product detail</div>} />
+        <Route path="/products/:id/edit" element={<div>edit form</div>} />
+      </Routes>,
+      { route: '/products', user },
+    );
+
+  it('links a product name through to its page', async () => {
     stub = stubFetch({ ...BASE, 'GET /api/products': page([rice]) });
-    renderWithProviders(<ProductsPage />, { user: currentUser });
+    routed();
 
-    await userEvent.click(await screen.findByRole('button', { name: /add product/i }));
-    await screen.findByLabelText(/product name/i);
-
-    expect(screen.queryByLabelText(/current stock/i)).not.toBeInTheDocument();
-    expect(screen.queryByLabelText(/opening stock/i)).not.toBeInTheDocument();
-    // Minimum stock is a product setting, not a quantity on hand.
-    expect(screen.getByLabelText(/minimum stock/i)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('link', { name: 'Basmati Rice 5kg' }));
+    expect(await screen.findByText('product detail')).toBeInTheDocument();
   });
 
-  it('creates a product with prices as strings and blank optional fields as null', async () => {
-    stub = stubFetch({ ...BASE, 'GET /api/products': page([]), 'POST /api/products': dataResponse(rice) });
-    renderWithProviders(<ProductsPage />, { user: currentUser });
-
-    await userEvent.click(await screen.findByRole('button', { name: /add product/i }));
-
-    await userEvent.type(await screen.findByLabelText(/product name/i), 'Basmati Rice 5kg');
-    await userEvent.type(screen.getByLabelText(/^sku$/i), 'rice-5kg');
-    await userEvent.selectOptions(screen.getByLabelText(/^category$/i), '44444444-4444-4444-8444-444444444444');
-    // The base unit is a settings-managed reference, chosen from a list.
-    await waitFor(() => expect(screen.getByLabelText(/^base unit$/i)).toHaveValue(bag.id));
-    await userEvent.type(screen.getByLabelText(/purchase price/i), '900');
-    await userEvent.type(screen.getByLabelText(/^selling price$/i), '1100');
-    await userEvent.click(screen.getByRole('button', { name: /create product/i }));
-
-    await waitFor(() => {
-      const post = stub?.calls.find((call) => call.key === 'POST /api/products');
-      expect(post?.body).toEqual({
-        name: 'Basmati Rice 5kg',
-        sku: 'rice-5kg',
-        barcode: null,
-        categoryId: '44444444-4444-4444-8444-444444444444',
-        baseUnitId: bag.id,
-        units: [],
-        purchasePrice: '900',
-        sellingPrice: '1100',
-        wholesalePrice: null,
-        minimumStock: '0',
-        description: null,
-        active: true,
-      });
-    });
-    // The payload carries no stock field at all.
-    const post = stub?.calls.find((call) => call.key === 'POST /api/products');
-    expect(post?.body).not.toHaveProperty('currentStock');
-  });
-
-  it('rejects a SKU with unsafe characters before calling the API', async () => {
-    stub = stubFetch({ ...BASE, 'GET /api/products': page([]) });
-    renderWithProviders(<ProductsPage />, { user: currentUser });
-
-    await userEvent.click(await screen.findByRole('button', { name: /add product/i }));
-    await userEvent.type(await screen.findByLabelText(/product name/i), 'Basmati Rice 5kg');
-    await userEvent.type(screen.getByLabelText(/^sku$/i), '../etc');
-    await userEvent.selectOptions(screen.getByLabelText(/^category$/i), '44444444-4444-4444-8444-444444444444');
-    await userEvent.type(screen.getByLabelText(/purchase price/i), '900');
-    await userEvent.type(screen.getByLabelText(/selling price/i), '1100');
-    await userEvent.click(screen.getByRole('button', { name: /create product/i }));
-
-    expect(await screen.findByText(/SKU may contain letters, numbers/i)).toBeInTheDocument();
-    expect(stub.calls.some((call) => call.key === 'POST /api/products')).toBe(false);
-  });
-
-  it('requires both prices', async () => {
-    stub = stubFetch({ ...BASE, 'GET /api/products': page([]) });
-    renderWithProviders(<ProductsPage />, { user: currentUser });
-
-    await userEvent.click(await screen.findByRole('button', { name: /add product/i }));
-    await userEvent.type(await screen.findByLabelText(/product name/i), 'Basmati Rice 5kg');
-    await userEvent.type(screen.getByLabelText(/^sku$/i), 'RICE-5KG');
-    await userEvent.selectOptions(screen.getByLabelText(/^category$/i), '44444444-4444-4444-8444-444444444444');
-    await userEvent.click(screen.getByRole('button', { name: /create product/i }));
-
-    expect(await screen.findByText('Purchase price is required.')).toBeInTheDocument();
-    expect(screen.getByText('Selling price is required.')).toBeInTheDocument();
-    expect(stub.calls.some((call) => call.key === 'POST /api/products')).toBe(false);
-  });
-
-  it('maps a duplicate-SKU rejection onto the SKU input', async () => {
-    stub = stubFetch({
-      ...BASE,
-      'GET /api/products': page([]),
-      'POST /api/products': errorResponse(409, 'DUPLICATE_RECORD', 'A product with this SKU already exists.', {
-        sku: ['A product with this SKU already exists.'],
-      }),
-    });
-    renderWithProviders(<ProductsPage />, { user: currentUser });
-
-    await userEvent.click(await screen.findByRole('button', { name: /add product/i }));
-    await userEvent.type(await screen.findByLabelText(/product name/i), 'Basmati Rice 5kg');
-    await userEvent.type(screen.getByLabelText(/^sku$/i), 'RICE-5KG');
-    await userEvent.selectOptions(screen.getByLabelText(/^category$/i), '44444444-4444-4444-8444-444444444444');
-    await userEvent.type(screen.getByLabelText(/purchase price/i), '900');
-    await userEvent.type(screen.getByLabelText(/selling price/i), '1100');
-    await userEvent.click(screen.getByRole('button', { name: /create product/i }));
-
-    expect(await screen.findByText('A product with this SKU already exists.')).toBeInTheDocument();
-    expect(screen.getByLabelText(/^sku$/i)).toHaveAttribute('aria-invalid', 'true');
-  });
-
-  it('blocks creation and explains why when no categories exist', async () => {
-    stub = stubFetch({ ...BASE, 'GET /api/categories': page([]), 'GET /api/products': page([]) });
-    renderWithProviders(<ProductsPage />, { user: currentUser });
-
-    await userEvent.click(await screen.findByRole('button', { name: /add product/i }));
-
-    expect(await screen.findByText(/no active categories exist/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /create product/i })).toBeDisabled();
-  });
-
-  it('offers image upload only once the product exists', async () => {
+  it('takes a catalogue manager straight to the edit page', async () => {
     stub = stubFetch({ ...BASE, 'GET /api/products': page([rice]) });
-    renderWithProviders(<ProductsPage />, { user: currentUser });
-
-    await userEvent.click(await screen.findByRole('button', { name: /add product/i }));
-    await screen.findByLabelText(/product name/i);
-    expect(screen.queryByText('Product image')).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole('button', { name: /cancel/i }));
+    routed();
 
     const row = (await screen.findByText('Basmati Rice 5kg')).closest('tr') as HTMLElement;
     await userEvent.click(within(row).getByRole('button', { name: /edit/i }));
-
-    expect(await screen.findByText('Product image')).toBeInTheDocument();
+    expect(await screen.findByText('edit form')).toBeInTheDocument();
   });
 
-  it('rejects an oversized image in the browser before uploading', async () => {
+  it('opens the add form from the header', async () => {
     stub = stubFetch({ ...BASE, 'GET /api/products': page([rice]) });
-    renderWithProviders(<ProductsPage />, { user: currentUser });
+    routed();
+
+    await userEvent.click(await screen.findByRole('button', { name: /add product/i }));
+    expect(await screen.findByText('add form')).toBeInTheDocument();
+  });
+
+  it('offers View rather than Edit to someone who may not manage the catalogue', async () => {
+    const seller = staffUser({
+      id: 'u2',
+      permissions: [PERMISSIONS.INVOICES_CREATE, PERMISSIONS.INVOICES_VIEW, PERMISSIONS.STOCK_VIEW],
+    });
+    stub = stubFetch({ ...BASE, 'GET /api/auth/me': dataResponse(seller), 'GET /api/products': page([rice]) });
+    routed(seller);
 
     const row = (await screen.findByText('Basmati Rice 5kg')).closest('tr') as HTMLElement;
-    await userEvent.click(within(row).getByRole('button', { name: /edit/i }));
-
-    const input = await screen.findByLabelText(/product image file/i);
-    await userEvent.upload(input, new File([new Uint8Array(4 * 1024 * 1024)], 'rice.png', { type: 'image/png' }));
-
-    expect(await screen.findByText(/smaller than 3 MB/i)).toBeInTheDocument();
-    expect(stub.calls.some((call) => call.key === 'POST /api/products/55555555-5555-4555-8555-555555555555/image')).toBe(false);
+    expect(within(row).getByRole('button', { name: /view/i })).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: /edit/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /add product/i })).not.toBeInTheDocument();
   });
 });
