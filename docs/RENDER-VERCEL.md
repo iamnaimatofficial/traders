@@ -152,6 +152,13 @@ your own public IP, not a data-centre address. If it is not, adjust
 Confirm step 5.2 returns the API's response and not Vercel's 404 page — if the
 rewrite is not in place, the browser is calling a path that does not exist.
 
+**The build fails with `sh: tsc: command not found` and exit 127.** The install
+skipped devDependencies, so the compiler is not there. npm does that whenever
+`NODE_ENV=production` is set, and the build tools for both halves of this
+repository are devDependencies. `vercel.json` installs with
+`npm ci --include=dev` for that reason — if the install command was overridden
+in the dashboard, the flag has to go back.
+
 **CORS errors in the console.** With the rewrite there should never be any,
 because nothing is cross-origin. Seeing them means `VITE_API_BASE_URL` has been
 set to an absolute URL somewhere; unset it.
