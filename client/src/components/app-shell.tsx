@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, Search, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { initials } from '@/lib/format';
+import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { useSession } from '@/features/auth/session';
 import { CommandPalette } from './command-palette';
 import { NAV_GROUPS, crumbsFor } from './nav-model';
@@ -102,7 +103,10 @@ export function AppShell() {
     <div className="flex h-full flex-col">
       <div className={cn('flex h-header shrink-0 items-center gap-3 px-4', collapsed && 'lg:justify-center lg:px-2')}>
         <NavLink to="/" className="flex min-w-0 items-center gap-2.5 rounded-md">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-sidebar-brand text-body-sm font-bold text-white">
+          {/* Navy ink, not white: the tile is the vivid golden in both themes,
+              where white measures 2.4:1. `--accent-solid-ink` is the token that
+              exists for exactly this pairing — 7.45:1 light, 8.07:1 dark. */}
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-sidebar-brand text-body-sm font-bold text-accent-solid-ink">
             NT
           </span>
           <span className={cn('min-w-0', collapsed && 'lg:hidden')}>
@@ -301,9 +305,13 @@ export function AppShell() {
             </nav>
           )}
 
-          <span className="text-body font-semibold tracking-tight sm:hidden">Naimat Traders</span>
+          {/* `min-w-0 truncate` so the title yields space to the controls on a
+              narrow phone rather than pushing them off the edge. */}
+          <span className="min-w-0 truncate text-body font-semibold tracking-tight sm:hidden">Naimat Traders</span>
 
           <div className="ml-auto flex shrink-0 items-center gap-2">
+            <ThemeToggle />
+
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}

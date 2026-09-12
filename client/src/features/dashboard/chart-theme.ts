@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { readToken } from '@/lib/theme-tokens';
+import { useTheme } from '@/lib/theme';
 
 /**
  * Chart tokens.
@@ -14,9 +15,13 @@ import { readToken } from '@/lib/theme-tokens';
  * the palette validator: inside the lightness band and above 3:1. It sits in the
  * brand's hue family so the charts read as part of the app, not decoration.
  *
- * There is no subscription to theme changes because there is no mechanism that
- * changes the theme at runtime — the `.dark` block in `globals.css` is an
- * inactive scaffold. When a toggle ships, this hook is where it gets wired.
+ * These values are resolved in JavaScript, so unlike every Tailwind class in the
+ * app they do NOT follow a theme change on their own — the computed style is
+ * read once and then lives in an SVG attribute. `useTheme()` below is what
+ * re-runs the read: the resolved theme is a dependency of the memo, so flipping
+ * light/dark recomputes every colour. Without it the charts would keep the
+ * previous theme's hues until the next full remount, which is the classic way a
+ * dashboard ends up with dark-mode cards and light-mode chart lines.
  */
 export interface ChartTheme {
   /** The one hue every single-measure chart uses. */
@@ -42,6 +47,8 @@ export interface ChartTheme {
 }
 
 export function useChartTheme(): ChartTheme {
+  const { resolved } = useTheme();
+
   return useMemo(() => {
     const DATA = readToken('--chart-1', '230 54% 45%');
     const AXIS_TEXT = readToken('--chart-axis', '229 11% 48%');
@@ -56,7 +63,11 @@ export function useChartTheme(): ChartTheme {
       SURFACE: readToken('--chart-surface', '0 0% 100%'),
       AXIS_TICK: { fill: AXIS_TEXT, fontSize: 11 },
     };
-  }, []);
+    // `resolved` is deliberately a dependency the callback never reads. The
+    // real input to this memo is the computed style of the document root, which
+    // the rule cannot see; `resolved` is the observable proxy for it changing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolved]);
 }
 
 /**

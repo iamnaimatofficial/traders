@@ -3,6 +3,7 @@ import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts';
 import { CheckCircle2, AlertTriangle, PackageX } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { readToken } from '@/lib/theme-tokens';
+import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/cn';
 import type { ChartTooltipProps } from './chart-theme';
 
@@ -21,6 +22,9 @@ export interface StockHealthData {
  * repeated as an icon-and-label row below the ring.
  */
 export function StockHealthChart({ data }: { data: StockHealthData }) {
+  // Resolved in JS, so it must be recomputed when the theme flips; see the note
+  // in `chart-theme.ts`.
+  const { resolved } = useTheme();
   const COLOR = useMemo(
     () => ({
       good: readToken('--success', '152 56% 25%'),
@@ -31,7 +35,10 @@ export function StockHealthChart({ data }: { data: StockHealthData }) {
       dangerWash: readToken('--danger', '2 66% 40%', 0.14),
       grid: readToken('--chart-grid', '229 18% 92%'),
     }),
-    [],
+    // Depends on the document's computed style, which the rule cannot see;
+    // `resolved` is the observable proxy for it changing. See `chart-theme.ts`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [resolved],
   );
 
   const total = data.inStock + data.lowStock + data.outOfStock;

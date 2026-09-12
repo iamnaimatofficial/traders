@@ -3,7 +3,40 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- Rewritten by the boot script below, and again by `lib/theme.ts` on
+         every change. It must carry a real value here because it applies before
+         the stylesheet has parsed. -->
     <meta name="color-scheme" content="light" />
+    <!-- Theme boot.
+         Inline, synchronous, and in <head> on purpose: this has to run before
+         the first paint. Applied from an external file or from React it would
+         paint the light theme and then repaint dark, which is a full-page white
+         flash on every single load for anyone using the dark theme — the one
+         defect that makes a theme toggle feel broken.
+         Kept deliberately tiny and dependency-free; `lib/theme.ts` owns the
+         real logic and re-derives the same answer when it initialises. The key
+         and the default are duplicated from there, so they must stay in step —
+         `theme.test.ts` asserts exactly that. -->
+    <script>
+      (function () {
+        try {
+          var stored = window.localStorage.getItem('nt.theme');
+        } catch (error) {
+          // Private mode or blocked site data: fall through to the OS.
+          stored = null;
+        }
+        var dark =
+          stored === 'dark' ||
+          ((stored === 'system' || !stored) &&
+            window.matchMedia &&
+            window.matchMedia('(prefers-color-scheme: dark)').matches);
+        if (dark) {
+          document.documentElement.classList.add('dark');
+          var meta = document.querySelector('meta[name="color-scheme"]');
+          if (meta) meta.setAttribute('content', 'dark');
+        }
+      })();
+    </script>
     <!-- crossorigin is mandatory even same-origin: font requests are made in
          CORS mode, so a preload without it is a different cache key and the
          file downloads twice. -->

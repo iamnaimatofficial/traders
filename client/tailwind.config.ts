@@ -14,6 +14,16 @@ import type { Config } from 'tailwindcss';
  * use them in new code.
  */
 export default {
+  /**
+   * The dark theme is a class on the document root, not a media query.
+   *
+   * `media` would make the OS the only possible answer, and this is shop-floor
+   * software: the same machine is used under bright daylight and at night, by
+   * people who do not administer it. `lib/theme.tsx` still honours the OS as
+   * its default, so `system` behaves exactly like `media` until someone
+   * deliberately chooses otherwise.
+   */
+  darkMode: ["class"],
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     container: { center: true, padding: '1rem', screens: { '2xl': '1480px' } },
@@ -133,6 +143,12 @@ export default {
           ink: 'hsl(var(--accent-ink))',
           surface: 'hsl(var(--accent-surface))',
           line: 'hsl(var(--accent-line))',
+          /* The vivid golden fill and the only ink that may sit on it. White on
+             `accent-solid` measures 2.4:1 in light and 2.3:1 in dark — it is
+             never a valid pairing, in either theme, which is why the ink has a
+             token of its own rather than being left to the call site. */
+          solid: 'hsl(var(--accent-solid))',
+          'solid-ink': 'hsl(var(--accent-solid-ink))',
           foreground: 'hsl(var(--accent-foreground))',
         },
 
