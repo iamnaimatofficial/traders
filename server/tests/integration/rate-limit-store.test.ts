@@ -35,6 +35,23 @@ suite('PostgresRateLimitStore', () => {
     await prisma.rateLimit.deleteMany();
   });
 
+  it('agrees with the application about what time it is', async () => {
+    /*
+     * The limiter asks the database to judge its own windows — `expiresAt <=
+     * NOW()` — so the two clocks have to mean the same thing.
+     *
+     * Timestamps cross the driver without a zone, and Postgres resolves a
+     * zoneless literal using the session's TimeZone. On a host set to anything
+     * but UTC that silently shifts every date written from Node, while reading
+     * it back shifts it home again — so a round trip looks perfect and only a
+     * comparison against the database's clock is wrong. This is the assertion
+     * that catches it: it failed by seven hours before the connection was
+     * pinned to UTC.
+     */
+    const [row] = await prisma.$queryRaw<{ now: Date }[]>`SELECT NOW() AS now`;
+    expect(Math.abs((row?.now.getTime() ?? 0) - Date.now())).toBeLessThan(60_000);
+  });
+
   it('counts up across separate store objects, the way separate instances do', async () => {
     // Two objects stand in for two processes: they share nothing but the table.
     const first = makeStore('auth');

@@ -652,7 +652,16 @@ model RateLimit {
   count Int @default(1)
 
   /// When the window ends. Also what makes a row collectable.
-  expiresAt DateTime
+  ///
+  /// `timestamptz`, unlike every other timestamp in this schema, because this
+  /// is the one column compared against the database's own clock: the limiter's
+  /// SQL asks `expiresAt <= NOW()`. A `timestamp` has no zone, so Postgres
+  /// resolves that comparison using the session's TimeZone setting — and a
+  /// server set to anything but UTC then reads a window that closed a second
+  /// ago as closing hours from now. Windows stop expiring, counts accumulate
+  /// for ever, and a client that once hit the limit is locked out permanently.
+  /// An absolute instant cannot be misread that way.
+  expiresAt DateTime @db.Timestamptz(3)
 
   @@index([expiresAt])
 }
