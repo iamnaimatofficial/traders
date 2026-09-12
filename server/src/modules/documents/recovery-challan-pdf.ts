@@ -8,12 +8,22 @@ import type { RecoveryChallan, RecoveryChallanLine } from '../recovery/recovery.
  * A collector's working sheet, not a statement: it is carried, written on, and
  * signed. Everything about the layout follows from that.
  *
- *  - The Recovery column is an empty ruled box. It is the widest thing on the
- *    sheet after the name, because a person writes a figure into it with a pen
- *    in one hand and the sheet against a wall.
+ *  - Three columns are empty ruled boxes rather than printed values: Recovery,
+ *    Remaining Balance, and the customer's signature. They are filled in on the
+ *    doorstep with a pen in one hand and the sheet against a wall.
+ *  - Remaining is left to the collector rather than printed, because the only
+ *    honest figure would be one that assumed the customer paid in full — and
+ *    the whole point of the column is what happens when they do not. It is
+ *    `Balance − Recovery`, and both of those are in front of them.
+ *  - The signature is the sheet's receipt. A customer who hands over cash has
+ *    nothing else to show for it until the office posts the payment, so the
+ *    box sits on their own row, not at the foot of the page.
  *  - Rows are taller than the invoice's for the same reason.
- *  - The totals row leaves Recovery blank too, so the collector adds up what
- *    they actually took and signs against it.
+ *  - The totals row leaves all three blank too, so the collector adds up what
+ *    they actually took and signs against their own figure.
+ *
+ * Eight columns on A4 portrait is what sets the type size: the grid is sized to
+ * the pen, and the print shrinks to fit around it.
  *
  * Like every renderer here it receives a DTO and nothing else: no database, no
  * arithmetic on money beyond laying out strings the service already computed.
@@ -22,14 +32,23 @@ import type { RecoveryChallan, RecoveryChallanLine } from '../recovery/recovery.
 const LEFT = PAGE.margin;
 const RIGHT = PAGE.margin + PAGE.width;
 
-/** Widths sum to the usable A4 portrait width (511.28pt). */
-const COLUMNS = [
-  { key: 'index', label: 'S.No', width: 34, align: 'right' },
-  { key: 'name', label: 'Customer Name', width: 150, align: 'left' },
-  { key: 'address', label: 'Address', width: 137.28, align: 'left' },
-  { key: 'lastPayment', label: 'Last Payment', width: 66, align: 'left' },
+/**
+ * Widths sum to the usable A4 portrait width (511.28pt).
+ *
+ * Balance keeps the widest of the money columns because it is the only one with
+ * printed figures in it, and the totals row puts a whole round's outstanding
+ * there — six digits and separators. The three write-in columns need room for
+ * handwriting rather than for type, which is a different and smaller number.
+ */
+export const COLUMNS = [
+  { key: 'index', label: 'S.No', width: 26, align: 'right' },
+  { key: 'name', label: 'Customer Name', width: 112, align: 'left' },
+  { key: 'address', label: 'Address', width: 93.28, align: 'left' },
+  { key: 'lastPayment', label: 'Last Payment', width: 52, align: 'left' },
   { key: 'balance', label: 'Balance', width: 62, align: 'right' },
-  { key: 'recovery', label: 'Recovery', width: 62, align: 'right' },
+  { key: 'recovery', label: 'Recovery', width: 54, align: 'right' },
+  { key: 'remaining', label: 'Remaining Balance', width: 54, align: 'right' },
+  { key: 'signature', label: 'Customer Signature', width: 58, align: 'center' },
 ] as const;
 
 type ColumnKey = (typeof COLUMNS)[number]['key'];
@@ -41,7 +60,11 @@ const COLUMN_X: number[] = COLUMNS.reduce<number[]>((edges, column) => {
 }, [LEFT]);
 
 const HEAD_HEIGHT = 22;
-/** Taller than the invoice's rows: this column gets written in by hand. */
+/**
+ * Taller than the invoice's rows, and deliberately not reduced along with the
+ * type: three of these cells are written in by hand, and a signature needs the
+ * height whatever size the printed columns are set in.
+ */
 const ROW_HEIGHT = 26;
 const CELL_PAD = 4;
 
@@ -197,8 +220,13 @@ function routeFacts(doc: Pdf, challan: RecoveryChallan, y: number): number {
 function tableHead(doc: Pdf, y: number): number {
   band(doc, LEFT, y, PAGE.width, HEAD_HEIGHT);
   line(doc, LEFT, y, RIGHT, y);
-  doc.font('Helvetica-Bold').fontSize(8).fillColor(INK.text);
-  for (const column of COLUMNS) cell(doc, column.key, column.label, y + 7);
+  doc.font('Helvetica-Bold').fontSize(7).fillColor(INK.text);
+  // Wrapped and top-aligned: three of these labels need two lines on a column
+  // this narrow, and clipping a heading to "Remaining" would leave the
+  // collector guessing which figure belongs in the box. No height cap — the
+  // labels are fixed strings that fit the band, and a cap tight enough to be
+  // worth having is tight enough to swallow a second line.
+  for (const column of COLUMNS) cell(doc, column.key, column.label, y + 4, true);
   line(doc, LEFT, y + HEAD_HEIGHT, RIGHT, y + HEAD_HEIGHT);
   return y + HEAD_HEIGHT;
 }
@@ -232,7 +260,7 @@ function rows(doc: Pdf, challan: RecoveryChallan, startY: number): number {
   const maxRowHeight = limit - PAGE.margin - HEAD_HEIGHT - ROW_HEIGHT;
 
   for (const item of challan.lines) {
-    doc.font('Helvetica').fontSize(8.5).fillColor(INK.text);
+    doc.font('Helvetica').fontSize(7.5).fillColor(INK.text);
 
     // Measured with the row's own font already selected — `heightOfString`
     // answers for whatever font is current, not the one used later.
@@ -242,7 +270,7 @@ function rows(doc: Pdf, challan: RecoveryChallan, startY: number): number {
 
     if (y + rowHeight > limit) {
       breakPage();
-      doc.font('Helvetica').fontSize(8.5).fillColor(INK.text);
+      doc.font('Helvetica').fontSize(7.5).fillColor(INK.text);
     }
 
     cell(doc, 'index', String(item.index), y + 8);
@@ -252,14 +280,15 @@ function rows(doc: Pdf, challan: RecoveryChallan, startY: number): number {
     doc.font('Helvetica-Bold');
     cell(doc, 'balance', formatMoney(item.balance), y + 8);
     doc.font('Helvetica');
-    // Recovery is deliberately empty — this is the box the collector writes in.
+    // Recovery, Remaining and Signature are deliberately empty: these are the
+    // boxes that get written in at the door.
 
     y += rowHeight;
     line(doc, LEFT, y, RIGHT, y);
   }
 
   if (challan.lines.length === 0) {
-    doc.font('Helvetica-Oblique').fontSize(8.5).fillColor(INK.muted);
+    doc.font('Helvetica-Oblique').fontSize(7.5).fillColor(INK.muted);
     doc.text('No customer in this area has an outstanding balance.', LEFT, y + 8, {
       width: PAGE.width,
       align: 'center',
@@ -273,11 +302,14 @@ function rows(doc: Pdf, challan: RecoveryChallan, startY: number): number {
   // without the head above it.
   if (y + ROW_HEIGHT > limit) breakPage();
   band(doc, LEFT, y, PAGE.width, ROW_HEIGHT);
-  doc.font('Helvetica-Bold').fontSize(9).fillColor(INK.text);
-  cell(doc, 'address', `Total — ${challan.customerCount} customer${challan.customerCount === 1 ? '' : 's'}`, y + 8);
+  doc.font('Helvetica-Bold').fontSize(8).fillColor(INK.text);
+  // Under Customer Name rather than Address: Address is now the narrower of the
+  // two, and a three-figure round would have run the label past its edge.
+  cell(doc, 'name', `Total — ${challan.customerCount} customer${challan.customerCount === 1 ? '' : 's'}`, y + 8);
   cell(doc, 'balance', formatMoney(challan.totalOutstanding), y + 8);
-  // The Recovery total is left blank on purpose: the collector adds up what was
-  // actually taken and signs against their own figure.
+  // Recovery, Remaining and the signature are left blank on purpose: the
+  // collector adds up what was actually taken and signs against their own
+  // figure, which is the only one that can be reconciled against the cash.
   y += ROW_HEIGHT;
   line(doc, LEFT, y, RIGHT, y);
 

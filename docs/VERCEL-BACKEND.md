@@ -194,3 +194,45 @@ not a data-centre's.
   holds a Prisma connection. That is what the pooled endpoint in step 1 is for;
   if you see the database refusing connections, that setting is the first thing
   to check.
+
+## When the function crashes
+
+`500: INTERNAL_SERVER_ERROR / FUNCTION_INVOCATION_FAILED` means the function
+threw before it could answer. The page shows an error ID and nothing else; the
+reason is in the runtime log:
+
+```bash
+vercel logs https://YOUR-API.vercel.app
+```
+
+or **Deployment → Runtime Logs** in the dashboard. Look for a line beginning
+`[naimat-api] The API cannot start` — the entry point catches configuration
+failures and prints exactly which check failed. A deployment in that state
+answers every request with `503 CONFIGURATION_ERROR` rather than crashing, so
+the URL itself tells you the problem is configuration and not code.
+
+In order of likelihood:
+
+| The log says | What to do |
+| --- | --- |
+| `COOKIE_SECURE must be true in production` | Set `COOKIE_SECURE=true`. A session cookie over plain HTTP is a session anyone on the network can take, so the API refuses to start. |
+| `JWT_SECRET still contains placeholder text` | The value from `.env.example` is published in this repository. Generate one: `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` |
+| `APP_ORIGIN must be an https:// URL` | It is the **web app's** address, not this service's. |
+| `Invalid environment configuration: DATABASE_URL …` | Not set for the environment being deployed. Vercel scopes variables per environment — a Preview deploy does not inherit Production's. |
+| `Cannot find module '../dist/app.js'` | The build did not produce `dist/`. Check the build log: `npm run build` runs `prisma generate` then `tsc`. |
+| `Cannot find module '.prisma/client/…'` | The Prisma client was not generated during the build. It must be `npm run build`, not a bare `tsc`. |
+
+Two things that look like a crash and are not:
+
+- **Every request 401 after a successful sign-in.** The cookie is not coming
+  back; the rewrite in `client/vercel.json` is missing or points elsewhere. See
+  step 3.
+- **`relation "…" does not exist`.** The database has no schema. Migrations do
+  not run on deploy — see step 4.
+
+### The entry point is `api/index.js`, not `src/`
+
+`server/src` is TypeScript and never executes on the platform. `npm run build`
+compiles it to `server/dist`, and `api/index.js` imports that. Pointing Vercel
+at anything under `src/` will not work: the runtime cannot read `.ts`, and the
+path-based routing here is a single catch-all rewrite into that one file.

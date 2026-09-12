@@ -3,7 +3,10 @@ import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { COLUMNS, renderInvoicePdf } from '../../src/modules/documents/invoice-pdf.js';
 import { renderReportPdf } from '../../src/modules/documents/report-pdf.js';
-import { renderRecoveryChallanPdf } from '../../src/modules/documents/recovery-challan-pdf.js';
+import {
+  COLUMNS as CHALLAN_COLUMNS,
+  renderRecoveryChallanPdf,
+} from '../../src/modules/documents/recovery-challan-pdf.js';
 import { PAGE, countPages } from '../../src/modules/documents/pdf.js';
 import { renderReportExcel } from '../../src/modules/documents/report-excel.js';
 import type { InvoiceDocument } from '../../src/modules/documents/invoice-document.service.js';
@@ -537,6 +540,33 @@ function recoveryChallan(overrides: Partial<RecoveryChallan> = {}): RecoveryChal
 }
 
 describe('recovery challan renderer', () => {
+  it('keeps the grid inside the page width', async () => {
+    // Eight columns on A4 portrait, three of them empty boxes for a pen. A
+    // column widened without taking the width from another pushes the grid
+    // past the right margin, where it is clipped rather than reported.
+    const sum = CHALLAN_COLUMNS.reduce((total, column) => total + column.width, 0);
+    expect(sum).toBeCloseTo(PAGE.width, 2);
+  });
+
+  it('heads a column for each thing written in by hand, and prints nothing in them', async () => {
+    // Recovery, Remaining Balance and the signature are filled in at the door,
+    // so the renderer must rule them and then leave them alone. Counted as a
+    // delta between rounds of different lengths: the per-row cells a line emits
+    // are the ones with printed values, which is every column but those three.
+    // Short enough that neither name nor address wraps: a wrapped cell emits a
+    // run per line, which would be counted as a column that is not there.
+    const line = { ...recoveryChallan().lines[0]!, name: "Ali Traders", address: "Shop 4" };
+    const withRows = (count: number) =>
+      recoveryChallan({
+        lines: Array.from({ length: count }, (_, index) => ({ ...line, index: index + 1, customerId: `c${index}` })),
+        customerCount: count,
+      });
+
+    const two = await renderRecoveryChallanPdf(withRows(2));
+    const three = await renderRecoveryChallanPdf(withRows(3));
+
+    expect(textRuns(three) - textRuns(two)).toBe(CHALLAN_COLUMNS.length - 3);
+  });
   it('renders a complete single-page sheet', async () => {
     const bytes = await renderRecoveryChallanPdf(recoveryChallan());
     expectCompletePdf(bytes);

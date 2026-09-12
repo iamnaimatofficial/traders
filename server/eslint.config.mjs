@@ -42,4 +42,15 @@ export default tseslint.config(
       globals: { console: 'readonly', process: 'readonly', URL: 'readonly', Buffer: 'readonly' },
     },
   },
+  {
+    // The serverless entry point is plain JavaScript for the same reason: the
+    // platform imports it directly, so it is outside the TypeScript build. It
+    // writes to the console deliberately — a configuration failure there
+    // happens before the logger it would otherwise use can be loaded.
+    files: ['api/**/*.js'],
+    languageOptions: {
+      globals: { console: 'readonly', process: 'readonly' },
+    },
+    rules: { 'no-console': 'off' },
+  },
 );
