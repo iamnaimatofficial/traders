@@ -32,6 +32,7 @@
     "db:seed:dev": "npm --prefix server run db:seed:dev",
     "db:seed:products": "npm --prefix server run db:seed:products",
     "db:provision": "npm --prefix server run db:provision",
+    "db:check": "npm --prefix server run db:check",
     "db:clean": "npm --prefix server run db:clean"
   },
   "devDependencies": {

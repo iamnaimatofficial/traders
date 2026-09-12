@@ -110,14 +110,47 @@ cp .env.example .env
 
 # 3. Create the database role and databases
 #    (one time per machine; needs the PostgreSQL superuser password)
+#    Using a hosted database instead? Skip this — see "Hosted PostgreSQL" below.
 PGPASSWORD=<postgres-password> npm run db:provision
 
-# 4. Apply migrations
+# 4. Confirm the connection before anything depends on it
+npm run db:check
+
+# 5. Apply migrations
 npm run db:deploy
 
-# 5. Start the API and the web app together
+# 6. Start the API and the web app together
 npm run dev
 ```
+
+### Hosted PostgreSQL (Neon, Supabase, RDS)
+
+Paste the provider's connection string into `DATABASE_URL` and run
+`npm run db:check`. Nothing else changes — skip `db:provision`, which creates a
+role and databases on a local server you control.
+
+```bash
+# .env — the Neon dashboard string, pasted exactly as it is given
+DATABASE_URL="postgresql://USER:PASSWORD@ep-something-123456-pooler.REGION.aws.neon.tech/neondb?sslmode=require&channel_binding=require"
+
+npm run db:check      # connects, reports TLS, server version and migration state
+npm run db:deploy     # creates the schema
+```
+
+Two things are handled for you, and one is worth knowing:
+
+- **TLS** works from the pasted string. `sslmode=require` is treated as full
+  certificate verification by the driver, and the provider's certificate is
+  publicly trusted. It does print a deprecation notice on start-up; changing it
+  to `sslmode=verify-full` is the same behaviour without the notice.
+- **Migrations** cannot run over a pooled connection — they take a session
+  advisory lock, and a pooler hands the next statement a different session, so
+  the migration hangs rather than failing cleanly. Neon's dashboard gives you
+  the pooled endpoint by default, so `prisma.config.ts` sends migrations to the
+  direct one and prints a line saying it did. For any other pooler, set
+  `DIRECT_DATABASE_URL` yourself.
+- **`db:provision` and `db:clean` are local-only.** They call `psql` as a
+  superuser and refuse any database whose name does not begin with `naimat`.
 
 The web app runs on <http://localhost:5180> and the API on
 <http://localhost:4010>. The Vite dev server proxies `/api` and `/uploads` to the
@@ -165,6 +198,7 @@ Run from the repository root.
 | `npm run test:unit` | Unit tests only (no database needed) |
 | `npm run verify` | lint → typecheck → test → build |
 | `npm run db:provision` | Create the local role and databases |
+| `npm run db:check` | Connect using `DATABASE_URL` and report what it found |
 | `npm run db:migrate` | Create and apply a migration in development |
 | `npm run db:deploy` | Apply pending migrations (no shadow database needed) |
 | `npm run db:status` | Show which migrations are applied |

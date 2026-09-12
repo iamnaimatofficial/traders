@@ -27,6 +27,7 @@
     "db:seed:dev": "tsx prisma/seed-dev.ts",
     "db:status": "node scripts/with-env.mjs prisma migrate status",
     "db:provision": "node scripts/provision-databases.mjs",
+    "db:check": "node scripts/check-database.mjs",
     "db:clean": "node scripts/reset-databases.mjs",
     "db:seed:products": "tsx prisma/seed-products.ts"
   },
