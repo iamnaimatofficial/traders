@@ -1,0 +1,196 @@
+# Running the API on Vercel
+
+The API can run as a Vercel serverless function instead of on Render, so the
+whole system lives on one platform. Two projects, one repository: the web app
+from `client/`, the API from `server/`, and the web app rewrites `/api` through
+to the API project so the browser still sees a single origin.
+
+That last part is not optional, and the reasoning is the same as it is on
+Render — see [RENDER-VERCEL.md](RENDER-VERCEL.md#why-the-rewrite-and-not-two-hostnames).
+The session cookie is `SameSite=Lax` and will not cross to another hostname.
+
+## What changes on a serverless platform
+
+Vercel gives a function one request at a time, on an instance it creates and
+discards as it likes. Three things in this API depended on the opposite, and all
+three are handled — but the first two need a setting, so read them.
+
+### The filesystem is discarded
+
+Anything written during a request is gone by the next one, on a different
+instance. An upload would appear to succeed and then be missing, which is worse
+than refusing it.
+
+So set `STORAGE_DRIVER=readonly`. With it:
+
+- `POST /api/business/logo` and product-image uploads answer
+  `501 STORAGE_READ_ONLY` with an explanation, rather than lying.
+- The settings screen hides the upload control entirely and says where the logo
+  comes from instead — a button that can only fail is not worth showing.
+- Invoices and recovery challans print the logo bundled with the API at
+  `server/assets/logo.png`. Replace that file to change the letterhead; it is
+  committed, so a deploy carries it. Keep it small — pdfkit re-encodes the raw
+  pixels into every document, so a 1093 px export adds 792 KB to each invoice
+  where the 400 px one in the repository adds 126 KB.
+
+`server/vercel.json` names the file in `includeFiles`, because the path is built
+at runtime and Vercel's bundler only packs files it can see being imported.
+Remove that line and documents print without a letterhead.
+
+### Rate limit counters cannot live in memory
+
+Vercel runs as many instances as it needs. An in-memory limit of ten failed
+sign-ins is ten *per instance*, so an attacker spreading attempts across them
+gets as many tries as there are instances, and the control that exists to stop
+password guessing stops nothing.
+
+The counters are in Postgres (`RateLimit`, see
+`src/middleware/rate-limit-store.ts`), which every instance already reads. There
+is no setting: this is how it works everywhere now, Docker and Render included.
+It costs one indexed upsert per limited request, and fails open if the database
+is unreachable — a database that cannot be reached cannot serve the request
+anyway, so refusing traffic there would turn a blip into a lockout.
+
+### There is no start-up hook
+
+`server.ts` — port binding, SIGTERM draining — is not used here at all.
+`api/index.js` exports the Express app, and the runtime calls it. The only
+start-up work left is `assertProductionSafety()`, which runs at module load,
+once per cold start.
+
+Nothing else runs in the background: no timers, queues, cron jobs or warm caches
+to lose. The one `setTimeout` in the codebase is the shutdown watchdog in
+`server.ts`, and it is `unref`'d and never reached here.
+
+## 1. Database
+
+Use the **pooled** connection string — Neon's `-pooler` host, or your provider's
+equivalent. This matters more here than anywhere else: every concurrent function
+instance opens its own connection, and a direct endpoint runs out of them under
+load where a pooler does not.
+
+Migrations still go to the direct endpoint, and are converted automatically for
+Neon. See step 4 — they do **not** run on deploy.
+
+## 2. API project
+
+```
+Vercel -> Add New -> Project -> select this repository
+  Root Directory: server
+```
+
+`server/vercel.json` supplies the rest: build command, the function's
+`maxDuration` and `memory`, the bundled logo, and the catch-all rewrite that
+sends every path to the single handler.
+
+Environment variables — set them for **every** environment you will deploy,
+Preview included. The build runs `prisma generate` through the same wrapper the
+CLI uses, and that wrapper stops without `DATABASE_URL`, so a Preview build with
+nothing set fails before it compiles.
+
+| Variable | Value |
+| --- | --- |
+| `NODE_ENV` | `production` |
+| `DATABASE_URL` | The **pooled** connection string. |
+| `JWT_SECRET` | 32+ random characters. `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` |
+| `APP_ORIGIN` | The **web app's** Vercel URL, not this project's. |
+| `COOKIE_SECURE` | `true` |
+| `STORAGE_DRIVER` | `readonly` |
+| `TRUST_PROXY_HOPS` | `2` — the web app's rewrite, then this project's router. Confirm it once; see below. |
+| `LOG_LEVEL` | `info` |
+
+`PORT` is meaningless here. `UPLOAD_DIR` is ignored under `readonly`.
+
+Note the deployment URL when the first build finishes.
+
+## 3. Web app project
+
+Point the rewrite at the API project instead of at Render. In
+`client/vercel.json`:
+
+```jsonc
+{ "source": "/api/:path*", "destination": "https://YOUR-API.vercel.app/api/:path*" }
+```
+
+Drop the `/uploads` rewrite, or leave it — under `readonly` nothing is ever
+served from there, so it only ever 404s.
+
+Vercel cannot read an environment variable in a rewrite destination, so this URL
+has to be committed. Everything else about the web app project is unchanged from
+[RENDER-VERCEL.md](RENDER-VERCEL.md#3-web-app-on-vercel): root directory
+`client`, and **no** environment variables.
+
+Then set `APP_ORIGIN` on the API project to this project's URL, which you only
+learn after its first deploy.
+
+## 4. Migrations — not in the build
+
+**Do not add `prisma migrate deploy` to the build command.** Vercel builds every
+branch and every pull request, and each of those builds would run migrations
+against whatever `DATABASE_URL` it was handed. A Preview deploy migrating the
+shop's live database is a bad afternoon.
+
+Run them deliberately, from a machine or a CI job that has the connection string:
+
+```bash
+DATABASE_URL="postgresql://..." npm run db:deploy
+```
+
+First deploy only, to install roles, the administrator and the reference data:
+
+```bash
+DATABASE_URL="postgresql://..." npm run db:seed:prod
+```
+
+Order matters: migrate, seed, *then* the first deploy — otherwise the first
+request arrives at a database with no tables.
+
+## 5. Verify
+
+```bash
+# 1. The function is up and can reach its database.
+curl https://YOUR-API.vercel.app/api/health
+# {"data":{"status":"ok","database":"connected",...}}
+
+# 2. The web app's rewrite reaches it.
+curl https://YOUR-APP.vercel.app/api/health
+# Same body. A 404 here means the destination in client/vercel.json is wrong.
+
+# 3. The session cookie survives the round trip. This is the one that matters.
+curl -i -X POST https://YOUR-APP.vercel.app/api/auth/login \
+  -H 'Content-Type: application/json' -d '{"email":"...","password":"..."}'
+# Set-Cookie: naimat_session=...; Path=/; HttpOnly; Secure; SameSite=Lax
+
+# 4. Uploads refuse honestly rather than pretending.
+curl -i -X POST https://YOUR-APP.vercel.app/api/business/logo
+# 501 {"error":{"code":"STORAGE_READ_ONLY",...}}
+```
+
+Then sign in through the browser, reload, and download an invoice. A session
+that survives the reload proves the origin model; a letterhead on the PDF proves
+the bundled logo shipped.
+
+### Confirm `TRUST_PROXY_HOPS` once
+
+The rate limiters key on the address Express derives from `X-Forwarded-For`, and
+this number says how far back to trust it. Too low and every user shares one
+address, so ten failed sign-ins lock out the whole shop for fifteen minutes; too
+high and a client can claim any address it likes, which makes the limiter
+decorative. Sign in once and check the request log shows a browser's public IP,
+not a data-centre's.
+
+## What to expect
+
+- **Cold starts.** An instance that has not been used for a while takes a second
+  or two to answer, and that includes opening a database connection. A shop
+  billing all day will rarely meet one; the first sale of the morning might.
+- **A 30-second ceiling** per request (`maxDuration`). Every endpoint here is
+  far inside it, PDF rendering included.
+- **No durable uploads, ever.** If the shop wants to upload its own logo later,
+  that needs object storage — S3, R2, Vercel Blob — behind
+  `storage.service.ts`, which is where such a change belongs and is why it is
+  abstracted.
+- **Connection count, not CPU, is the limit that bites.** Each warm instance
+  holds a Prisma connection. That is what the pooled endpoint in step 1 is for;
+  if you see the database refusing connections, that setting is the first thing
+  to check.

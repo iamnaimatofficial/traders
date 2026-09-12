@@ -57,7 +57,7 @@ const BASE = {
   'GET /api/auth/me': dataResponse(currentUser),
   'GET /api/categories': page([grains]),
   'GET /api/units': page([bag, ctn]),
-  'GET /api/business': dataResponse({ id: 'b1', currency: 'PKR', name: 'Naimat Traders' }),
+  'GET /api/business': dataResponse({ id: 'b1', currency: 'PKR', name: 'Naimat Traders', uploadsEnabled: true }),
 };
 
 /** `/products/new`. */
@@ -299,5 +299,25 @@ describe('ProductFormPage — editing', () => {
         { unitId: CTN_ID, conversion: '24', sellingPrice: '26000', wholesalePrice: null, barcode: null },
       ]),
     );
+  });
+  it('offers no image upload when the deployment cannot keep a file', async () => {
+    // Same rule as the business logo: on a host whose filesystem is discarded
+    // between requests the upload can only fail, so the control is withdrawn
+    // rather than left to produce an error.
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/business': dataResponse({
+        id: 'b1',
+        currency: 'PKR',
+        name: 'Naimat Traders',
+        uploadsEnabled: false,
+      }),
+      [`GET /api/products/${RICE_ID}`]: dataResponse(rice),
+    });
+    renderEdit();
+
+    expect(await screen.findByText(/does not store uploaded files/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^upload$/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/product image file/i)).not.toBeInTheDocument();
   });
 });

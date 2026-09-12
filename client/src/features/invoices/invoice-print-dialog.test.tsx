@@ -2,19 +2,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@/test/render';
-import { errorResponse, stubFetch } from '@/test/api-mock';
+import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub } from '@/test/api-mock';
 import { InvoicePrintDialog } from './invoice-print-dialog';
 
 const INVOICE_ID = '99999999-9999-4999-8999-999999999999';
 const PDF_ROUTE = `GET /api/invoices/${INVOICE_ID}/pdf`;
 
+// A base64 envelope, not the file itself. The API is asked for the document as
+// JSON so that a download-manager extension has no file content type to claim;
+// `apiFile` rebuilds the blob from this. See `lib/api.ts`.
 const pdfRoute = {
-  [PDF_ROUTE]: {
-    status: 200,
-    body: new Blob(['%PDF-1.7 test'], { type: 'application/pdf' }),
-    headers: { 'content-disposition': 'inline; filename="invoice-NT-000001.pdf"' },
-  },
+  [PDF_ROUTE]: dataResponse({
+    filename: 'invoice-NT-000001.pdf',
+    contentType: 'application/pdf',
+    data: btoa('%PDF-1.7 test'),
+  }),
 };
 
 let stub: FetchStub | undefined;

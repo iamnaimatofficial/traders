@@ -1,9 +1,9 @@
 import { readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { env } from '../../src/config/env.js';
 import { AppError } from '../../src/utils/app-error.js';
-import { IMAGE_TYPES, deleteFile, keyFromUrl, storeFile } from '../../src/modules/storage/storage.service.js';
+import { IMAGE_TYPES, defaultLogo, deleteFile, keyFromUrl, storeFile } from '../../src/modules/storage/storage.service.js';
 
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 
@@ -98,5 +98,46 @@ describe('deleteFile', () => {
     // The traversal is caught inside the service and logged, so the caller sees
     // no error — but the file outside the bucket must still exist.
     await expect(stat(path.resolve(env.paths.repositoryRoot, '.env'))).resolves.toBeDefined();
+  });
+});
+
+describe('the logo that ships with the API', () => {
+  it('is present and is a PNG', async () => {
+    // Documents fall back to this whenever the shop has not uploaded a logo,
+    // which on a deployment that cannot accept uploads means always. Losing the
+    // file would take the letterhead off every invoice and challan with nothing
+    // else failing, so its existence is worth asserting.
+    const logo = await defaultLogo();
+    expect(logo).not.toBeNull();
+    expect(logo?.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+  });
+});
+
+describe('a deployment whose filesystem is discarded between requests', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('refuses an upload rather than appearing to accept it', async () => {
+    // Serverless hosts hand each request a fresh filesystem. A write there
+    // succeeds and the bytes are gone by the next request, so the shopkeeper
+    // sees a logo that vanishes with no error anywhere. Refusing outright is
+    // the honest answer, and it is what STORAGE_DRIVER=readonly selects.
+    vi.resetModules();
+    vi.stubEnv('STORAGE_DRIVER', 'readonly');
+    const storage = await import('../../src/modules/storage/storage.service.js');
+
+    await expect(
+      storage.storeFile({ bucket: 'business', buffer: PNG, mimeType: 'image/png', maxBytes: 1024, allowedTypes: IMAGE_TYPES }),
+    ).rejects.toMatchObject({ status: 501, code: 'STORAGE_READ_ONLY' });
+  });
+
+  it('still serves the bundled logo, so documents keep their letterhead', async () => {
+    vi.resetModules();
+    vi.stubEnv('STORAGE_DRIVER', 'readonly');
+    const storage = await import('../../src/modules/storage/storage.service.js');
+
+    await expect(storage.defaultLogo()).resolves.toBeInstanceOf(Buffer);
   });
 });

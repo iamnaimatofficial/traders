@@ -2,7 +2,7 @@ import { Prisma, type RouteDay } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { conflict, notFound } from '../../utils/app-error.js';
 import { normaliseDecimalString } from '../../utils/numeric.js';
-import { keyFromUrl, readStoredFile } from '../storage/storage.service.js';
+import { defaultLogo, keyFromUrl, readStoredFile } from '../storage/storage.service.js';
 import { routeScopeFor } from '../roles/route-scope.js';
 import type { RecoveryChallanQuery } from './recovery.schema.js';
 
@@ -103,7 +103,10 @@ async function loadBusiness(): Promise<RecoveryChallanBusiness> {
     phones: business.phones.map((phone) => phone.number),
     currency: business.currency,
     timezone: business.timezone,
-    logo: key ? await readStoredFile('business', key) : null,
+    // The shop's own logo when it has uploaded one, otherwise the one shipped
+    // with the API. A deployment that cannot accept uploads still prints a
+    // letterhead, and a shop that simply has not got round to it gets one too.
+    logo: (key ? await readStoredFile('business', key) : null) ?? (await defaultLogo()),
   };
 }
 

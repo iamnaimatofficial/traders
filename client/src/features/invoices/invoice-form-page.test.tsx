@@ -326,27 +326,6 @@ describe('InvoiceFormPage', () => {
     expect(screen.getByLabelText(/^quantity$/i)).toHaveValue('3');
   });
 
-  it('a scanned unit barcode adds the product in that unit; scanning it again bumps the quantity', async () => {
-    stub = stubFetch({ ...BASE });
-    renderWithProviders(<InvoiceFormPage />, { user: staff });
-
-    const scan = await screen.findByLabelText(/scan barcode or sku/i);
-    await userEvent.type(scan, '222{Enter}');
-
-    expect(screen.getByLabelText(/line 1 product/i)).toHaveValue(RICE_ID);
-    expect(screen.getByLabelText(/line 1 unit/i)).toHaveValue(CTN);
-    expect(screen.getByLabelText(/^price$/i)).toHaveValue('1200.00');
-
-    await userEvent.type(scan, '222{Enter}');
-    expect(screen.getByLabelText(/^quantity$/i)).toHaveValue('2');
-    expect(screen.getAllByLabelText(/line \d+ product/i)).toHaveLength(1);
-
-    // The same product in its base unit is a different line, not a bump.
-    await userEvent.type(scan, '111{Enter}');
-    expect(screen.getAllByLabelText(/line \d+ product/i)).toHaveLength(2);
-    expect(screen.getAllByLabelText(/line \d+ unit/i)[1]).toHaveValue(BAG);
-  });
-
   it('Ctrl+P opens the product picker and Enter adds the highlighted product', async () => {
     stub = stubFetch({ ...BASE });
     renderWithProviders(<InvoiceFormPage />, { user: staff });

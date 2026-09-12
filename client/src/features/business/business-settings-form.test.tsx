@@ -19,6 +19,7 @@ const settings = {
   id: 'b1',
   name: 'Naimat Traders',
   logoPath: null,
+  uploadsEnabled: true,
   address: '12 Market Road',
   phones: [{ id: 'p1', label: 'Shop', number: '+92 300 1234567' }],
   invoicePrefix: 'NT-',
@@ -144,5 +145,33 @@ describe('BusinessSettingsForm', () => {
 
     expect(await screen.findByText(/smaller than 2 MB/i)).toBeInTheDocument();
     expect(stub.calls.some((call) => call.key === 'POST /api/business/logo')).toBe(false);
+  });
+  it('offers no way to upload when the deployment cannot keep a file', async () => {
+    // A serverless host discards its filesystem between requests, so an
+    // upload there would appear to succeed and then be gone. The control is
+    // withdrawn rather than disabled: an explanation with no button answers
+    // the question a disabled button raises.
+    stub = stubFetch({
+      'GET /api/business': dataResponse({ ...settings, uploadsEnabled: false }),
+      'GET /api/customer-types': customerTypes,
+    });
+    renderWithProviders(<BusinessSettingsForm />, { withSession: false });
+
+    expect(await screen.findByText(/does not store uploaded files/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /upload logo/i })).not.toBeInTheDocument();
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+  });
+
+  it('previews the logo that documents will actually print', async () => {
+    stub = stubFetch({
+      'GET /api/business': dataResponse({ ...settings, uploadsEnabled: false }),
+      'GET /api/customer-types': customerTypes,
+    });
+    renderWithProviders(<BusinessSettingsForm />, { withSession: false });
+
+    // Not an empty box: a shopkeeper who cannot upload still needs to see
+    // what goes out on their invoices.
+    const preview = await screen.findByRole('img', { name: /naimat traders logo/i });
+    expect(preview.getAttribute('src')).toBeTruthy();
   });
 });

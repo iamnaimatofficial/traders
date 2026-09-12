@@ -4,7 +4,7 @@ import { prisma } from '../../config/prisma.js';
 import { conflict } from '../../utils/app-error.js';
 import { decimalToString, toDecimal } from '../../utils/numeric.js';
 import { amountInWords } from '../../utils/amount-in-words.js';
-import { keyFromUrl, readStoredFile } from '../storage/storage.service.js';
+import { defaultLogo, keyFromUrl, readStoredFile } from '../storage/storage.service.js';
 
 /**
  * The invoice document DTO.
@@ -169,7 +169,10 @@ async function loadBusiness(): Promise<InvoiceDocumentBusiness> {
     phones: business.phones.map((phone) => phone.number),
     currency: business.currency,
     timezone: business.timezone,
-    logo: key ? await readStoredFile('business', key) : null,
+    // The shop's own logo when it has uploaded one, otherwise the one shipped
+    // with the API. A deployment that cannot accept uploads still prints a
+    // letterhead, and a shop that simply has not got round to it gets one too.
+    logo: (key ? await readStoredFile('business', key) : null) ?? (await defaultLogo()),
     note: business.invoiceNote,
   };
 }

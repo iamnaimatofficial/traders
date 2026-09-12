@@ -1,0 +1,12 @@
+# Nothing here is needed to answer a request, and everything here is either
+# weight in the bundle or a file that has no business on a public host.
+tests
+uploads
+logs
+coverage
+vitest.config.ts
+eslint.config.mjs
+scripts/provision-databases.mjs
+scripts/reset-databases.mjs
+.env
+.env.*

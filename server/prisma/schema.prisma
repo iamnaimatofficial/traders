@@ -269,11 +269,11 @@ model Customer {
 /// Deactivated rather than deleted, like every other reference record; a
 /// customer keeps the area they were assigned to.
 model RecoveryArea {
-  id        String     @id @default(uuid()) @db.Uuid
-  name      String     @unique
+  id        String      @id @default(uuid()) @db.Uuid
+  name      String      @unique
   routeDay  RouteDay
   notes     String?
-  active    Boolean    @default(true)
+  active    Boolean     @default(true)
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt
   customers Customer[]
@@ -464,10 +464,10 @@ model InvoiceItem {
 }
 
 model StockTransaction {
-  id             String            @id @default(uuid()) @db.Uuid
-  productId      String            @db.Uuid
-  movementType   StockMovementType
-  direction      StockDirection
+  id           String            @id @default(uuid()) @db.Uuid
+  productId    String            @db.Uuid
+  movementType StockMovementType
+  direction    StockDirection
 
   /// The unit the movement was entered in, as it was named at the time. A
   /// denormalised copy for the same reason `InvoiceItem.unitName` is one: the
@@ -483,15 +483,15 @@ model StockTransaction {
 
   /// `enteredQuantity × conversion`: the movement in base units. This is the
   /// only figure stock arithmetic ever uses.
-  quantity       Decimal           @db.Decimal(14, 3)
-  resultingStock Decimal           @db.Decimal(14, 3)
+  quantity       Decimal  @db.Decimal(14, 3)
+  resultingStock Decimal  @db.Decimal(14, 3)
   referenceType  String?
-  referenceId    String?           @db.Uuid
+  referenceId    String?  @db.Uuid
   notes          String?
-  createdById    String            @db.Uuid
-  createdAt      DateTime          @default(now())
-  product        Product           @relation(fields: [productId], references: [id], onDelete: Restrict)
-  createdBy      User              @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdById    String   @db.Uuid
+  createdAt      DateTime @default(now())
+  product        Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  createdBy      User     @relation(fields: [createdById], references: [id], onDelete: Restrict)
 
   @@index([productId, createdAt])
   @@index([referenceType, referenceId])
@@ -629,4 +629,30 @@ model BusinessPhone {
   createdAt DateTime @default(now())
 
   @@index([businessId, sortOrder])
+}
+
+/// One rate-limit counter, shared by every instance of the API.
+///
+/// The limiters used to keep their counts in process memory, which is correct
+/// for exactly one process and silently wrong for any number above that: on a
+/// platform that runs several instances, "ten failed sign-ins" becomes ten *per
+/// instance*, and an attacker spreading attempts across them gets as many tries
+/// as they like. A counter that protects a credential has to live somewhere all
+/// instances can see, and the database is somewhere they already all look.
+///
+/// Rows are disposable. Each holds a window that expires, and an expired row is
+/// reused in place by the next request from that client rather than deleted and
+/// re-inserted — so the common path is one upsert and no garbage.
+model RateLimit {
+  /// Limiter name and client identifier, joined. One table serves every
+  /// limiter, and the prefix is what keeps their counts apart.
+  key String @id
+
+  /// Hits so far inside the current window.
+  count Int @default(1)
+
+  /// When the window ends. Also what makes a row collectable.
+  expiresAt DateTime
+
+  @@index([expiresAt])
 }

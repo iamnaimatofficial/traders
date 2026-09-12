@@ -34,15 +34,18 @@ export function ThemeToggle({ className }: { className?: string }) {
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
 
   const selectAt = (index: number) => {
-    const next = OPTIONS[(index + OPTIONS.length) % OPTIONS.length];
+    // Wraps at both ends, so ArrowLeft on the first option lands on the last.
+    const at = (index + OPTIONS.length) % OPTIONS.length;
+    const next = OPTIONS[at];
+    if (!next) return;
     setPreference(next.value);
     // Selection follows focus in a radio group, so the new choice must also
     // take focus — otherwise the arrow keys move the checked state out from
     // under the focused element and the two disagree.
-    buttons.current[(index + OPTIONS.length) % OPTIONS.length]?.focus();
+    buttons.current[at]?.focus();
   };
 
-  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>, index: number) => {
+  const onKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
     switch (event.key) {
       case 'ArrowRight':
       case 'ArrowDown':

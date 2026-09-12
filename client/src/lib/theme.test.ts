@@ -1,8 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, renderHook } from '@testing-library/react';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   THEME_STORAGE_KEY,
   readStoredPreference,
@@ -11,6 +8,9 @@ import {
   setThemePreference,
   useTheme,
 } from './theme';
+// Read through Vite rather than `node:fs`: this file compiles under the browser
+// project, which has no Node types, and `?raw` hands back the same bytes.
+import html from '../../index.html?raw';
 
 /**
  * A controllable `prefers-color-scheme` stub.
@@ -264,11 +264,6 @@ describe('the boot script in index.html', () => {
    * the light-then-dark flash the script exists to prevent, and nothing else in
    * the build would fail.
    */
-  const html = readFileSync(
-    path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../index.html'),
-    'utf8',
-  );
-
   it('reads the same storage key the module writes', () => {
     expect(THEME_STORAGE_KEY).toBe('nt.theme');
     expect(html).toContain(`localStorage.getItem('${THEME_STORAGE_KEY}')`);

@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Keyboard, Minus, Plus, ScanLine, Trash2 } from 'lucide-react';
+import { Keyboard, Minus, Plus, Trash2 } from 'lucide-react';
 import { z } from 'zod';
 import { PageHeading } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
@@ -29,7 +29,6 @@ import {
   activeProductOptionsQueryKey,
   availableIn,
   fetchActiveProductOptions,
-  matchProduct,
   sellingUnitOf,
   sellingUnitsOf,
 } from '@/features/stock/product-options';
@@ -307,29 +306,8 @@ export function InvoiceFormPage() {
     }
   };
 
-  const scanRef = useRef<HTMLInputElement>(null);
   /** Scopes the focus move after Add line to this table. */
   const itemsRef = useRef<HTMLDivElement>(null);
-  const [scanTerm, setScanTerm] = useState('');
-  const [scanError, setScanError] = useState<string | null>(null);
-
-  /** The scan box: match on a unit barcode, then product barcode, SKU, unique name. */
-  const addByScan = () => {
-    const term = scanTerm.trim();
-    if (!term) return;
-
-    const match = matchProduct(products.data ?? [], term);
-    if (!match) {
-      setScanError(`Nothing matched “${term}”. Try the barcode, the SKU, or press Ctrl+P to search.`);
-      return;
-    }
-
-    addLine(match.product, sellingUnitOf(match.product, match.unitId));
-    setScanTerm('');
-    setScanError(null);
-    // Focus returns to the scanner so the next item can go straight in.
-    scanRef.current?.focus();
-  };
 
   // Ctrl+P (⌘P on a Mac) opens the picker while this screen is mounted. The
   // browser's print shortcut is suppressed only here, on a page that has
@@ -593,37 +571,6 @@ export function InvoiceFormPage() {
               description="Prices follow the unit chosen and can be adjusted per line."
             />
             <CardBody className="grid gap-4">
-              {/* <div className="flex flex-wrap items-end gap-2 rounded-md border border-line bg-surface-sunken p-3">
-                <Field label="Scan barcode or SKU" className="min-w-56 flex-1">
-                  {(controlProps) => (
-                    <Input
-                      {...controlProps}
-                      ref={scanRef}
-                      value={scanTerm}
-                      placeholder="Scan, or type a code and press Enter"
-                      onChange={(event) => {
-                        setScanTerm(event.target.value);
-                        if (scanError) setScanError(null);
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key !== 'Enter') return;
-                        // Without this the Enter a scanner sends would submit the
-                        // whole invoice, because a form with a submit button
-                        // submits implicitly.
-                        event.preventDefault();
-                        addByScan();
-                      }}
-                    />
-                  )}
-                </Field>
-                <Button size="sm" variant="secondary" onClick={addByScan} disabled={scanTerm.trim() === ''}>
-                  <ScanLine aria-hidden className="h-4 w-4" />
-                  Add
-                </Button>
-              </div> */}
-
-              {scanError && <Callout tone="warning">{scanError}</Callout>}
-
               <div ref={itemsRef} className="overflow-x-auto">
                 <table className="w-full min-w-[46rem] border-separate border-spacing-0 text-body-sm">
                   <thead>

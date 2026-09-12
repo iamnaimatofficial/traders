@@ -214,8 +214,9 @@ Run from the repository root.
 | `npm run db:seed:dev` | Fabricated customers, sales, payments and stock for manual testing |
 | `npm run db:clean` | Empty the local databases (see below) |
 
-Workspace-scoped commands take `-w server` or `-w client`, for example
-`npm run test:integration -w server`.
+The two applications are separate packages, not npm workspaces, so `-w` does
+not address them. To run a script that only one side defines, use `--prefix`:
+`npm --prefix server run db:studio`.
 
 ## Resetting and seeding local data
 
@@ -294,13 +295,20 @@ In production the API additionally refuses to start unless `COOKIE_SECURE=true`,
 
 ## Deployment
 
-Three supported paths. Pick one; they are alternatives, not layers.
+Four supported paths. Pick one; they are alternatives, not layers.
 
 **Render + Vercel** — `docs/RENDER-VERCEL.md`. The API on Render, the web app on
 Vercel, with Vercel rewriting `/api` and `/uploads` through to Render so the
 browser sees a single origin. That rewrite is what keeps the `SameSite=Lax`
 session cookie working; two separate hostnames would break sign-in outright.
 The pieces are `render.yaml` at the root and `client/vercel.json`.
+
+**Vercel, both halves** — `docs/VERCEL-BACKEND.md`. The same split, with the
+API as a serverless function instead of a Render service, so one platform
+hosts everything. It needs `STORAGE_DRIVER=readonly`, because a serverless
+filesystem is discarded between requests: uploads are refused with an
+explanation and documents print the logo committed at `server/assets/logo.png`.
+The pieces are `server/vercel.json` and `server/api/index.js`.
 
 **Docker** — `docs/DOCKER.md`. One `docker compose up` brings up PostgreSQL, the
 API, the web app and a TLS certificate that renews itself. This is the shorter
@@ -346,7 +354,7 @@ integration suite against a PostgreSQL service.
 ```bash
 npm run test              # everything
 npm run test:unit         # unit tests only — no database required
-npm run test:integration -w server
+npm run test:integration  # server suites, against a real database
 ```
 
 Server integration tests run against the database named in `TEST_DATABASE_URL`,

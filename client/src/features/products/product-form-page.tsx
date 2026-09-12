@@ -22,6 +22,7 @@ import {
 import { useServerErrors } from '@/lib/use-server-errors';
 import { activeCategoriesQueryKey, fetchActiveCategories } from '@/features/categories/categories.api';
 import { activeUnitsQueryKey, fetchActiveUnits } from '@/features/units/units.api';
+import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import {
   createProduct,
   fetchProduct,
@@ -629,6 +630,21 @@ function ProductImagePanel({ product }: { product: Product }) {
 
   const busy = upload.isPending || remove.isPending;
 
+  // Some deployments cannot keep a file between requests, and there the upload
+  // can only fail. The control is withdrawn rather than disabled, for the same
+  // reason as on the business logo: an explanation with no button answers the
+  // question a disabled button would raise. A product image is decoration —
+  // nothing downstream needs one — so its absence costs nothing.
+  const business = useQuery({
+    queryKey: businessQueryKey,
+    queryFn: ({ signal }) => fetchBusiness(signal),
+    staleTime: 5 * 60_000,
+  });
+  // Assume uploads work until told otherwise, so a slow first load shows the
+  // control the overwhelming majority of deployments have rather than flashing
+  // an explanation and replacing it.
+  const uploadsEnabled = business.data?.uploadsEnabled ?? true;
+
   const handleFile = (file: File | undefined) => {
     setError(null);
     if (!file) return;
@@ -645,7 +661,10 @@ function ProductImagePanel({ product }: { product: Product }) {
 
   return (
     <Card>
-      <CardHeader title="Product image" description="PNG, JPEG or WebP · maximum 3 MB. Optional." />
+      <CardHeader
+        title="Product image"
+        description={uploadsEnabled ? 'PNG, JPEG or WebP · maximum 3 MB. Optional.' : 'Optional.'}
+      />
       <CardBody>
         <div className="flex flex-wrap items-center gap-4">
           <div className="grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-md border border-input bg-card">
@@ -656,42 +675,50 @@ function ProductImagePanel({ product }: { product: Product }) {
             )}
           </div>
 
-          <div className="flex flex-wrap gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              type="button"
-              loading={upload.isPending}
-              disabled={busy}
-              onClick={() => inputRef.current?.click()}
-            >
-              <ImageUp aria-hidden className="h-4 w-4" />
-              {imagePath ? 'Replace' : 'Upload'}
-            </Button>
-            {imagePath && (
+          {uploadsEnabled ? (
+            <div className="flex flex-wrap gap-2">
               <Button
-                variant="ghost"
+                variant="secondary"
                 size="sm"
                 type="button"
-                loading={remove.isPending}
+                loading={upload.isPending}
                 disabled={busy}
-                onClick={() => remove.mutate()}
+                onClick={() => inputRef.current?.click()}
               >
-                <Trash2 aria-hidden className="h-4 w-4" />
-                Remove
+                <ImageUp aria-hidden className="h-4 w-4" />
+                {imagePath ? 'Replace' : 'Upload'}
               </Button>
-            )}
-          </div>
+              {imagePath && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  type="button"
+                  loading={remove.isPending}
+                  disabled={busy}
+                  onClick={() => remove.mutate()}
+                >
+                  <Trash2 aria-hidden className="h-4 w-4" />
+                  Remove
+                </Button>
+              )}
+            </div>
+          ) : (
+            <p className="text-caption text-ink-subtle">
+              This deployment does not store uploaded files, so product images cannot be added here.
+            </p>
+          )}
         </div>
 
-        <input
-          ref={inputRef}
-          type="file"
-          accept={IMAGE_TYPES.join(',')}
-          className="sr-only"
-          aria-label="Product image file"
-          onChange={(event) => handleFile(event.target.files?.[0])}
-        />
+        {uploadsEnabled && (
+          <input
+            ref={inputRef}
+            type="file"
+            accept={IMAGE_TYPES.join(',')}
+            className="sr-only"
+            aria-label="Product image file"
+            onChange={(event) => handleFile(event.target.files?.[0])}
+          />
+        )}
 
         {error && (
           <div className="mt-3">

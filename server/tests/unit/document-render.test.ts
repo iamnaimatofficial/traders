@@ -1,10 +1,10 @@
 import { loadSheet } from '../helpers/spreadsheet.js';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { renderInvoicePdf } from '../../src/modules/documents/invoice-pdf.js';
+import { COLUMNS, renderInvoicePdf } from '../../src/modules/documents/invoice-pdf.js';
 import { renderReportPdf } from '../../src/modules/documents/report-pdf.js';
 import { renderRecoveryChallanPdf } from '../../src/modules/documents/recovery-challan-pdf.js';
-import { countPages } from '../../src/modules/documents/pdf.js';
+import { PAGE, countPages } from '../../src/modules/documents/pdf.js';
 import { renderReportExcel } from '../../src/modules/documents/report-excel.js';
 import type { InvoiceDocument } from '../../src/modules/documents/invoice-document.service.js';
 import type { ReportResult } from '../../src/modules/reports/report.service.js';
@@ -168,6 +168,65 @@ describe('renderInvoicePdf', () => {
     // appends a page for any text that starts below it. Before the guard in
     // `paginate`, a one-line invoice printed as three pages, two of them empty.
     expect(countPages(await renderInvoicePdf(invoiceDocument()))).toBe(1);
+  });
+
+  it('keeps the item grid inside the page width', async () => {
+    // Fails silently in the document itself: a column added without taking
+    // width from another pushes the grid past the right margin, where it is
+    // clipped rather than reported. Asserted on the numbers, not the render.
+    const sum = COLUMNS.reduce((total, column) => total + column.width, 0);
+    expect(sum).toBeCloseTo(PAGE.width, 2);
+  });
+
+  it('prints a cell for every column on each line, including the per-line discount', async () => {
+    // The glyphs are subset-encoded, so the discount figure itself cannot be
+    // read back out of the bytes. What can be counted is show-text operators,
+    // and the honest question they answer is "how many cells does a row emit" —
+    // one per column. Measured as a delta between a two-line and a three-line
+    // invoice, so the letterhead and summary cancel out.
+    const line = (index: number) => ({
+      index,
+      productName: 'Rice',
+      sku: 'R',
+      unit: 'bag',
+      quantity: '1',
+      unitPrice: '10.00',
+      lineSubtotal: '10.00',
+      discount: '1.00',
+      lineTotal: '9.00',
+    });
+
+    const two = await renderInvoicePdf(invoiceDocument({ lines: [line(1), line(2)] }));
+    const three = await renderInvoicePdf(invoiceDocument({ lines: [line(1), line(2), line(3)] }));
+
+    expect(textRuns(three) - textRuns(two)).toBe(COLUMNS.length);
+  });
+
+  it('renders a discounted invoice on one page, with the narrower description column', async () => {
+    // The discount column took its width back from Description, so a long name
+    // now wraps sooner. It must still fit rather than push the grid onto a
+    // second page or overflow its row.
+    const document = invoiceDocument({
+      lines: [
+        {
+          index: 1,
+          productName: 'WOOW Chilli Chatka Extra Large Family Snack Pack 120g Carton',
+          sku: 'WOOW-CC-120',
+          unit: 'ctn',
+          quantity: '4',
+          unitPrice: '1200.00',
+          lineSubtotal: '4800.00',
+          discount: '250.00',
+          lineTotal: '4550.00',
+        },
+      ],
+      itemDiscount: '250.00',
+      itemsTotal: '4550.00',
+    });
+
+    const bytes = await renderInvoicePdf(document);
+    expectCompletePdf(bytes);
+    expect(countPages(bytes)).toBe(1);
   });
 
   it('adds pages only for rows that need them', async () => {

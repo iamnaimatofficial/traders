@@ -18,6 +18,8 @@ export interface BusinessSettings {
   id: string;
   name: string;
   logoPath: string | null;
+  /** False on a deployment whose filesystem does not keep uploaded files. */
+  uploadsEnabled: boolean;
   address: string | null;
   phones: BusinessPhone[];
   invoicePrefix: string;

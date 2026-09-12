@@ -27,20 +27,32 @@ const LEFT = PAGE.margin;
 const RIGHT = PAGE.margin + PAGE.width;
 
 /**
- * Items grid. Widths sum to the usable page width.
+ * Items grid. Widths sum to the usable page width (511.28pt on A4).
  *
- * The product code and the per-line discount columns were removed: the code
- * repeats what the description already says for anyone reading the paper, and
- * the discount is now reported once in the summary rather than per line. Their
- * 110pt went to Description, which is the column that actually runs out of room
- * — a long product name is the common case in this trade, not the exception.
+ * The product code column stays removed: it repeats what the description
+ * already says for anyone reading the paper.
+ *
+ * Discount is per line again. Without it the grid does not explain itself —
+ * Qty × Rate does not equal Amount on any discounted line, and a customer
+ * checking the arithmetic finds a gap the paper never accounts for. The summary
+ * box still reports the invoice-level discount; this column is the per-line
+ * money, and its 52pt comes back out of Description rather than off the page.
+ *
+ * Description keeps the rest and stays the widest column by far, because a long
+ * product name is the common case in this trade, not the exception.
+ *
+ * Exported only so a test can assert the widths still sum to the usable width.
+ * That invariant fails silently — a column added without taking width from
+ * another pushes the grid past the right margin, where it is simply clipped, and
+ * nothing throws.
  */
-const COLUMNS = [
+export const COLUMNS = [
   { key: 'index', label: '#', width: 22, align: 'right' },
-  { key: 'productName', label: 'Description', width: 281.28, align: 'left' },
+  { key: 'productName', label: 'Description', width: 229.28, align: 'left' },
   { key: 'quantity', label: 'Qty', width: 48, align: 'right' },
   { key: 'unit', label: 'Unit', width: 44, align: 'left' },
   { key: 'unitPrice', label: 'Rate', width: 56, align: 'right' },
+  { key: 'discount', label: 'Discount', width: 52, align: 'right' },
   { key: 'lineTotal', label: 'Amount', width: 60, align: 'right' },
 ] as const;
 
@@ -223,6 +235,20 @@ function columnRules(doc: Pdf, top: number, bottom: number): void {
   for (const x of COLUMN_X) line(doc, x, top, x, bottom);
 }
 
+/**
+ * A line's discount, or a dash when there is none.
+ *
+ * Most lines in this trade carry no discount, and a column reading `0.00` down
+ * every row is noise that makes the two lines that *were* discounted harder to
+ * find, not easier. The dash says "nothing taken off here" in one glyph.
+ *
+ * Compared as a number rather than against the string "0": the value arrives as
+ * a decimal string, and `0`, `0.00` and `0.000` are all the same fact.
+ */
+function discountCell(amount: string): string {
+  return Number(amount) === 0 ? '—' : formatMoney(amount);
+}
+
 function items(doc: Pdf, document: InvoiceDocument, startY: number): number {
   const limit = doc.page.height - PAGE.margin - 24;
   let top = startY;
@@ -258,6 +284,7 @@ function items(doc: Pdf, document: InvoiceDocument, startY: number): number {
     cell(doc, 'quantity', formatQuantity(item.quantity), y + 6);
     cell(doc, 'unit', item.unit, y + 6);
     cell(doc, 'unitPrice', formatMoney(item.unitPrice), y + 6);
+    cell(doc, 'discount', discountCell(item.discount), y + 6);
     cell(doc, 'lineTotal', formatMoney(item.lineTotal), y + 6);
 
     y += rowHeight;
@@ -278,6 +305,10 @@ function items(doc: Pdf, document: InvoiceDocument, startY: number): number {
   doc.font('Helvetica-Bold').fontSize(8.5).fillColor(INK.text);
   const count = document.lines.length;
   cell(doc, 'productName', `Total — ${count} ${count === 1 ? 'item' : 'items'}`, y + 6);
+  // The column has to foot, or it invites the reader to add it up themselves and
+  // find it does not. `itemDiscount` is by definition the sum of the line
+  // discounts above — the same figure the summary box reports.
+  cell(doc, 'discount', discountCell(document.itemDiscount), y + 6);
   cell(doc, 'lineTotal', formatMoney(document.itemsTotal), y + 6);
   y += ROW_HEIGHT;
   line(doc, LEFT, y, RIGHT, y);

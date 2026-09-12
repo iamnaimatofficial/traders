@@ -20,6 +20,8 @@ export type ErrorCode =
   | 'SETUP_ALREADY_COMPLETE'
   | 'UNPROCESSABLE'
   | 'RATE_LIMITED'
+  /** The deployment cannot keep an uploaded file; the feature is off, not broken. */
+  | 'STORAGE_READ_ONLY'
   | 'PAYLOAD_TOO_LARGE'
   | 'INTERNAL_ERROR';
 

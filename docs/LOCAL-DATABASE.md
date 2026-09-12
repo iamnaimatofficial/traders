@@ -148,7 +148,7 @@ applies migrations itself and truncates between cases, so the test database does
 not need seeding and its contents are never worth keeping.
 
 ```bash
-npm run test:integration -w server
+npm run test:integration
 ```
 
 Run only one integration suite at a time. Several concurrent runs share the one
@@ -174,7 +174,7 @@ cp .env.example .env
 
 **The Prisma CLI could not find it.** The application loads the root `.env`
 itself, but the Prisma CLI is a separate process that walks up from its own
-working directory — which is `server/` when npm runs it with `-w server`.
+working directory — which is `server/` when npm runs it with `--prefix server`.
 Every Prisma script therefore goes through `server/scripts/with-env.mjs`,
 which loads the root file first. If you invoke `prisma` directly, either run it
 from the repository root or use that wrapper:

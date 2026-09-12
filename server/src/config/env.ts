@@ -37,6 +37,16 @@ const envSchema = z.object({
     .default('false')
     .transform((value) => value === 'true'),
   UPLOAD_DIR: z.string().min(1).default('./uploads'),
+  /**
+   * Whether this deployment can keep a file it is given.
+   *
+   * `local` writes to UPLOAD_DIR, which must be durable storage. `readonly`
+   * is for a platform whose filesystem is wiped between requests — a
+   * serverless runtime — where an upload would appear to succeed and then be
+   * gone. There, uploads are refused with an explanation and documents fall
+   * back to the logo bundled with the API.
+   */
+  STORAGE_DRIVER: z.enum(['local', 'readonly']).default('local'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
   /** Requests per IP per 15 minutes across the whole API. */

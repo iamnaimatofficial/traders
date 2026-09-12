@@ -18,6 +18,10 @@ import {
   updateBusiness,
   uploadBusinessLogo,
 } from './business.api';
+// The same artwork the API prints on documents, kept here as well because the
+// two are fetched by different things: the browser loads this one, the PDF
+// renderer reads its own copy from disk and never touches the web bundle.
+import defaultLogo from '../../../assets/naimat-traders-logo.png';
 import type { BusinessSettings } from './business.api';
 import { PHONE_LIMIT, businessFormSchema } from './business.schema';
 import type { BusinessFormValues } from './business.schema';
@@ -338,24 +342,48 @@ function LogoPanel({ settings }: { settings: BusinessSettings }) {
     <Card>
       <CardHeader title="Business logo" description="Appears on printed and downloaded invoices." />
       <CardBody className="space-y-4">
-        <div className="grid h-40 place-items-center rounded-md border border-dashed border-input bg-muted/40">
-          {settings.logoPath ? (
-            <img src={settings.logoPath} alt={`${settings.name} logo`} className="max-h-32 max-w-full object-contain" />
-          ) : (
-            <p className="px-4 text-center text-sm text-muted-foreground">No logo uploaded yet</p>
+        <div className="grid h-40 place-items-center gap-2 rounded-md border border-dashed border-input bg-muted/40">
+          {/* The preview always shows what will actually print: the uploaded
+              logo when there is one, and otherwise the logo that ships with the
+              system — which is what the document renderer falls back to. An
+              empty box would leave a shopkeeper guessing whether their invoices
+              go out blank. */}
+          <img
+            src={settings.logoPath ?? defaultLogo}
+            alt={`${settings.name} logo`}
+            className="max-h-28 max-w-full object-contain"
+          />
+          {!settings.logoPath && (
+            <p className="px-4 text-center text-caption text-ink-subtle">
+              {settings.uploadsEnabled
+                ? 'The logo supplied with the system. Upload your own to replace it.'
+                : 'The logo supplied with the system.'}
+            </p>
           )}
         </div>
 
-        <input
-          ref={inputRef}
-          type="file"
-          accept={LOGO_TYPES.join(',')}
-          className="sr-only"
-          onChange={(event) => handleFile(event.target.files?.[0])}
-        />
+        {settings.uploadsEnabled && (
+          <input
+            ref={inputRef}
+            type="file"
+            accept={LOGO_TYPES.join(',')}
+            className="sr-only"
+            onChange={(event) => handleFile(event.target.files?.[0])}
+          />
+        )}
 
         {error && <FormAlert>{error}</FormAlert>}
 
+        {/* Hidden rather than disabled when the deployment cannot keep a file.
+            A disabled control invites the question "why?"; an explanation with
+            no control answers it. Invoices still carry a logo — the one that
+            ships with the system — so nothing is missing from the documents. */}
+        {!settings.uploadsEnabled ? (
+          <p className="text-caption text-ink-subtle">
+            This deployment does not store uploaded files, so the logo cannot be changed here. Invoices and
+            challans print the logo supplied with the system.
+          </p>
+        ) : (
         <div className="flex flex-wrap gap-2">
           <Button
             variant="secondary"
@@ -380,8 +408,11 @@ function LogoPanel({ settings }: { settings: BusinessSettings }) {
             </Button>
           )}
         </div>
+        )}
 
-        <p className="text-xs text-muted-foreground">PNG, JPEG or WebP · maximum 2 MB.</p>
+        {settings.uploadsEnabled && (
+          <p className="text-xs text-muted-foreground">PNG, JPEG or WebP · maximum 2 MB.</p>
+        )}
       </CardBody>
     </Card>
   );

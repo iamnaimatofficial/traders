@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
+import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { conflict, unprocessable } from '../../utils/app-error.js';
 import { assertValidTimeZone } from '../../utils/date-range.js';
@@ -37,10 +38,23 @@ type BusinessRow = Prisma.BusinessGetPayload<{ select: typeof businessSelect }>;
 export interface BusinessView extends Omit<BusinessRow, 'lowStockThreshold'> {
   /** Serialised as a string: JSON numbers cannot represent decimals exactly. */
   lowStockThreshold: string;
+  /**
+   * Whether this deployment can keep an uploaded file.
+   *
+   * False on a serverless platform, whose filesystem is discarded between
+   * requests. The settings screen reads it to hide a control that could only
+   * ever fail — offering an upload button that returns an error is a worse
+   * answer than not offering it.
+   */
+  uploadsEnabled: boolean;
 }
 
 function toView(row: BusinessRow): BusinessView {
-  return { ...row, lowStockThreshold: row.lowStockThreshold.toString() };
+  return {
+    ...row,
+    lowStockThreshold: row.lowStockThreshold.toString(),
+    uploadsEnabled: env.STORAGE_DRIVER === 'local',
+  };
 }
 
 async function requireBusinessRow(client: Prisma.TransactionClient | typeof prisma = prisma): Promise<BusinessRow> {

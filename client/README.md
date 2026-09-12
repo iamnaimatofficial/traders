@@ -75,7 +75,7 @@ Run from the repository root:
 
 ```bash
 npm run dev              # API and web app together
-npm run dev -w client    # web app only
-npm run build -w client  # production build into client/dist
-npm run test -w client   # component tests
+npm run dev:client       # web app only
+npm --prefix client run build   # production build into client/dist
+npm --prefix client run test    # component tests
 ```

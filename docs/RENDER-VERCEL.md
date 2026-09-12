@@ -7,6 +7,10 @@ talks to one hostname.
 That last part is not a convenience. **Read the next section before changing
 anything about it.**
 
+To host both halves on Vercel instead, see [VERCEL-BACKEND.md](VERCEL-BACKEND.md).
+The origin model below is identical; what changes is that a serverless
+filesystem cannot keep an upload.
+
 ## Why the rewrite, and not two hostnames
 
 The session cookie is `HttpOnly` and `SameSite=Lax`. Lax means a browser sends
