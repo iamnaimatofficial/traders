@@ -20,11 +20,10 @@ import path from 'node:path';
 import process from 'node:process';
 import readline from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
-import dotenv from 'dotenv';
+import { loadServerEnv } from './load-env.mjs';
 
 const serverRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const repositoryRoot = path.resolve(serverRoot, '..');
-dotenv.config({ path: path.join(repositoryRoot, '.env'), override: false });
+loadServerEnv(serverRoot);
 
 const args = process.argv.slice(2);
 const flags = {

@@ -14,9 +14,13 @@ naimat-traders/
 ├── docs/            Architecture and delivery notes
 ├── deploy/          PM2, Nginx and scripts for a host install
 ├── docker-compose.yml   The containerised deployment (see docs/DOCKER.md)
-├── _archive/        Superseded prototype, retained for reference only
-└── .env             Shared environment (git-ignored; copy from .env.example)
+├── render.yaml      API deployment blueprint (see docs/RENDER-VERCEL.md)
+└── _archive/        Superseded prototype, retained for reference only
 ```
+
+Each workspace has its own git-ignored `.env`, copied from its own
+`.env.example`. Nothing secret belongs in `client/.env` — Vite inlines it into
+the browser bundle.
 
 ## Delivery status
 
@@ -105,8 +109,11 @@ That is the intended trade.
 # 1. Install both applications (each gets its own node_modules)
 npm install && npm run setup
 
-# 2. Create your environment file and edit the values
-cp .env.example .env
+# 2. Create the two environment files and edit the values
+#    The API and the web app configure separately: nothing secret belongs in
+#    client/.env, because Vite inlines it into the browser bundle.
+cp server/.env.example server/.env
+cp client/.env.example client/.env
 
 # 3. Create the database role and databases
 #    (one time per machine; needs the PostgreSQL superuser password)
@@ -130,7 +137,7 @@ Paste the provider's connection string into `DATABASE_URL` and run
 role and databases on a local server you control.
 
 ```bash
-# .env — the Neon dashboard string, pasted exactly as it is given
+# server/.env — the Neon dashboard string, pasted exactly as it is given
 DATABASE_URL="postgresql://USER:PASSWORD@ep-something-123456-pooler.REGION.aws.neon.tech/neondb?sslmode=require&channel_binding=require"
 
 npm run db:check      # connects, reports TLS, server version and migration state
@@ -287,7 +294,13 @@ In production the API additionally refuses to start unless `COOKIE_SECURE=true`,
 
 ## Deployment
 
-Two supported paths. Pick one; they are alternatives, not layers.
+Three supported paths. Pick one; they are alternatives, not layers.
+
+**Render + Vercel** — `docs/RENDER-VERCEL.md`. The API on Render, the web app on
+Vercel, with Vercel rewriting `/api` and `/uploads` through to Render so the
+browser sees a single origin. That rewrite is what keeps the `SameSite=Lax`
+session cookie working; two separate hostnames would break sign-in outright.
+The pieces are `render.yaml` at the root and `client/vercel.json`.
 
 **Docker** — `docs/DOCKER.md`. One `docker compose up` brings up PostgreSQL, the
 API, the web app and a TLS certificate that renews itself. This is the shorter

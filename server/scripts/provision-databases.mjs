@@ -18,10 +18,10 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import dotenv from 'dotenv';
+import { loadServerEnv } from './load-env.mjs';
 
-const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-dotenv.config({ path: path.join(repositoryRoot, '.env'), override: false });
+const serverRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+loadServerEnv(serverRoot);
 
 if (process.env.NODE_ENV === 'production') {
   console.error('Refusing to provision databases with NODE_ENV=production.');

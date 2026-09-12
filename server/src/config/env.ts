@@ -1,23 +1,23 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import dotenv from 'dotenv';
 import { z } from 'zod';
+import { loadServerEnv } from './env-files.js';
 
 /**
  * Environment loading and validation.
  *
- * A single `.env` at the repository root serves both workspaces so there is one
- * place to look when configuration drifts. Values are validated once at import
- * time: the process refuses to start on invalid configuration rather than
- * failing later inside a request handler.
+ * The API reads `server/.env`; the web app has its own file. Values are
+ * validated once at import time, so the process refuses to start on invalid
+ * configuration rather than failing later inside a request handler.
  */
 
 const serverRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const repositoryRoot = path.resolve(serverRoot, '..');
 
-// `override: false` keeps real process environment (PM2, CI, systemd) ahead of
-// the file, so deployments never accidentally pick up a developer's values.
-dotenv.config({ path: path.join(repositoryRoot, '.env'), override: false });
+// Reads server/.env, then the repository root as a fallback for checkouts that
+// predate the split. Real process environment always wins over both, so a
+// deployment's own variables are never shadowed by a file. See env-files.ts.
+loadServerEnv(serverRoot);
 
 const durationPattern = /^\d+(ms|s|m|h|d)$/;
 
@@ -41,6 +41,21 @@ const envSchema = z.object({
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
   /** Requests per IP per 15 minutes across the whole API. */
   API_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(600),
+  /**
+   * How many reverse proxies sit in front of this process.
+   *
+   * Express reads the client address that many entries from the right of
+   * `X-Forwarded-For`, and the rate limiters key on it. Too low and every user
+   * shares the proxy's address — ten failed sign-ins would lock out the whole
+   * shop. Too high and a client can spoof its own address by sending the
+   * header, which is the other half of the same bug.
+   *
+   * 1 is right for a single Nginx or a single platform router. 2 is right when
+   * a second proxy forwards to it — the web app's host rewriting /api to this
+   * service, for instance. Verify rather than assume: sign in and check the
+   * address the request log shows is the browser's, not a data-centre's.
+   */
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(1),
 });
 
 const parsed = envSchema.safeParse(process.env);

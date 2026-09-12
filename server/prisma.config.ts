@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import dotenv from 'dotenv';
 import { defineConfig, env } from 'prisma/config';
+import { loadServerEnv } from './scripts/load-env.mjs';
 
 /**
  * Prisma CLI configuration.
@@ -11,14 +11,13 @@ import { defineConfig, env } from 'prisma/config';
  * config (here) and to the runtime client (`src/config/prisma.ts`), which takes
  * a driver adapter.
  *
- * The whole repository shares one `.env` at the root, and the Prisma CLI
- * discovers config relative to its own working directory rather than running any
- * of our application code, so the root file is loaded explicitly here. Without
- * this, `prisma migrate` reports an unset DATABASE_URL even though the value is
- * plainly there.
+ * The Prisma CLI never runs our application code, and discovers config relative
+ * to its own working directory, so the env files are loaded explicitly here —
+ * in the same order the API uses. Without this, `prisma migrate` reports an
+ * unset DATABASE_URL even though the value is plainly there.
  */
 const serverRoot = path.dirname(fileURLToPath(import.meta.url));
-dotenv.config({ path: path.resolve(serverRoot, '..', '.env'), quiet: true });
+loadServerEnv(serverRoot);
 
 /**
  * The connection migrations run over, which is not always the one the app uses.

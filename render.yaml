@@ -1,0 +1,95 @@
+# Render blueprint for the Naimat Traders API.
+#
+#   Render → New → Blueprint → point it at this repository.
+#
+# Only the API lives here. The web app is served by Vercel, which rewrites
+# /api and /uploads through to this service so the browser sees one origin —
+# see client/vercel.json, and docs/RENDER-VERCEL.md for why that matters more
+# than it looks like it should.
+#
+# Two settings below need a paid instance type, and both are the difference
+# between a demo and something a shop can rely on:
+#
+#   - `disk`, without which uploaded logos and product images are deleted on
+#     every deploy. Render's filesystem is ephemeral otherwise.
+#   - anything above `free`, which sleeps after 15 minutes of inactivity and
+#     then takes the best part of a minute to answer the next request.
+
+services:
+  - type: web
+    name: naimat-traders-api
+    runtime: node
+    plan: starter
+    region: oregon
+    rootDir: server
+    healthCheckPath: /api/health
+
+    # `npm ci` for the committed lockfile. Migrations run here rather than at
+    # start-up: a start-up migration races every other instance that starts,
+    # and a failed migration should stop the deploy rather than leave a process
+    # restarting against a half-migrated schema.
+    buildCommand: npm ci && npm run build && npm run db:deploy
+    startCommand: npm run start
+
+    # Uploaded files. Without this the directory is inside the container and
+    # goes with it — silently, which is the worst way to lose a shop's data.
+    disk:
+      name: uploads
+      mountPath: /var/data/uploads
+      sizeGB: 1
+
+    envVars:
+      - key: NODE_ENV
+        value: production
+
+      # Render sets PORT itself and the app already reads it; it is not listed
+      # here on purpose, because pinning it is how a service ends up listening
+      # on a port the platform is not routing to.
+
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
+
+      # Two proxies sit in front of this process: Vercel's rewrite, then
+      # Render's own router. The rate limiters key on the client address
+      # Express derives from X-Forwarded-For using this count — too low and
+      # every user shares one address, so ten failed sign-ins lock out the whole
+      # shop. Verify it after the first deploy; see docs/RENDER-VERCEL.md.
+      - key: TRUST_PROXY_HOPS
+        value: 2
+
+      # The session cookie must never travel in clear text. The process refuses
+      # to start if this is false while NODE_ENV=production.
+      - key: COOKIE_SECURE
+        value: true
+
+      # Generated once by Render and kept. Changing it signs everybody out; it
+      # corrupts nothing.
+      - key: JWT_SECRET
+        generateValue: true
+
+      - key: SESSION_TTL
+        value: 8h
+      - key: LOG_LEVEL
+        value: info
+      - key: AUTH_RATE_LIMIT_MAX
+        value: 10
+      - key: API_RATE_LIMIT_MAX
+        value: 600
+
+      # --- Set these in the Render dashboard -----------------------------
+      # `sync: false` means "ask me, do not take a value from this file".
+
+      # The address the browser uses — the Vercel domain, not this service's
+      # URL. It is the CORS origin, and it must be https.
+      - key: APP_ORIGIN
+        sync: false
+
+      # Paste the provider's connection string. Neon's pooled endpoint is fine:
+      # migrations are sent to the direct one automatically.
+      - key: DATABASE_URL
+        sync: false
+
+      # Only for a pooler that is not Neon's, where the direct host cannot be
+      # derived from the pooled one.
+      - key: DIRECT_DATABASE_URL
+        sync: false

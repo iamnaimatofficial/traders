@@ -15,10 +15,21 @@ const repositoryRoot = path.resolve(clientRoot, '..');
  * cookie behaves identically in development and production.
  */
 export default defineConfig(({ mode }) => {
-  // The whole repository shares one `.env` at the root. Read here (not just via
-  // `envDir`) because the dev-server ports are needed before the browser bundle
-  // is built, and they are plain configuration rather than `VITE_` values.
-  const env = loadEnv(mode, repositoryRoot, '');
+  /*
+   * The web app reads `client/.env`; the API reads its own. They were one file
+   * at the repository root until the two workspaces started deploying to
+   * different places — and a single file meant `JWT_SECRET` sat in the
+   * directory Vercel uploads, one `VITE_` prefix away from being published.
+   *
+   * The root is still read, after the client's own, so a checkout from before
+   * the split keeps working. `loadEnv` merges in order and the first value for
+   * a key wins, so `client/.env` takes precedence.
+   *
+   * Read explicitly rather than only through `envDir` because the dev-server
+   * ports are needed here, before any bundle exists, and they are plain
+   * configuration rather than `VITE_` values.
+   */
+  const env = { ...loadEnv(mode, repositoryRoot, ''), ...loadEnv(mode, clientRoot, '') };
 
   /**
    * Ports come from `.env` so a collision with another project on the machine
@@ -26,13 +37,12 @@ export default defineConfig(({ mode }) => {
    * next free port would leave the API's CORS origin pointing at the wrong one.
    */
   const webPort = Number(env.WEB_PORT ?? 5180);
-  const apiPort = Number(env.PORT ?? 4010);
-  const apiTarget = env.API_PROXY_TARGET ?? `http://localhost:${apiPort}`;
+  const apiTarget = env.API_PROXY_TARGET ?? 'http://localhost:4010';
 
   return {
     root: clientRoot,
     // Only VITE_-prefixed values reach the browser bundle.
-    envDir: repositoryRoot,
+    envDir: clientRoot,
     envPrefix: 'VITE_',
     plugins: [react()],
     resolve: {

@@ -43,9 +43,13 @@ export function createApp(): Express {
   const app = express();
 
   app.disable('x-powered-by');
-  // Behind Nginx, so client IPs (used by the rate limiter) come from
-  // X-Forwarded-For. Trusting exactly one hop avoids header spoofing.
-  app.set('trust proxy', 1);
+  // Behind a proxy, so client IPs — which the rate limiters key on — come from
+  // X-Forwarded-For. The number of hops is configuration, not a constant: one
+  // for a single Nginx or platform router, two when the web app's host also
+  // rewrites /api to this service. Trusting too many lets a client spoof its
+  // own address; too few makes every user share the proxy's, which turns a
+  // per-IP sign-in limit into a shop-wide lockout.
+  app.set('trust proxy', env.TRUST_PROXY_HOPS);
 
   app.use(
     helmet({

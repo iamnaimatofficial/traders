@@ -12,16 +12,14 @@
  *   npm run db:check
  *   npm run db:check -- --test    # check TEST_DATABASE_URL instead
  */
-import { existsSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import dotenv from 'dotenv';
 import pg from 'pg';
+import { loadServerEnv } from './load-env.mjs';
 
 const serverRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const envPath = path.join(serverRoot, '..', '.env');
-if (existsSync(envPath)) dotenv.config({ path: envPath, override: false });
+loadServerEnv(serverRoot);
 
 const useTest = process.argv.includes('--test');
 const variable = useTest ? 'TEST_DATABASE_URL' : 'DATABASE_URL';

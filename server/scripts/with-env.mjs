@@ -20,17 +20,12 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import dotenv from 'dotenv';
+import { loadServerEnv } from './load-env.mjs';
 
 const serverRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const repositoryRoot = path.resolve(serverRoot, '..');
-const envPath = path.join(repositoryRoot, '.env');
+const envPath = path.join(serverRoot, '.env');
 
-if (existsSync(envPath)) {
-  // `override: false` keeps real process environment ahead of the file, so a
-  // deployment's own variables are never shadowed by a stray local copy.
-  dotenv.config({ path: envPath, override: false });
-}
+loadServerEnv(serverRoot);
 
 const [command, ...args] = process.argv.slice(2);
 
