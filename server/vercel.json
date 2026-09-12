@@ -3,6 +3,7 @@
   "buildCommand": "npm run build",
   "installCommand": "npm ci --include=dev",
   "framework": null,
+  "outputDirectory": "public",
   "functions": {
     "api/index.js": {
       "maxDuration": 30,

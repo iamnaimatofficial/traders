@@ -4,7 +4,7 @@
   "private": true,
   "description": "Naimat Traders — Store Management System. This root package orchestrates two self-contained applications and ships no runtime code of its own.",
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=20.19.0 <25"
   },
   "packagingRationale": "server/ and client/ each own their dependencies and their lockfile, rather than sharing a hoisted node_modules through npm workspaces. Hoisting is better for disk and install time, but it means neither folder is independently installable: deploying the API required copying the repository root, and a dependency belonging to one side could be resolved by the other by accident. Each folder is now a complete, deployable unit — copy it, npm ci, run. The cost is that shared tooling (TypeScript, ESLint, Vitest) is installed twice, which is the intended trade.",
   "scripts": {

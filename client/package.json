@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=20.19.0"
+    "node": ">=20.19.0 <25"
   },
   "heldBackRationale": "tailwindcss stays on 3.x and zod on 3.x deliberately. Tailwind 4 replaces tailwind.config.ts with CSS-first @theme configuration, which would mean rewriting the entire design-token layer; zod 4 changes the error-customisation API this app uses in every schema. Both are migrations of application code, not version bumps, so they are tracked separately rather than folded into a dependency refresh.",
   "scripts": {

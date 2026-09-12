@@ -1,0 +1,10 @@
+This directory is deliberately empty.
+
+Vercel expects a static output directory after a build and refuses the
+deployment without one. This project has no static side — every path is
+rewritten into the serverless function in api/ — so the directory exists purely
+to satisfy that check. Putting a real file here would serve it at the API's root
+in preference to the function, which is not wanted.
+
+Do not point outputDirectory at dist/. That is the compiled server, and Vercel
+serves the output directory as public static files.

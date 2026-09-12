@@ -216,6 +216,7 @@ In order of likelihood:
 | The log says | What to do |
 | --- | --- |
 | `sh: tsc: command not found`, exit 127 | A build failure, not a crash. `NODE_ENV=production` makes `npm ci` skip devDependencies, and the compiler is one. Both `vercel.json` files install with `--include=dev`; if you overrode the install command in the dashboard, put the flag back. |
+| `No Output Directory named "public" found` | Also a build failure. Vercel requires a static output directory even for a project that is nothing but functions; `server/public/` exists, empty, to satisfy it. Never point `outputDirectory` at `dist` — the output directory is served publicly, and `dist` is the compiled server. |
 | `COOKIE_SECURE must be true in production` | Set `COOKIE_SECURE=true`. A session cookie over plain HTTP is a session anyone on the network can take, so the API refuses to start. |
 | `JWT_SECRET still contains placeholder text` | The value from `.env.example` is published in this repository. Generate one: `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"` |
 | `APP_ORIGIN must be an https:// URL` | It is the **web app's** address, not this service's. |
