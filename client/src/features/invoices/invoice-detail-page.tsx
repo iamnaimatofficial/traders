@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Ban, Download, Printer } from 'lucide-react';
+import { ArrowLeft, Ban, Check, Download, Printer, Trash2 } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -15,7 +15,15 @@ import { formatDate, formatDateTime, formatMoney, formatQuantity } from '@/lib/f
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
-import { cancelInvoice, fetchInvoice,  invoiceQueryKey, updateInvoiceNotes } from './invoices.api';
+import {
+  cancelInvoice,
+  discardDraft,
+  fetchInvoice,
+  invoiceQueryKey,
+  postDraft,
+  updateInvoiceNotes,
+} from './invoices.api';
+import { INVOICE_STATUS } from './invoice-status';
 import type { InvoiceItem } from './invoices.api';
 import { InvoicePrintDialog } from './invoice-print-dialog';
 
@@ -31,7 +39,13 @@ export function InvoiceDetailPage() {
   const navigate = useNavigate();
   const { can } = useSession();
   const canCancel = can(PERMISSIONS.INVOICES_CANCEL);
+  // Posting a draft takes stock off the shelf and writes the ledger, which is
+  // exactly what INVOICES_CREATE grants — so the draft actions follow it, not
+  // the cancel permission.
+  const canCreate = can(PERMISSIONS.INVOICES_CREATE);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [postOpen, setPostOpen] = useState(false);
+  const [discardOpen, setDiscardOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
 
   const invoice = useQuery({
@@ -54,6 +68,7 @@ export function InvoiceDetailPage() {
 
   const data = invoice.data;
   const cancelled = data.status === 'CANCELLED';
+  const isDraft = data.status === 'DRAFT';
 
   return (
     <>
@@ -84,7 +99,22 @@ export function InvoiceDetailPage() {
               <Download aria-hidden className="h-4 w-4" />
               Download PDF
             </DownloadButton>
-            {canCancel && !cancelled && (
+            {/* A draft is the only state with its own actions, and they replace
+                cancelling rather than sit beside it: nothing has been committed,
+                so there is nothing to reverse. */}
+            {isDraft && canCreate && (
+              <>
+                <Button size="sm" onClick={() => setPostOpen(true)}>
+                  <Check aria-hidden className="h-4 w-4" />
+                  Post sale
+                </Button>
+                <Button size="sm" variant="destructive" onClick={() => setDiscardOpen(true)}>
+                  <Trash2 aria-hidden className="h-4 w-4" />
+                  Discard
+                </Button>
+              </>
+            )}
+            {canCancel && !cancelled && !isDraft && (
               <Button size="sm" variant="destructive" onClick={() => setCancelOpen(true)}>
                 <Ban aria-hidden className="h-4 w-4" />
                 Cancel invoice
@@ -103,12 +133,24 @@ export function InvoiceDetailPage() {
         </div>
       )}
 
+      {/* Stated plainly, because the page otherwise looks exactly like a real
+          invoice: the number reads like one and the totals are all filled in.
+          The one thing that distinguishes it is that none of it has happened. */}
+      {isDraft && (
+        <div className="mb-6">
+          <FormAlert>
+            This is a draft. No stock has left the shelf and nothing has been added to {data.customerName}’s account.
+            It will be given a real invoice number when you post it.
+          </FormAlert>
+        </div>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start">
         <Card>
           <CardHeader
             title="Items"
             description="Names and prices as recorded at the time of sale."
-            actions={<Badge tone={cancelled ? 'danger' : 'success'}>{cancelled ? 'Cancelled' : 'Posted'}</Badge>}
+            actions={<Badge tone={INVOICE_STATUS[data.status].tone}>{INVOICE_STATUS[data.status].label}</Badge>}
           />
           <DataTable
             columns={itemColumns(currency)}
@@ -183,7 +225,149 @@ export function InvoiceDetailPage() {
         invoiceId={data.id}
         invoiceNumber={data.invoiceNumber}
       />
+
+      <PostDraftDialog
+        open={postOpen}
+        onClose={() => setPostOpen(false)}
+        invoiceId={data.id}
+        customerName={data.customerName}
+        itemCount={data.items.length}
+      />
+
+      <DiscardDraftDialog
+        open={discardOpen}
+        onClose={() => setDiscardOpen(false)}
+        invoiceId={data.id}
+        invoiceNumber={data.invoiceNumber}
+        onDiscarded={() => navigate('/sales-invoices')}
+      />
     </>
+  );
+}
+
+/**
+ * Confirms posting a draft.
+ *
+ * Worth a confirmation step rather than a bare button: this is the moment the
+ * sale becomes real — stock leaves the shelf, the customer's balance moves and
+ * an invoice number is spent — and none of it can be undone afterwards except
+ * by a cancellation, which leaves a permanent reversal trail.
+ */
+function PostDraftDialog({
+  open,
+  onClose,
+  invoiceId,
+  customerName,
+  itemCount,
+}: {
+  open: boolean;
+  onClose: () => void;
+  invoiceId: string;
+  customerName: string;
+  itemCount: number;
+}) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+
+  const mutation = useMutation({
+    mutationFn: () => postDraft(invoiceId),
+    onSuccess: async (result) => {
+      queryClient.setQueryData(invoiceQueryKey(invoiceId), result.invoice);
+      // Posting moves stock and the ledger, so the same caches a sale touches
+      // have to be refetched.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['invoices'] }),
+        queryClient.invalidateQueries({ queryKey: ['stock'] }),
+        queryClient.invalidateQueries({ queryKey: ['products'] }),
+        queryClient.invalidateQueries({ queryKey: ['credits'] }),
+      ]);
+      onClose();
+    },
+    onError: (mutationError: Error) => setError(mutationError.message),
+  });
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Post this sale?"
+      description="The draft is given a real invoice number, stock leaves the shelf and the customer's balance is updated."
+    >
+      <div className="grid gap-4 p-5">
+        <p className="text-sm text-muted-foreground">
+          {itemCount === 0
+            ? 'This draft has no items yet, so it cannot be posted.'
+            : `${itemCount} item${itemCount === 1 ? '' : 's'} will be sold to ${customerName}.`}
+        </p>
+
+        {/* The server re-checks stock at this moment — a draft reserves nothing
+            — so this is where "sold out since you parked it" surfaces. */}
+        {error && <FormAlert>{error}</FormAlert>}
+      </div>
+
+      <div className="flex justify-end gap-3 border-t border-border bg-card px-5 py-4">
+        <Button variant="secondary" onClick={onClose} disabled={mutation.isPending}>
+          Keep as draft
+        </Button>
+        <Button loading={mutation.isPending} disabled={itemCount === 0} onClick={() => mutation.mutate()}>
+          {mutation.isPending ? 'Posting…' : 'Post sale'}
+        </Button>
+      </div>
+    </Dialog>
+  );
+}
+
+/** Confirms discarding a draft. Unlike cancelling, this leaves no record. */
+function DiscardDraftDialog({
+  open,
+  onClose,
+  invoiceId,
+  invoiceNumber,
+  onDiscarded,
+}: {
+  open: boolean;
+  onClose: () => void;
+  invoiceId: string;
+  invoiceNumber: string;
+  onDiscarded: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+
+  const mutation = useMutation({
+    mutationFn: () => discardDraft(invoiceId),
+    onSuccess: async () => {
+      // Removed rather than updated: there is no invoice left to show, so the
+      // cached detail is dropped and the page returns to the list.
+      queryClient.removeQueries({ queryKey: invoiceQueryKey(invoiceId) });
+      await queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      onClose();
+      onDiscarded();
+    },
+    onError: (mutationError: Error) => setError(mutationError.message),
+  });
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={`Discard ${invoiceNumber}?`}
+      description="The draft is deleted. Nothing is reversed because nothing was posted — no stock moved and no balance changed."
+    >
+      <div className="grid gap-4 p-5">
+        <p className="text-sm text-muted-foreground">This cannot be undone, and the draft will not appear anywhere.</p>
+        {error && <FormAlert>{error}</FormAlert>}
+      </div>
+
+      <div className="flex justify-end gap-3 border-t border-border bg-card px-5 py-4">
+        <Button variant="secondary" onClick={onClose} disabled={mutation.isPending}>
+          Keep draft
+        </Button>
+        <Button variant="destructive" loading={mutation.isPending} onClick={() => mutation.mutate()}>
+          {mutation.isPending ? 'Discarding…' : 'Discard draft'}
+        </Button>
+      </div>
+    </Dialog>
   );
 }
 

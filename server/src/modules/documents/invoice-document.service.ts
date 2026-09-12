@@ -56,8 +56,17 @@ export interface InvoiceDocument {
   business: InvoiceDocumentBusiness;
   invoiceNumber: string;
   date: Date;
-  status: 'POSTED' | 'CANCELLED';
-  /** Watermark text for a cancelled invoice, so a reprint cannot pass as valid. */
+  status: 'DRAFT' | 'POSTED' | 'CANCELLED';
+  /**
+   * Watermark text for any invoice that is not a valid posted sale, so a
+   * printout cannot pass as one.
+   *
+   * Two cases reach it. CANCELLED is a sale that was undone. DRAFT is a sale
+   * that has not happened yet — it has moved no stock and owes no money — and it
+   * is the more dangerous of the two to print unmarked, because it looks exactly
+   * like a real bill and carries a `DRAFT-000004` number a customer would read
+   * as an invoice number. Null only for a genuinely posted invoice.
+   */
   voidLabel: string | null;
   customer: {
     name: string;
@@ -204,7 +213,7 @@ export async function buildInvoiceDocument(invoiceId: string): Promise<InvoiceDo
     invoiceNumber: invoice.invoiceNumber,
     date: invoice.date,
     status: invoice.status,
-    voidLabel: invoice.status === 'CANCELLED' ? 'CANCELLED' : null,
+    voidLabel: invoice.status === 'POSTED' ? null : invoice.status,
     customer: {
       name: invoice.customerName,
       phone: invoice.customerPhone,

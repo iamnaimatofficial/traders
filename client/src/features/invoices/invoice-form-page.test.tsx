@@ -187,6 +187,55 @@ describe('InvoiceFormPage', () => {
     expect(item).not.toHaveProperty('discountType');
   });
 
+  it('sends draft:true from Save as draft, and draft:false from Create invoice', async () => {
+    // The two buttons post the same payload to the same endpoint; the flag is
+    // the entire difference, so it is the one thing worth pinning here.
+    stubRandomUuid();
+    stub = stubFetch({ ...BASE, ...posted() });
+    renderWithProviders(<InvoiceFormPage />, { user: staff });
+
+    await screen.findByLabelText(/line 1 product/i);
+    await pickCustomer();
+    await fillLine(0, RICE_ID, '3');
+    await userEvent.click(screen.getByRole('button', { name: /save as draft/i }));
+
+    await waitFor(() => {
+      expect(postedBody()).toMatchObject({
+        draft: true,
+        customerId: CUSTOMER_ID,
+        items: [{ productId: RICE_ID, quantity: '3' }],
+      });
+    });
+  });
+
+  it('posts a real sale when Create invoice is used', async () => {
+    stubRandomUuid();
+    stub = stubFetch({ ...BASE, ...posted() });
+    renderWithProviders(<InvoiceFormPage />, { user: staff });
+
+    await screen.findByLabelText(/line 1 product/i);
+    await pickCustomer();
+    await fillLine(0, RICE_ID, '3');
+    await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
+
+    await waitFor(() => expect(postedBody()).toMatchObject({ draft: false }));
+  });
+
+  it('validates a draft exactly as it validates a sale', async () => {
+    // A draft that skipped validation would simply fail later, at the counter,
+    // with the customer waiting — the worst possible moment to find out.
+    stubRandomUuid();
+    stub = stubFetch({ ...BASE, ...posted() });
+    renderWithProviders(<InvoiceFormPage />, { user: staff });
+
+    await screen.findByLabelText(/line 1 product/i);
+    // No customer chosen, so the draft must not reach the network either.
+    await userEvent.click(screen.getByRole('button', { name: /save as draft/i }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /save as draft/i })).toBeEnabled());
+    expect(stub?.calls.filter((call) => call.key === 'POST /api/invoices')).toHaveLength(0);
+  });
+
   it('never sends a total — the server calculates it', async () => {
     stubRandomUuid();
     stub = stubFetch({ ...BASE, ...posted() });

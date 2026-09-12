@@ -727,6 +727,366 @@ suite('/api/invoices', () => {
     });
   });
 
+  describe('drafts', () => {
+    const saveDraft = (body: Record<string, unknown> = {}, cookies = staffCookies) =>
+      request(app)
+        .post('/api/invoices')
+        .set('Cookie', cookies)
+        .send({ customerId, draft: true, items: [{ productId: riceId, quantity: '2', unitPrice: '100' }], ...body });
+
+    const postDraft = (id: string, cookies = staffCookies) =>
+      request(app).post(`/api/invoices/${id}/post`).set('Cookie', cookies).send({});
+
+    const discardDraft = (id: string, cookies = staffCookies) =>
+      request(app).delete(`/api/invoices/${id}`).set('Cookie', cookies);
+
+    describe('saving', () => {
+      it('writes the document and nothing else — no stock, no ledger, no payment', async () => {
+        const created = await saveDraft().expect(201);
+        const invoice = created.body.data.invoice;
+
+        expect(invoice.status).toBe(InvoiceStatus.DRAFT);
+        expect(invoice.total).toBe('200');
+        expect(invoice.items).toHaveLength(1);
+
+        // The three commitments a sale makes, none of them made here.
+        expect(await getCurrentStock(riceId)).toBe('100');
+        expect(await prisma.stockTransaction.count({ where: { referenceId: invoice.id } })).toBe(0);
+        expect(await prisma.customerTransaction.count({ where: { customerId } })).toBe(0);
+        expect(await prisma.payment.count()).toBe(0);
+        expect((await getCustomerBalance(customerId)).toString()).toBe('0');
+      });
+
+      it('numbers drafts in their own series, leaving the invoice book gapless', async () => {
+        // The point of the separate counter: two drafts are abandoned, and the
+        // first real sale is still NT-000001. A shop has to be able to account
+        // for its invoice numbers one by one.
+        const first = await saveDraft().expect(201);
+        const second = await saveDraft().expect(201);
+        expect(first.body.data.invoice.invoiceNumber).toBe('DRAFT-000001');
+        expect(second.body.data.invoice.invoiceNumber).toBe('DRAFT-000002');
+
+        await discardDraft(first.body.data.invoice.id).expect(204);
+        await discardDraft(second.body.data.invoice.id).expect(204);
+
+        const sale = await createInvoice({
+          customerId,
+          items: [{ productId: riceId, quantity: '1', unitPrice: '10' }],
+        }).expect(201);
+        expect(sale.body.data.invoice.invoiceNumber).toBe('NT-000001');
+      });
+
+      it('accepts a draft with no items, because that is where a bill starts', async () => {
+        const created = await saveDraft({ items: [] }).expect(201);
+        expect(created.body.data.invoice.items).toHaveLength(0);
+        expect(created.body.data.invoice.total).toBe('0');
+      });
+
+      it('still refuses an empty invoice that is being posted outright', async () => {
+        await createInvoice({ customerId, items: [] }).expect(422);
+      });
+
+      it('does not reserve stock — a draft may exceed what is on the shelf', async () => {
+        // Deliberate: reserving stock for an unfinished document would let one
+        // parked bill block every other sale of that product. The check happens
+        // at posting instead, and this draft will fail there.
+        await saveDraft({ items: [{ productId: riceId, quantity: '5000', unitPrice: '10' }] }).expect(201);
+        expect(await getCurrentStock(riceId)).toBe('100');
+      });
+    });
+
+    describe('editing', () => {
+      it('replaces the lines wholesale', async () => {
+        const created = await saveDraft().expect(201);
+        const id = created.body.data.invoice.id;
+
+        const updated = await request(app)
+          .put(`/api/invoices/${id}/draft`)
+          .set('Cookie', staffCookies)
+          .send({
+            customerId,
+            items: [
+              { productId: riceId, quantity: '1', unitPrice: '250' },
+              { productId: flourId, quantity: '3', unitPrice: '50' },
+            ],
+            discount: '_',
+          })
+          .expect(422);
+        // A bad discount is rejected without touching the stored draft.
+        expect(updated.body.error.code).toBe('VALIDATION_ERROR');
+
+        await request(app)
+          .put(`/api/invoices/${id}/draft`)
+          .set('Cookie', staffCookies)
+          .send({
+            customerId,
+            items: [
+              { productId: riceId, quantity: '1', unitPrice: '250' },
+              { productId: flourId, quantity: '3', unitPrice: '50' },
+            ],
+          })
+          .expect(200);
+
+        const stored = await prisma.invoice.findUniqueOrThrow({ where: { id }, include: { items: true } });
+        expect(stored.items).toHaveLength(2);
+        expect(stored.total.toString()).toBe('400');
+        // Still a draft, still no side effects.
+        expect(stored.status).toBe(InvoiceStatus.DRAFT);
+        expect(await prisma.customerTransaction.count({ where: { customerId } })).toBe(0);
+        // The old line is gone rather than orphaned.
+        expect(await prisma.invoiceItem.count({ where: { invoiceId: id } })).toBe(2);
+      });
+
+      it('keeps the draft number across an edit', async () => {
+        const created = await saveDraft().expect(201);
+        const id = created.body.data.invoice.id;
+
+        await request(app)
+          .put(`/api/invoices/${id}/draft`)
+          .set('Cookie', staffCookies)
+          .send({ customerId, items: [{ productId: riceId, quantity: '1', unitPrice: '1' }] })
+          .expect(200);
+
+        const stored = await prisma.invoice.findUniqueOrThrow({ where: { id } });
+        expect(stored.invoiceNumber).toBe('DRAFT-000001');
+      });
+
+      it('refuses to edit a posted invoice through the draft route', async () => {
+        const sale = await createInvoice({
+          customerId,
+          items: [{ productId: riceId, quantity: '1', unitPrice: '10' }],
+        }).expect(201);
+
+        const response = await request(app)
+          .put(`/api/invoices/${sale.body.data.invoice.id}/draft`)
+          .set('Cookie', staffCookies)
+          .send({ customerId, items: [{ productId: riceId, quantity: '9', unitPrice: '10' }] })
+          .expect(409);
+        expect(response.body.error.message).toMatch(/already been posted/i);
+      });
+    });
+
+    describe('posting', () => {
+      it('issues a real invoice number and makes every commitment at once', async () => {
+        const created = await saveDraft({ paidAmount: '50' }).expect(201);
+        const id = created.body.data.invoice.id;
+
+        const posted = await postDraft(id).expect(200);
+        const invoice = posted.body.data.invoice;
+
+        expect(invoice.status).toBe(InvoiceStatus.POSTED);
+        expect(invoice.invoiceNumber).toBe('NT-000001');
+        expect(await getCurrentStock(riceId)).toBe('98');
+
+        const movements = await prisma.stockTransaction.findMany({ where: { referenceId: id } });
+        expect(movements).toHaveLength(1);
+        expect(movements[0]!.movementType).toBe(StockMovementType.SALE);
+
+        const entries = await prisma.customerTransaction.findMany({ where: { customerId } });
+        expect(entries.map((entry) => [entry.type, entry.amount.toString()])).toEqual(
+          expect.arrayContaining([
+            [LedgerEntryType.INVOICE, '200'],
+            [LedgerEntryType.PAYMENT, '-50'],
+          ]),
+        );
+        expect((await getCustomerBalance(customerId)).toString()).toBe('150');
+        expect(await prisma.payment.count()).toBe(1);
+      });
+
+      it('dates the sale when it posts, not when it was drafted', async () => {
+        // Stock and the ledger move at posting time, so dating the invoice from
+        // the draft would split one sale across two reporting periods.
+        const created = await saveDraft({ date: '2026-09-01T09:00:00.000Z' }).expect(201);
+        const id = created.body.data.invoice.id;
+        const before = Date.now();
+
+        await postDraft(id).expect(200);
+
+        const stored = await prisma.invoice.findUniqueOrThrow({ where: { id } });
+        expect(stored.date.getTime()).toBeGreaterThanOrEqual(before - 1000);
+      });
+
+      it('refuses to post an empty draft', async () => {
+        const created = await saveDraft({ items: [] }).expect(201);
+        const response = await postDraft(created.body.data.invoice.id).expect(422);
+        expect(response.body.error.message).toMatch(/at least one item/i);
+      });
+
+      it('refuses to post more stock than is on the shelf, and changes nothing', async () => {
+        const created = await saveDraft({ items: [{ productId: riceId, quantity: '5000', unitPrice: '10' }] }).expect(
+          201,
+        );
+        const id = created.body.data.invoice.id;
+
+        await postDraft(id).expect(409);
+
+        // The whole transaction rolled back: still a draft, still no effects.
+        const stored = await prisma.invoice.findUniqueOrThrow({ where: { id } });
+        expect(stored.status).toBe(InvoiceStatus.DRAFT);
+        expect(stored.invoiceNumber).toBe('DRAFT-000001');
+        expect(await getCurrentStock(riceId)).toBe('100');
+        expect(await prisma.customerTransaction.count({ where: { customerId } })).toBe(0);
+      });
+
+      it('refuses to post a draft whose product has since been deactivated, naming it', async () => {
+        const created = await saveDraft().expect(201);
+        await prisma.product.update({ where: { id: riceId }, data: { active: false } });
+
+        const response = await postDraft(created.body.data.invoice.id).expect(422);
+        expect(response.body.error.message).toMatch(/Basmati Rice 5kg/);
+      });
+
+      it('refreshes the cost of goods to the price at posting, not at drafting', async () => {
+        // The profit report reads `purchasePrice` as the cost of this sale. The
+        // sale happens at posting, so a draft parked across a price change must
+        // not carry last month's cost into this month's margin.
+        const created = await saveDraft().expect(201);
+        const id = created.body.data.invoice.id;
+        const drafted = await prisma.invoiceItem.findFirstOrThrow({ where: { invoiceId: id } });
+
+        await prisma.product.update({ where: { id: riceId }, data: { purchasePrice: '77' } });
+        await postDraft(id).expect(200);
+
+        const postedItem = await prisma.invoiceItem.findFirstOrThrow({ where: { invoiceId: id } });
+        expect(postedItem.purchasePrice.toString()).toBe('77');
+        expect(postedItem.purchasePrice.toString()).not.toBe(drafted.purchasePrice.toString());
+      });
+
+      it('refuses to post the same draft twice', async () => {
+        const created = await saveDraft().expect(201);
+        const id = created.body.data.invoice.id;
+
+        await postDraft(id).expect(200);
+        const second = await postDraft(id).expect(409);
+        expect(second.body.error.message).toMatch(/already been posted/i);
+
+        // Stock left the shelf exactly once.
+        expect(await getCurrentStock(riceId)).toBe('98');
+        expect(await prisma.customerTransaction.count({ where: { customerId } })).toBe(1);
+      });
+
+      it('posts once when two requests race', async () => {
+        // Same shape as the cancellation race: the status check is only binding
+        // because the invoice row is locked before it is read.
+        const created = await saveDraft().expect(201);
+        const id = created.body.data.invoice.id;
+
+        const results = await Promise.all([postDraft(id), postDraft(id)]);
+        expect(results.map((response) => response.status).sort()).toEqual([200, 409]);
+
+        expect(await getCurrentStock(riceId)).toBe('98');
+        expect(await prisma.stockTransaction.count({ where: { referenceId: id } })).toBe(1);
+        expect((await getCustomerBalance(customerId)).toString()).toBe('200');
+      });
+
+      it('does not let a discard race delete a sale that has just posted', async () => {
+        const created = await saveDraft().expect(201);
+        const id = created.body.data.invoice.id;
+
+        const [posted, discarded] = await Promise.all([postDraft(id), discardDraft(id)]);
+
+        // Whichever reaches the lock first wins; the other must be refused.
+        // Both succeeding is the failure this guards against — it would delete
+        // an invoice whose stock movement and ledger entry had already landed.
+        //
+        // Two shapes are legitimate, and they refuse differently on purpose:
+        // if posting wins, the discard finds a POSTED invoice and is a 409; if
+        // discarding wins, the row is gone and posting is a 404, which is what
+        // actually happened to it.
+        expect([
+          [200, 409],
+          [404, 204],
+        ]).toContainEqual([posted.status, discarded.status]);
+
+        const survived = await prisma.invoice.findUnique({ where: { id } });
+        if (posted.status === 200) {
+          // Posted: the sale stands, with its stock movement intact.
+          expect(survived?.status).toBe(InvoiceStatus.POSTED);
+          expect(await getCurrentStock(riceId)).toBe('98');
+        } else {
+          // Discarded: nothing of it remains, and no stock moved.
+          expect(survived).toBeNull();
+          expect(await getCurrentStock(riceId)).toBe('100');
+        }
+      });
+    });
+
+    describe('discarding', () => {
+      it('removes the draft and its lines outright', async () => {
+        const created = await saveDraft().expect(201);
+        const id = created.body.data.invoice.id;
+
+        await discardDraft(id).expect(204);
+
+        expect(await prisma.invoice.findUnique({ where: { id } })).toBeNull();
+        expect(await prisma.invoiceItem.count({ where: { invoiceId: id } })).toBe(0);
+        expect(await getCurrentStock(riceId)).toBe('100');
+      });
+
+      it('refuses to discard a posted invoice', async () => {
+        const sale = await createInvoice({
+          customerId,
+          items: [{ productId: riceId, quantity: '1', unitPrice: '10' }],
+        }).expect(201);
+
+        const response = await discardDraft(sale.body.data.invoice.id).expect(409);
+        expect(response.body.error.message).toMatch(/already been posted/i);
+        expect(await prisma.invoice.count()).toBe(1);
+      });
+
+      it('reports an unknown invoice as not found', async () => {
+        await discardDraft('00000000-0000-4000-8000-000000000000').expect(404);
+      });
+    });
+
+    describe('against the rest of the system', () => {
+      it('is refused by cancel, which points at discard instead', async () => {
+        const created = await saveDraft().expect(201);
+        const response = await request(app)
+          .post(`/api/invoices/${created.body.data.invoice.id}/cancel`)
+          .set('Cookie', adminCookies)
+          .send({})
+          .expect(409);
+        expect(response.body.error.message).toMatch(/still a draft.*discard/i);
+      });
+
+      it('is listed and filterable, but never counted as a sale', async () => {
+        await saveDraft().expect(201);
+        await createInvoice({
+          customerId,
+          items: [{ productId: riceId, quantity: '1', unitPrice: '10' }],
+        }).expect(201);
+
+        const drafts = await request(app)
+          .get('/api/invoices?invoiceStatus=DRAFT')
+          .set('Cookie', staffCookies)
+          .expect(200);
+        expect(drafts.body.data).toHaveLength(1);
+        expect(drafts.body.data[0].status).toBe(InvoiceStatus.DRAFT);
+
+        const posted = await request(app)
+          .get('/api/invoices?invoiceStatus=POSTED')
+          .set('Cookie', staffCookies)
+          .expect(200);
+        expect(posted.body.data).toHaveLength(1);
+
+        // The draft is worth 200 and the sale 10. Every money figure must read
+        // 10 — the reports filter on POSTED, which is what keeps drafts out.
+        const summary = await request(app).get('/api/expenses/summary').set('Cookie', adminCookies).expect(200);
+        expect(summary.body.data.revenue).toBe('10');
+        expect((await getCustomerBalance(customerId)).toString()).toBe('10');
+      });
+
+      it('prints with a DRAFT watermark, so it cannot pass as a bill', async () => {
+        const created = await saveDraft().expect(201);
+        const document = await buildInvoiceDocument(created.body.data.invoice.id);
+
+        expect(document.status).toBe('DRAFT');
+        expect(document.voidLabel).toBe('DRAFT');
+      });
+    });
+  });
+
   describe('the printed document', () => {
     /**
      * Puts an opening balance on the customer's ledger, dated before the

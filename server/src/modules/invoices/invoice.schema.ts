@@ -28,7 +28,7 @@ export const invoiceItemSchema = z.object({
 /** One line per product *and* unit: a carton and a piece of the same product are different lines. */
 const lineKey = (item: { productId: string; unitId?: string }) => `${item.productId}:${item.unitId ?? 'base'}`;
 
-export const createInvoiceSchema = z
+const invoiceBody = z
   .object({
     customerId: z.string({ required_error: 'Customer is required.' }).uuid('Choose a valid customer.'),
 
@@ -39,10 +39,17 @@ export const createInvoiceSchema = z
      */
     date: z.coerce.date().optional(),
 
-    items: z
-      .array(invoiceItemSchema)
-      .min(1, 'Add at least one item to the invoice.')
-      .max(200, 'An invoice may hold at most 200 items.'),
+    /**
+     * Save as a draft instead of posting the sale.
+     *
+     * A draft writes the invoice and its lines and nothing else: no stock
+     * movement, no ledger entry, no payment. It is the "park this bill" case —
+     * the counter is busy, or the order is still being read out over the phone.
+     * The sale commits later, through `POST /api/invoices/:id/post`.
+     */
+    draft: z.boolean().default(false),
+
+    items: z.array(invoiceItemSchema).max(200, 'An invoice may hold at most 200 items.'),
 
     discount: moneyField('Discount').default('0'),
     paidAmount: moneyField('Paid amount').default('0'),
@@ -74,19 +81,63 @@ export const createInvoiceSchema = z
      * selling the same stock twice.
      */
     clientRequestId: z.string().uuid('That request identifier is not valid.').optional(),
-  })
-  .refine((value) => value.items.every((item) => Number(item.quantity) > 0), {
-    path: ['items'],
-    message: 'Every item must have a quantity greater than zero.',
-  })
-  .refine((value) => new Set(value.items.map(lineKey)).size === value.items.length, {
-    path: ['items'],
-    message: 'Each product and unit may appear only once on an invoice. Combine the duplicate lines.',
-  })
-  .refine((value) => !value.date || value.date.getTime() <= Date.now() + 60_000, {
-    path: ['date'],
-    message: 'The invoice date cannot be in the future.',
   });
+
+type InvoiceBody = z.infer<typeof invoiceBody>;
+
+/**
+ * The rules that hold for any invoice body, whether it is being posted now or
+ * saved as a draft to be posted later.
+ *
+ * Shared as a function rather than copied so the two endpoints cannot drift:
+ * a draft that passed a weaker check here would simply fail at post time, which
+ * is the worst moment to discover it — the customer is at the counter and the
+ * bill they were shown is not one the system will accept.
+ */
+function withInvoiceRules<S extends z.ZodType<InvoiceBody, z.ZodTypeDef, unknown>>(schema: S) {
+  return schema
+    .refine((value) => value.draft || value.items.length >= 1, {
+      path: ['items'],
+      /**
+       * A posted sale must have something on it; a draft need not.
+       *
+       * An empty draft is the normal starting point — the customer is chosen
+       * and the lines are still being read out — so refusing to save one would
+       * defeat the feature. The requirement is not dropped, only moved to the
+       * transition that matters: posting re-checks it and refuses an empty
+       * invoice.
+       */
+      message: 'Add at least one item to the invoice.',
+    })
+    .refine((value) => value.items.every((item) => Number(item.quantity) > 0), {
+      path: ['items'],
+      message: 'Every item must have a quantity greater than zero.',
+    })
+    .refine((value) => new Set(value.items.map(lineKey)).size === value.items.length, {
+      path: ['items'],
+      message: 'Each product and unit may appear only once on an invoice. Combine the duplicate lines.',
+    })
+    .refine((value) => !value.date || value.date.getTime() <= Date.now() + 60_000, {
+      path: ['date'],
+      message: 'The invoice date cannot be in the future.',
+    });
+}
+
+export const createInvoiceSchema = withInvoiceRules(invoiceBody);
+
+/**
+ * Replacing a draft's contents.
+ *
+ * The whole body is sent, not a patch: the lines are a set, and a partial update
+ * of a set is ambiguous — a missing `items` would mean both "leave them alone"
+ * and "remove them all". `draft` is pinned true because this endpoint only ever
+ * writes a draft; committing one is `POST /:id/post`, a separate action with a
+ * separate permission check. `clientRequestId` is accepted and ignored: the
+ * draft already exists, so there is no second sale for it to guard against.
+ */
+export const replaceDraftSchema = withInvoiceRules(
+  invoiceBody.extend({ draft: z.literal(true).default(true) }),
+);
 
 /**
  * Editing is deliberately limited to fields with no financial or stock effect.
@@ -128,6 +179,7 @@ export const listInvoicesQuerySchema = listQuerySchemaWith({
 
 export type InvoiceItemInput = z.infer<typeof invoiceItemSchema>;
 export type CreateInvoiceInput = z.infer<typeof createInvoiceSchema>;
+export type ReplaceDraftInput = z.infer<typeof replaceDraftSchema>;
 export type UpdateInvoiceInput = z.infer<typeof updateInvoiceSchema>;
 export type CancelInvoiceInput = z.infer<typeof cancelInvoiceSchema>;
 export type InvoicePdfQuery = z.infer<typeof invoicePdfQuerySchema>;

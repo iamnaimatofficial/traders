@@ -13,8 +13,13 @@ import { conflict, notFound, unprocessable } from '../../utils/app-error.js';
 import { decimalToString, optionalDecimalToString } from '../../utils/numeric.js';
 import { PERMISSIONS } from '../roles/permissions.js';
 import { lockProducts, postStockTransaction } from '../stock/stock.service.js';
-import { calculateInvoiceTotals, formatInvoiceNumber } from './invoice-totals.js';
-import type { CreateInvoiceInput, ListInvoicesQuery, UpdateInvoiceInput } from './invoice.schema.js';
+import { calculateInvoiceTotals, formatDraftNumber, formatInvoiceNumber } from './invoice-totals.js';
+import type {
+  CreateInvoiceInput,
+  ListInvoicesQuery,
+  ReplaceDraftInput,
+  UpdateInvoiceInput,
+} from './invoice.schema.js';
 
 /**
  * Sales invoices.
@@ -342,6 +347,116 @@ async function resolveOrderBooker(
   return canBook && (candidate?._count.routes ?? 0) > 0 ? candidateId : null;
 }
 
+/**
+ * The product and unit behind each requested line.
+ *
+ * Shared by the two paths that write invoice lines — posting a sale outright and
+ * saving or re-saving a draft — so a draft is built from exactly the same rules
+ * the sale would have applied. Anything refused here is refused at the moment
+ * the operator is still looking at the form, not later at the counter.
+ *
+ * Deliberately does no locking: the caller decides that, because only a path
+ * that moves stock needs the row locks, and taking them for a draft would make
+ * saving a scratch document contend with real sales.
+ */
+type ResolvedProduct = {
+  id: string;
+  name: string;
+  sku: string;
+  active: boolean;
+  purchasePrice: Prisma.Decimal;
+  baseUnitId: string;
+  baseUnit: { name: string };
+  units: { unitId: string; conversion: Prisma.Decimal; unit: { name: string } }[];
+};
+
+interface ResolvedLines {
+  productById: Map<string, ResolvedProduct>;
+  soldUnits: { unitName: string; conversion: Prisma.Decimal }[];
+}
+
+async function resolveLines(
+  tx: Prisma.TransactionClient,
+  items: { productId: string; unitId?: string }[],
+): Promise<ResolvedLines> {
+  const products = await tx.product.findMany({
+    where: { id: { in: items.map((item) => item.productId) } },
+    select: {
+      id: true,
+      name: true,
+      sku: true,
+      active: true,
+      purchasePrice: true,
+      baseUnitId: true,
+      baseUnit: { select: { name: true } },
+      units: { where: { active: true }, select: { unitId: true, conversion: true, unit: { select: { name: true } } } },
+    },
+  });
+  const productById = new Map(products.map((product) => [product.id, product]));
+
+  // The unit each line is sold in: the base unit unless the line names one of
+  // the product's selling units. Its name and conversion are captured here so
+  // the sale reads the same after the product is reconfigured.
+  const soldUnits = items.map((item, index) => {
+    const product = productById.get(item.productId);
+    if (!product || !product.active) {
+      throw unprocessable(`Line ${index + 1}: that product is unavailable.`, {
+        fieldErrors: { [`items.${index}.productId`]: ['Choose an active product.'] },
+      });
+    }
+    if (!item.unitId || item.unitId === product.baseUnitId) {
+      return { unitName: product.baseUnit.name, conversion: new Prisma.Decimal(1) };
+    }
+    // A retired pack size is refused here as well as hidden in the picker. The
+    // row survives so old invoices still read correctly, which means it is
+    // still reachable by id from a stale form or a direct request.
+    const unit = product.units.find((candidate) => candidate.unitId === item.unitId);
+    if (!unit) {
+      throw unprocessable(`Line ${index + 1}: ${product.name} is not sold in that unit.`, {
+        fieldErrors: { [`items.${index}.unitId`]: ['Choose one of the product’s units.'] },
+      });
+    }
+    return { unitName: unit.unit.name, conversion: unit.conversion };
+  });
+
+  return { productById, soldUnits };
+}
+
+/** Builds the `items.create` payload shared by a new sale and a re-saved draft. */
+function invoiceItemRows(
+  items: CreateInvoiceInput['items'],
+  totals: ReturnType<typeof calculateInvoiceTotals>,
+  resolved: ResolvedLines,
+) {
+  return items.map((item, index) => {
+    const product = resolved.productById.get(item.productId)!;
+    const line = totals.lines[index]!;
+    const sold = resolved.soldUnits[index]!;
+    return {
+      productId: product.id,
+      // Name, SKU, unit, conversion and cost are snapshotted: renaming,
+      // repricing or repacking a product later must not rewrite what this sale
+      // actually was.
+      productName: product.name,
+      sku: product.sku,
+      unitName: sold.unitName,
+      conversion: sold.conversion,
+      // Cost per sold unit — a carton's cost is the piece cost times the
+      // conversion — so the profit report's `quantity × cost` stays right
+      // whatever unit was sold.
+      purchasePrice: product.purchasePrice.mul(sold.conversion).toDecimalPlaces(2),
+      quantity: line.quantity,
+      baseQuantity: line.quantity.mul(sold.conversion).toDecimalPlaces(3),
+      unitPrice: line.unitPrice,
+      lineSubtotal: line.lineSubtotal,
+      discountType: line.discountType,
+      discountValue: line.discountValue,
+      discount: line.discount,
+      lineTotal: line.lineTotal,
+    };
+  });
+}
+
 export interface CreateInvoiceResult {
   invoice: InvoiceDetailView;
   credit: CreditEvaluation;
@@ -376,54 +491,24 @@ export async function createInvoice(input: CreateInvoiceInput, actorId: string):
       // Every product is locked up front, in sorted order, before anything is
       // read or written. This is what makes the stock check below binding
       // rather than advisory.
-      await lockProducts(
-        tx,
-        input.items.map((item) => item.productId),
-      );
+      //
+      // Skipped for a draft, which moves no stock: locking product rows to save
+      // a scratch document would make it queue behind — and block — real sales.
+      if (!input.draft) {
+        await lockProducts(
+          tx,
+          input.items.map((item) => item.productId),
+        );
+      }
 
-      const products = await tx.product.findMany({
-        where: { id: { in: input.items.map((item) => item.productId) } },
-        select: {
-          id: true,
-          name: true,
-          sku: true,
-          active: true,
-          purchasePrice: true,
-          baseUnitId: true,
-          baseUnit: { select: { name: true } },
-          units: { where: { active: true }, select: { unitId: true, conversion: true, unit: { select: { name: true } } } },
-        },
-      });
-      const productById = new Map(products.map((product) => [product.id, product]));
-
-      // The unit each line is sold in: the base unit unless the line names one
-      // of the product's selling units. Its name and conversion are captured
-      // here so the sale reads the same after the product is reconfigured.
-      const soldUnits = input.items.map((item, index) => {
-        const product = productById.get(item.productId);
-        if (!product || !product.active) {
-          throw unprocessable(`Line ${index + 1}: that product is unavailable.`, {
-            fieldErrors: { [`items.${index}.productId`]: ['Choose an active product.'] },
-          });
-        }
-        if (!item.unitId || item.unitId === product.baseUnitId) {
-          return { unitName: product.baseUnit.name, conversion: new Prisma.Decimal(1) };
-        }
-        // A retired pack size is refused here as well as hidden in the picker.
-        // The row survives so old invoices still read correctly, which means it
-        // is still reachable by id from a stale form or a direct request.
-        const unit = product.units.find((candidate) => candidate.unitId === item.unitId);
-        if (!unit) {
-          throw unprocessable(`Line ${index + 1}: ${product.name} is not sold in that unit.`, {
-            fieldErrors: { [`items.${index}.unitId`]: ['Choose one of the product’s units.'] },
-          });
-        }
-        return { unitName: unit.unit.name, conversion: unit.conversion };
-      });
+      const resolved = await resolveLines(tx, input.items);
+      const { soldUnits } = resolved;
 
       const orderBookerId = await resolveOrderBooker(tx, input.orderBookerId, actorId);
 
-      const totals = calculateInvoiceTotals(input.items, input.discount, input.paidAmount);
+      const totals = calculateInvoiceTotals(input.items, input.discount, input.paidAmount, {
+        allowEmpty: input.draft,
+      });
 
       const credit = await evaluateCreditLimit(customer.id, totals.creditAmount, tx);
       if (CREDIT_LIMIT_ENFORCEMENT === 'blocking' && credit.exceedsLimit) {
@@ -443,12 +528,29 @@ export async function createInvoice(input: CreateInvoiceInput, actorId: string):
         throw conflict('Business settings have not been initialised. Complete first-run setup.');
       }
 
-      const counter = await tx.business.update({
-        where: { id: business.id },
-        data: { nextInvoiceNumber: { increment: 1 } },
-        select: { nextInvoiceNumber: true },
-      });
-      const invoiceNumber = formatInvoiceNumber(business.invoicePrefix, counter.nextInvoiceNumber - 1);
+      // A draft draws from its own series instead. An abandoned draft is
+      // deleted, so issuing it a real invoice number would leave a permanent
+      // hole in the invoice book; it is handed one only when it is posted.
+      const invoiceNumber = input.draft
+        ? formatDraftNumber(
+            (
+              await tx.business.update({
+                where: { id: business.id },
+                data: { nextDraftNumber: { increment: 1 } },
+                select: { nextDraftNumber: true },
+              })
+            ).nextDraftNumber - 1,
+          )
+        : formatInvoiceNumber(
+            business.invoicePrefix,
+            (
+              await tx.business.update({
+                where: { id: business.id },
+                data: { nextInvoiceNumber: { increment: 1 } },
+                select: { nextInvoiceNumber: true },
+              })
+            ).nextInvoiceNumber - 1,
+          );
 
       const invoice = await tx.invoice.create({
         data: {
@@ -465,38 +567,24 @@ export async function createInvoice(input: CreateInvoiceInput, actorId: string):
           clientRequestId: input.clientRequestId ?? null,
           createdById: actorId,
           orderBookerId,
-          items: {
-            create: input.items.map((item, index) => {
-              const product = productById.get(item.productId)!;
-              const line = totals.lines[index]!;
-              const sold = soldUnits[index]!;
-              return {
-                productId: product.id,
-                // Name, SKU, unit, conversion and cost are snapshotted: renaming,
-                // repricing or repacking a product later must not rewrite what
-                // this sale actually was.
-                productName: product.name,
-                sku: product.sku,
-                unitName: sold.unitName,
-                conversion: sold.conversion,
-                // Cost per sold unit — a carton's cost is the piece cost times
-                // the conversion — so the profit report's `quantity × cost`
-                // stays right whatever unit was sold.
-                purchasePrice: product.purchasePrice.mul(sold.conversion).toDecimalPlaces(2),
-                quantity: line.quantity,
-                baseQuantity: line.quantity.mul(sold.conversion).toDecimalPlaces(3),
-                unitPrice: line.unitPrice,
-                lineSubtotal: line.lineSubtotal,
-                discountType: line.discountType,
-                discountValue: line.discountValue,
-                discount: line.discount,
-                lineTotal: line.lineTotal,
-              };
-            }),
-          },
+          status: input.draft ? InvoiceStatus.DRAFT : InvoiceStatus.POSTED,
+          items: { create: invoiceItemRows(input.items, totals, resolved) },
         },
         select: { id: true, invoiceNumber: true },
       });
+
+      // Everything from here down is the commitment: stock leaves the shelf,
+      // the ledger records a receivable and any counter payment is taken. A
+      // draft stops at the document — that is the entire difference between the
+      // two, and it is why nothing downstream needs to know drafts exist beyond
+      // the `status = 'POSTED'` filters the reports already carry.
+      if (input.draft) {
+        logger.info(
+          { invoiceId: invoice.id, invoiceNumber, customerId: customer.id, by: actorId },
+          'Invoice draft saved',
+        );
+        return invoice.id;
+      }
 
       // Stock out, one movement per line, through the shared stock service.
       // A line that exceeds available stock throws here and takes the whole
@@ -665,6 +753,301 @@ export async function updateInvoice(id: string, input: UpdateInvoiceInput): Prom
 }
 
 /**
+ * Loads a draft for modification, with its row locked.
+ *
+ * The lock is taken before the status is read, for exactly the reason
+ * cancellation takes one: every draft operation is a check-then-act on
+ * `status`, and the check only binds if the row cannot change underneath it.
+ * Without it, posting and discarding the same draft concurrently could both
+ * pass their guard — and the discard would delete a sale that had just moved
+ * stock and written a ledger entry.
+ */
+async function lockDraft(tx: Prisma.TransactionClient, id: string, action: 'edited' | 'posted' | 'discarded') {
+  await lockInvoice(tx, id);
+
+  const invoice = await tx.invoice.findUnique({
+    where: { id },
+    select: { id: true, invoiceNumber: true, customerId: true, status: true, date: true, notes: true },
+  });
+  if (!invoice) throw notFound('That invoice was not found.');
+
+  if (invoice.status !== InvoiceStatus.DRAFT) {
+    // Worth distinguishing: "already posted" is a different mistake from
+    // "already cancelled", and the operator's next move differs.
+    throw conflict(
+      invoice.status === InvoiceStatus.POSTED
+        ? `${invoice.invoiceNumber} has already been posted and can no longer be ${action}. Cancel it and raise a new sale.`
+        : `${invoice.invoiceNumber} has been cancelled and can no longer be ${action}.`,
+    );
+  }
+
+  return invoice;
+}
+
+/**
+ * Replaces a draft's contents.
+ *
+ * A draft is freely editable because nothing depends on it yet — no stock
+ * movement, no ledger entry, no payment. The lines are replaced wholesale rather
+ * than merged: they are a set, and there is no stable client-side identity to
+ * match a partial update against.
+ */
+export async function replaceDraft(
+  id: string,
+  input: ReplaceDraftInput,
+  actorId: string,
+): Promise<CreateInvoiceResult> {
+  await prisma.$transaction(async (tx) => {
+    const draft = await lockDraft(tx, id, 'edited');
+
+    const customer = await tx.customer.findUnique({
+      where: { id: input.customerId },
+      select: { id: true, name: true, active: true },
+    });
+    if (!customer) throw notFound('That customer was not found.');
+    if (!customer.active) {
+      throw unprocessable('That customer is inactive and cannot be invoiced.', {
+        fieldErrors: { customerId: ['Choose an active customer.'] },
+      });
+    }
+
+    const resolved = await resolveLines(tx, input.items);
+    // A draft may be emptied back out while it is being reworked.
+    const totals = calculateInvoiceTotals(input.items, input.discount, input.paidAmount, { allowEmpty: true });
+    const orderBookerId = await resolveOrderBooker(tx, input.orderBookerId, actorId);
+
+    // Delete then recreate, inside the same transaction. `InvoiceItem` is
+    // `onDelete: Restrict` from the invoice side, so the rows must go
+    // explicitly; nothing references them because the draft posted nothing.
+    await tx.invoiceItem.deleteMany({ where: { invoiceId: draft.id } });
+
+    await tx.invoice.update({
+      where: { id: draft.id },
+      data: {
+        date: input.date ?? draft.date,
+        customerId: customer.id,
+        subtotal: totals.subtotal,
+        itemDiscount: totals.itemDiscount,
+        discount: totals.discount,
+        total: totals.total,
+        paidAmount: totals.paidAmount,
+        creditAmount: totals.creditAmount,
+        notes: input.notes ?? null,
+        orderBookerId,
+        items: { create: invoiceItemRows(input.items, totals, resolved) },
+      },
+    });
+
+    logger.info({ invoiceId: draft.id, invoiceNumber: draft.invoiceNumber, by: actorId }, 'Invoice draft updated');
+  }, INVOICE_TRANSACTION_OPTIONS);
+
+  const invoice = await getInvoice(id);
+  return { invoice, credit: await evaluateCreditLimit(invoice.customerId), replayed: false };
+}
+
+/**
+ * Commits a draft: issues a real invoice number and posts the sale.
+ *
+ * This is the moment everything a draft deferred actually happens, and it runs
+ * the same checks a direct sale runs — stock availability, product and unit
+ * validity, the credit limit — because all of them may have changed since the
+ * draft was saved. A draft reserves nothing; the stock it names can be sold out
+ * from under it, and posting then fails rather than driving stock negative.
+ */
+export async function postDraft(id: string, actorId: string): Promise<CreateInvoiceResult> {
+  await prisma.$transaction(async (tx) => {
+    const draft = await lockDraft(tx, id, 'posted');
+
+    const items = await tx.invoiceItem.findMany({
+      where: { invoiceId: draft.id },
+      select: {
+        id: true,
+        productId: true,
+        productName: true,
+        quantity: true,
+        baseQuantity: true,
+        unitName: true,
+        conversion: true,
+      },
+      orderBy: { productName: 'asc' },
+    });
+    if (items.length === 0) {
+      throw unprocessable('Add at least one item before posting this draft.', {
+        fieldErrors: { items: ['Add at least one item to the invoice.'] },
+      });
+    }
+
+    const customer = await tx.customer.findUnique({
+      where: { id: draft.customerId },
+      select: { id: true, name: true, active: true },
+    });
+    if (!customer) throw notFound('That customer was not found.');
+    if (!customer.active) {
+      throw unprocessable('That customer is inactive and cannot be invoiced.', {
+        fieldErrors: { customerId: ['Choose an active customer.'] },
+      });
+    }
+
+    // Locked before anything is read, so the stock check below binds.
+    await lockProducts(
+      tx,
+      items.map((item) => item.productId),
+    );
+
+    const products = await tx.product.findMany({
+      where: { id: { in: items.map((item) => item.productId) } },
+      select: { id: true, name: true, active: true, purchasePrice: true },
+    });
+    const productById = new Map(products.map((product) => [product.id, product]));
+
+    for (const item of items) {
+      const product = productById.get(item.productId);
+      if (!product || !product.active) {
+        throw unprocessable(`${item.productName} is no longer available and cannot be sold.`, {
+          fieldErrors: { items: [`Remove ${item.productName} from this draft, or reactivate the product.`] },
+        });
+      }
+    }
+
+    const invoice = await tx.invoice.findUniqueOrThrow({
+      where: { id: draft.id },
+      select: { total: true, paidAmount: true, creditAmount: true },
+    });
+
+    const credit = await evaluateCreditLimit(customer.id, invoice.creditAmount, tx);
+    if (CREDIT_LIMIT_ENFORCEMENT === 'blocking' && credit.exceedsLimit) {
+      throw conflict(
+        `This sale would take ${customer.name} past their credit limit of ${credit.creditLimit}.`,
+        'CONFLICT',
+        { fieldErrors: { paidAmount: ['Take a larger payment, or raise the credit limit.'] } },
+      );
+    }
+
+    const business = await tx.business.findFirst({
+      select: { id: true, invoicePrefix: true, defaultPaymentMethod: true },
+    });
+    if (!business) {
+      throw conflict('Business settings have not been initialised. Complete first-run setup.');
+    }
+
+    // The real number is issued here and nowhere else, which is what keeps the
+    // invoice book gapless however many drafts were abandoned along the way.
+    const counter = await tx.business.update({
+      where: { id: business.id },
+      data: { nextInvoiceNumber: { increment: 1 } },
+      select: { nextInvoiceNumber: true },
+    });
+    const invoiceNumber = formatInvoiceNumber(business.invoicePrefix, counter.nextInvoiceNumber - 1);
+
+    // The sale's date is the moment it posts, not the moment it was drafted.
+    // Stock and the ledger move now, so dating it earlier would put the invoice
+    // in one reporting period and its own stock and money in another.
+    const postedAt = new Date();
+
+    await tx.invoice.update({
+      where: { id: draft.id },
+      data: { invoiceNumber, status: InvoiceStatus.POSTED, date: postedAt },
+    });
+
+    // Cost is refreshed to today's purchase price, because the profit report
+    // reads it as the cost of goods sold on this sale and the sale is happening
+    // now. The pack the line was billed in is NOT re-derived: `conversion` stays
+    // as snapshotted, so a product repacked since the draft was saved still
+    // bills the cartons the operator quoted.
+    for (const item of items) {
+      const product = productById.get(item.productId)!;
+      const refreshed = product.purchasePrice.mul(item.conversion).toDecimalPlaces(2);
+      await tx.invoiceItem.update({ where: { id: item.id }, data: { purchasePrice: refreshed } });
+    }
+
+    for (const item of items) {
+      await postStockTransaction(tx, {
+        productId: item.productId,
+        quantity: item.baseQuantity.toString(),
+        entered: { unitName: item.unitName, conversion: item.conversion, quantity: item.quantity },
+        direction: StockDirection.OUT,
+        movementType: StockMovementType.SALE,
+        referenceType: 'INVOICE',
+        referenceId: draft.id,
+        notes: invoiceNumber,
+        createdById: actorId,
+      });
+    }
+
+    await tx.customerTransaction.create({
+      data: {
+        customerId: customer.id,
+        type: LedgerEntryType.INVOICE,
+        amount: invoice.total,
+        referenceType: 'INVOICE',
+        referenceId: draft.id,
+        invoiceId: draft.id,
+        notes: invoiceNumber,
+        createdById: actorId,
+      },
+    });
+
+    if (invoice.paidAmount.gt(0)) {
+      const payment = await tx.payment.create({
+        data: {
+          partyType: PaymentPartyType.CUSTOMER,
+          customerId: customer.id,
+          amount: invoice.paidAmount,
+          date: postedAt,
+          paymentMethod: business.defaultPaymentMethod,
+          reference: invoiceNumber,
+          notes: 'Received with invoice',
+          createdById: actorId,
+        },
+        select: { id: true },
+      });
+
+      await tx.customerTransaction.create({
+        data: {
+          customerId: customer.id,
+          type: LedgerEntryType.PAYMENT,
+          amount: invoice.paidAmount.negated(),
+          referenceType: 'PAYMENT',
+          referenceId: payment.id,
+          invoiceId: draft.id,
+          notes: `Paid with ${invoiceNumber}`,
+          createdById: actorId,
+        },
+      });
+    }
+
+    logger.info(
+      { invoiceId: draft.id, draftNumber: draft.invoiceNumber, invoiceNumber, by: actorId },
+      'Invoice draft posted',
+    );
+  }, INVOICE_TRANSACTION_OPTIONS);
+
+  const invoice = await getInvoice(id);
+  return { invoice, credit: await evaluateCreditLimit(invoice.customerId), replayed: false };
+}
+
+/**
+ * Discards a draft, removing it and its lines.
+ *
+ * A hard delete, and deliberately so. Cancellation exists to leave a reversal
+ * trail for money and stock that really moved; a draft moved neither, so there
+ * is nothing to reverse and a CANCELLED husk would only clutter the invoice
+ * list with sales that never happened. The draft number it held is not reused —
+ * the counter only ever moves forward — so a gap in the DRAFT series is
+ * expected and means nothing.
+ */
+export async function discardDraft(id: string, actorId: string): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const draft = await lockDraft(tx, id, 'discarded');
+
+    await tx.invoiceItem.deleteMany({ where: { invoiceId: draft.id } });
+    await tx.invoice.delete({ where: { id: draft.id } });
+
+    logger.info({ invoiceId: draft.id, invoiceNumber: draft.invoiceNumber, by: actorId }, 'Invoice draft discarded');
+  }, INVOICE_TRANSACTION_OPTIONS);
+}
+
+/**
  * Cancels an invoice by posting explicit reversals.
  *
  * Nothing is deleted. The invoice, its items, its stock movements and its ledger
@@ -699,6 +1082,13 @@ export async function cancelInvoice(id: string, reason: string | null, actorId: 
     if (!invoice) throw notFound('That invoice was not found.');
     if (invoice.status === InvoiceStatus.CANCELLED) {
       throw conflict('That invoice has already been cancelled.');
+    }
+    // A draft has moved no stock and written no ledger entry, so there is
+    // nothing to reverse. Cancelling one would post a pair of zero-effect
+    // reversals and leave a permanent record of a sale that never happened;
+    // discarding is the operation that fits.
+    if (invoice.status === InvoiceStatus.DRAFT) {
+      throw conflict('That invoice is still a draft. Discard it instead of cancelling it.');
     }
 
     await lockProducts(

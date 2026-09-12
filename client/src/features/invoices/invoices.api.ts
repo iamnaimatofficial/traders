@@ -1,7 +1,14 @@
 import { apiFile, apiList, apiRequest } from '@/lib/api';
 import type { FileResponse, Paginated } from '@/lib/api';
 
-export type InvoiceStatus = 'POSTED' | 'CANCELLED';
+/**
+ * A sale’s position in its lifecycle.
+ *
+ * DRAFT is a bill being prepared: it has lines and totals but has moved no
+ * stock, written no ledger entry and taken no payment, so nothing counts it.
+ * It is the only status that can be edited or deleted.
+ */
+export type InvoiceStatus = 'DRAFT' | 'POSTED' | 'CANCELLED';
 
 export type LineDiscountType = 'AMOUNT' | 'PERCENT';
 
@@ -105,6 +112,14 @@ export interface CreateInvoicePayload {
   orderBookerId?: string;
   /** Idempotency key; a retry with the same value returns the existing invoice. */
   clientRequestId: string;
+  /**
+   * Save the bill without committing the sale.
+   *
+   * A draft writes the document and nothing else — no stock movement, no ledger
+   * entry, no payment — and is numbered in its own `DRAFT-000001` series so an
+   * abandoned one leaves no gap in the invoice book. `postDraft` commits it.
+   */
+  draft?: boolean;
 }
 
 export interface CreateInvoiceResult {
@@ -134,6 +149,17 @@ export const updateInvoiceNotes = (id: string, notes: string | null) =>
 
 export const cancelInvoice = (id: string, reason: string | null) =>
   apiRequest<InvoiceDetail>(`/invoices/${id}/cancel`, { method: 'POST', body: { reason } });
+
+/** Replaces a draft’s contents. The whole body is sent: the lines are a set. */
+export const replaceDraft = (id: string, payload: Omit<CreateInvoicePayload, 'clientRequestId' | 'draft'>) =>
+  apiRequest<CreateInvoiceResult>(`/invoices/${id}/draft`, { method: 'PUT', body: payload });
+
+/** Commits a draft: issues a real invoice number, moves stock, writes the ledger. */
+export const postDraft = (id: string) =>
+  apiRequest<CreateInvoiceResult>(`/invoices/${id}/post`, { method: 'POST' });
+
+/** Deletes a draft outright. Nothing was posted, so there is nothing to reverse. */
+export const discardDraft = (id: string) => apiRequest<void>(`/invoices/${id}`, { method: 'DELETE' });
 
 export const invoicePdfQueryKey = (id: string) => ['invoices', 'pdf', id] as const;
 

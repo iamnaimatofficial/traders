@@ -22,7 +22,20 @@ datasource db {
   // here: the schema describes the shape of the data, not how to reach it.
 }
 
+/// A sale's position in its lifecycle.
+///
+/// DRAFT is a bill being prepared: it has lines and totals, but it has moved no
+/// stock, written no ledger entry and taken no payment. Nothing downstream
+/// counts it, because every report and dashboard figure already filters on
+/// POSTED. It is the only status that may be edited freely or deleted outright,
+/// precisely because there is nothing to unwind.
+///
+/// DRAFT → POSTED is the one transition that commits; POSTED → CANCELLED
+/// reverses a commitment. A draft is never cancelled — it is discarded, which
+/// removes it, since cancelling exists to leave a reversal trail and a draft has
+/// no trail to reverse.
 enum InvoiceStatus {
+  DRAFT
   POSTED
   CANCELLED
 }
@@ -199,6 +212,16 @@ model Business {
   /// Monotonic counter behind invoice numbering (Phase 4). Incremented inside
   /// the invoice transaction so concurrent sales cannot reuse a number.
   nextInvoiceNumber Int @default(1)
+
+  /// Counter behind draft numbering, kept separate from `nextInvoiceNumber` on
+  /// purpose.
+  ///
+  /// A draft that is abandoned is deleted, so if drafts drew from the invoice
+  /// sequence every abandoned one would leave a permanent hole in the invoice
+  /// book — the sequence a shop is expected to be able to account for number by
+  /// number. Drafts therefore carry their own `DRAFT-000001` series and are
+  /// issued a real invoice number only at the moment they are posted.
+  nextDraftNumber Int @default(1)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

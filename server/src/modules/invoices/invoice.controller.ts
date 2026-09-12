@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { validated } from '../../middleware/validate.js';
-import { CONTENT_TYPES, created, ok, paginationMeta, sendDocument } from '../../utils/http.js';
+import { CONTENT_TYPES, created, noContent, ok, paginationMeta, sendDocument } from '../../utils/http.js';
 import { unauthenticated } from '../../utils/app-error.js';
 import { buildInvoiceDocument } from '../documents/invoice-document.service.js';
 import { renderInvoicePdf } from '../documents/invoice-pdf.js';
@@ -10,6 +10,7 @@ import type {
   createInvoiceSchema,
   invoicePdfQuerySchema,
   listInvoicesQuerySchema,
+  replaceDraftSchema,
   updateInvoiceSchema,
 } from './invoice.schema.js';
 import type { idParamSchema } from '../../utils/query.js';
@@ -41,6 +42,25 @@ export async function create(req: Request, res: Response): Promise<void> {
 export async function update(req: Request, res: Response): Promise<void> {
   const { params, body } = validated<{ params: typeof idParamSchema; body: typeof updateInvoiceSchema }>(req);
   ok(res, await service.updateInvoice(params.id, body));
+}
+
+export async function replaceDraft(req: Request, res: Response): Promise<void> {
+  if (!req.user) throw unauthenticated();
+  const { params, body } = validated<{ params: typeof idParamSchema; body: typeof replaceDraftSchema }>(req);
+  ok(res, await service.replaceDraft(params.id, body, req.user.id));
+}
+
+export async function postDraft(req: Request, res: Response): Promise<void> {
+  if (!req.user) throw unauthenticated();
+  const { params } = validated<{ params: typeof idParamSchema }>(req);
+  ok(res, await service.postDraft(params.id, req.user.id));
+}
+
+export async function discardDraft(req: Request, res: Response): Promise<void> {
+  if (!req.user) throw unauthenticated();
+  const { params } = validated<{ params: typeof idParamSchema }>(req);
+  await service.discardDraft(params.id, req.user.id);
+  noContent(res);
 }
 
 export async function cancel(req: Request, res: Response): Promise<void> {

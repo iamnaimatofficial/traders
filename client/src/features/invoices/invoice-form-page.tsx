@@ -377,8 +377,13 @@ export function InvoiceFormPage() {
   const applyServerErrors = useServerErrors<InvoiceFormValues>(form.setError, FIELDS);
 
   const mutation = useMutation({
-    mutationFn: (values: InvoiceFormValues) =>
+    // The draft flag rides along with the values so one mutation covers both
+    // buttons: the payload is identical and only the server’s treatment of it
+    // differs. `mutation.variables` is then what tells the two buttons apart
+    // while a save is in flight.
+    mutationFn: ({ values, draft }: { values: InvoiceFormValues; draft: boolean }) =>
       createInvoice({
+        draft,
         customerId: values.customerId,
         items: values.items.map((item) => {
           const product = productById.get(item.productId);
@@ -510,7 +515,7 @@ export function InvoiceFormPage() {
         noValidate
         onSubmit={form.handleSubmit((values) => {
           setFormError(null);
-          mutation.mutate(values);
+          mutation.mutate({ values, draft: false });
         })}
         className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start"
       >
@@ -956,8 +961,31 @@ export function InvoiceFormPage() {
 
             {formError && <FormAlert>{formError}</FormAlert>}
 
-            <Button type="submit" className="w-full" loading={mutation.isPending} disabled={blockers.length > 0}>
-              {mutation.isPending ? 'Saving the sale…' : 'Create invoice'}
+            <Button
+              type="submit"
+              className="w-full"
+              loading={mutation.isPending && mutation.variables?.draft === false}
+              disabled={blockers.length > 0 || mutation.isPending}
+            >
+              {mutation.isPending && mutation.variables?.draft === false ? 'Saving the sale…' : 'Create invoice'}
+            </Button>
+
+            {/* Saves the bill without committing it: no stock leaves the shelf
+                and the customer’s balance is untouched until it is posted. It
+                runs the same validation a real sale runs, so a draft can never
+                hold figures the sale would later refuse. */}
+            <Button
+              type="button"
+              variant="secondary"
+              className="w-full"
+              loading={mutation.isPending && mutation.variables?.draft === true}
+              disabled={blockers.length > 0 || mutation.isPending}
+              onClick={() => {
+                setFormError(null);
+                void form.handleSubmit((values) => mutation.mutate({ values, draft: true }))();
+              }}
+            >
+              {mutation.isPending && mutation.variables?.draft === true ? 'Saving the draft…' : 'Save as draft'}
             </Button>
             <Button type="button" variant="secondary" className="w-full" onClick={() => navigate('/sales-invoices')}>
               Cancel

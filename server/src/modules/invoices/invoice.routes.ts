@@ -9,6 +9,7 @@ import {
   createInvoiceSchema,
   invoicePdfQuerySchema,
   listInvoicesQuerySchema,
+  replaceDraftSchema,
   updateInvoiceSchema,
 } from './invoice.schema.js';
 import * as controller from './invoice.controller.js';
@@ -62,6 +63,42 @@ invoicesRouter.patch(
   requirePermission(PERMISSIONS.INVOICES_CREATE),
   validate({ params: idParamSchema, body: updateInvoiceSchema }),
   asyncHandler(controller.update),
+);
+
+/**
+ * Draft operations.
+ *
+ * All three sit under INVOICES_CREATE rather than under a permission of their
+ * own. A draft is an unfinished sale, so the capability that governs it is the
+ * capability to make a sale: posting one takes stock off the shelf and writes
+ * the ledger — exactly what INVOICES_CREATE grants — and editing or discarding
+ * one destroys nothing a report or a balance has ever counted.
+ *
+ * Discarding is deliberately NOT under INVOICES_CANCEL. Cancelling reverses a
+ * sale that really happened and must stay a restricted act; throwing away a
+ * scratch document is part of writing one, and putting it behind the cancel
+ * permission would mean the person who can raise a bill cannot tidy up after a
+ * mistyped one.
+ */
+invoicesRouter.put(
+  '/:id/draft',
+  requirePermission(PERMISSIONS.INVOICES_CREATE),
+  validate({ params: idParamSchema, body: replaceDraftSchema }),
+  asyncHandler(controller.replaceDraft),
+);
+
+invoicesRouter.post(
+  '/:id/post',
+  requirePermission(PERMISSIONS.INVOICES_CREATE),
+  validate({ params: idParamSchema }),
+  asyncHandler(controller.postDraft),
+);
+
+invoicesRouter.delete(
+  '/:id',
+  requirePermission(PERMISSIONS.INVOICES_CREATE),
+  validate({ params: idParamSchema }),
+  asyncHandler(controller.discardDraft),
 );
 
 invoicesRouter.post(

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
+import { INVOICE_STATUS } from './invoice-status';
 import { useListFilters } from '@/lib/use-list-filters';
 import { formatDate, formatMoney } from '@/lib/format';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
@@ -113,11 +114,7 @@ export function InvoicesPage() {
     {
       key: 'status', align: 'center',
       header: 'Status',
-      render: (row) => (
-        <Badge tone={row.status === 'POSTED' ? 'success' : 'danger'}>
-          {row.status === 'POSTED' ? 'Posted' : 'Cancelled'}
-        </Badge>
-      ),
+      render: (row) => <Badge tone={INVOICE_STATUS[row.status].tone}>{INVOICE_STATUS[row.status].label}</Badge>,
     },
     {
       key: 'actions',
@@ -176,6 +173,7 @@ export function InvoicesPage() {
             onChange={(event) => setFilter('invoiceStatus', event.target.value as InvoicesQuery['invoiceStatus'])}
           >
             <option value="all">All statuses</option>
+            <option value="DRAFT">Draft</option>
             <option value="POSTED">Posted</option>
             <option value="CANCELLED">Cancelled</option>
           </FilterSelect>

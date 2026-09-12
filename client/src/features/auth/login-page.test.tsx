@@ -34,7 +34,7 @@ describe('LoginPage', () => {
     renderWithProviders(<LoginPage />, { route: '/login' });
 
     await userEvent.type(screen.getByLabelText(/email address/i), 'not-an-email');
-    await userEvent.type(screen.getByLabelText(/password/i), 'CorrectHorse1!');
+    await userEvent.type(screen.getByLabelText(/^password$/i), 'CorrectHorse1!');
     await userEvent.click(screen.getByRole('button', { name: /sign in/i }));
 
     expect(await screen.findByText('Enter a valid email address.')).toBeInTheDocument();
@@ -51,7 +51,7 @@ describe('LoginPage', () => {
     renderWithProviders(<LoginPage />, { route: '/login' });
 
     await userEvent.type(screen.getByLabelText(/email address/i), 'owner@naimat.test');
-    await userEvent.type(screen.getByLabelText(/password/i), 'CorrectHorse1!');
+    await userEvent.type(screen.getByLabelText(/^password$/i), 'CorrectHorse1!');
     await userEvent.click(screen.getByRole('button', { name: /sign in/i }));
 
     await waitFor(() => {
@@ -70,7 +70,7 @@ describe('LoginPage', () => {
     renderWithProviders(<LoginPage />, { route: '/login' });
 
     await userEvent.type(screen.getByLabelText(/email address/i), 'owner@naimat.test');
-    await userEvent.type(screen.getByLabelText(/password/i), 'WrongPassword1!');
+    await userEvent.type(screen.getByLabelText(/^password$/i), 'WrongPassword1!');
     await userEvent.click(screen.getByRole('button', { name: /sign in/i }));
 
     const alert = await screen.findByRole('alert');
@@ -83,7 +83,7 @@ describe('LoginPage', () => {
     renderWithProviders(<LoginPage />, { route: '/login' });
 
     await userEvent.type(screen.getByLabelText(/email address/i), 'owner@naimat.test');
-    await userEvent.type(screen.getByLabelText(/password/i), 'CorrectHorse1!');
+    await userEvent.type(screen.getByLabelText(/^password$/i), 'CorrectHorse1!');
     // POST /api/auth/login is undeclared, so the stub throws — the same shape
     // the api client turns into a NETWORK_ERROR.
     await userEvent.click(screen.getByRole('button', { name: /sign in/i }));
@@ -109,7 +109,7 @@ describe('LoginPage', () => {
     renderWithProviders(<LoginPage />, { route: '/login' });
 
     await userEvent.type(screen.getByLabelText(/email address/i), 'owner@naimat.test');
-    await userEvent.type(screen.getByLabelText(/password/i), 'CorrectHorse1!');
+    await userEvent.type(screen.getByLabelText(/^password$/i), 'CorrectHorse1!');
     await userEvent.click(screen.getByRole('button', { name: /sign in/i }));
 
     resolveLogin?.();

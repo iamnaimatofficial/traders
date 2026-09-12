@@ -124,8 +124,19 @@ export function calculateInvoiceTotals(
   items: readonly TotalsLineInput[],
   discountInput: string,
   paidAmountInput: string,
+  options: {
+    /**
+     * Allow an invoice with no lines, totalling zero.
+     *
+     * Only a draft may be empty — it is where a bill starts, before the lines
+     * have been read out. The guard is not removed, only handed to the caller,
+     * because a *posted* sale of nothing is still a bug and the draft has to
+     * pass this same check again when it is posted.
+     */
+    allowEmpty?: boolean;
+  } = {},
 ): InvoiceTotals {
-  if (items.length === 0) {
+  if (items.length === 0 && !options.allowEmpty) {
     throw unprocessable('Add at least one item to the invoice.', {
       fieldErrors: { items: ['Add at least one item to the invoice.'] },
     });
@@ -172,4 +183,20 @@ export function calculateInvoiceTotals(
 /** Formats the sequential number using the configured prefix, e.g. `NT-000042`. */
 export function formatInvoiceNumber(prefix: string, sequence: number): string {
   return `${prefix}${String(sequence).padStart(6, '0')}`;
+}
+
+/**
+ * The prefix drafts are numbered under, e.g. `DRAFT-000004`.
+ *
+ * Fixed rather than configurable, and deliberately not the business's invoice
+ * prefix: a draft number is a handle for an unfinished document, not an entry in
+ * the invoice book, and the two must never be mistaken for each other on a
+ * screen or in a conversation. A draft is issued a real number from the
+ * configured prefix at the moment it is posted.
+ */
+export const DRAFT_NUMBER_PREFIX = 'DRAFT-';
+
+/** Formats a draft's sequential number, e.g. `DRAFT-000004`. */
+export function formatDraftNumber(sequence: number): string {
+  return `${DRAFT_NUMBER_PREFIX}${String(sequence).padStart(6, '0')}`;
 }

@@ -335,6 +335,8 @@ async function main(): Promise<void> {
         customerId: customerIds.get(sale.customer) as string,
         date: daysAgo(sale.daysAgo),
         items,
+        // The seed posts real sales; drafts are exercised by the tests.
+        draft: false,
         discount: '0',
         paidAmount,
         notes: null,
