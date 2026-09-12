@@ -346,8 +346,14 @@ function closing(doc: Pdf, document: InvoiceDocument, startY: number): number {
 
   const bottom = Math.max(cursor, leftY) + 12;
 
+  // Labelled, not a bare "Rupees:". The line spells the Total balance, which on
+  // a running account is not the invoice total printed directly above it — an
+  // unlabelled figure that matches neither the goods nor the last row of the
+  // box reads as an error on a document the customer signs.
   doc.font('Helvetica-Bold').fontSize(9).fillColor(INK.text);
-  doc.text(`${document.currencyName}: ${document.amountInWords} Only`, LEFT, bottom, { width: PAGE.width });
+  doc.text(`Total balance in words — ${document.currencyName}: ${document.amountInWords} Only`, LEFT, bottom, {
+    width: PAGE.width,
+  });
 
   return doc.y + 6;
 }

@@ -87,6 +87,15 @@ export interface InvoiceDocument {
   balanceDue: string;
   /** Spoken name of the currency for the amount-in-words line, e.g. "Rupees". */
   currencyName: string;
+  /**
+   * `totalBalance` spelled out — deliberately NOT this invoice's own total.
+   *
+   * The amount in words is the figure the customer is being asked to agree to,
+   * and on a running distributor account that is what they owe in total, not
+   * the value of the goods on this one delivery. Spelling the invoice total
+   * next to a summary box whose bottom line is several times larger is what
+   * made the two disagree on the page.
+   */
   amountInWords: string;
   notes: string | null;
   preparedBy: string;
@@ -228,9 +237,13 @@ export async function buildInvoiceDocument(invoiceId: string): Promise<InvoiceDo
     totalBalance: decimalToString(totalBalance),
     balanceDue: decimalToString(balanceDue),
     currencyName: words.name,
-    // Words are generated from the stored total string, so the spelled amount
-    // and the printed figure come from the same value by construction.
-    amountInWords: amountInWords(invoice.total, words.fraction ? { fractionName: words.fraction } : {}),
+    // Spelled from the same string that is printed on the Total balance row —
+    // `decimalToString` is applied once, above, and both fields read it — so
+    // the words and the figure cannot disagree by construction.
+    amountInWords: amountInWords(
+      decimalToString(totalBalance),
+      words.fraction ? { fractionName: words.fraction } : {},
+    ),
     notes: invoice.notes,
     preparedBy: invoice.createdByName,
     orderBookerName: invoice.orderBookerName,

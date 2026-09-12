@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Express } from 'express';
 import request from 'supertest';
-import { InvoiceStatus, LedgerEntryType, StockMovementType } from '@prisma/client';
+import { InvoiceStatus, LedgerEntryType, Prisma, StockMovementType } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
 import {
@@ -17,6 +17,7 @@ import {
 import { createCategoryRecord, createCustomerTypeRecord, createProductRecord } from '../helpers/master-data.js';
 import { getCurrentStock } from '../../src/modules/stock/stock.service.js';
 import { getCustomerBalance } from '../../src/modules/invoices/invoice.service.js';
+import { buildInvoiceDocument } from '../../src/modules/documents/invoice-document.service.js';
 
 const suite = databaseAvailable ? describe : describe.skip;
 if (!databaseAvailable) console.warn(SKIP_REASON);
@@ -723,6 +724,106 @@ suite('/api/invoices', () => {
       expect(response.body.data.invoice.createdByName).toBe('Test User');
       const stored = await prisma.invoice.findFirstOrThrow();
       expect(stored.createdById).toBe(adminId);
+    });
+  });
+
+  describe('the printed document', () => {
+    /**
+     * Puts an opening balance on the customer's ledger, dated before the
+     * invoice, so the document has a real "previous balance" to carry.
+     */
+    const openingDebit = (amount: string) =>
+      prisma.customerTransaction.create({
+        data: {
+          customerId,
+          amount: new Prisma.Decimal(amount),
+          type: LedgerEntryType.OPENING_BALANCE,
+          notes: 'Opening balance',
+          createdById: adminId,
+        },
+      });
+
+    it('spells the total balance, not this invoice, in the amount-in-words line', async () => {
+      // The reported defect, as a case: an 11,000 running balance and a 2,830
+      // delivery. The document said "Two Thousand Eight Hundred Thirty" beside
+      // a summary box whose Total balance read 13,830 — the words named the
+      // goods while the box named the debt.
+      await openingDebit('11000');
+      const created = await createInvoice({
+        customerId,
+        items: [{ productId: riceId, quantity: '1', unitPrice: '2850' }],
+        discount: '20',
+      }).expect(201);
+
+      const document = await buildInvoiceDocument(created.body.data.invoice.id);
+
+      expect(document.total).toBe('2830');
+      expect(document.previousBalance).toBe('11000');
+      expect(document.totalBalance).toBe('13830');
+      expect(document.amountInWords).toBe('Thirteen Thousand Eight Hundred Thirty');
+      expect(document.currencyName).toBe('Rupees');
+    });
+
+    it('keeps the words and the Total balance figure in step when cash is taken', async () => {
+      // Cash received moves Balance due but NOT Total balance, so the words
+      // must not follow it — this is the pair that would drift if the line were
+      // ever re-pointed at `balanceDue`.
+      await openingDebit('500');
+      const created = await createInvoice({
+        customerId,
+        items: [{ productId: riceId, quantity: '1', unitPrice: '300' }],
+        paidAmount: '100',
+      }).expect(201);
+
+      const document = await buildInvoiceDocument(created.body.data.invoice.id);
+
+      expect(document.totalBalance).toBe('800');
+      expect(document.balanceDue).toBe('700');
+      expect(document.amountInWords).toBe('Eight Hundred');
+    });
+
+    it('spells a customer who owes nothing as Zero rather than omitting the line', async () => {
+      const created = await createInvoice({
+        customerId,
+        items: [{ productId: riceId, quantity: '1', unitPrice: '250' }],
+        paidAmount: '250',
+      }).expect(201);
+
+      const document = await buildInvoiceDocument(created.body.data.invoice.id);
+
+      expect(document.totalBalance).toBe('250');
+      expect(document.balanceDue).toBe('0');
+      // Settled in full, but the invoice still carried 250 of goods, so the
+      // total balance — and the words — are 250, not zero.
+      expect(document.amountInWords).toBe('Two Hundred Fifty');
+    });
+
+    it('spells an advance as a negative balance rather than dropping the sign', async () => {
+      // A customer in credit: the running balance is below zero, and a document
+      // that silently printed the absolute value would read as a debt.
+      await openingDebit('-5000');
+      const created = await createInvoice({
+        customerId,
+        items: [{ productId: riceId, quantity: '1', unitPrice: '1200' }],
+      }).expect(201);
+
+      const document = await buildInvoiceDocument(created.body.data.invoice.id);
+
+      expect(document.totalBalance).toBe('-3800');
+      expect(document.amountInWords).toBe('Minus Three Thousand Eight Hundred');
+    });
+
+    it('spells the paisa when the balance is not a whole rupee', async () => {
+      await openingDebit('10.25');
+      const created = await createInvoice({
+        customerId,
+        items: [{ productId: riceId, quantity: '1', unitPrice: '5.50' }],
+      }).expect(201);
+
+      const document = await buildInvoiceDocument(created.body.data.invoice.id);
+
+      expect(document.totalBalance).toBe('15.75');
+      expect(document.amountInWords).toBe('Fifteen and Seventy Five Paisa');
     });
   });
 });
