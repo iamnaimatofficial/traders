@@ -27,6 +27,7 @@ const areaSelect = {
   active: true,
   createdAt: true,
   updatedAt: true,
+  bookers: { select: { user: { select: { id: true, name: true, active: true } } } },
   _count: { select: { customers: true } },
 } satisfies Prisma.RecoveryAreaSelect;
 
@@ -40,13 +41,28 @@ export interface RecoveryAreaView {
   active: boolean;
   /** Customers assigned to this area — shown so an admin can judge impact. */
   customerCount: number;
+  /**
+   * Who works this round, active users only, by name. Empty when unassigned.
+   *
+   * Carried on the area so a screen can offer "this booker's rounds" without
+   * reading the users list, which needs a permission most people who print a
+   * challan do not hold.
+   */
+  bookers: { id: string; name: string }[];
   createdAt: Date;
   updatedAt: Date;
 }
 
 function toView(row: AreaRow): RecoveryAreaView {
-  const { _count, ...rest } = row;
-  return { ...rest, customerCount: _count.customers };
+  const { _count, bookers, ...rest } = row;
+  return {
+    ...rest,
+    customerCount: _count.customers,
+    bookers: bookers
+      .filter((entry) => entry.user.active)
+      .map((entry) => ({ id: entry.user.id, name: entry.user.name }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  };
 }
 
 /**

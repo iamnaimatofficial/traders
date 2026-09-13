@@ -571,5 +571,46 @@ suite('order bookers and area routes', () => {
 
       expect(response.body.data.sheets[0].orderBookerNames).toEqual(['Imran Yousaf', 'Zubair Ali']);
     });
+
+    it('narrows a challan to one booker’s rounds', async () => {
+      // "Print Imran's week": every round he works, whatever day, and nothing
+      // he does not. Combined with a named round outside his rounds, the answer
+      // is an empty stack — the round exists, it is just not his — never "not
+      // found".
+      const iqbal = await createArea('Iqbal Town');
+      const cantt = await createArea('Cantt Bazaar', RouteDay.FRIDAY);
+      const imran = await createBooker('Imran Yousaf', [iqbal]);
+      await createBooker('Zubair Ali', [cantt]);
+
+      const his = await request(app)
+        .get(`/api/recovery/challan?orderBookerId=${imran.id}`)
+        .set('Cookie', adminCookies)
+        .expect(200);
+      expect(his.body.data.sheets.map((sheet: { area: { name: string } }) => sheet.area.name)).toEqual([
+        'Iqbal Town',
+      ]);
+
+      const outside = await request(app)
+        .get(`/api/recovery/challan?orderBookerId=${imran.id}&areaIds=${cantt}`)
+        .set('Cookie', adminCookies)
+        .expect(200);
+      expect(outside.body.data.sheets).toHaveLength(0);
+
+      await request(app).get('/api/recovery/challan?orderBookerId=nonsense').set('Cookie', adminCookies).expect(422);
+    });
+
+    it('lists who works each round on the area itself', async () => {
+      // So a screen can offer "this booker's rounds" without the users list,
+      // which needs a permission most people who print a challan do not hold.
+      const iqbal = await createArea('Iqbal Town');
+      await createBooker('Zubair Ali', [iqbal]);
+      await createBooker('Imran Yousaf', [iqbal]);
+
+      const response = await request(app).get(`/api/recovery-areas/${iqbal}`).set('Cookie', adminCookies).expect(200);
+      expect(response.body.data.bookers.map((booker: { name: string }) => booker.name)).toEqual([
+        'Imran Yousaf',
+        'Zubair Ali',
+      ]);
+    });
   });
 });

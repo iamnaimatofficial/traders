@@ -133,7 +133,7 @@ function header(doc: Pdf, document: InvoiceDocument): number {
   doc.fillColor(INK.text).font('Helvetica-Bold').fontSize(15);
   doc.text(document.business.name, textLeft, top + pad, { width: textWidth });
 
-  doc.font('Helvetica').fontSize(8.5).fillColor(INK.muted);
+  doc.font('Helvetica').fontSize(8).fillColor(INK.muted);
   // Numbers only, joined on one line — the names a shop gives its lines are for
   // the settings screen, and printing them would push the list past the width
   // available beside the logo.
@@ -184,10 +184,10 @@ interface Fact {
 function facts(doc: Pdf, rows: Fact[], x: number, y: number, width: number, labelWidth: number): number {
   let cursor = y;
   for (const row of rows) {
-    doc.font('Helvetica').fontSize(8.5).fillColor(INK.muted);
+    doc.font('Helvetica').fontSize(8).fillColor(INK.muted);
     doc.text(row.label, x, cursor + (row.strong ? 1 : 0), { width: labelWidth, lineBreak: false });
 
-    doc.font(row.strong ? 'Helvetica-Bold' : 'Helvetica').fontSize(row.strong ? 10 : 9).fillColor(INK.text);
+    doc.font(row.strong ? 'Helvetica-Bold' : 'Helvetica').fontSize(row.strong ? 9.5 : 8.5).fillColor(INK.text);
     doc.text(row.value, x + labelWidth, cursor, { width: width - labelWidth });
 
     cursor = Math.max(doc.y + 1, cursor + 14);
@@ -224,7 +224,7 @@ function parties(doc: Pdf, document: InvoiceDocument, y: number): number {
 function tableHead(doc: Pdf, y: number): number {
   band(doc, LEFT, y, PAGE.width, HEAD_HEIGHT);
   line(doc, LEFT, y, RIGHT, y);
-  doc.font('Helvetica-Bold').fontSize(8).fillColor(INK.text);
+  doc.font('Helvetica-Bold').fontSize(7.5).fillColor(INK.text);
   for (const column of COLUMNS) cell(doc, column.key, column.label, y + 6);
   line(doc, LEFT, y + HEAD_HEIGHT, RIGHT, y + HEAD_HEIGHT);
   return y + HEAD_HEIGHT;
@@ -267,7 +267,7 @@ function items(doc: Pdf, document: InvoiceDocument, startY: number): number {
   const maxRowHeight = limit - PAGE.margin - HEAD_HEIGHT - ROW_HEIGHT;
 
   for (const item of document.lines) {
-    doc.font('Helvetica').fontSize(8.5).fillColor(INK.text);
+    doc.font('Helvetica').fontSize(8).fillColor(INK.text);
 
     // Measured with the row's own font already selected — `heightOfString`
     // answers for whatever font is current, not for the one used later.
@@ -276,7 +276,7 @@ function items(doc: Pdf, document: InvoiceDocument, startY: number): number {
 
     if (y + rowHeight > limit) {
       breakPage();
-      doc.font('Helvetica').fontSize(8.5).fillColor(INK.text);
+      doc.font('Helvetica').fontSize(8).fillColor(INK.text);
     }
 
     cell(doc, 'index', String(item.index), y + 6);
@@ -292,7 +292,7 @@ function items(doc: Pdf, document: InvoiceDocument, startY: number): number {
   }
 
   if (document.lines.length === 0) {
-    doc.font('Helvetica-Oblique').fontSize(8.5).fillColor(INK.muted);
+    doc.font('Helvetica-Oblique').fontSize(8).fillColor(INK.muted);
     doc.text('No items.', LEFT, y + 6, { width: PAGE.width, align: 'center', lineBreak: false });
     y += ROW_HEIGHT;
     line(doc, LEFT, y, RIGHT, y);
@@ -302,7 +302,7 @@ function items(doc: Pdf, document: InvoiceDocument, startY: number): number {
   // without the head above it.
   if (y + ROW_HEIGHT > limit) breakPage();
   band(doc, LEFT, y, PAGE.width, ROW_HEIGHT);
-  doc.font('Helvetica-Bold').fontSize(8.5).fillColor(INK.text);
+  doc.font('Helvetica-Bold').fontSize(8).fillColor(INK.text);
   const count = document.lines.length;
   cell(doc, 'productName', `Total — ${count} ${count === 1 ? 'item' : 'items'}`, y + 6);
   // The column has to foot, or it invites the reader to add it up themselves and
@@ -351,7 +351,7 @@ function closing(doc: Pdf, document: InvoiceDocument, startY: number): number {
   let cursor = y;
   for (const row of rows) {
     if (row.strong) band(doc, summaryX, cursor, SUMMARY_WIDTH, SUMMARY_ROW);
-    doc.font(row.strong ? 'Helvetica-Bold' : 'Helvetica').fontSize(8.5).fillColor(row.strong ? INK.text : INK.muted);
+    doc.font(row.strong ? 'Helvetica-Bold' : 'Helvetica').fontSize(8).fillColor(row.strong ? INK.text : INK.muted);
     doc.text(row.label, summaryX + 6, cursor + 4.5, { width: 110, lineBreak: false });
     doc.fillColor(INK.text);
     doc.text(row.value, summaryX + 110, cursor + 4.5, { width: SUMMARY_WIDTH - 116, align: 'right', lineBreak: false });
@@ -364,13 +364,13 @@ function closing(doc: Pdf, document: InvoiceDocument, startY: number): number {
   // signs against.
   let leftY = y + 4;
   if (document.business.note) {
-    doc.font('Helvetica-BoldOblique').fontSize(8.5).fillColor(INK.text);
+    doc.font('Helvetica-BoldOblique').fontSize(8).fillColor(INK.text);
     doc.text(`Note: ${document.business.note}`, LEFT, leftY, { width: leftWidth, align: 'center' });
     leftY = doc.y + 10;
   }
 
   if (document.notes) {
-    doc.font('Helvetica').fontSize(8.5).fillColor(INK.muted);
+    doc.font('Helvetica').fontSize(8).fillColor(INK.muted);
     doc.text(document.notes, LEFT, leftY, { width: leftWidth });
     leftY = doc.y + 6;
   }
@@ -381,7 +381,7 @@ function closing(doc: Pdf, document: InvoiceDocument, startY: number): number {
   // a running account is not the invoice total printed directly above it — an
   // unlabelled figure that matches neither the goods nor the last row of the
   // box reads as an error on a document the customer signs.
-  doc.font('Helvetica-Bold').fontSize(9).fillColor(INK.text);
+  doc.font('Helvetica-Bold').fontSize(8.5).fillColor(INK.text);
   doc.text(`${document.currencyName}: ${document.amountInWords} Only`, LEFT, bottom, {
     width: PAGE.width,
   });

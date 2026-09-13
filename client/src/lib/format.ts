@@ -40,6 +40,21 @@ export function formatDate(value: string | Date | null | undefined): string {
   return new Intl.DateTimeFormat('en-PK', { day: '2-digit', month: 'short', year: 'numeric' }).format(date);
 }
 
+/**
+ * `11-09-2026`: the date as one token, day first as the shop writes it.
+ *
+ * For a narrow cell or a line beside a label, where a month name could break
+ * across two lines and "13 Sept" split from "2026" reads as two facts.
+ */
+export function formatDateNumeric(value: string | Date | null | undefined): string {
+  if (!value) return '—';
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '—';
+  return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    .format(date)
+    .replace(/\//g, '-');
+}
+
 export function formatDateTime(value: string | Date | null | undefined): string {
   if (!value) return '—';
   const date = value instanceof Date ? value : new Date(value);

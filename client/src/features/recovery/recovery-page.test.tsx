@@ -26,13 +26,17 @@ const page = (rows: unknown[], total = rows.length): StubResponse => ({
   body: { data: rows, meta: { total, page: 1, pageSize: 100, pageCount: 1 } },
 });
 
-const area = (id: string, name: string, routeDay: string) => ({
+const IMRAN = { id: 'b1', name: 'Imran Yousaf' };
+const SAJID = { id: 'b2', name: 'Sajid Ali' };
+
+const area = (id: string, name: string, routeDay: string, bookers: { id: string; name: string }[] = []) => ({
   id,
   name,
   routeDay,
   notes: null,
   active: true,
   customerCount: 3,
+  bookers,
   createdAt: '2026-08-01T09:00:00.000Z',
   updatedAt: '2026-08-01T09:00:00.000Z',
 });
@@ -102,7 +106,10 @@ const challanOf = (sheets: RecoveryChallanSheet[]) => ({
 
 const BASE = {
   'GET /api/auth/me': dataResponse(staff),
-  'GET /api/recovery-areas': page([area(IQBAL, 'Iqbal Town', 'MONDAY'), area(CANTT, 'Cantt', 'FRIDAY')]),
+  'GET /api/recovery-areas': page([
+    area(IQBAL, 'Iqbal Town', 'MONDAY', [IMRAN]),
+    area(CANTT, 'Cantt', 'FRIDAY', [IMRAN, SAJID]),
+  ]),
   'GET /api/recovery/challan': dataResponse(challanOf([iqbalSheet, canttSheet])),
 };
 
@@ -151,6 +158,8 @@ describe('RecoveryPage', () => {
     const row = (await screen.findByText('Naimat Store')).closest('tr') as HTMLElement;
     expect(within(row).getByText('Shop 4, Iqbal Town')).toBeInTheDocument();
     expect(within(row).getByText(/18,500\.00/)).toBeInTheDocument();
+    // Day-month-year numerals: one token that never wraps in a narrow column.
+    expect(within(row).getByText('22-08-2026')).toBeInTheDocument();
 
     // The totals come from the server, not from adding up rows on screen.
     const totalTile = (await screen.findByText('Total outstanding')).closest('div') as HTMLElement;
@@ -301,5 +310,49 @@ describe('RecoveryPage', () => {
 
     expect(await screen.findByText('No round matches this selection')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /view & print/i })).not.toBeInTheDocument();
+  });
+
+  it('offers the bookers read off the rounds, and narrows to one of them', async () => {
+    // No users-list permission needed: the rounds already say who works them.
+    stub = stubFetch({ ...BASE, 'GET /api/recovery/challan': dataResponse(challanOf([canttSheet])) });
+    renderRecovery();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Sajid Ali' }));
+
+    await waitFor(() => expect(lastUrl('GET /api/recovery/challan')).toContain('orderBookerId=b2'));
+    // Sajid works only Cantt, so Iqbal Town is no longer offered.
+    expect(screen.queryByRole('button', { name: /Iqbal Town/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Cantt/ })).toBeInTheDocument();
+  });
+
+  it('mentions a round with nothing to collect rather than giving it a table, and keeps it off the print', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/recovery/challan': dataResponse(
+        challanOf([iqbalSheet, { ...canttSheet, lines: [], customerCount: 0, totalOutstanding: '0' }]),
+      ),
+    });
+    renderRecovery();
+
+    expect(await screen.findByRole('heading', { name: 'Iqbal Town' })).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Cantt' })).not.toBeInTheDocument();
+    expect(screen.getByRole('note')).toHaveTextContent(/Nothing to collect on Cantt/);
+    // The count is of what will print, and says what was left out.
+    const tile = screen.getByText('Rounds to print').closest('div') as HTMLElement;
+    expect(within(tile).getByText('1')).toBeInTheDocument();
+    expect(within(tile).getByText(/1 with nothing to collect/)).toBeInTheDocument();
+  });
+
+  it('shows pressed chips with legible text', async () => {
+    // The pressed fill is the brand colour; its text must be the brand ink. A
+    // token that does not exist leaves the button inheriting the page colour,
+    // which in the dark theme is white on a near-white fill.
+    stub = stubFetch({ ...BASE });
+    renderRecovery();
+
+    const chip = await screen.findByRole('button', { name: 'Every day' });
+    expect(chip).toHaveAttribute('aria-pressed', 'true');
+    expect(chip.className).toContain('text-brand-ink');
+    expect(chip.className).not.toContain('text-brand-foreground');
   });
 });

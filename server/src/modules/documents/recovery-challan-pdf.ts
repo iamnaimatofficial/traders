@@ -1,5 +1,5 @@
 import { ICON, INK, PAGE, createPdf, drawIcon, paginate, toBuffer, tryImage, type Pdf } from './pdf.js';
-import { formatDate, formatDateTime, formatMoney } from './format.js';
+import { formatDateNumeric, formatDateTime, formatMoney } from './format.js';
 import type {
   RecoveryChallan,
   RecoveryChallanBusiness,
@@ -28,15 +28,21 @@ import type {
  *    they actually took and signs against their own figure.
  *
  * Eight columns on A4 portrait is what sets the type size: the grid is sized to
- * the pen, and the print shrinks to fit around it.
+ * the pen, and the print shrinks to fit around it. Type is small throughout —
+ * this is a working sheet read at arm's length, and every point of size is a
+ * row that no longer fits on the page.
  *
  * ## A document is a stack of sheets
  *
  * One request can cover a day's rounds or a week's, and the result is still a
  * stack of individual sheets rather than one merged list — each begins on a new
  * page with its own letterhead, totals and signature line, because each is
- * handed to a different person. A stack of more than one gets a summary page in
- * front of it: the office keeps that and knows what went out.
+ * handed to a different person.
+ *
+ * A round with nobody to call on is not printed. A sheet with no rows is paper
+ * that nobody carries anywhere, and a week's export used to be padded with
+ * them. The service still reports such rounds, so the screen can say they
+ * exist; the printer is the one place they are dropped.
  *
  * Like every renderer here it receives a DTO and nothing else: no database, no
  * arithmetic on money beyond laying out strings the service already computed.
@@ -81,7 +87,10 @@ const HEAD_HEIGHT = 22;
 const ROW_HEIGHT = 26;
 const CELL_PAD = 4;
 
-const CONTACT_ICON = 7.5;
+/** Vertical padding a row keeps around wrapped text, top and bottom together. */
+const ROW_TEXT_PAD = 12;
+
+const CONTACT_ICON = 7;
 const CONTACT_ICON_GAP = 4;
 
 const DAY_LABELS: Record<string, string> = {
@@ -132,52 +141,52 @@ function cell(doc: Pdf, key: ColumnKey, text: string, y: number, wrap = false, m
   });
 }
 
-/** The letterhead. Drawn once at the top of every sheet, including the summary. */
+/** The letterhead. Drawn once at the top of every sheet. */
 function header(doc: Pdf, business: RecoveryChallanBusiness, title: string): number {
   const top = PAGE.margin;
   const pad = 8;
-  const titleWidth = 160;
+  const titleWidth = 150;
   const titleX = RIGHT - titleWidth;
   let textLeft = LEFT + pad;
 
-  if (business.logo && tryImage(doc, business.logo, LEFT + pad, top + pad, [46, 46])) {
-    textLeft = LEFT + pad + 56;
+  if (business.logo && tryImage(doc, business.logo, LEFT + pad, top + pad, [40, 40])) {
+    textLeft = LEFT + pad + 50;
   }
 
   const textWidth = titleX - textLeft - pad;
-  doc.fillColor(INK.text).font('Helvetica-Bold').fontSize(15);
+  doc.fillColor(INK.text).font('Helvetica-Bold').fontSize(13);
   doc.text(business.name, textLeft, top + pad, { width: textWidth });
 
-  doc.font('Helvetica').fontSize(8.5).fillColor(INK.muted);
+  doc.font('Helvetica').fontSize(7.5).fillColor(INK.muted);
   const contact: { icon: string; text: string }[] = [];
   if (business.address) contact.push({ icon: ICON.pin, text: business.address });
   if (business.phones.length > 0) {
     contact.push({ icon: ICON.phone, text: business.phones.join('  ·  ') });
   }
 
-  let contactY = doc.y + 3;
+  let contactY = doc.y + 2;
   for (const row of contact) {
-    drawIcon(doc, row.icon, textLeft, contactY + 0.6, CONTACT_ICON, INK.muted);
+    drawIcon(doc, row.icon, textLeft, contactY + 0.5, CONTACT_ICON, INK.muted);
     doc.text(row.text, textLeft + CONTACT_ICON + CONTACT_ICON_GAP, contactY, {
       width: textWidth - CONTACT_ICON - CONTACT_ICON_GAP,
     });
-    contactY = doc.y + 1.5;
+    contactY = doc.y + 1;
   }
 
-  const bottom = Math.max(doc.y, top + pad + 46) + pad;
+  const bottom = Math.max(doc.y, top + pad + 40) + pad;
   const height = bottom - top;
 
   box(doc, LEFT, top, PAGE.width, height);
   line(doc, titleX, top, titleX, bottom);
 
-  doc.font('Helvetica-Bold').fontSize(13).fillColor(INK.text);
-  doc.text(title, titleX, top + height / 2 - 7, {
+  doc.font('Helvetica-Bold').fontSize(11).fillColor(INK.text);
+  doc.text(title, titleX, top + height / 2 - 6, {
     width: titleWidth,
     align: 'center',
     lineBreak: false,
   });
 
-  return bottom + 10;
+  return bottom + 8;
 }
 
 interface Fact {
@@ -186,17 +195,23 @@ interface Fact {
   strong?: boolean;
 }
 
-/** A label/value column. Values wrap; the row advances by whichever is taller. */
+/**
+ * A label/value column.
+ *
+ * Values wrap and the row advances by whichever side is taller, so a long note
+ * or a round shared by three bookers pushes the next fact down rather than
+ * printing over it.
+ */
 function facts(doc: Pdf, rows: Fact[], x: number, y: number, width: number, labelWidth: number): number {
   let cursor = y;
   for (const row of rows) {
-    doc.font('Helvetica').fontSize(8.5).fillColor(INK.muted);
+    doc.font('Helvetica').fontSize(7.5).fillColor(INK.muted);
     doc.text(row.label, x, cursor + (row.strong ? 1 : 0), { width: labelWidth, lineBreak: false });
 
-    doc.font(row.strong ? 'Helvetica-Bold' : 'Helvetica').fontSize(row.strong ? 10 : 9).fillColor(INK.text);
+    doc.font(row.strong ? 'Helvetica-Bold' : 'Helvetica').fontSize(row.strong ? 9 : 8).fillColor(INK.text);
     doc.text(row.value, x + labelWidth, cursor, { width: width - labelWidth });
 
-    cursor = Math.max(doc.y + 1, cursor + 14);
+    cursor = Math.max(doc.y + 1, cursor + 12);
   }
   return cursor;
 }
@@ -209,7 +224,7 @@ function sheetFacts(
   generatedAt: Date,
   y: number,
 ): number {
-  const rightWidth = 200;
+  const rightWidth = 180;
   const rightX = RIGHT - rightWidth;
 
   const left: Fact[] = [
@@ -231,7 +246,9 @@ function sheetFacts(
   ];
 
   const right: Fact[] = [
-    { label: 'Date', value: formatDate(generatedAt, business.timezone), strong: true },
+    // Numeric, so it is one token that can never break across two lines in the
+    // narrow right column, and reads the same way on every sheet.
+    { label: 'Date', value: formatDateNumeric(generatedAt, business.timezone), strong: true },
     { label: 'Customers', value: String(sheet.customerCount) },
     {
       label: 'Outstanding',
@@ -240,15 +257,15 @@ function sheetFacts(
     },
   ];
 
-  const leftBottom = facts(doc, left, LEFT, y, rightX - LEFT - 16, 56);
-  const rightBottom = facts(doc, right, rightX, y, rightWidth, 66);
-  return Math.max(leftBottom, rightBottom) + 8;
+  const leftBottom = facts(doc, left, LEFT, y, rightX - LEFT - 16, 52);
+  const rightBottom = facts(doc, right, rightX, y, rightWidth, 60);
+  return Math.max(leftBottom, rightBottom) + 6;
 }
 
 function tableHead(doc: Pdf, y: number): number {
   band(doc, LEFT, y, PAGE.width, HEAD_HEIGHT);
   line(doc, LEFT, y, RIGHT, y);
-  doc.font('Helvetica-Bold').fontSize(7).fillColor(INK.text);
+  doc.font('Helvetica-Bold').fontSize(6.5).fillColor(INK.text);
   // Wrapped and top-aligned: three of these labels need two lines on a column
   // this narrow, and clipping a heading to "Remaining" would leave the
   // collector guessing which figure belongs in the box. No height cap — the
@@ -267,7 +284,7 @@ function columnRules(doc: Pdf, top: number, bottom: number): void {
 function lastPaymentLabel(line_: RecoveryChallanLine, timezone: string): string {
   // "Never" rather than a dash: it is the single most useful thing on the row
   // for deciding how hard to press, and an empty cell reads as missing data.
-  return line_.lastPaymentAt ? formatDate(line_.lastPaymentAt, timezone) : 'Never';
+  return line_.lastPaymentAt ? formatDateNumeric(line_.lastPaymentAt, timezone) : 'Never';
 }
 
 function rows(doc: Pdf, business: RecoveryChallanBusiness, sheet: RecoveryChallanSheet, startY: number): number {
@@ -288,25 +305,31 @@ function rows(doc: Pdf, business: RecoveryChallanBusiness, sheet: RecoveryChalla
   const maxRowHeight = limit - PAGE.margin - HEAD_HEIGHT - ROW_HEIGHT;
 
   for (const item of sheet.lines) {
-    doc.font('Helvetica').fontSize(7.5).fillColor(INK.text);
+    doc.font('Helvetica').fontSize(7).fillColor(INK.text);
 
     // Measured with the row's own font already selected — `heightOfString`
-    // answers for whatever font is current, not the one used later.
+    // answers for whatever font is current, not the one used later. The row is
+    // as tall as the longer of name and address needs: a three-line address
+    // gets three lines, and the row below starts underneath it, not through it.
     const nameHeight = doc.heightOfString(item.name, { width: innerWidth('name') });
     const addressHeight = doc.heightOfString(item.address ?? '', { width: innerWidth('address') });
-    const rowHeight = Math.min(Math.max(ROW_HEIGHT, Math.max(nameHeight, addressHeight) + 12), maxRowHeight);
+    const rowHeight = Math.min(
+      Math.max(ROW_HEIGHT, Math.max(nameHeight, addressHeight) + ROW_TEXT_PAD),
+      maxRowHeight,
+    );
 
     if (y + rowHeight > limit) {
       breakPage();
-      doc.font('Helvetica').fontSize(7.5).fillColor(INK.text);
+      doc.font('Helvetica').fontSize(7).fillColor(INK.text);
     }
 
-    cell(doc, 'index', String(item.index), y + 8);
-    cell(doc, 'name', item.name, y + 7, true, rowHeight - 12);
-    cell(doc, 'address', item.address ?? '—', y + 7, true, rowHeight - 12);
-    cell(doc, 'lastPayment', lastPaymentLabel(item, timezone), y + 8);
+    const textTop = y + ROW_TEXT_PAD / 2;
+    cell(doc, 'index', String(item.index), textTop + 1);
+    cell(doc, 'name', item.name, textTop, true, rowHeight - ROW_TEXT_PAD);
+    cell(doc, 'address', item.address ?? '—', textTop, true, rowHeight - ROW_TEXT_PAD);
+    cell(doc, 'lastPayment', lastPaymentLabel(item, timezone), textTop + 1);
     doc.font('Helvetica-Bold');
-    cell(doc, 'balance', formatMoney(item.balance), y + 8);
+    cell(doc, 'balance', formatMoney(item.balance), textTop + 1);
     doc.font('Helvetica');
     // Recovery, Remaining and Signature are deliberately empty: these are the
     // boxes that get written in at the door.
@@ -315,24 +338,13 @@ function rows(doc: Pdf, business: RecoveryChallanBusiness, sheet: RecoveryChalla
     line(doc, LEFT, y, RIGHT, y);
   }
 
-  if (sheet.lines.length === 0) {
-    doc.font('Helvetica-Oblique').fontSize(7.5).fillColor(INK.muted);
-    doc.text('No customer in this area has an outstanding balance.', LEFT, y + 8, {
-      width: PAGE.width,
-      align: 'center',
-      lineBreak: false,
-    });
-    y += ROW_HEIGHT;
-    line(doc, LEFT, y, RIGHT, y);
-  }
-
   // The totals row belongs to the grid, so it is never stranded on a fresh page
   // without the head above it.
   if (y + ROW_HEIGHT > limit) breakPage();
   band(doc, LEFT, y, PAGE.width, ROW_HEIGHT);
-  doc.font('Helvetica-Bold').fontSize(8).fillColor(INK.text);
-  // Under Customer Name rather than Address: Address is now the narrower of the
-  // two, and a three-figure round would have run the label past its edge.
+  doc.font('Helvetica-Bold').fontSize(7.5).fillColor(INK.text);
+  // Under Customer Name rather than Address: Address is the narrower of the
+  // two, and a three-figure round would run the label past its edge.
   cell(doc, 'name', `Total — ${sheet.customerCount} customer${sheet.customerCount === 1 ? '' : 's'}`, y + 8);
   cell(doc, 'balance', formatMoney(sheet.totalOutstanding), y + 8);
   // Recovery, Remaining and the signature are left blank on purpose: the
@@ -348,141 +360,29 @@ function rows(doc: Pdf, business: RecoveryChallanBusiness, sheet: RecoveryChalla
 /** Two signature rules, pinned to the foot of the sheet. */
 function signatures(doc: Pdf, y: number): void {
   const bottomLimit = doc.page.height - PAGE.margin;
-  const height = 40;
+  const height = 36;
 
-  if (y + height + 14 > bottomLimit) doc.addPage();
+  if (y + height + 12 > bottomLimit) doc.addPage();
   const ruleY = Math.max(y + height, bottomLimit - height);
 
-  const width = 165;
+  const width = 150;
   const slots: [number, string][] = [
     [LEFT, 'Recovered by (signature)'],
     [RIGHT - width, 'Received in office'],
   ];
-  doc.font('Helvetica').fontSize(7.5).fillColor(INK.muted);
+  doc.font('Helvetica').fontSize(7).fillColor(INK.muted);
   for (const [x, label] of slots) {
     line(doc, x, ruleY, x + width, ruleY);
-    doc.text(label, x, ruleY + 4, { width, align: 'center', lineBreak: false });
+    doc.text(label, x, ruleY + 3, { width, align: 'center', lineBreak: false });
   }
-}
-
-// --- The summary page -------------------------------------------------------
-
-/** Widths sum to the usable width, like the sheet grid above. */
-const SUMMARY_COLUMNS = [
-  { label: 'Route day', width: 62, align: 'left' },
-  { label: 'Area', width: 130, align: 'left' },
-  { label: 'Order bookers', width: 175.28, align: 'left' },
-  { label: 'Customers', width: 60, align: 'right' },
-  { label: 'Outstanding', width: 84, align: 'right' },
-] as const;
-
-const SUMMARY_X: number[] = SUMMARY_COLUMNS.reduce<number[]>((edges, column) => {
-  const last = edges[edges.length - 1] ?? LEFT;
-  return [...edges, last + column.width];
-}, [LEFT]);
-
-const SUMMARY_ROW_HEIGHT = 18;
-
-function summaryCells(doc: Pdf, values: readonly string[], y: number): void {
-  SUMMARY_COLUMNS.forEach((column, index) => {
-    const x = SUMMARY_X[index];
-    const text = values[index];
-    if (x === undefined || text === undefined) return;
-    doc.text(text, x + CELL_PAD, y, {
-      width: column.width - CELL_PAD * 2,
-      align: column.align,
-      lineBreak: false,
-      ellipsis: true,
-    });
-  });
-}
-
-function summaryHead(doc: Pdf, y: number): number {
-  band(doc, LEFT, y, PAGE.width, SUMMARY_ROW_HEIGHT);
-  line(doc, LEFT, y, RIGHT, y);
-  doc.font('Helvetica-Bold').fontSize(7.5).fillColor(INK.text);
-  summaryCells(
-    doc,
-    SUMMARY_COLUMNS.map((column) => column.label),
-    y + 5,
-  );
-  line(doc, LEFT, y + SUMMARY_ROW_HEIGHT, RIGHT, y + SUMMARY_ROW_HEIGHT);
-  return y + SUMMARY_ROW_HEIGHT;
-}
-
-/**
- * What went out, on one page, for whoever handed the sheets over.
- *
- * Only drawn for a stack of more than one — a single round is its own summary,
- * and a cover page in front of it would be a page of paper saying what the next
- * page says.
- */
-function summary(doc: Pdf, challan: RecoveryChallan): void {
-  const { business, sheets } = challan;
-  let y = header(doc, business, 'Recovery Challans');
-
-  y = facts(
-    doc,
-    [
-      { label: 'Prepared', value: formatDateTime(challan.generatedAt, business.timezone), strong: true },
-      { label: 'Rounds', value: String(sheets.length) },
-    ],
-    LEFT,
-    y,
-    PAGE.width,
-    56,
-  ) + 8;
-
-  const limit = doc.page.height - PAGE.margin - 24;
-  let top = y;
-  y = summaryHead(doc, top);
-
-  for (const sheet of sheets) {
-    if (y + SUMMARY_ROW_HEIGHT > limit) {
-      for (const x of SUMMARY_X) line(doc, x, top, x, y);
-      doc.addPage();
-      top = PAGE.margin;
-      y = summaryHead(doc, top);
-    }
-
-    doc.font('Helvetica').fontSize(7.5).fillColor(INK.text);
-    summaryCells(
-      doc,
-      [
-        DAY_LABELS[sheet.area.routeDay] ?? sheet.area.routeDay,
-        sheet.area.name,
-        // An unassigned round is a real state and the office should see it,
-        // rather than reading a blank cell as a rendering fault.
-        sheet.orderBookerNames.length > 0 ? sheet.orderBookerNames.join(', ') : 'Unassigned',
-        String(sheet.customerCount),
-        formatMoney(sheet.totalOutstanding),
-      ],
-      y + 5,
-    );
-
-    y += SUMMARY_ROW_HEIGHT;
-    line(doc, LEFT, y, RIGHT, y);
-  }
-
-  band(doc, LEFT, y, PAGE.width, SUMMARY_ROW_HEIGHT);
-  doc.font('Helvetica-Bold').fontSize(8).fillColor(INK.text);
-  summaryCells(
-    doc,
-    ['', 'Total', '', String(challan.customerCount), formatMoney(challan.totalOutstanding)],
-    y + 5,
-  );
-  y += SUMMARY_ROW_HEIGHT;
-  line(doc, LEFT, y, RIGHT, y);
-
-  for (const x of SUMMARY_X) line(doc, x, top, x, y);
 }
 
 /** The document's own name, and the note stamped along the foot of every page. */
-function titles(challan: RecoveryChallan): { title: string; footer: string } {
-  const only = challan.sheets.length === 1 ? challan.sheets[0] : undefined;
-  const scope = only ? only.area.name : `${challan.sheets.length} rounds`;
+function titles(challan: RecoveryChallan, printed: RecoveryChallanSheet[]): { title: string; footer: string } {
+  const only = printed.length === 1 ? printed[0] : undefined;
+  const scope = only ? only.area.name : `${printed.length} rounds`;
   return {
-    title: only ? `Recovery Challan — ${only.area.name}` : `Recovery Challans — ${challan.sheets.length} rounds`,
+    title: only ? `Recovery Challan — ${only.area.name}` : `Recovery Challans — ${printed.length} rounds`,
     footer: `${challan.business.name} · ${scope} · Generated ${formatDateTime(
       challan.generatedAt,
       challan.business.timezone,
@@ -490,27 +390,32 @@ function titles(challan: RecoveryChallan): { title: string; footer: string } {
   };
 }
 
+/** The sheets worth printing: those with somebody on them to call on. */
+export function printableSheets(challan: RecoveryChallan): RecoveryChallanSheet[] {
+  return challan.sheets.filter((sheet) => sheet.lines.length > 0);
+}
+
 export async function renderRecoveryChallanPdf(challan: RecoveryChallan): Promise<Buffer> {
-  const { title, footer } = titles(challan);
+  const printed = printableSheets(challan);
+  const { title, footer } = titles(challan, printed);
   const doc = createPdf(title, challan.business.name);
 
-  if (challan.sheets.length === 0) {
-    // A selection that matched no round. Still a valid document — printing an
-    // explanation is better than an error for something a filter can produce.
+  if (printed.length === 0) {
+    // Either no round matched, or every round that did has nobody owing. Still
+    // a valid document — printing the explanation is better than an error for
+    // something a filter can produce.
     const y = header(doc, challan.business, 'Recovery Challan');
-    doc.font('Helvetica-Oblique').fontSize(9).fillColor(INK.muted);
-    doc.text('No active round matches this selection.', LEFT, y + 12, {
-      width: PAGE.width,
-      align: 'center',
-      lineBreak: false,
-    });
+    doc.font('Helvetica-Oblique').fontSize(8).fillColor(INK.muted);
+    doc.text(
+      challan.sheets.length === 0
+        ? 'No active round matches this selection.'
+        : 'Nothing to collect: no customer on the selected rounds has an outstanding balance.',
+      LEFT,
+      y + 10,
+      { width: PAGE.width, align: 'center', lineBreak: false },
+    );
   } else {
-    if (challan.sheets.length > 1) {
-      summary(doc, challan);
-      doc.addPage();
-    }
-
-    challan.sheets.forEach((sheet, index) => {
+    printed.forEach((sheet, index) => {
       // Every round starts its own page: these are handed to different people,
       // so two rounds sharing a sheet of paper would have to be cut in half.
       if (index > 0) doc.addPage();

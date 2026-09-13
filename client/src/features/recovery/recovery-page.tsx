@@ -11,7 +11,7 @@ import type { Column } from '@/components/ui/data-table';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
 import { StatGrid, StatTile } from '@/components/ui/stat-tile';
 import { cn } from '@/lib/cn';
-import { formatDate, formatMoney } from '@/lib/format';
+import { formatDateNumeric, formatMoney } from '@/lib/format';
 import { ledgerPath } from '@/features/payments/ledger-page';
 import {
   ROUTE_DAYS,
@@ -30,18 +30,30 @@ import { RecoveryChallanDialog } from './recovery-challan-dialog';
  *
  * Pick the rounds, see who on them still owes money, then print the sheets the
  * collectors carry. Any number of rounds at once: one, every round on a day, a
- * few days, or the whole week — because that is how they are handed out. A
- * manager prints Tuesday in one go and gives each collector their page.
+ * booker's whole week, or everything — because that is how they are handed
+ * out. A manager prints Tuesday in one go and gives each collector their page.
  *
  * Selecting nothing means everything. That is the deliberate default: the
  * commonest job is "print them all", and it should not require seven clicks.
+ *
+ * A round with nobody owing is reported but not printed. It is named here in
+ * one line so the operator knows it was looked at; the printer skips it,
+ * because a sheet with no rows is paper nobody carries anywhere.
  *
  * Every figure comes from the server already calculated. Nothing here sums a
  * balance or works out who owes what — that has one derivation, and it is not
  * in the browser.
  */
 
-/** A toggle in a set. Used for both the day row and the area row. */
+/**
+ * A toggle in a set. Used for the day row, the booker row and the round row.
+ *
+ * The pressed fill is the brand colour, and its text must be the brand *ink*
+ * — the token defined to sit on that fill in both themes. An earlier version
+ * named a token that did not exist, so the button inherited the page's text
+ * colour: white on a near-white fill in the dark theme, and the pressed chips
+ * read as blank pills.
+ */
 function Chip({
   label,
   detail,
@@ -62,13 +74,23 @@ function Chip({
         'inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-body-sm transition',
         'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1',
         pressed
-          ? 'border-transparent bg-brand text-brand-foreground'
+          ? 'border-transparent bg-brand text-brand-ink'
           : 'border-line bg-surface text-ink-muted hover:border-ink-subtle hover:text-ink',
       )}
     >
       {label}
-      {detail && <span className={cn('text-caption', pressed ? 'opacity-80' : 'text-ink-subtle')}>{detail}</span>}
+      {detail && <span className={cn('text-caption', pressed ? 'text-brand-ink/70' : 'text-ink-subtle')}>{detail}</span>}
     </button>
+  );
+}
+
+/** A labelled row of chips. */
+function ChipRow({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <fieldset className="grid gap-2">
+      <legend className="text-caption font-medium text-ink-muted">{label}</legend>
+      <div className="flex flex-wrap gap-2">{children}</div>
+    </fieldset>
   );
 }
 
@@ -98,17 +120,20 @@ function SheetCard({ sheet, currency, generatedAt }: { sheet: RecoveryChallanShe
       key: 'address',
       header: 'Address',
       priority: 2,
+      // Wraps freely: a long address is the thing the collector most needs to
+      // read in full, and clipping it would send them to the wrong door.
+      className: 'whitespace-normal break-words',
       render: (line) => line.address ?? <span className="text-ink-muted">—</span>,
     },
     {
       key: 'lastPayment',
       header: 'Last payment',
       priority: 2,
-      className: 'whitespace-nowrap',
+      className: 'whitespace-nowrap tabular',
       // "Never" rather than a dash: it is the most useful thing on the row for
       // deciding how hard to press, and a blank reads as missing data.
       render: (line) =>
-        line.lastPaymentAt ? formatDate(line.lastPaymentAt) : <span className="text-warning">Never</span>,
+        line.lastPaymentAt ? formatDateNumeric(line.lastPaymentAt) : <span className="text-warning">Never</span>,
     },
     {
       key: 'balance',
@@ -126,7 +151,7 @@ function SheetCard({ sheet, currency, generatedAt }: { sheet: RecoveryChallanShe
     sheet.orderBookerNames.length > 0 ? sheet.orderBookerNames.join(', ') : null,
     `${sheet.customerCount} to visit`,
     `${formatMoney(sheet.totalOutstanding, currency)} outstanding`,
-    `prepared ${formatDate(generatedAt)}`,
+    `prepared ${formatDateNumeric(generatedAt)}`,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -158,8 +183,11 @@ function SheetCard({ sheet, currency, generatedAt }: { sheet: RecoveryChallanShe
   );
 }
 
+const listNames = (sheets: RecoveryChallanSheet[]) => sheets.map((sheet) => sheet.area.name).join(', ');
+
 export function RecoveryPage() {
   const [days, setDays] = useState<RouteDay[]>([]);
+  const [bookerId, setBookerId] = useState<string | null>(null);
   const [areaIds, setAreaIds] = useState<string[]>([]);
   const [printOpen, setPrintOpen] = useState(false);
 
@@ -171,15 +199,32 @@ export function RecoveryPage() {
 
   const allAreas = useMemo(() => areas.data ?? [], [areas.data]);
 
-  // The day row narrows which areas can be picked at all, so the two filters
-  // can never contradict each other on screen — choose Tuesday and only
-  // Tuesday's rounds are offered.
+  // The bookers on offer are read off the rounds themselves rather than from
+  // the users list. That list needs a permission most people who print
+  // challans do not hold, and the rounds already say who works them.
+  const bookers = useMemo(() => {
+    const byId = new Map<string, string>();
+    for (const area of allAreas) for (const booker of area.bookers) byId.set(booker.id, booker.name);
+    return [...byId]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [allAreas]);
+  const bookerName = bookers.find((booker) => booker.id === bookerId)?.name ?? null;
+
+  // The day and booker rows narrow which rounds can be picked at all, so the
+  // filters can never contradict each other on screen — choose Tuesday and
+  // Imran, and only Imran's Tuesday rounds are offered.
   const eligible = useMemo(
-    () => (days.length === 0 ? allAreas : allAreas.filter((area) => days.includes(area.routeDay))),
-    [allAreas, days],
+    () =>
+      allAreas.filter(
+        (area) =>
+          (days.length === 0 || days.includes(area.routeDay)) &&
+          (bookerId === null || area.bookers.some((booker) => booker.id === bookerId)),
+      ),
+    [allAreas, days, bookerId],
   );
 
-  // An area picked before the day row changed under it must not stay in the
+  // A round picked before the rows above changed under it must not stay in the
   // request, or the server would be asked for a round the screen no longer
   // offers and answer with nothing.
   const selectedAreaIds = useMemo(
@@ -188,8 +233,8 @@ export function RecoveryPage() {
   );
 
   const selection = useMemo(
-    () => ({ routeDays: days, areaIds: selectedAreaIds }),
-    [days, selectedAreaIds],
+    () => ({ routeDays: days, areaIds: selectedAreaIds, orderBookerId: bookerId }),
+    [days, selectedAreaIds, bookerId],
   );
 
   const challan = useQuery({
@@ -199,7 +244,10 @@ export function RecoveryPage() {
   });
 
   const currency = challan.data?.business.currency ?? 'PKR';
-  const sheets = challan.data?.sheets ?? [];
+  const sheets = useMemo(() => challan.data?.sheets ?? [], [challan.data]);
+  // What gets printed, and what is only mentioned.
+  const printable = useMemo(() => sheets.filter((sheet) => sheet.lines.length > 0), [sheets]);
+  const empty = useMemo(() => sheets.filter((sheet) => sheet.lines.length === 0), [sheets]);
 
   const toggleDay = (day: RouteDay) =>
     setDays((current) => (current.includes(day) ? current.filter((value) => value !== day) : [...current, day]));
@@ -210,17 +258,18 @@ export function RecoveryPage() {
     );
 
   const noAreasAtAll = areas.isSuccess && allAreas.length === 0;
-  const canPrint = challan.isSuccess && sheets.length > 0;
+  const canPrint = challan.isSuccess && printable.length > 0;
 
   // What the selection amounts to, in the words someone would use for it.
   const scopeLabel =
     selectedAreaIds.length > 0
       ? `${selectedAreaIds.length} round${selectedAreaIds.length === 1 ? '' : 's'}`
-      : days.length === 0
-        ? 'Every round'
-        : days.length === 1
-          ? `Every round on ${ROUTE_DAY_LABELS[days[0] as RouteDay]}`
-          : `Every round on ${days.length} days`;
+      : [
+          bookerName ? `${bookerName}’s rounds` : 'Every round',
+          days.length === 1 ? `on ${ROUTE_DAY_LABELS[days[0] as RouteDay]}` : days.length > 1 ? `on ${days.length} days` : null,
+        ]
+          .filter(Boolean)
+          .join(' ');
 
   return (
     <>
@@ -250,7 +299,7 @@ export function RecoveryPage() {
       <Card className="mb-6">
         <CardHeader
           title="Choose the rounds"
-          description="Pick nothing to get every round. Pick days to narrow to those days, and rounds to pick exactly which ones."
+          description="Pick nothing to get every round. Pick days or a booker to narrow, and rounds to choose exactly which ones."
         />
         <CardBody>
           {areas.isPending ? (
@@ -264,29 +313,42 @@ export function RecoveryPage() {
             />
           ) : (
             <div className="grid gap-4">
-              <fieldset className="grid gap-2">
-                <legend className="text-caption font-medium text-ink-muted">Route days</legend>
-                <div className="flex flex-wrap gap-2">
-                  <Chip label="Every day" pressed={days.length === 0} onClick={() => setDays([])} />
-                  {ROUTE_DAYS.map((day) => (
+              <ChipRow label="Route days">
+                <Chip label="Every day" pressed={days.length === 0} onClick={() => setDays([])} />
+                {ROUTE_DAYS.map((day) => (
+                  <Chip
+                    key={day}
+                    label={ROUTE_DAY_LABELS[day]}
+                    pressed={days.includes(day)}
+                    onClick={() => toggleDay(day)}
+                  />
+                ))}
+              </ChipRow>
+
+              {/* Only when somebody has been assigned a round. A row with one
+                  "Any booker" chip and nothing else is a question with no
+                  answers, and it is not worth the space. */}
+              {bookers.length > 0 && (
+                <ChipRow label="Order booker">
+                  <Chip label="Any booker" pressed={bookerId === null} onClick={() => setBookerId(null)} />
+                  {bookers.map((booker) => (
                     <Chip
-                      key={day}
-                      label={ROUTE_DAY_LABELS[day]}
-                      pressed={days.includes(day)}
-                      onClick={() => toggleDay(day)}
+                      key={booker.id}
+                      label={booker.name}
+                      pressed={bookerId === booker.id}
+                      onClick={() => setBookerId((current) => (current === booker.id ? null : booker.id))}
                     />
                   ))}
-                </div>
-              </fieldset>
+                </ChipRow>
+              )}
 
-              <fieldset className="grid gap-2">
-                <legend className="text-caption font-medium text-ink-muted">Rounds</legend>
+              <ChipRow label="Rounds">
                 {eligible.length === 0 ? (
-                  <p className="text-body-sm text-ink-muted">No round is walked on the days chosen.</p>
+                  <p className="text-body-sm text-ink-muted">No round matches the days and booker chosen.</p>
                 ) : (
-                  <div className="flex flex-wrap gap-2">
+                  <>
                     <Chip
-                      label={days.length === 0 ? 'All rounds' : 'All rounds on these days'}
+                      label={days.length === 0 && bookerId === null ? 'All rounds' : 'All of these'}
                       pressed={selectedAreaIds.length === 0}
                       onClick={() => setAreaIds([])}
                     />
@@ -299,9 +361,9 @@ export function RecoveryPage() {
                         onClick={() => toggleArea(area)}
                       />
                     ))}
-                  </div>
+                  </>
                 )}
-              </fieldset>
+              </ChipRow>
             </div>
           )}
         </CardBody>
@@ -314,7 +376,13 @@ export function RecoveryPage() {
       ) : (
         <>
           <StatGrid className="lg:grid-cols-3">
-            <StatTile icon={MapPin} accent="blue" label="Rounds" value={sheets.length} detail={scopeLabel} />
+            <StatTile
+              icon={MapPin}
+              accent="blue"
+              label="Rounds to print"
+              value={printable.length}
+              detail={empty.length > 0 ? `${scopeLabel} · ${empty.length} with nothing to collect` : scopeLabel}
+            />
             <StatTile
               icon={Users}
               accent="teal"
@@ -337,15 +405,28 @@ export function RecoveryPage() {
               title="No round matches this selection"
               description="Every round on the days chosen has been retired, or the rounds picked are not walked on those days."
             />
+          ) : printable.length === 0 ? (
+            <EmptyState
+              title="Nothing to collect"
+              description={`No customer on ${listNames(empty)} has an outstanding balance, so there is no challan to print.`}
+            />
           ) : (
-            sheets.map((sheet) => (
-              <SheetCard
-                key={sheet.area.id}
-                sheet={sheet}
-                currency={currency}
-                generatedAt={challan.data.generatedAt}
-              />
-            ))
+            <>
+              {empty.length > 0 && (
+                <p className="mb-4 text-body-sm text-ink-muted" role="note">
+                  Nothing to collect on {listNames(empty)} — {empty.length === 1 ? 'it is' : 'they are'} left out of
+                  the challan.
+                </p>
+              )}
+              {printable.map((sheet) => (
+                <SheetCard
+                  key={sheet.area.id}
+                  sheet={sheet}
+                  currency={currency}
+                  generatedAt={challan.data.generatedAt}
+                />
+              ))}
+            </>
           )}
         </>
       )}

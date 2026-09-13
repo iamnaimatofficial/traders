@@ -150,18 +150,23 @@ function slug(value: string): string {
 /**
  * Names the download after what is actually in it.
  *
- * One round is named after the round, because that is what the collector asks
- * for. A whole day is named after the day. Anything else is a selection nobody
- * has a short name for, so it gets the plain name and the count.
+ * "In it" means printed: the renderer leaves out a round with nobody owing, so
+ * the sheets counted here are the ones with rows. One round is named after the
+ * round, because that is what the collector asks for. A booker's stack is
+ * named after the booker, a whole day after the day. Anything else is a
+ * selection nobody has a short name for, so it gets the plain name and the
+ * count.
  */
-function filenameFor(sheets: RecoveryChallanSheet[]): string {
-  const first = sheets[0];
+function filenameFor(sheets: RecoveryChallanSheet[], bookerName: string | null): string {
+  const printed = sheets.filter((sheet) => sheet.lines.length > 0);
+  const first = printed[0];
   if (!first) return 'recovery-challan.pdf';
-  if (sheets.length === 1) return `recovery-challan-${slug(first.area.name) || 'area'}.pdf`;
+  if (printed.length === 1) return `recovery-challan-${slug(first.area.name) || 'area'}.pdf`;
+  if (bookerName) return `recovery-challan-${slug(bookerName) || 'booker'}.pdf`;
 
-  const days = new Set(sheets.map((sheet) => sheet.area.routeDay));
+  const days = new Set(printed.map((sheet) => sheet.area.routeDay));
   if (days.size === 1) return `recovery-challan-${slug(first.area.routeDay)}.pdf`;
-  return `recovery-challan-${sheets.length}-rounds.pdf`;
+  return `recovery-challan-${printed.length}-rounds.pdf`;
 }
 
 /**
@@ -179,11 +184,12 @@ export type Actor = { id: string; permissions: string[] };
  * request is different — it means "everything I can see", so it is quietly
  * narrowed to their own rounds instead of refused.
  *
- * The two filters are applied in two steps on purpose. Naming a round that does
- * not exist is a mistake and says so; naming one that exists but is not walked
- * on a day also asked for is simply an empty selection. Applied together those
- * become indistinguishable, and the second answered "that area was not found"
- * about a round sitting right there in the picker.
+ * The filters are applied in two steps on purpose. Naming a round that does not
+ * exist is a mistake and says so; naming one that exists but is not walked on
+ * a day also asked for, or by the booker also asked for, is simply an empty
+ * selection. Applied together those become indistinguishable, and the second
+ * answered "that area was not found" about a round sitting right there in the
+ * picker.
  */
 async function selectAreas(query: RecoveryChallanQuery, actor: Actor) {
   const scope = await routeScopeFor(actor);
@@ -207,7 +213,7 @@ async function selectAreas(query: RecoveryChallanQuery, actor: Actor) {
       name: true,
       routeDay: true,
       notes: true,
-      bookers: { select: { user: { select: { name: true, active: true } } } },
+      bookers: { select: { user: { select: { id: true, name: true, active: true } } } },
     },
     // Day first, so a multi-day export comes out in the order the week is
     // walked rather than alphabetically across days.
@@ -221,17 +227,27 @@ async function selectAreas(query: RecoveryChallanQuery, actor: Actor) {
     throw notFound('That area was not found.');
   }
 
-  // Then the day narrows what survives. In memory rather than in the query
-  // because the existence check above needs the unnarrowed set, and a shop's
-  // rounds are a list of tens, not thousands.
+  // Then the day and the booker narrow what survives. In memory rather than in
+  // the query because the existence check above needs the unnarrowed set, and
+  // a shop's rounds are a list of tens, not thousands.
   const days = query.routeDays;
-  return days && days.length > 0 ? named.filter((area) => days.includes(area.routeDay)) : named;
+  const bookerId = query.orderBookerId;
+  return named.filter(
+    (area) =>
+      (!days || days.length === 0 || days.includes(area.routeDay)) &&
+      (!bookerId || area.bookers.some((booker) => booker.user.id === bookerId)),
+  );
 }
 
 export async function buildRecoveryChallan(query: RecoveryChallanQuery, actor: Actor): Promise<RecoveryChallan> {
   const areas = await selectAreas(query, actor);
   const business = await loadBusiness();
   const areaIds = areas.map((area) => area.id);
+  // Only for the download's name; the sheets themselves name every booker on
+  // each round, whoever was asked for.
+  const booker = query.orderBookerId
+    ? await prisma.user.findUnique({ where: { id: query.orderBookerId }, select: { name: true } })
+    : null;
 
   /*
    * One query for every round in the selection, not one per round.
@@ -323,6 +339,6 @@ export async function buildRecoveryChallan(query: RecoveryChallanQuery, actor: A
     totalOutstanding: grandTotal.toString(),
     customerCount: sheets.reduce((sum, sheet) => sum + sheet.customerCount, 0),
     generatedAt: new Date(),
-    filename: filenameFor(sheets),
+    filename: filenameFor(sheets, booker?.name ?? null),
   };
 }

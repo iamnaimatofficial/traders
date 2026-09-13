@@ -17,10 +17,11 @@ import { documentEncodingSchema } from '../../utils/query.js';
  *   routeDays=MONDAY,TUESDAY     every round on either day
  *   areaIds=<a>,<b>              exactly those two rounds
  *   routeDays=TUESDAY&areaIds=<a>  that round, if it is walked on Tuesday
+ *   orderBookerId=<user>         every round that booker works
  *
- * Both are "narrow what you would otherwise get", so leaving one out widens
- * rather than empties — which is why the no-filter case is everything rather
- * than nothing.
+ * All three are "narrow what you would otherwise get", so leaving one out
+ * widens rather than empties — which is why the no-filter case is everything
+ * rather than nothing.
  */
 
 /**
@@ -49,6 +50,7 @@ export const recoveryChallanQuerySchema = z.object({
   routeDays: multiValue()
     .pipe(z.array(z.nativeEnum(RouteDay, { errorMap: () => ({ message: 'Choose a valid route day.' }) })))
     .optional(),
+  orderBookerId: z.string().uuid('Choose a valid order booker.').optional(),
 });
 
 /**

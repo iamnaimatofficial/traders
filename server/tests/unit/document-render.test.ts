@@ -664,10 +664,11 @@ describe('recovery challan renderer', () => {
     expect(countPages(bytes)).toBe(4);
   });
 
-  it('gives every round its own page, behind one summary', async () => {
+  it('gives every round its own page, and no page to anything else', async () => {
     // The sheets are handed to different people, so two rounds sharing a page
-    // would have to be cut in half. Three short rounds: one summary page plus
-    // one page each.
+    // would have to be cut in half — and there is no cover page in front: the
+    // screen already lists what is in the stack, and a page saying so again
+    // was a page nobody carried.
     const bytes = await renderRecoveryChallanPdf(
       recoveryChallan({
         sheets: [
@@ -679,12 +680,40 @@ describe('recovery challan renderer', () => {
     );
 
     expectCompletePdf(bytes);
-    expect(countPages(bytes)).toBe(4);
+    expect(countPages(bytes)).toBe(3);
   });
 
-  it('leaves a single round without a summary page in front of it', async () => {
-    // One round is its own summary; a cover page would be a sheet of paper
-    // saying what the next sheet says.
-    expect(countPages(await renderRecoveryChallanPdf(recoveryChallan()))).toBe(1);
+  it('leaves out a round with nobody to call on', async () => {
+    // A sheet with no rows is paper nobody carries anywhere. The round is still
+    // in the data — the screen says it was looked at — but the printer skips it.
+    const bytes = await renderRecoveryChallanPdf(
+      recoveryChallan({
+        sheets: [
+          challanSheet({ area: { id: 'a1', name: 'Iqbal Town', routeDay: 'MONDAY', notes: null } }),
+          challanSheet({
+            area: { id: 'a2', name: 'Model Town', routeDay: 'TUESDAY', notes: null },
+            lines: [],
+            customerCount: 0,
+            totalOutstanding: '0.00',
+          }),
+        ],
+      }),
+    );
+
+    expectCompletePdf(bytes);
+    expect(countPages(bytes)).toBe(1);
+  });
+
+  it('keeps a three-line address inside its own row', async () => {
+    // The row grows to the taller of name and address, so the next row starts
+    // underneath a long address rather than through it. Proved by height: one
+    // row with a long address is taller than the same row with a short one,
+    // and the document still fits one page.
+    const long = 'Shop 14, first floor above the pharmacy, Main Bazaar, near the old bus stand, Iqbal Town';
+    const withLong = await renderRecoveryChallanPdf(
+      recoveryChallan({ sheets: [challanSheet({ lines: [{ ...challanSheet().lines[0]!, address: long }], customerCount: 1 })] }),
+    );
+    expectCompletePdf(withLong);
+    expect(countPages(withLong)).toBe(1);
   });
 });

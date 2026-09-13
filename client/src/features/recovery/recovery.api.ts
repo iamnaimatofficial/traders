@@ -39,6 +39,8 @@ export interface RecoveryArea {
   active: boolean;
   /** Customers assigned to this area — shown so an admin can judge impact. */
   customerCount: number;
+  /** Who works this round, active users only, by name. Empty when unassigned. */
+  bookers: { id: string; name: string }[];
   createdAt: string;
   updatedAt: string;
 }
@@ -103,12 +105,14 @@ export interface RecoveryChallan {
 }
 
 /**
- * Which rounds to put in the challan. Both filters narrow, and both are
+ * Which rounds to put in the challan. Every filter narrows, and every one is
  * optional, so an empty selection means every active round rather than none.
  */
 export interface RecoveryChallanSelection {
   routeDays: RouteDay[];
   areaIds: string[];
+  /** One booker's rounds, whatever day they fall on. */
+  orderBookerId: string | null;
 }
 
 // --- Areas ------------------------------------------------------------------
@@ -148,14 +152,28 @@ export function challanParams(selection: RecoveryChallanSelection): Record<strin
   return {
     ...(selection.routeDays.length > 0 ? { routeDays: selection.routeDays.join(',') } : {}),
     ...(selection.areaIds.length > 0 ? { areaIds: selection.areaIds.join(',') } : {}),
+    ...(selection.orderBookerId ? { orderBookerId: selection.orderBookerId } : {}),
   };
 }
 
 export const recoveryChallanQueryKey = (selection: RecoveryChallanSelection) =>
-  ['recovery', 'challan', selection.routeDays.join(','), selection.areaIds.join(',')] as const;
+  [
+    'recovery',
+    'challan',
+    selection.routeDays.join(','),
+    selection.areaIds.join(','),
+    selection.orderBookerId ?? '',
+  ] as const;
 
 export const recoveryChallanPdfQueryKey = (selection: RecoveryChallanSelection) =>
-  ['recovery', 'challan', 'pdf', selection.routeDays.join(','), selection.areaIds.join(',')] as const;
+  [
+    'recovery',
+    'challan',
+    'pdf',
+    selection.routeDays.join(','),
+    selection.areaIds.join(','),
+    selection.orderBookerId ?? '',
+  ] as const;
 
 export const fetchRecoveryChallan = (selection: RecoveryChallanSelection, signal?: AbortSignal) =>
   apiRequest<RecoveryChallan>('/recovery/challan', { signal, query: challanParams(selection) });

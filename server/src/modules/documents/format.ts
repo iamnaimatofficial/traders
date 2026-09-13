@@ -57,6 +57,22 @@ export function formatDate(value: Date | string | null | undefined, timeZone: st
   return new Intl.DateTimeFormat('en-GB', { ...DATE_OPTIONS, timeZone }).format(date);
 }
 
+/**
+ * `11-09-2026`: the date as one token.
+ *
+ * Used where a date sits in a narrow cell or beside a label and must never
+ * break across two lines — a month name can, and "13 Sept" split from "2026"
+ * reads as two different facts. Day first, as the shop writes it.
+ */
+export function formatDateNumeric(value: Date | string | null | undefined, timeZone: string): string {
+  if (!value) return '';
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone })
+    .format(date)
+    .replace(/\//g, '-');
+}
+
 /** Date and time in the business time zone — used where ordering matters. */
 export function formatDateTime(value: Date | string | null | undefined, timeZone: string): string {
   if (!value) return '';
