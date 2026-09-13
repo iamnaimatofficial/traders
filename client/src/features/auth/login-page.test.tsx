@@ -24,21 +24,31 @@ describe('LoginPage', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: /sign in/i }));
 
-    expect(await screen.findByText('Email address is required.')).toBeInTheDocument();
+    expect(await screen.findByText('Enter your phone number or email address.')).toBeInTheDocument();
     expect(screen.getByText('Password is required.')).toBeInTheDocument();
     expect(stub.calls.some((call) => call.key === 'POST /api/auth/login')).toBe(false);
   });
 
-  it('rejects a malformed email address', async () => {
-    stub = stubFetch({ ...SETUP_DONE, ...NO_SESSION });
+  it('sends a phone number through rather than judging it against an email', async () => {
+    // Most staff have no email address and sign in with their phone. The form
+    // deliberately checks only that something was typed: which column to look
+    // in is the server's decision, and a client that demanded an "@" would
+    // shut those users out of a box that is supposed to take either.
+    stub = stubFetch({
+      ...SETUP_DONE,
+      ...NO_SESSION,
+      'POST /api/auth/login': dataResponse(administrator({ id: 'u1', name: 'Owner' })),
+    });
     renderWithProviders(<LoginPage />, { route: '/login' });
 
-    await userEvent.type(screen.getByLabelText(/email address/i), 'not-an-email');
+    await userEvent.type(screen.getByLabelText(/phone number or email/i), '03001234567');
     await userEvent.type(screen.getByLabelText(/^password$/i), 'CorrectHorse1!');
     await userEvent.click(screen.getByRole('button', { name: /sign in/i }));
 
-    expect(await screen.findByText('Enter a valid email address.')).toBeInTheDocument();
-    expect(stub.calls.some((call) => call.key === 'POST /api/auth/login')).toBe(false);
+    await waitFor(() => {
+      const login = stub?.calls.find((call) => call.key === 'POST /api/auth/login');
+      expect(login?.body).toEqual({ identifier: '03001234567', password: 'CorrectHorse1!' });
+    });
   });
 
   it('submits valid credentials to the API', async () => {
@@ -56,7 +66,7 @@ describe('LoginPage', () => {
 
     await waitFor(() => {
       const login = stub?.calls.find((call) => call.key === 'POST /api/auth/login');
-      expect(login?.body).toEqual({ email: 'owner@naimat.test', password: 'CorrectHorse1!' });
+      expect(login?.body).toEqual({ identifier: 'owner@naimat.test', password: 'CorrectHorse1!' });
     });
   });
 

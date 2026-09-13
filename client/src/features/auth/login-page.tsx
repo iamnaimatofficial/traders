@@ -91,15 +91,18 @@ export function LoginPage() {
           mutation.mutate(values);
         })}
       >
-        <Field label="Email address" required error={form.formState.errors.email?.message}>
+        <Field label="Phone number or email address" required error={form.formState.errors.identifier?.message}>
           {(controlProps) => (
             <Input
               {...controlProps}
-              type="email"
+              // `text`, not `email`: this box takes a phone number just as
+              // readily, and `type="email"` would put an @ keyboard in front of
+              // somebody typing digits.
+              type="text"
               autoComplete="username"
               autoFocus
-              placeholder="you@naimattraders.com"
-              {...form.register('email')}
+              placeholder="03001234567 or you@naimattraders.com"
+              {...form.register('identifier')}
             />
           )}
         </Field>

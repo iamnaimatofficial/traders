@@ -178,6 +178,12 @@ export type Actor = { id: string; permissions: string[] };
  * they do not work should look the same as one that is not there. An *unfiltered*
  * request is different — it means "everything I can see", so it is quietly
  * narrowed to their own rounds instead of refused.
+ *
+ * The two filters are applied in two steps on purpose. Naming a round that does
+ * not exist is a mistake and says so; naming one that exists but is not walked
+ * on a day also asked for is simply an empty selection. Applied together those
+ * become indistinguishable, and the second answered "that area was not found"
+ * about a round sitting right there in the picker.
  */
 async function selectAreas(query: RecoveryChallanQuery, actor: Actor) {
   const scope = await routeScopeFor(actor);
@@ -188,13 +194,12 @@ async function selectAreas(query: RecoveryChallanQuery, actor: Actor) {
     if (trespass) throw notFound('That area was not found.');
   }
 
-  const areas = await prisma.recoveryArea.findMany({
+  const named = await prisma.recoveryArea.findMany({
     where: {
       // Inactive rounds are configuration that has been retired. Their customers
       // keep their balances and still appear on whichever round they move to.
       active: true,
       ...(query.areaIds ? { id: { in: query.areaIds } } : {}),
-      ...(query.routeDays && query.routeDays.length > 0 ? { routeDay: { in: query.routeDays } } : {}),
       ...(scope ? { id: { in: scope } } : {}),
     },
     select: {
@@ -209,13 +214,18 @@ async function selectAreas(query: RecoveryChallanQuery, actor: Actor) {
     orderBy: [{ routeDay: 'asc' }, { name: 'asc' }],
   });
 
-  // An explicit request naming an area that does not exist (or is retired) is a
-  // mistake worth reporting, not something to quietly drop from the stack.
-  if (query.areaIds && areas.length !== new Set(query.areaIds).size) {
+  // Existence is judged before the day filter, and only against what was asked
+  // for by name: a round that does not exist, or has been retired, is a mistake
+  // worth reporting rather than something to drop quietly from the stack.
+  if (query.areaIds && named.length !== new Set(query.areaIds).size) {
     throw notFound('That area was not found.');
   }
 
-  return areas;
+  // Then the day narrows what survives. In memory rather than in the query
+  // because the existence check above needs the unnarrowed set, and a shop's
+  // rounds are a list of tens, not thousands.
+  const days = query.routeDays;
+  return days && days.length > 0 ? named.filter((area) => days.includes(area.routeDay)) : named;
 }
 
 export async function buildRecoveryChallan(query: RecoveryChallanQuery, actor: Actor): Promise<RecoveryChallan> {

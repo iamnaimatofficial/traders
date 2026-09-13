@@ -200,11 +200,16 @@ export function InvoiceFormPage() {
     () =>
       (bookers.data ?? []).map((booker) => {
         const routes = booker.routes.map((route) => route.name).join(', ');
+        // Both identifiers are optional on a staff record now, and a missing one
+        // must not become the text "null" — as a description that is noise, and
+        // as a keyword it is worse: it would match every booker who has no
+        // email, on a search for "null".
+        const contact = [booker.phone, booker.email].filter(Boolean).join(' · ');
         return {
           value: booker.id,
           label: booker.name,
-          description: routes || booker.email,
-          keywords: `${booker.email} ${routes}`,
+          description: routes || contact || undefined,
+          keywords: `${contact} ${routes}`,
         };
       }),
     [bookers.data],

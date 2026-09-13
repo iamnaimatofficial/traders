@@ -673,7 +673,7 @@ function ReauthNotice() {
   const { signOut } = useSession();
 
   const finish = async () => {
-    reportSessionEnded('credentials-changed');
+    reportSessionEnded({ reason: 'credentials-changed' });
     await signOut();
     navigate('/login', { replace: true });
   };

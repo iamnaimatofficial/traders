@@ -45,7 +45,9 @@ export function SetupPage() {
       await setup(values);
       // Setup creates the account but issues no session, so the new
       // administrator is signed in with the credentials they just chose.
-      return login({ email: values.email, password: values.password });
+      // The administrator created here always has an email — it is the only
+      // identifier setup asks for — so it is what signs them in.
+      return login({ identifier: values.email, password: values.password });
     },
     onSuccess: async (user) => {
       queryClient.setQueryData(sessionQueryKey, user);

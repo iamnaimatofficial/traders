@@ -483,12 +483,12 @@ suite('order bookers and area routes', () => {
       const cantt = await createArea('Cantt Bazaar', RouteDay.FRIDAY);
       const cookies = await signIn(app, await createBooker('Imran Yousaf', [iqbal]));
 
-      await request(app).get(`/api/recovery/challan?areaId=${iqbal}`).set('Cookie', cookies).expect(200);
-      await request(app).get(`/api/recovery/challan?areaId=${cantt}`).set('Cookie', cookies).expect(404);
-      await request(app).get(`/api/recovery/challan/pdf?areaId=${cantt}`).set('Cookie', cookies).expect(404);
+      await request(app).get(`/api/recovery/challan?areaIds=${iqbal}`).set('Cookie', cookies).expect(200);
+      await request(app).get(`/api/recovery/challan?areaIds=${cantt}`).set('Cookie', cookies).expect(404);
+      await request(app).get(`/api/recovery/challan/pdf?areaIds=${cantt}`).set('Cookie', cookies).expect(404);
 
       // The administrator can still pull either.
-      await request(app).get(`/api/recovery/challan?areaId=${cantt}`).set('Cookie', adminCookies).expect(200);
+      await request(app).get(`/api/recovery/challan?areaIds=${cantt}`).set('Cookie', adminCookies).expect(200);
     });
   });
 
@@ -498,30 +498,30 @@ suite('order bookers and area routes', () => {
       const imran = await createBooker('Imran Yousaf', [iqbal]);
 
       const first = await request(app)
-        .get(`/api/recovery/challan?areaId=${iqbal}`)
+        .get(`/api/recovery/challan?areaIds=${iqbal}`)
         .set('Cookie', adminCookies)
         .expect(200);
-      expect(first.body.data.orderBookerName).toBe('Imran Yousaf');
+      expect(first.body.data.sheets[0].orderBookerNames).toEqual(['Imran Yousaf']);
 
       await request(app).patch(`/api/users/${imran.id}`).set('Cookie', adminCookies).send({ routeIds: [] }).expect(200);
       await createBooker('Zubair Ali', [iqbal]);
 
       const second = await request(app)
-        .get(`/api/recovery/challan?areaId=${iqbal}`)
+        .get(`/api/recovery/challan?areaIds=${iqbal}`)
         .set('Cookie', adminCookies)
         .expect(200);
-      expect(second.body.data.orderBookerName).toBe('Zubair Ali');
+      expect(second.body.data.sheets[0].orderBookerNames).toEqual(['Zubair Ali']);
     });
 
     it('reports no booker for an unassigned round', async () => {
       const cantt = await createArea('Cantt Bazaar', RouteDay.FRIDAY);
 
       const response = await request(app)
-        .get(`/api/recovery/challan?areaId=${cantt}`)
+        .get(`/api/recovery/challan?areaIds=${cantt}`)
         .set('Cookie', adminCookies)
         .expect(200);
 
-      expect(response.body.data.orderBookerName).toBeNull();
+      expect(response.body.data.sheets[0].orderBookerNames).toEqual([]);
     });
 
     it('reports no booker when the assignee has been deactivated', async () => {
@@ -533,10 +533,43 @@ suite('order bookers and area routes', () => {
       await request(app).patch(`/api/users/${imran.id}`).set('Cookie', adminCookies).send({ active: false }).expect(200);
 
       const response = await request(app)
-        .get(`/api/recovery/challan?areaId=${iqbal}`)
+        .get(`/api/recovery/challan?areaIds=${iqbal}`)
         .set('Cookie', adminCookies)
         .expect(200);
-      expect(response.body.data.orderBookerName).toBeNull();
+      expect(response.body.data.sheets[0].orderBookerNames).toEqual([]);
+    });
+
+    it('names both bookers when a round is split between them', async () => {
+      // The reason the single-owner rule went: a bazaar street divided between
+      // two bookers is one round, and a sheet naming only one of them is wrong
+      // for the other half of the street.
+      const iqbal = await createArea('Iqbal Town');
+      await createBooker('Imran Yousaf', [iqbal]);
+      await createBooker('Zubair Ali', [iqbal]);
+
+      const response = await request(app)
+        .get(`/api/recovery/challan?areaIds=${iqbal}`)
+        .set('Cookie', adminCookies)
+        .expect(200);
+
+      // Sorted by name, so the sheet reads the same every time it is printed.
+      expect(response.body.data.sheets[0].orderBookerNames).toEqual(['Imran Yousaf', 'Zubair Ali']);
+    });
+
+    it('gives a booker who shares a round the same sheet as the other', async () => {
+      const iqbal = await createArea('Iqbal Town');
+      const imran = await createBooker('Imran Yousaf', [iqbal]);
+      await createBooker('Zubair Ali', [iqbal]);
+
+      // Sharing a round does not narrow what either of them may pull: the
+      // scope is "the rounds I work", and they both work this one.
+      const cookies = await signIn(app, imran);
+      const response = await request(app)
+        .get(`/api/recovery/challan?areaIds=${iqbal}`)
+        .set('Cookie', cookies)
+        .expect(200);
+
+      expect(response.body.data.sheets[0].orderBookerNames).toEqual(['Imran Yousaf', 'Zubair Ali']);
     });
   });
 });

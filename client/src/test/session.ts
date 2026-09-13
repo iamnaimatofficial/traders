@@ -48,7 +48,9 @@ export const ORDER_BOOKER_PERMISSIONS: Permission[] = [
 interface UserOverrides {
   id?: string;
   name?: string;
-  email?: string;
+  /** The phone they sign in with. Null for a user who has only an email. */
+  phone?: string | null;
+  email?: string | null;
   roleName?: string;
   /** Replaces the grant entirely — for testing a role a business invented. */
   permissions?: Permission[];
@@ -63,7 +65,10 @@ function build(
   return {
     id: overrides.id ?? 'u1',
     name: overrides.name ?? 'Test User',
-    email: overrides.email ?? 'user@naimat.test',
+    // Both by default: a screen reading either identifier gets a value, and a
+    // test about a user who lacks one passes null for it explicitly.
+    phone: overrides.phone === undefined ? '03001234567' : overrides.phone,
+    email: overrides.email === undefined ? 'user@naimat.test' : overrides.email,
     role: { id: `role-${slug}`, slug, name: overrides.roleName ?? defaultName },
     permissions: overrides.permissions ?? grant,
   };

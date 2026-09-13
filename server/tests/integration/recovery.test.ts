@@ -278,7 +278,7 @@ suite('recovery areas and challan', () => {
       // 10,000 opening − 3,500 paid. Three payments and four ledger rows: a
       // fan-out would report 26,000 here.
       expect(only(response).lines).toHaveLength(1);
-      expect(only(response).lines[0].balance).toBe('6500');
+      expect(only(response).lines[0]!.balance).toBe('6500');
       expect(response.body.data.totalOutstanding).toBe('6500');
 
       // And it agrees with the credits screen, which reads the same ledger.
@@ -325,8 +325,8 @@ suite('recovery areas and challan', () => {
       const [first, second] = only(response).lines;
 
       // The latest of the two, not the first or the sum.
-      expect(String(first.lastPaymentAt)).toContain('2026-09-01');
-      expect(second.lastPaymentAt).toBeNull();
+      expect(String(first!.lastPaymentAt)).toContain('2026-09-01');
+      expect(second!.lastPaymentAt).toBeNull();
     });
 
     it('counts money taken at the counter with a sale as a payment', async () => {
@@ -351,7 +351,7 @@ suite('recovery areas and challan', () => {
       const response = await challan(area.id).expect(200);
       // 4,000 sold, 1,500 taken at the counter.
       expect(only(response).lines[0]).toMatchObject({ balance: '2500' });
-      expect(only(response).lines[0].lastPaymentAt).not.toBeNull();
+      expect(only(response).lines[0]!.lastPaymentAt).not.toBeNull();
     });
 
     it('rejects an unknown or malformed area', async () => {
@@ -563,7 +563,7 @@ it('delivers the same sheet as base64 JSON, which a download manager cannot clai
         _sum: { amount: true },
       });
 
-      expect(only(response).lines[0].balance).toBe(ledger._sum.amount?.toString());
+      expect(only(response).lines[0]!.balance).toBe(ledger._sum.amount?.toString());
       expect(response.body.data.totalOutstanding).toBe(ledger._sum.amount?.toString());
       expect(adminId).toBeTruthy();
     });

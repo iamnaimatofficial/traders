@@ -9,8 +9,23 @@ import { z } from 'zod';
  * is the one that decides whether anything is written.
  */
 
+/**
+ * One box for either identifier.
+ *
+ * Deliberately not `.email()`: staff sign in with a phone number, and most of
+ * them have no email address at all. Which column to look in is the server's
+ * decision — it reads the presence of an `@` — so the form does not ask the
+ * user to classify what they already know, and does not reject a phone number
+ * for failing to look like an email.
+ *
+ * Length is the only shape checked here, matching the server's own bound.
+ */
 export const loginFormSchema = z.object({
-  email: z.string().trim().min(1, 'Email address is required.').email('Enter a valid email address.'),
+  identifier: z
+    .string()
+    .trim()
+    .min(1, 'Enter your phone number or email address.')
+    .max(190, 'That is too long to be a phone number or an email address.'),
   password: z.string().min(1, 'Password is required.'),
 });
 
