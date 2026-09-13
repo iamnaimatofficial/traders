@@ -62,8 +62,24 @@ suite('recovery areas and challan', () => {
   const createCustomer = (body: Record<string, unknown>) =>
     request(app).post('/api/customers').set('Cookie', adminCookies).send(body);
 
-  const challan = (areaId: string, cookies = staffCookies) =>
-    request(app).get(`/api/recovery/challan?areaId=${areaId}`).set('Cookie', cookies);
+  const challan = (areaIds: string, cookies = staffCookies) =>
+    request(app).get(`/api/recovery/challan?areaIds=${areaIds}`).set('Cookie', cookies);
+
+  /**
+   * The one sheet in a single-round response.
+   *
+   * A challan is a stack of sheets now, even when the stack is one deep. These
+   * tests are about what goes on a sheet, so they reach past the stack; the
+   * stacking itself is covered separately below.
+   */
+  const only = (response: { body: { data: { sheets: unknown[] } } }) =>
+    response.body.data.sheets[0] as {
+      area: { id: string; name: string; routeDay: string };
+      orderBookerNames: string[];
+      lines: { index: number; name: string; customerId: string; balance: string; lastPaymentAt: string | null }[];
+      customerCount: number;
+      totalOutstanding: string;
+    };
 
   /** Puts stock on the shelf, then sells it on credit so a balance exists. */
   const sellOnCredit = async (customerId: string, quantity: string, unitPrice: string) => {
@@ -201,13 +217,13 @@ suite('recovery areas and challan', () => {
 
       const response = await challan(area.id).expect(200);
 
-      expect(response.body.data.area).toMatchObject({ name: 'Iqbal Town', routeDay: 'MONDAY' });
-      expect(response.body.data.lines.map((line: { name: string }) => line.name)).toEqual([
+      expect(only(response).area).toMatchObject({ name: 'Iqbal Town', routeDay: 'MONDAY' });
+      expect(only(response).lines.map((line: { name: string }) => line.name)).toEqual([
         'Alpha Store',
         'Zeta Store',
       ]);
-      expect(response.body.data.lines[0]).toMatchObject({ index: 1, customerId: alsoOwing.id, balance: '1500' });
-      expect(response.body.data.lines[1]).toMatchObject({ index: 2, customerId: owing.id, balance: '5000' });
+      expect(only(response).lines[0]).toMatchObject({ index: 1, customerId: alsoOwing.id, balance: '1500' });
+      expect(only(response).lines[1]).toMatchObject({ index: 2, customerId: owing.id, balance: '5000' });
       expect(response.body.data).toMatchObject({ customerCount: 2, totalOutstanding: '6500' });
     });
 
@@ -236,7 +252,7 @@ suite('recovery areas and challan', () => {
         .expect(201);
 
       const response = await challan(area.id).expect(200);
-      expect(response.body.data.lines).toEqual([]);
+      expect(only(response).lines).toEqual([]);
       expect(response.body.data).toMatchObject({ customerCount: 0, totalOutstanding: '0' });
     });
 
@@ -261,8 +277,8 @@ suite('recovery areas and challan', () => {
 
       // 10,000 opening − 3,500 paid. Three payments and four ledger rows: a
       // fan-out would report 26,000 here.
-      expect(response.body.data.lines).toHaveLength(1);
-      expect(response.body.data.lines[0].balance).toBe('6500');
+      expect(only(response).lines).toHaveLength(1);
+      expect(only(response).lines[0].balance).toBe('6500');
       expect(response.body.data.totalOutstanding).toBe('6500');
 
       // And it agrees with the credits screen, which reads the same ledger.
@@ -306,7 +322,7 @@ suite('recovery areas and challan', () => {
         .expect(201);
 
       const response = await challan(area.id).expect(200);
-      const [first, second] = response.body.data.lines;
+      const [first, second] = only(response).lines;
 
       // The latest of the two, not the first or the sum.
       expect(String(first.lastPaymentAt)).toContain('2026-09-01');
@@ -334,17 +350,96 @@ suite('recovery areas and challan', () => {
 
       const response = await challan(area.id).expect(200);
       // 4,000 sold, 1,500 taken at the counter.
-      expect(response.body.data.lines[0]).toMatchObject({ balance: '2500' });
-      expect(response.body.data.lines[0].lastPaymentAt).not.toBeNull();
+      expect(only(response).lines[0]).toMatchObject({ balance: '2500' });
+      expect(only(response).lines[0].lastPaymentAt).not.toBeNull();
     });
 
     it('rejects an unknown or malformed area', async () => {
       await request(app)
-        .get('/api/recovery/challan?areaId=99999999-9999-4999-8999-999999999999')
+        .get('/api/recovery/challan?areaIds=99999999-9999-4999-8999-999999999999')
         .set('Cookie', staffCookies)
         .expect(404);
-      await request(app).get('/api/recovery/challan?areaId=nonsense').set('Cookie', staffCookies).expect(422);
-      await request(app).get('/api/recovery/challan').set('Cookie', staffCookies).expect(422);
+      await request(app).get('/api/recovery/challan?areaIds=nonsense').set('Cookie', staffCookies).expect(422);
+      await request(app).get('/api/recovery/challan?routeDays=FUNDAY').set('Cookie', staffCookies).expect(422);
+    });
+
+    it('covers every active round when nothing is asked for', async () => {
+      // No filter means "the lot", not "nothing". A manager printing the week
+      // should not have to name seven days to get them.
+      await createArea({ name: 'Iqbal Town', routeDay: 'MONDAY' }).expect(201);
+      await createArea({ name: 'Model Town', routeDay: 'TUESDAY' }).expect(201);
+      const retired = (await createArea({ name: 'Old Round', routeDay: 'FRIDAY' }).expect(201)).body.data;
+      await request(app)
+        .patch(`/api/recovery-areas/${retired.id}`)
+        .set('Cookie', adminCookies)
+        .send({ active: false })
+        .expect(200);
+
+      const response = await request(app).get('/api/recovery/challan').set('Cookie', staffCookies).expect(200);
+
+      // The retired round is configuration that has been put away; its
+      // customers keep their balances and appear on whichever round they move
+      // to, but it is not something anyone is sent out to walk.
+      expect(response.body.data.sheets.map((sheet: { area: { name: string } }) => sheet.area.name)).toEqual([
+        'Iqbal Town',
+        'Model Town',
+      ]);
+    });
+
+    it('narrows to the days asked for, and to named rounds within them', async () => {
+      const monday = (await createArea({ name: 'Iqbal Town', routeDay: 'MONDAY' }).expect(201)).body.data;
+      await createArea({ name: 'Model Town', routeDay: 'TUESDAY' }).expect(201);
+      const alsoTuesday = (await createArea({ name: 'Shad Bagh', routeDay: 'TUESDAY' }).expect(201)).body.data;
+
+      const tuesday = await request(app)
+        .get('/api/recovery/challan?routeDays=TUESDAY')
+        .set('Cookie', staffCookies)
+        .expect(200);
+      expect(tuesday.body.data.sheets.map((sheet: { area: { name: string } }) => sheet.area.name)).toEqual([
+        'Model Town',
+        'Shad Bagh',
+      ]);
+
+      // Days come back in the order the week is walked, not alphabetically.
+      const both = await request(app)
+        .get('/api/recovery/challan?routeDays=MONDAY,TUESDAY')
+        .set('Cookie', staffCookies)
+        .expect(200);
+      expect(both.body.data.sheets.map((sheet: { area: { name: string } }) => sheet.area.name)).toEqual([
+        'Iqbal Town',
+        'Model Town',
+        'Shad Bagh',
+      ]);
+
+      // Hand-picked rounds, given as a repeated parameter this time.
+      const picked = await request(app)
+        .get(`/api/recovery/challan?areaIds=${monday.id}&areaIds=${alsoTuesday.id}`)
+        .set('Cookie', staffCookies)
+        .expect(200);
+      expect(picked.body.data.sheets.map((sheet: { area: { name: string } }) => sheet.area.name)).toEqual([
+        'Iqbal Town',
+        'Shad Bagh',
+      ]);
+
+      // Both filters apply, so a round outside the chosen day drops out.
+      const contradictory = await request(app)
+        .get(`/api/recovery/challan?routeDays=TUESDAY&areaIds=${monday.id}`)
+        .set('Cookie', staffCookies)
+        .expect(200);
+      expect(contradictory.body.data.sheets).toHaveLength(0);
+    });
+
+    it('adds the rounds up across the whole stack', async () => {
+      const first = (await createArea({ name: 'Iqbal Town', routeDay: 'MONDAY' }).expect(201)).body.data;
+      const second = (await createArea({ name: 'Model Town', routeDay: 'TUESDAY' }).expect(201)).body.data;
+      await createCustomer({ name: 'Owes On One', typeId, areaId: first.id, openingBalance: '4000' }).expect(201);
+      await createCustomer({ name: 'Owes On Two', typeId, areaId: second.id, openingBalance: '2500' }).expect(201);
+
+      const response = await request(app).get('/api/recovery/challan').set('Cookie', staffCookies).expect(200);
+
+      expect(response.body.data.sheets[0]).toMatchObject({ customerCount: 1, totalOutstanding: '4000' });
+      expect(response.body.data.sheets[1]).toMatchObject({ customerCount: 1, totalOutstanding: '2500' });
+      expect(response.body.data).toMatchObject({ customerCount: 2, totalOutstanding: '6500' });
     });
 
     it('does not ship the logo bytes to the screen', async () => {
@@ -371,7 +466,7 @@ suite('recovery areas and challan', () => {
       const area = (await createArea({ name: 'Iqbal Town', routeDay: 'MONDAY' }).expect(201)).body.data;
       await createCustomer({ name: 'Naimat Store', typeId, areaId: area.id, openingBalance: '5000' }).expect(201);
 
-      const response = await fetchPdf(`/api/recovery/challan/pdf?areaId=${area.id}`).expect(200);
+      const response = await fetchPdf(`/api/recovery/challan/pdf?areaIds=${area.id}`).expect(200);
       const body = response.body as Buffer;
 
       expect(response.headers['content-type']).toContain('application/pdf');
@@ -393,10 +488,10 @@ it('delivers the same sheet as base64 JSON, which a download manager cannot clai
       const area = (await createArea({ name: 'Iqbal Town', routeDay: 'MONDAY' }).expect(201)).body.data;
       await createCustomer({ name: 'Naimat Store', typeId, areaId: area.id, openingBalance: '5000' }).expect(201);
 
-      const binary = await fetchPdf(`/api/recovery/challan/pdf?areaId=${area.id}`).expect(200);
+      const binary = await fetchPdf(`/api/recovery/challan/pdf?areaIds=${area.id}`).expect(200);
 
       const encoded = await request(app)
-        .get(`/api/recovery/challan/pdf?areaId=${area.id}&encoding=base64`)
+        .get(`/api/recovery/challan/pdf?areaIds=${area.id}&encoding=base64`)
         .set('Cookie', staffCookies)
         .expect(200);
 
@@ -422,7 +517,7 @@ it('delivers the same sheet as base64 JSON, which a download manager cannot clai
     it('offers the same sheet as an attachment for a till with no printer', async () => {
       const area = (await createArea({ name: 'Iqbal Town', routeDay: 'MONDAY' }).expect(201)).body.data;
 
-      const response = await fetchPdf(`/api/recovery/challan/pdf?areaId=${area.id}&download=true`).expect(200);
+      const response = await fetchPdf(`/api/recovery/challan/pdf?areaIds=${area.id}&download=true`).expect(200);
       expect(response.headers['content-disposition']).toContain('attachment');
     });
 
@@ -439,7 +534,7 @@ it('delivers the same sheet as base64 JSON, which a download manager cannot clai
         }).expect(201);
       }
 
-      const response = await fetchPdf(`/api/recovery/challan/pdf?areaId=${area.id}`).expect(200);
+      const response = await fetchPdf(`/api/recovery/challan/pdf?areaIds=${area.id}`).expect(200);
       const pages = countPages(response.body as Buffer);
       expect(pages).toBeGreaterThan(1);
       // Forty rows overflow one page but nowhere near five.
@@ -448,7 +543,7 @@ it('delivers the same sheet as base64 JSON, which a download manager cannot clai
 
     it('renders an area with nobody owing, rather than failing', async () => {
       const area = (await createArea({ name: 'Empty Round', routeDay: 'SUNDAY' }).expect(201)).body.data;
-      const response = await fetchPdf(`/api/recovery/challan/pdf?areaId=${area.id}`).expect(200);
+      const response = await fetchPdf(`/api/recovery/challan/pdf?areaIds=${area.id}`).expect(200);
       expect(countPages(response.body as Buffer)).toBe(1);
     });
   });
@@ -468,7 +563,7 @@ it('delivers the same sheet as base64 JSON, which a download manager cannot clai
         _sum: { amount: true },
       });
 
-      expect(response.body.data.lines[0].balance).toBe(ledger._sum.amount?.toString());
+      expect(only(response).lines[0].balance).toBe(ledger._sum.amount?.toString());
       expect(response.body.data.totalOutstanding).toBe(ledger._sum.amount?.toString());
       expect(adminId).toBeTruthy();
     });

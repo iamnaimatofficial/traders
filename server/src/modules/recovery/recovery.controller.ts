@@ -57,7 +57,7 @@ export async function challan(req: Request, res: Response): Promise<void> {
 export async function challanPdf(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof recoveryChallanPdfQuerySchema }>(req);
   if (!req.user) throw unauthenticated();
-  const document = await service.buildRecoveryChallan({ areaId: query.areaId }, req.user);
+  const document = await service.buildRecoveryChallan({ areaIds: query.areaIds, routeDays: query.routeDays }, req.user);
 
   sendDocument(res, await renderRecoveryChallanPdf(document), {
     filename: document.filename,

@@ -11,8 +11,14 @@ import type { RecoveryChallanQuery } from './recovery.schema.js';
  *
  * A collector walks one area on its day carrying a sheet of everyone there who
  * still owes money, and writes what they manage to collect against each name.
- * This module produces that sheet as a DTO; the renderer in `documents/` turns
- * it into paper.
+ * This module produces those sheets as a DTO; the renderer in `documents/` turns
+ * them into paper.
+ *
+ * One request can cover any number of rounds — a day's worth, a week's worth, or
+ * a hand-picked few — because that is how they are actually handed out: a
+ * manager prints Tuesday's rounds in one go and gives each collector their page.
+ * Each sheet stays a sheet, with its own head, its own totals and its own
+ * signature line; the document is a stack of them, not a merge.
  *
  * Nothing here invents a figure. The outstanding balance is the same
  * `SUM(CustomerTransaction.amount)` the credits screen, the dashboard and the
@@ -44,12 +50,16 @@ export interface RecoveryChallanBusiness {
   logo: Buffer | null;
 }
 
-export interface RecoveryChallan {
-  business: RecoveryChallanBusiness;
+/** One round: what a single collector is handed. */
+export interface RecoveryChallanSheet {
   area: { id: string; name: string; routeDay: RouteDay; notes: string | null };
   /**
-   * The order booker who currently works this round, or null when nobody is
-   * assigned or the assignee is no longer active.
+   * Everyone who currently works this round, in name order. Empty when nobody
+   * is assigned or every assignee has been deactivated.
+   *
+   * A list rather than a name because a round is shared: a street divided
+   * between two bookers is one area with both on it, and a sheet that named
+   * only the first would be wrong for the other half of the street.
    *
    * Read live from the assignment, not snapshotted: this sheet is a list of
    * calls to make today, so the right answer is who walks the round today. That
@@ -57,12 +67,21 @@ export interface RecoveryChallan {
    * and the two must stay opposite, or reassigning a route would rewrite
    * history.
    *
-   * Null hides the line rather than printing a placeholder.
+   * Empty hides the line rather than printing a placeholder.
    */
-  orderBookerName: string | null;
+  orderBookerNames: string[];
   lines: RecoveryChallanLine[];
-  /** Sum of the balances on the sheet. */
+  /** Sum of the balances on this sheet. */
   totalOutstanding: string;
+  customerCount: number;
+}
+
+export interface RecoveryChallan {
+  business: RecoveryChallanBusiness;
+  sheets: RecoveryChallanSheet[];
+  /** Sum across every sheet — what the whole selection is worth. */
+  totalOutstanding: string;
+  /** Customers across every sheet. A customer belongs to one area, so no double count. */
   customerCount: number;
   generatedAt: Date;
   /** Suggested download filename, without a directory. */
@@ -111,6 +130,7 @@ async function loadBusiness(): Promise<RecoveryChallanBusiness> {
 }
 
 interface ChallanRow {
+  areaId: string;
   customerId: string;
   name: string;
   address: string | null;
@@ -120,12 +140,28 @@ interface ChallanRow {
 }
 
 /** Strips anything a filesystem or a Content-Disposition header would object to. */
-function safeFilename(areaName: string): string {
-  const cleaned = areaName
+function slug(value: string): string {
+  return value
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
-  return `recovery-challan-${cleaned || 'area'}.pdf`;
+}
+
+/**
+ * Names the download after what is actually in it.
+ *
+ * One round is named after the round, because that is what the collector asks
+ * for. A whole day is named after the day. Anything else is a selection nobody
+ * has a short name for, so it gets the plain name and the count.
+ */
+function filenameFor(sheets: RecoveryChallanSheet[]): string {
+  const first = sheets[0];
+  if (!first) return 'recovery-challan.pdf';
+  if (sheets.length === 1) return `recovery-challan-${slug(first.area.name) || 'area'}.pdf`;
+
+  const days = new Set(sheets.map((sheet) => sheet.area.routeDay));
+  if (days.size === 1) return `recovery-challan-${slug(first.area.routeDay)}.pdf`;
+  return `recovery-challan-${sheets.length}-rounds.pdf`;
 }
 
 /**
@@ -134,90 +170,149 @@ function safeFilename(areaName: string): string {
  */
 export type Actor = { id: string; permissions: string[] };
 
-export async function buildRecoveryChallan(query: RecoveryChallanQuery, actor: Actor): Promise<RecoveryChallan> {
+/**
+ * Which rounds this request is for, after the actor's own scope is applied.
+ *
+ * An explicitly requested area outside the actor's scope is "not found" rather
+ * than "forbidden": which rounds exist is not a booker's business, and an area
+ * they do not work should look the same as one that is not there. An *unfiltered*
+ * request is different — it means "everything I can see", so it is quietly
+ * narrowed to their own rounds instead of refused.
+ */
+async function selectAreas(query: RecoveryChallanQuery, actor: Actor) {
   const scope = await routeScopeFor(actor);
-  // "Not found", not "forbidden": which rounds exist is not a booker's business,
-  // and an area they do not work should look the same as one that is not there.
-  if (scope && !scope.includes(query.areaId)) throw notFound('That area was not found.');
 
-  const found = await prisma.recoveryArea.findUnique({
-    where: { id: query.areaId },
+  if (scope && query.areaIds) {
+    const allowed = new Set(scope);
+    const trespass = query.areaIds.find((areaId) => !allowed.has(areaId));
+    if (trespass) throw notFound('That area was not found.');
+  }
+
+  const areas = await prisma.recoveryArea.findMany({
+    where: {
+      // Inactive rounds are configuration that has been retired. Their customers
+      // keep their balances and still appear on whichever round they move to.
+      active: true,
+      ...(query.areaIds ? { id: { in: query.areaIds } } : {}),
+      ...(query.routeDays && query.routeDays.length > 0 ? { routeDay: { in: query.routeDays } } : {}),
+      ...(scope ? { id: { in: scope } } : {}),
+    },
     select: {
       id: true,
       name: true,
       routeDay: true,
       notes: true,
-      // At most one, enforced by a unique index on the assignment: a round has
-      // one collector, which is what lets the sheet name a single person.
       bookers: { select: { user: { select: { name: true, active: true } } } },
     },
+    // Day first, so a multi-day export comes out in the order the week is
+    // walked rather than alphabetically across days.
+    orderBy: [{ routeDay: 'asc' }, { name: 'asc' }],
   });
-  if (!found) throw notFound('That area was not found.');
 
-  const { bookers, ...area } = found;
-  // A deactivated user is not someone to send out, so their name is not printed.
-  const assignee = bookers[0]?.user;
-  const orderBookerName = assignee?.active ? assignee.name : null;
+  // An explicit request naming an area that does not exist (or is retired) is a
+  // mistake worth reporting, not something to quietly drop from the stack.
+  if (query.areaIds && areas.length !== new Set(query.areaIds).size) {
+    throw notFound('That area was not found.');
+  }
 
+  return areas;
+}
+
+export async function buildRecoveryChallan(query: RecoveryChallanQuery, actor: Actor): Promise<RecoveryChallan> {
+  const areas = await selectAreas(query, actor);
   const business = await loadBusiness();
+  const areaIds = areas.map((area) => area.id);
 
   /*
-   * The balance is a grouped sum over the ledger; the last payment is a
-   * separate scalar subquery rather than a second join.
+   * One query for every round in the selection, not one per round.
    *
-   * This is not a style choice. Joining `Payment` alongside `CustomerTransaction`
-   * would multiply every ledger row by every payment row, and `SUM(t.amount)`
-   * would report a customer with three payments as owing three times what they
-   * do. The correlated subquery reads one value per customer and cannot fan out.
+   * A week's export can be twenty areas; twenty round trips to build one
+   * document is twenty chances to be slow on a hosted database, and the rows
+   * are grouped by area here for nothing. `areaId` comes back on each row and
+   * the grouping happens in memory, which costs one pass.
+   *
+   * The balance is a grouped sum over the ledger; the last payment is a
+   * separate scalar subquery rather than a second join. This is not a style
+   * choice. Joining `Payment` alongside `CustomerTransaction` would multiply
+   * every ledger row by every payment row, and `SUM(t.amount)` would report a
+   * customer with three payments as owing three times what they do. The
+   * correlated subquery reads one value per customer and cannot fan out.
    */
-  const rows = await prisma.$queryRaw<ChallanRow[]>`
-    SELECT
-      c.id::text                       AS "customerId",
-      c.name                           AS "name",
-      c.address                        AS "address",
-      c.phone                          AS "phone",
-      COALESCE(SUM(t.amount), 0)::text AS "balance",
-      (
-        SELECT MAX(p.date)
-        FROM "Payment" p
-        WHERE p."customerId" = c.id
-      )                                AS "lastPaymentAt"
-    FROM "Customer" c
-    LEFT JOIN "CustomerTransaction" t ON t."customerId" = c.id
-    WHERE c."areaId" = ${query.areaId}::uuid
-      AND c.active = true
-    GROUP BY c.id, c.name, c.address, c.phone
-    -- Only the customers worth calling on. A settled account on the sheet is a
-    -- wasted call, and one in advance is money owed the other way.
-    HAVING COALESCE(SUM(t.amount), 0) > 0
-    ORDER BY c.name ASC
-  `;
+  const rows =
+    areaIds.length === 0
+      ? []
+      : await prisma.$queryRaw<ChallanRow[]>`
+          SELECT
+            c."areaId"::text                 AS "areaId",
+            c.id::text                       AS "customerId",
+            c.name                           AS "name",
+            c.address                        AS "address",
+            c.phone                          AS "phone",
+            COALESCE(SUM(t.amount), 0)::text AS "balance",
+            (
+              SELECT MAX(p.date)
+              FROM "Payment" p
+              WHERE p."customerId" = c.id
+            )                                AS "lastPaymentAt"
+          FROM "Customer" c
+          LEFT JOIN "CustomerTransaction" t ON t."customerId" = c.id
+          WHERE c."areaId" = ANY(${areaIds}::uuid[])
+            AND c.active = true
+          GROUP BY c.id, c."areaId", c.name, c.address, c.phone
+          -- Only the customers worth calling on. A settled account on the sheet
+          -- is a wasted call, and one in advance is money owed the other way.
+          HAVING COALESCE(SUM(t.amount), 0) > 0
+          ORDER BY c.name ASC
+        `;
 
-  const lines = rows.map((row, index) => ({
-    index: index + 1,
-    customerId: row.customerId,
-    name: row.name,
-    address: row.address,
-    phone: row.phone,
-    // Raw SQL carries the column's scale; normalised so a balance reads the
-    // same shape here as everywhere else in the API.
-    balance: normaliseDecimalString(row.balance),
-    lastPaymentAt: row.lastPaymentAt,
-  }));
+  const byArea = new Map<string, ChallanRow[]>();
+  for (const row of rows) {
+    const bucket = byArea.get(row.areaId);
+    if (bucket) bucket.push(row);
+    else byArea.set(row.areaId, [row]);
+  }
 
-  const totalOutstanding = lines.reduce(
-    (sum, line) => sum.add(new Prisma.Decimal(line.balance)),
+  const sheets: RecoveryChallanSheet[] = areas.map((found) => {
+    const { bookers, ...area } = found;
+
+    const lines = (byArea.get(area.id) ?? []).map((row, index) => ({
+      index: index + 1,
+      customerId: row.customerId,
+      name: row.name,
+      address: row.address,
+      phone: row.phone,
+      // Raw SQL carries the column's scale; normalised so a balance reads the
+      // same shape here as everywhere else in the API.
+      balance: normaliseDecimalString(row.balance),
+      lastPaymentAt: row.lastPaymentAt,
+    }));
+
+    const total = lines.reduce((sum, line) => sum.add(new Prisma.Decimal(line.balance)), new Prisma.Decimal(0));
+
+    return {
+      area,
+      // A deactivated user is not someone to send out, so their name is not printed.
+      orderBookerNames: bookers
+        .filter((booker) => booker.user.active)
+        .map((booker) => booker.user.name)
+        .sort((a, b) => a.localeCompare(b)),
+      lines,
+      totalOutstanding: total.toString(),
+      customerCount: lines.length,
+    };
+  });
+
+  const grandTotal = sheets.reduce(
+    (sum, sheet) => sum.add(new Prisma.Decimal(sheet.totalOutstanding)),
     new Prisma.Decimal(0),
   );
 
   return {
     business,
-    area,
-    orderBookerName,
-    lines,
-    totalOutstanding: totalOutstanding.toString(),
-    customerCount: lines.length,
+    sheets,
+    totalOutstanding: grandTotal.toString(),
+    customerCount: sheets.reduce((sum, sheet) => sum + sheet.customerCount, 0),
     generatedAt: new Date(),
-    filename: safeFilename(area.name),
+    filename: filenameFor(sheets),
   };
 }

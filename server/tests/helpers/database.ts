@@ -95,6 +95,8 @@ export async function resetDatabase(): Promise<void> {
 
 export interface SeededUser {
   id: string;
+  /** Always set by the helper, so a test can sign in by either identifier. */
+  phone: string;
   email: string;
   password: string;
   /** The slug of the role the user holds. */
@@ -110,10 +112,21 @@ export interface SeededUser {
  * `resetDatabase` truncates them along with everything else.
  */
 export async function createTestUser(
-  overrides: Partial<{ name: string; email: string; password: string; role: string; roleId: string; active: boolean }> = {},
+  overrides: Partial<{
+    name: string;
+    phone: string;
+    email: string;
+    password: string;
+    role: string;
+    roleId: string;
+    active: boolean;
+  }> = {},
 ): Promise<SeededUser> {
   const password = overrides.password ?? 'CorrectHorse1!';
   const email = (overrides.email ?? `user-${Math.random().toString(36).slice(2, 10)}@naimat.test`).toLowerCase();
+  // Unique per user and shaped like a real Pakistani mobile, so the phone is a
+  // usable sign-in identifier rather than a placeholder the login path rejects.
+  const phone = overrides.phone ?? `+9230${Math.floor(Math.random() * 100_000_000).toString().padStart(8, '0')}`;
 
   let roleId = overrides.roleId;
   let slug = overrides.role ?? 'staff';
@@ -131,14 +144,15 @@ export async function createTestUser(
   const user = await prisma.user.create({
     data: {
       name: overrides.name ?? 'Test User',
+      phone,
       email,
       passwordHash: await hashPassword(password),
       roleId,
       active: overrides.active ?? true,
     },
-    select: { id: true, email: true },
+    select: { id: true, phone: true, email: true },
   });
-  return { ...user, password, role: slug, roleId };
+  return { ...user, phone, email, password, role: slug, roleId };
 }
 
 /**
@@ -171,10 +185,15 @@ export function testApp(): Express {
  * Signs in over HTTP and returns the Set-Cookie values, so authenticated
  * requests in tests travel the same path a browser would.
  */
-export async function signIn(app: Express, user: { email: string; password: string }): Promise<string[]> {
+export async function signIn(
+  app: Express,
+  user: { email: string; password: string },
+  /** Which identifier to sign in with. Defaults to the email. */
+  using: { identifier?: string } = {},
+): Promise<string[]> {
   const response = await request(app)
     .post('/api/auth/login')
-    .send({ email: user.email, password: user.password })
+    .send({ identifier: using.identifier ?? user.email, password: user.password })
     .expect(200);
 
   const cookies = response.headers['set-cookie'];

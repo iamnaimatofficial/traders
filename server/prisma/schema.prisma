@@ -88,10 +88,57 @@ enum RouteDay {
   SUNDAY
 }
 
+/// How a user is paid. Which of `salary` / `commissionRate` is meaningful
+/// follows from this, and the service zeroes the other one on write so a
+/// fixed-salary employee can never carry a stale commission percentage into a
+/// future payroll calculation.
+enum SalaryType {
+  FIXED
+  COMMISSION
+}
+
 model User {
-  id           String  @id @default(uuid()) @db.Uuid
-  name         String
-  email        String  @unique
+  id   String @id @default(uuid()) @db.Uuid
+  name String
+
+  /// Primary contact number, and one of the two ways to sign in.
+  ///
+  /// Stored normalised (digits, with a leading `+` kept when given) so the
+  /// number a user types at the login box matches the one on their record
+  /// however they space or punctuate it.
+  ///
+  /// Nullable in the database but required by `createUserSchema`: users created
+  /// before this column existed have no number to backfill, and inventing a
+  /// placeholder would mint a unique login identifier nobody owns. They keep
+  /// signing in by email until someone edits them.
+  phone          String? @unique
+  /// A second number for the same person — a shop line beside a mobile. Contact
+  /// only: it is deliberately not an identifier and cannot be signed in with.
+  secondaryPhone String?
+
+  /// Optional, and the second way to sign in. Unique when present — Postgres
+  /// allows many NULLs in a unique index, so "no email" is not a collision.
+  email String? @unique
+
+  address String?
+
+  /// Pakistani national identity number, stored canonically as
+  /// `#####-#######-#`. Optional, but unique when present: two staff records
+  /// sharing a CNIC is a data-entry error, not a valid state.
+  cnic String? @unique
+
+  /// When the person joined. Defaults to the moment the record was created,
+  /// which is right for someone hired today and editable for a backfilled
+  /// record of someone who joined years ago.
+  joiningDate DateTime @default(now()) @db.Date
+
+  salaryType SalaryType @default(FIXED)
+  /// Meaningful when `salaryType` is FIXED; forced to 0 otherwise.
+  salary     Decimal    @default(0) @db.Decimal(14, 2)
+  /// Percentage of sales, 0–100. Meaningful when `salaryType` is COMMISSION;
+  /// forced to 0 otherwise.
+  commissionRate Decimal @default(0) @db.Decimal(5, 2)
+
   passwordHash String
   /// Exactly one role per user. What that role may do is configuration, not
   /// code: authorisation reads the role's permissions, never its name.
@@ -160,11 +207,15 @@ model RolePermission {
 
 /// An area route worked by an order booker.
 ///
-/// A user may hold several rounds. An area may have only one booker: the
-/// challan names a single collector, and two people walking the same round on
-/// the same day is not a route. Assignment is deliberately *not* history —
-/// changing it must never alter an invoice or a challan already issued, which
-/// is why those records carry their own reference instead of reading this.
+/// Many-to-many in both directions. A user may hold several rounds, and a
+/// round may be worked by several users — a street split between two bookers,
+/// each calling on their own shops along it, is one area with both of them on
+/// it. The challan therefore names everyone who works the round rather than
+/// one owner.
+///
+/// Assignment is deliberately *not* history — changing it must never alter an
+/// invoice or a challan already issued, which is why those records carry their
+/// own reference instead of reading this.
 model UserRoute {
   userId     String       @db.Uuid
   areaId     String       @db.Uuid
@@ -172,8 +223,11 @@ model UserRoute {
   user       User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   area       RecoveryArea @relation(fields: [areaId], references: [id], onDelete: Cascade)
 
+  // Composite key only. There is deliberately no unique index on `areaId`:
+  // a round is not one person’s property. A bazaar street is commonly split
+  // between two bookers who each call on their own shops along it, and both
+  // need the round in their list and on their challan.
   @@id([userId, areaId])
-  @@unique([areaId])
 }
 
 /// Singleton record holding business identity and system-wide defaults.
@@ -277,7 +331,8 @@ model RecoveryArea {
   createdAt DateTime    @default(now())
   updatedAt DateTime    @updatedAt
   customers Customer[]
-  /// At most one, by the unique constraint on `UserRoute.areaId`.
+  /// Every booker who works this round. More than one is normal: a street
+  /// split between two bookers is one area with two of them on it.
   bookers   UserRoute[]
 
   @@index([routeDay, active])

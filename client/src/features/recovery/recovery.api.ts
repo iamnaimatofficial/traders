@@ -70,19 +70,45 @@ export interface RecoveryChallanLine {
   lastPaymentAt: string | null;
 }
 
-export interface RecoveryChallan {
-  business: { name: string; address: string | null; phones: string[]; currency: string; timezone: string };
+/** One round: what a single collector is handed. */
+export interface RecoveryChallanSheet {
   area: { id: string; name: string; routeDay: RouteDay; notes: string | null };
   /**
-   * The order booker who currently works this round, or null when nobody is
-   * assigned. Null hides the field — the sheet never prints a placeholder.
+   * Everyone who works this round, in name order. Empty when nobody is assigned
+   * or every assignee has been deactivated, and then the sheet prints no such
+   * field rather than a placeholder.
+   *
+   * A list because a round is shared: a street split between two bookers is one
+   * area with both of them on it.
    */
-  orderBookerName: string | null;
+  orderBookerNames: string[];
   lines: RecoveryChallanLine[];
+  totalOutstanding: string;
+  customerCount: number;
+}
+
+/**
+ * A challan covers any number of rounds — one, a day's worth, or the week.
+ * Each stays a separate sheet with its own totals, because each is handed to a
+ * different person.
+ */
+export interface RecoveryChallan {
+  business: { name: string; address: string | null; phones: string[]; currency: string; timezone: string };
+  sheets: RecoveryChallanSheet[];
+  /** Across every sheet. */
   totalOutstanding: string;
   customerCount: number;
   generatedAt: string;
   filename: string;
+}
+
+/**
+ * Which rounds to put in the challan. Both filters narrow, and both are
+ * optional, so an empty selection means every active round rather than none.
+ */
+export interface RecoveryChallanSelection {
+  routeDays: RouteDay[];
+  areaIds: string[];
 }
 
 // --- Areas ------------------------------------------------------------------
@@ -111,25 +137,48 @@ export const updateRecoveryArea = (id: string, payload: Partial<RecoveryAreaPayl
 
 // --- Challan ----------------------------------------------------------------
 
-export const recoveryChallanQueryKey = (areaId: string) => ['recovery', 'challan', areaId] as const;
-export const recoveryChallanPdfQueryKey = (areaId: string) => ['recovery', 'challan', 'pdf', areaId] as const;
+/**
+ * The selection as query parameters.
+ *
+ * Comma-joined rather than repeated, so the string is short enough to read in a
+ * network log and short enough for a browser address bar with a week of rounds
+ * in it. The API accepts either form.
+ */
+export function challanParams(selection: RecoveryChallanSelection): Record<string, string> {
+  return {
+    ...(selection.routeDays.length > 0 ? { routeDays: selection.routeDays.join(',') } : {}),
+    ...(selection.areaIds.length > 0 ? { areaIds: selection.areaIds.join(',') } : {}),
+  };
+}
 
-export const fetchRecoveryChallan = (areaId: string, signal?: AbortSignal) =>
-  apiRequest<RecoveryChallan>('/recovery/challan', { signal, query: { areaId } });
+export const recoveryChallanQueryKey = (selection: RecoveryChallanSelection) =>
+  ['recovery', 'challan', selection.routeDays.join(','), selection.areaIds.join(',')] as const;
+
+export const recoveryChallanPdfQueryKey = (selection: RecoveryChallanSelection) =>
+  ['recovery', 'challan', 'pdf', selection.routeDays.join(','), selection.areaIds.join(',')] as const;
+
+export const fetchRecoveryChallan = (selection: RecoveryChallanSelection, signal?: AbortSignal) =>
+  apiRequest<RecoveryChallan>('/recovery/challan', { signal, query: challanParams(selection) });
 
 /**
  * The printable challan as bytes, for the in-app preview.
  *
- * The server renders the sheet; the browser only holds the file long enough to
+ * The server renders the sheets; the browser only holds the file long enough to
  * show it, print it, or save it.
  */
-export const fetchRecoveryChallanPdf = (areaId: string, signal?: AbortSignal): Promise<FileResponse> =>
-  apiFile('/recovery/challan/pdf', { signal, query: { areaId } });
+export const fetchRecoveryChallanPdf = (
+  selection: RecoveryChallanSelection,
+  signal?: AbortSignal,
+): Promise<FileResponse> => apiFile('/recovery/challan/pdf', { signal, query: challanParams(selection) });
 
 /** The challan PDF's URL, for a plain link. `download` asks for an attachment. */
-export function recoveryChallanPdfUrl(areaId: string, options: { download?: boolean } = {}): string {
+export function recoveryChallanPdfUrl(
+  selection: RecoveryChallanSelection,
+  options: { download?: boolean } = {},
+): string {
   const base = import.meta.env.VITE_API_BASE_URL ?? '/api';
-  const params = new URLSearchParams({ areaId });
+  const params = new URLSearchParams(challanParams(selection));
   if (options.download) params.set('download', 'true');
-  return `${base}/recovery/challan/pdf?${params.toString()}`;
+  const query = params.toString();
+  return `${base}/recovery/challan/pdf${query ? `?${query}` : ''}`;
 }

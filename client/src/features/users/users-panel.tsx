@@ -9,7 +9,8 @@ import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { useListFilters } from '@/lib/use-list-filters';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, formatMoney } from '@/lib/format';
+import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { useCurrentUser } from '@/features/auth/session';
 import { fetchRoles, rolesQueryKey } from '@/features/roles/roles.api';
 import { fetchUsers, usersQueryKey } from './users.api';
@@ -20,6 +21,12 @@ const PAGE_SIZE = 10;
 
 export function UsersPanel() {
   const currentUser = useCurrentUser();
+  const business = useQuery({
+    queryKey: businessQueryKey,
+    queryFn: ({ signal }) => fetchBusiness(signal),
+    staleTime: 5 * 60_000,
+  });
+  const currency = business.data?.currency ?? 'PKR';
   const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({
     status: 'all' as UsersQuery['status'],
     roleId: 'all' as UsersQuery['roleId'],
@@ -64,9 +71,29 @@ export function UsersPanel() {
             {row.name}
             {row.id === currentUser.id && <span className="ml-2 text-xs text-muted-foreground">(you)</span>}
           </span>
-          <span className="block text-xs text-muted-foreground">{row.email}</span>
+          {/* The phone leads: it is the identifier everybody has, and the one
+              an administrator reads out when somebody cannot sign in. The email
+              follows only when there is one. */}
+          <span className="block text-xs text-muted-foreground">
+            {[row.phone, row.email].filter(Boolean).join(' · ') || '—'}
+          </span>
         </>
       ),
+    },
+    {
+      key: 'pay',
+      priority: 3,
+      header: 'Pay',
+      align: 'right',
+      className: 'tabular whitespace-nowrap',
+      render: (row) =>
+        row.salaryType === 'COMMISSION' ? (
+          <span>
+            {row.commissionRate}% <span className="text-xs text-muted-foreground">commission</span>
+          </span>
+        ) : (
+          <span>{formatMoney(row.salary, currency)}</span>
+        ),
     },
     {
       key: 'role',

@@ -29,6 +29,7 @@ export const authenticate: RequestHandler = asyncHandler(async (req, _res, next)
     select: {
       id: true,
       name: true,
+      phone: true,
       email: true,
       active: true,
       tokenVersion: true,
@@ -55,6 +56,7 @@ export const authenticate: RequestHandler = asyncHandler(async (req, _res, next)
   req.user = {
     id: user.id,
     name: user.name,
+    phone: user.phone,
     email: user.email,
     role: { id: user.role.id, slug: user.role.slug, name: user.role.name },
     permissions: user.role.permissions.map((entry) => entry.permission),

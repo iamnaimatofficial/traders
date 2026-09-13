@@ -1,0 +1,11 @@
+-- Let a route be worked by more than one order booker.
+--
+-- The original model read "an area belongs to a booker", enforced by a unique
+-- index on the assignment's areaId. That is not how a round works. A bazaar
+-- street is commonly divided — two bookers walk the same area and each calls on
+-- their own shops along it — and the constraint made that impossible to record:
+-- assigning the second booker was refused with "already assigned to ...".
+--
+-- The composite primary key stays, so one booker still cannot hold the same
+-- round twice. What goes is only the claim that a round has a single owner.
+DROP INDEX IF EXISTS "UserRoute_areaId_key";

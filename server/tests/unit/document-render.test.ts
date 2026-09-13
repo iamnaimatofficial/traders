@@ -11,7 +11,7 @@ import { PAGE, countPages } from '../../src/modules/documents/pdf.js';
 import { renderReportExcel } from '../../src/modules/documents/report-excel.js';
 import type { InvoiceDocument } from '../../src/modules/documents/invoice-document.service.js';
 import type { ReportResult } from '../../src/modules/reports/report.service.js';
-import type { RecoveryChallan } from '../../src/modules/recovery/recovery.service.js';
+import type { RecoveryChallan, RecoveryChallanSheet } from '../../src/modules/recovery/recovery.service.js';
 
 /**
  * Renderer tests.
@@ -499,18 +499,11 @@ describe('renderReportExcel', () => {
   });
 });
 
-function recoveryChallan(overrides: Partial<RecoveryChallan> = {}): RecoveryChallan {
+/** One round, two customers on it. The unit the sheet tests are built from. */
+function challanSheet(overrides: Partial<RecoveryChallanSheet> = {}): RecoveryChallanSheet {
   return {
-    business: {
-      name: 'Naimat Traders',
-      address: '12 Market Road, Lahore',
-      phones: ['+92 300 1234567'],
-      currency: 'PKR',
-      timezone: 'Asia/Karachi',
-      logo: null,
-    },
     area: { id: 'a1', name: 'Iqbal Town', routeDay: 'MONDAY', notes: null },
-    orderBookerName: 'Imran Yousaf',
+    orderBookerNames: ['Imran Yousaf'],
     lines: [
       {
         index: 1,
@@ -533,6 +526,28 @@ function recoveryChallan(overrides: Partial<RecoveryChallan> = {}): RecoveryChal
     ],
     totalOutstanding: '37500.00',
     customerCount: 2,
+    ...overrides,
+  };
+}
+
+function recoveryChallan(overrides: Partial<RecoveryChallan> = {}): RecoveryChallan {
+  const sheets = overrides.sheets ?? [challanSheet()];
+  return {
+    business: {
+      name: 'Naimat Traders',
+      address: '12 Market Road, Lahore',
+      phones: ['+92 300 1234567'],
+      currency: 'PKR',
+      timezone: 'Asia/Karachi',
+      logo: null,
+    },
+    sheets,
+    // Derived from the sheets so a test that swaps them in does not have to
+    // restate totals that the service would have computed.
+    totalOutstanding: sheets
+      .reduce((sum, sheet) => sum + Number(sheet.totalOutstanding), 0)
+      .toFixed(2),
+    customerCount: sheets.reduce((sum, sheet) => sum + sheet.customerCount, 0),
     generatedAt: new Date('2026-09-01T10:00:00Z'),
     filename: 'recovery-challan-iqbal-town.pdf',
     ...overrides,
@@ -555,11 +570,15 @@ describe('recovery challan renderer', () => {
     // are the ones with printed values, which is every column but those three.
     // Short enough that neither name nor address wraps: a wrapped cell emits a
     // run per line, which would be counted as a column that is not there.
-    const line = { ...recoveryChallan().lines[0]!, name: "Ali Traders", address: "Shop 4" };
+    const line = { ...challanSheet().lines[0]!, name: 'Ali Traders', address: 'Shop 4' };
     const withRows = (count: number) =>
       recoveryChallan({
-        lines: Array.from({ length: count }, (_, index) => ({ ...line, index: index + 1, customerId: `c${index}` })),
-        customerCount: count,
+        sheets: [
+          challanSheet({
+            lines: Array.from({ length: count }, (_, index) => ({ ...line, index: index + 1, customerId: `c${index}` })),
+            customerCount: count,
+          }),
+        ],
       });
 
     const two = await renderRecoveryChallanPdf(withRows(2));
@@ -567,20 +586,32 @@ describe('recovery challan renderer', () => {
 
     expect(textRuns(three) - textRuns(two)).toBe(CHALLAN_COLUMNS.length - 3);
   });
+
   it('renders a complete single-page sheet', async () => {
     const bytes = await renderRecoveryChallanPdf(recoveryChallan());
     expectCompletePdf(bytes);
     expect(countPages(bytes)).toBe(1);
   });
 
-  it('prints the order booker only when the round has one', async () => {
-    // Same rule as the invoice: an unassigned round drops the field rather than
-    // printing a name-shaped blank.
-    const assigned = await renderRecoveryChallanPdf(recoveryChallan());
-    const unassigned = await renderRecoveryChallanPdf(recoveryChallan({ orderBookerName: null }));
+  it('names every booker on a shared round, and the field at all only when there is one', async () => {
+    // A round split between two bookers is ordinary, and a sheet naming only the
+    // first would be wrong for the other half of the street. An unassigned round
+    // drops the field rather than printing a name-shaped blank — the same rule
+    // the invoice follows.
+    const one = await renderRecoveryChallanPdf(recoveryChallan());
+    const two = await renderRecoveryChallanPdf(
+      recoveryChallan({ sheets: [challanSheet({ orderBookerNames: ['Imran Yousaf', 'Sajid Ali'] })] }),
+    );
+    const none = await renderRecoveryChallanPdf(
+      recoveryChallan({ sheets: [challanSheet({ orderBookerNames: [] })] }),
+    );
 
-    expectCompletePdf(unassigned);
-    expect(textRuns(assigned)).toBe(textRuns(unassigned) + 2);
+    expectCompletePdf(two);
+    expectCompletePdf(none);
+    // Both names occupy the one value run, so a shared round costs no more runs
+    // than a sole one; an unassigned round drops the label and the value.
+    expect(textRuns(two)).toBe(textRuns(one));
+    expect(textRuns(one)).toBe(textRuns(none) + 2);
   });
 
   it('renders a customer who has never paid, without inventing a date', async () => {
@@ -588,7 +619,9 @@ describe('recovery challan renderer', () => {
     // against — and the sheet has to print something the collector can read
     // without it looking like a missing value.
     const bytes = await renderRecoveryChallanPdf(
-      recoveryChallan({ lines: [{ ...recoveryChallan().lines[1]!, index: 1 }], customerCount: 1 }),
+      recoveryChallan({
+        sheets: [challanSheet({ lines: [{ ...challanSheet().lines[1]!, index: 1 }], customerCount: 1 })],
+      }),
     );
     expectCompletePdf(bytes);
     expect(countPages(bytes)).toBe(1);
@@ -596,14 +629,22 @@ describe('recovery challan renderer', () => {
 
   it('produces a valid sheet for a round with nobody to call on', async () => {
     const bytes = await renderRecoveryChallanPdf(
-      recoveryChallan({ lines: [], customerCount: 0, totalOutstanding: '0.00' }),
+      recoveryChallan({ sheets: [challanSheet({ lines: [], customerCount: 0, totalOutstanding: '0.00' })] }),
     );
     expectCompletePdf(bytes);
     expect(countPages(bytes)).toBe(1);
   });
 
+  it('produces a valid document when the selection matched no round at all', async () => {
+    // A day with no active area is something the filters can produce, so it has
+    // to render an explanation rather than throw or emit an empty file.
+    const bytes = await renderRecoveryChallanPdf(recoveryChallan({ sheets: [] }));
+    expectCompletePdf(bytes);
+    expect(countPages(bytes)).toBe(1);
+  });
+
   it('paginates a long round without appending a blank page', async () => {
-    const one = recoveryChallan().lines[0]!;
+    const one = challanSheet().lines[0]!;
     const many = Array.from({ length: 90 }, (_, index) => ({
       ...one,
       index: index + 1,
@@ -611,13 +652,39 @@ describe('recovery challan renderer', () => {
       name: `Customer ${index + 1}`,
     }));
     const bytes = await renderRecoveryChallanPdf(
-      recoveryChallan({ lines: many, customerCount: many.length, totalOutstanding: '2250000.00' }),
+      recoveryChallan({
+        sheets: [challanSheet({ lines: many, customerCount: many.length, totalOutstanding: '2250000.00' })],
+      }),
     );
 
     expectCompletePdf(bytes);
-    // Exactly what the rows need. The footer is stamped below the bottom
-    // margin, and a renderer that let pdfkit react to that would interleave an
-    // empty page after every full one — turning this 4 into an 8.
+    // Exactly what the rows need. The footer is stamped below the bottom margin,
+    // and a renderer that let pdfkit react to that would interleave an empty
+    // page after every full one — turning this 4 into an 8.
     expect(countPages(bytes)).toBe(4);
+  });
+
+  it('gives every round its own page, behind one summary', async () => {
+    // The sheets are handed to different people, so two rounds sharing a page
+    // would have to be cut in half. Three short rounds: one summary page plus
+    // one page each.
+    const bytes = await renderRecoveryChallanPdf(
+      recoveryChallan({
+        sheets: [
+          challanSheet({ area: { id: 'a1', name: 'Iqbal Town', routeDay: 'MONDAY', notes: null } }),
+          challanSheet({ area: { id: 'a2', name: 'Model Town', routeDay: 'TUESDAY', notes: null } }),
+          challanSheet({ area: { id: 'a3', name: 'Shad Bagh', routeDay: 'TUESDAY', notes: null } }),
+        ],
+      }),
+    );
+
+    expectCompletePdf(bytes);
+    expect(countPages(bytes)).toBe(4);
+  });
+
+  it('leaves a single round without a summary page in front of it', async () => {
+    // One round is its own summary; a cover page would be a sheet of paper
+    // saying what the next sheet says.
+    expect(countPages(await renderRecoveryChallanPdf(recoveryChallan()))).toBe(1);
   });
 });

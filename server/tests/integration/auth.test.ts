@@ -83,7 +83,7 @@ suite('POST /api/auth — sessions', () => {
 
       const response = await request(app)
         .post('/api/auth/login')
-        .send({ email: user.email, password: user.password })
+        .send({ identifier: user.email, password: user.password })
         .expect(200);
 
       expect(response.body.data).toMatchObject({ id: user.id, role: { slug: 'administrator' } });
@@ -97,7 +97,70 @@ suite('POST /api/auth — sessions', () => {
 
     it('accepts the email in any casing', async () => {
       const user = await createTestUser({ email: 'mixed@naimat.test' });
-      await request(app).post('/api/auth/login').send({ email: 'MIXED@Naimat.Test', password: user.password }).expect(200);
+      await request(app).post('/api/auth/login').send({ identifier: 'MIXED@Naimat.Test', password: user.password }).expect(200);
+    });
+
+    it('signs in with the phone number as well as the email', async () => {
+      const user = await createTestUser({ phone: '+923001234567', email: 'both@naimat.test' });
+
+      await request(app)
+        .post('/api/auth/login')
+        .send({ identifier: '+923001234567', password: user.password })
+        .expect(200);
+      await request(app)
+        .post('/api/auth/login')
+        .send({ identifier: 'both@naimat.test', password: user.password })
+        .expect(200);
+    });
+
+    it('accepts a phone number however it is punctuated', async () => {
+      // The whole point of normalising on the way in: somebody who was
+      // registered as `+923001234567` types it at the login box the way they
+      // say it out loud, and it has to be the same number.
+      const user = await createTestUser({ phone: '+923009998877' });
+
+      for (const identifier of ['+92 300 999 8877', '+92-300-9998877', '  +923009998877  ']) {
+        await request(app).post('/api/auth/login').send({ identifier, password: user.password }).expect(200);
+      }
+    });
+
+    it('signs in a user who has a phone and no email at all', async () => {
+      // The reason email became optional: a warehouse hand or a booker may not
+      // have one, and must still be able to work.
+      const user = await createTestUser({ phone: '+923007776655' });
+      await prisma.user.update({ where: { id: user.id }, data: { email: null } });
+
+      await request(app)
+        .post('/api/auth/login')
+        .send({ identifier: '+923007776655', password: user.password })
+        .expect(200);
+    });
+
+    it('refuses an unknown phone number the same way it refuses an unknown email', async () => {
+      // Same status and same message: a different answer would let anyone test
+      // which phone numbers belong to staff.
+      const unknownPhone = await request(app)
+        .post('/api/auth/login')
+        .send({ identifier: '+923000000000', password: 'WrongPassword1!' })
+        .expect(401);
+      const unknownEmail = await request(app)
+        .post('/api/auth/login')
+        .send({ identifier: 'nobody@naimat.test', password: 'WrongPassword1!' })
+        .expect(401);
+
+      expect(unknownPhone.body.error.message).toBe(unknownEmail.body.error.message);
+    });
+
+    it('does not let the secondary phone sign in', async () => {
+      // It is contact information, not an identifier — deliberately not unique,
+      // so two people may share a shop line and it could never identify one.
+      const user = await createTestUser({ phone: '+923001112233' });
+      await prisma.user.update({ where: { id: user.id }, data: { secondaryPhone: '+923004445566' } });
+
+      await request(app)
+        .post('/api/auth/login')
+        .send({ identifier: '+923004445566', password: user.password })
+        .expect(401);
     });
 
     it('records the sign-in time', async () => {
@@ -111,12 +174,12 @@ suite('POST /api/auth — sessions', () => {
       const user = await createTestUser();
       const wrongPassword = await request(app)
         .post('/api/auth/login')
-        .send({ email: user.email, password: 'WrongPassword1!' })
+        .send({ identifier: user.email, password: 'WrongPassword1!' })
         .expect(401);
 
       const unknownUser = await request(app)
         .post('/api/auth/login')
-        .send({ email: 'nobody@naimat.test', password: 'WrongPassword1!' })
+        .send({ identifier: 'nobody@naimat.test', password: 'WrongPassword1!' })
         .expect(401);
 
       // Identical wording and code: the endpoint must not be an account oracle.
@@ -127,7 +190,7 @@ suite('POST /api/auth — sessions', () => {
 
     it('rejects a deactivated account', async () => {
       const user = await createTestUser({ active: false });
-      await request(app).post('/api/auth/login').send({ email: user.email, password: user.password }).expect(401);
+      await request(app).post('/api/auth/login').send({ identifier: user.email, password: user.password }).expect(401);
     });
   });
 
@@ -193,8 +256,8 @@ suite('POST /api/auth — sessions', () => {
       const refreshed = response.headers['set-cookie'] as unknown as string[];
       await request(app).get('/api/auth/me').set('Cookie', refreshed).expect(200);
 
-      await request(app).post('/api/auth/login').send({ email: user.email, password: 'BrandNewSecret1!' }).expect(200);
-      await request(app).post('/api/auth/login').send({ email: user.email, password: user.password }).expect(401);
+      await request(app).post('/api/auth/login').send({ identifier: user.email, password: 'BrandNewSecret1!' }).expect(200);
+      await request(app).post('/api/auth/login').send({ identifier: user.email, password: user.password }).expect(401);
     });
 
     it('rejects a password change when the current password is wrong', async () => {
@@ -208,7 +271,7 @@ suite('POST /api/auth — sessions', () => {
         .expect(422);
 
       expect(response.body.error.details.fieldErrors.currentPassword).toBeDefined();
-      await request(app).post('/api/auth/login').send({ email: user.email, password: user.password }).expect(200);
+      await request(app).post('/api/auth/login').send({ identifier: user.email, password: user.password }).expect(200);
     });
   });
 

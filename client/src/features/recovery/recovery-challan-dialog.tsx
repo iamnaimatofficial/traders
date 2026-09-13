@@ -7,9 +7,13 @@ import type { CalloutTone } from '@/components/ui/callout';
 import { Dialog } from '@/components/ui/dialog';
 import { ErrorState, LoadingState } from '@/components/ui/states';
 import { fetchRecoveryChallanPdf, recoveryChallanPdfQueryKey } from './recovery.api';
+import type { RecoveryChallanSelection } from './recovery.api';
 
 /**
  * Print preview for a recovery challan.
+ *
+ * One document, however many rounds are in it: the server renders a page per
+ * round, so printing once produces the whole stack ready to hand out.
  *
  * The server renders the PDF; this dialog fetches those bytes, shows them in a
  * frame, and prints *the frame* — so what comes out of the printer is the
@@ -25,8 +29,10 @@ import { fetchRecoveryChallanPdf, recoveryChallanPdfQueryKey } from './recovery.
 export interface RecoveryChallanDialogProps {
   open: boolean;
   onClose: () => void;
-  areaId: string;
-  areaName: string;
+  /** Which rounds to render. One sheet each, in one document. */
+  selection: RecoveryChallanSelection;
+  /** What the selection amounts to in words, for the dialog's own heading. */
+  scopeLabel: string;
 }
 
 const PRINT_OPENED =
@@ -35,14 +41,14 @@ const PRINT_OPENED =
 const PRINT_UNAVAILABLE =
   'Printing is not available here: no printer is connected or this browser cannot print the preview. The challan has been downloaded instead, so it can be printed from any device with a printer.';
 
-export function RecoveryChallanDialog({ open, onClose, areaId, areaName }: RecoveryChallanDialogProps) {
+export function RecoveryChallanDialog({ open, onClose, selection, scopeLabel }: RecoveryChallanDialogProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [notice, setNotice] = useState<{ tone: CalloutTone; text: string } | null>(null);
 
   const pdf = useQuery({
-    queryKey: recoveryChallanPdfQueryKey(areaId),
-    queryFn: ({ signal }) => fetchRecoveryChallanPdf(areaId, signal),
-    enabled: open && areaId !== '',
+    queryKey: recoveryChallanPdfQueryKey(selection),
+    queryFn: ({ signal }) => fetchRecoveryChallanPdf(selection, signal),
+    enabled: open,
     // Rendered afresh on every opening: the balances on the sheet come from the
     // ledger, which may have moved since the last print.
     staleTime: 0,
@@ -64,7 +70,7 @@ export function RecoveryChallanDialog({ open, onClose, areaId, areaName }: Recov
     onClose();
   };
 
-  const filename = pdf.data?.filename ?? `recovery-challan-${areaName}.pdf`;
+  const filename = pdf.data?.filename ?? 'recovery-challan.pdf';
   const ready = objectUrl !== null && pdf.isSuccess;
 
   const download = () => {
@@ -95,8 +101,8 @@ export function RecoveryChallanDialog({ open, onClose, areaId, areaName }: Recov
     <Dialog
       open={open}
       onClose={close}
-      title={`Recovery challan — ${areaName}`}
-      description="The sheet exactly as it will print, with a blank column for what is collected."
+      title={`Recovery challan — ${scopeLabel}`}
+      description="The sheets exactly as they will print, one page per round, with blank columns for what is collected and signed for."
       size="xl"
       footer={
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -133,7 +139,7 @@ export function RecoveryChallanDialog({ open, onClose, areaId, areaName }: Recov
         {objectUrl && (
           <iframe
             ref={frameRef}
-            title={`${areaName} challan preview`}
+            title="Recovery challan preview"
             src={objectUrl}
             className="h-[65vh] w-full rounded-md border border-line bg-surface-sunken"
           />

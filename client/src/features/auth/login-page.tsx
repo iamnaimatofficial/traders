@@ -15,7 +15,7 @@ import { SESSION_END_MESSAGE, clearSessionEnd, takeSessionEnd } from './session-
 import { loginFormSchema } from './auth.schema';
 import type { LoginFormValues } from './auth.schema';
 
-const FIELDS = ['email', 'password'] as const;
+const FIELDS = ['identifier', 'password'] as const;
 
 export function LoginPage() {
   const navigate = useNavigate();
@@ -38,7 +38,7 @@ export function LoginPage() {
 
   const form = useForm<LoginFormValues>({
     resolver: zodResolver(loginFormSchema),
-    defaultValues: { email: '', password: '' },
+    defaultValues: { identifier: '', password: '' },
   });
 
   const applyServerErrors = useServerErrors<LoginFormValues>(form.setError, FIELDS);

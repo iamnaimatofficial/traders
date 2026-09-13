@@ -36,15 +36,9 @@ const area = (id: string, name: string, routeDay: string) => ({
   updatedAt: '2026-08-01T09:00:00.000Z',
 });
 
-const challan = {
-  business: {
-    name: 'Naimat Traders',
-    address: '12 Market Road',
-    phones: ['0333-9969653'],
-    currency: 'PKR',
-    timezone: 'Asia/Karachi',
-  },
+const iqbalSheet = {
   area: { id: IQBAL, name: 'Iqbal Town', routeDay: 'MONDAY', notes: null },
+  orderBookerNames: ['Imran Yousaf'],
   lines: [
     {
       index: 1,
@@ -67,15 +61,55 @@ const challan = {
   ],
   totalOutstanding: '56050',
   customerCount: 2,
-  generatedAt: '2026-09-05T06:00:00.000Z',
-  filename: 'recovery-challan-iqbal-town.pdf',
 };
+
+const canttSheet = {
+  // The case the whole feature exists for: one round, two bookers.
+  area: { id: CANTT, name: 'Cantt', routeDay: 'FRIDAY', notes: null },
+  orderBookerNames: ['Imran Yousaf', 'Sajid Ali'],
+  lines: [
+    {
+      index: 1,
+      customerId: 'c3',
+      name: 'Cantt Kiryana',
+      address: 'Stall 9',
+      phone: null,
+      balance: '4000',
+      lastPaymentAt: '2026-08-30T09:00:00.000Z',
+    },
+  ],
+  totalOutstanding: '4000',
+  customerCount: 1,
+};
+
+const business = {
+  name: 'Naimat Traders',
+  address: '12 Market Road',
+  phones: ['0333-9969653'],
+  currency: 'PKR',
+  timezone: 'Asia/Karachi',
+};
+
+const challanOf = (sheets: (typeof iqbalSheet)[]) => ({
+  business,
+  sheets,
+  totalOutstanding: sheets.reduce((sum, sheet) => sum + Number(sheet.totalOutstanding), 0).toString(),
+  customerCount: sheets.reduce((sum, sheet) => sum + sheet.customerCount, 0),
+  generatedAt: '2026-09-05T06:00:00.000Z',
+  filename: 'recovery-challan-2-rounds.pdf',
+});
 
 const BASE = {
   'GET /api/auth/me': dataResponse(staff),
   'GET /api/recovery-areas': page([area(IQBAL, 'Iqbal Town', 'MONDAY'), area(CANTT, 'Cantt', 'FRIDAY')]),
-  'GET /api/recovery/challan': dataResponse(challan),
+  'GET /api/recovery/challan': dataResponse(challanOf([iqbalSheet, canttSheet])),
 };
+
+const encodedPdf = dataResponse({
+  filename: 'recovery-challan-2-rounds.pdf',
+  contentType: 'application/pdf',
+  data: btoa('%PDF-1.7'),
+});
 
 /** The page links into the ledger, so it needs a router with routes. */
 function renderRecovery() {
@@ -88,129 +122,136 @@ function renderRecovery() {
   );
 }
 
+/** The query string of the last request to a route, for asserting the filters. */
+function lastUrl(key: string): string {
+  const calls = stub!.calls.filter((call) => call.key === key);
+  return calls[calls.length - 1]?.url ?? '';
+}
+
 describe('RecoveryPage', () => {
-  it('asks for an area before building anything', async () => {
+  it('builds every round straight away, without being asked to choose one', async () => {
+    // The commonest job is "print them all", so selecting nothing means
+    // everything rather than nothing.
     stub = stubFetch({ ...BASE });
     renderRecovery();
 
-    expect(await screen.findByLabelText(/^area$/i)).toHaveValue('');
-    // Nothing is fetched until a round is chosen.
-    expect(stub.calls.some((call) => call.key === 'GET /api/recovery/challan')).toBe(false);
-    expect(screen.queryByText('Recovery list')).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Iqbal Town' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Cantt' })).toBeInTheDocument();
+
+    const url = lastUrl('GET /api/recovery/challan');
+    expect(url).not.toContain('routeDays=');
+    expect(url).not.toContain('areaIds=');
   });
 
-  it('builds the list for the chosen area, showing only what the server sent', async () => {
+  it('shows each round with its own customers and its own totals', async () => {
     stub = stubFetch({ ...BASE });
     renderRecovery();
-
-    await userEvent.selectOptions(await screen.findByLabelText(/^area$/i), IQBAL);
 
     const row = (await screen.findByText('Naimat Store')).closest('tr') as HTMLElement;
     expect(within(row).getByText('Shop 4, Iqbal Town')).toBeInTheDocument();
     expect(within(row).getByText(/18,500\.00/)).toBeInTheDocument();
 
-    // The total and the headcount come from the server, not from adding up rows.
+    // The totals come from the server, not from adding up rows on screen.
     const totalTile = (await screen.findByText('Total outstanding')).closest('div') as HTMLElement;
-    expect(within(totalTile).getByText(/56,050\.00/)).toBeInTheDocument();
+    expect(within(totalTile).getByText(/60,050\.00/)).toBeInTheDocument();
     const countTile = screen.getByText('Customers to visit').closest('div') as HTMLElement;
-    expect(within(countTile).getByText('2')).toBeInTheDocument();
+    expect(within(countTile).getByText('3')).toBeInTheDocument();
+  });
+
+  it('names every booker on a round that two of them share', async () => {
+    stub = stubFetch({ ...BASE });
+    renderRecovery();
+
+    await screen.findByRole('heading', { name: 'Cantt' });
+    expect(screen.getByText(/Imran Yousaf, Sajid Ali/)).toBeInTheDocument();
   });
 
   it('says so plainly when a customer has never paid', async () => {
     stub = stubFetch({ ...BASE });
     renderRecovery();
 
-    await userEvent.selectOptions(await screen.findByLabelText(/^area$/i), IQBAL);
-
     const row = (await screen.findByText('Hassan Mart')).closest('tr') as HTMLElement;
     // "Never" rather than a blank: it is the most useful thing on the row.
     expect(within(row).getByText('Never')).toBeInTheDocument();
   });
 
-  it('narrows the area picker to the chosen day', async () => {
+  it('narrows to the days chosen, and offers only the rounds walked on them', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/recovery/challan': dataResponse(challanOf([canttSheet])) });
+    renderRecovery();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Friday' }));
+
+    await waitFor(() => expect(lastUrl('GET /api/recovery/challan')).toContain('routeDays=FRIDAY'));
+    // Iqbal Town is a Monday round, so it is no longer offered as a choice.
+    expect(screen.queryByRole('button', { name: /Iqbal Town/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Cantt/ })).toBeInTheDocument();
+  });
+
+  it('takes several days at once', async () => {
     stub = stubFetch({ ...BASE });
     renderRecovery();
 
-    const areaSelect = await screen.findByLabelText(/^area$/i);
-    expect(within(areaSelect).getAllByRole('option')).toHaveLength(3); // placeholder + two areas
+    await userEvent.click(await screen.findByRole('button', { name: 'Monday' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Friday' }));
 
-    await userEvent.selectOptions(screen.getByLabelText(/route day/i), 'FRIDAY');
-
-    await waitFor(() => expect(within(areaSelect).getAllByRole('option')).toHaveLength(2));
-    expect(within(areaSelect).getByRole('option', { name: /Cantt/ })).toBeInTheDocument();
+    await waitFor(() => expect(lastUrl('GET /api/recovery/challan')).toContain('routeDays=MONDAY%2CFRIDAY'));
   });
 
-  it('drops a selection the day filter has hidden rather than showing a mismatched sheet', async () => {
+  it('takes hand-picked rounds', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/recovery/challan': dataResponse(challanOf([iqbalSheet])) });
+    renderRecovery();
+
+    await userEvent.click(await screen.findByRole('button', { name: /Iqbal Town/ }));
+
+    await waitFor(() => expect(lastUrl('GET /api/recovery/challan')).toContain(`areaIds=${IQBAL}`));
+  });
+
+  it('drops a round the day filter has hidden rather than asking for a contradiction', async () => {
     stub = stubFetch({ ...BASE });
     renderRecovery();
 
-    await userEvent.selectOptions(await screen.findByLabelText(/^area$/i), IQBAL);
-    await screen.findByText('Recovery list');
+    await userEvent.click(await screen.findByRole('button', { name: /Iqbal Town/ }));
+    await waitFor(() => expect(lastUrl('GET /api/recovery/challan')).toContain('areaIds='));
 
-    // Iqbal Town is a Monday round, so a Friday filter must not leave its sheet up.
-    await userEvent.selectOptions(screen.getByLabelText(/route day/i), 'FRIDAY');
+    // Iqbal Town is a Monday round: asking for Friday must not keep it in the
+    // request, or the server would be asked for something the screen no longer
+    // offers and would answer with nothing.
+    await userEvent.click(screen.getByRole('button', { name: 'Friday' }));
 
-    await waitFor(() => expect(screen.queryByText('Recovery list')).not.toBeInTheDocument());
+    await waitFor(() => {
+      const url = lastUrl('GET /api/recovery/challan');
+      expect(url).toContain('routeDays=FRIDAY');
+      expect(url).not.toContain('areaIds=');
+    });
   });
 
-  it('offers print and download only once a round is chosen', async () => {
-    stub = stubFetch({ ...BASE });
-    renderRecovery();
-
-    await screen.findByLabelText(/^area$/i);
-    expect(screen.queryByRole('button', { name: /view & print/i })).not.toBeInTheDocument();
-
-    await userEvent.selectOptions(screen.getByLabelText(/^area$/i), IQBAL);
-
-    expect(await screen.findByRole('button', { name: /view & print/i })).toBeInTheDocument();
-    // A button, not a link: a plain href to the API is what a download-manager
-    // extension intercepts, re-requesting it without the session cookie.
-    expect(screen.getByRole('button', { name: /download pdf/i })).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /download pdf/i })).not.toBeInTheDocument();
-  });
-
-  it('fetches the challan in the page rather than navigating to it', async () => {
+  it('sends the same selection to the download as to the screen', async () => {
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: () => 'blob:challan' });
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: () => {} });
 
-    stub = stubFetch({
-      ...BASE,
-      'GET /api/recovery/challan/pdf': dataResponse({
-        filename: 'recovery-challan-iqbal-town.pdf',
-        contentType: 'application/pdf',
-        data: btoa('%PDF-1.7'),
-      }),
-    });
+    stub = stubFetch({ ...BASE, 'GET /api/recovery/challan/pdf': encodedPdf });
     renderRecovery();
 
-    await screen.findByLabelText(/^area$/i);
-    await userEvent.selectOptions(screen.getByLabelText(/^area$/i), IQBAL);
-    await userEvent.click(await screen.findByRole('button', { name: /download pdf/i }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Friday' }));
+    await waitFor(() => expect(lastUrl('GET /api/recovery/challan')).toContain('routeDays=FRIDAY'));
+    await userEvent.click(screen.getByRole('button', { name: /download pdf/i }));
 
-    await waitFor(() => {
-      const asked = stub!.calls.find((call) => call.key === 'GET /api/recovery/challan/pdf');
-      expect(asked).toBeDefined();
-      expect(asked!.url).toContain(`areaId=${IQBAL}`);
-    });
+    await waitFor(() => expect(lastUrl('GET /api/recovery/challan/pdf')).toContain('routeDays=FRIDAY'));
+    // A button, not a link: a plain href to the API is what a download-manager
+    // extension intercepts, re-requesting it without the session cookie.
+    expect(screen.queryByRole('link', { name: /download pdf/i })).not.toBeInTheDocument();
   });
 
-  it('opens a preview of the server-rendered sheet', async () => {
-    stub = stubFetch({
-      ...BASE,
-      'GET /api/recovery/challan/pdf': dataResponse({
-        filename: 'recovery-challan-iqbal-town.pdf',
-        contentType: 'application/pdf',
-        data: btoa('%PDF-1.7'),
-      }),
-    });
+  it('opens a preview of the server-rendered stack', async () => {
     Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: () => 'blob:challan' });
     Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: () => undefined });
+
+    stub = stubFetch({ ...BASE, 'GET /api/recovery/challan/pdf': encodedPdf });
     renderRecovery();
 
-    await userEvent.selectOptions(await screen.findByLabelText(/^area$/i), IQBAL);
     await userEvent.click(await screen.findByRole('button', { name: /view & print/i }));
 
-    expect(await screen.findByTitle(/Iqbal Town challan preview/i)).toHaveAttribute('src', 'blob:challan');
+    expect(await screen.findByTitle(/recovery challan preview/i)).toHaveAttribute('src', 'blob:challan');
     expect(stub.calls.some((call) => call.key === 'GET /api/recovery/challan/pdf')).toBe(true);
   });
 
@@ -228,8 +269,6 @@ describe('RecoveryPage', () => {
     });
     renderRecovery();
 
-    await userEvent.selectOptions(await screen.findByLabelText(/^area$/i), IQBAL);
-
     expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
   });
@@ -238,7 +277,6 @@ describe('RecoveryPage', () => {
     stub = stubFetch({ ...BASE });
     renderRecovery();
 
-    await userEvent.selectOptions(await screen.findByLabelText(/^area$/i), IQBAL);
     await userEvent.click(await screen.findByRole('link', { name: 'Naimat Store' }));
 
     expect(await screen.findByText('Ledger screen')).toBeInTheDocument();
@@ -247,12 +285,20 @@ describe('RecoveryPage', () => {
   it('states there is nothing to collect rather than showing an empty grid', async () => {
     stub = stubFetch({
       ...BASE,
-      'GET /api/recovery/challan': dataResponse({ ...challan, lines: [], customerCount: 0, totalOutstanding: '0' }),
+      'GET /api/recovery/challan': dataResponse(
+        challanOf([{ ...iqbalSheet, lines: [], customerCount: 0, totalOutstanding: '0' }]),
+      ),
     });
     renderRecovery();
 
-    await userEvent.selectOptions(await screen.findByLabelText(/^area$/i), IQBAL);
-
     expect(await screen.findByText('Nothing to collect')).toBeInTheDocument();
+  });
+
+  it('explains a selection that matches no round, and offers nothing to print', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/recovery/challan': dataResponse(challanOf([])) });
+    renderRecovery();
+
+    expect(await screen.findByText('No round matches this selection')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /view & print/i })).not.toBeInTheDocument();
   });
 });

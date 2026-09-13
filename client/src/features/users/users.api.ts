@@ -10,10 +10,27 @@ export interface AssignedRoute {
   active: boolean;
 }
 
+/** How a user is paid. Which pay figure matters follows from this. */
+export type SalaryType = 'FIXED' | 'COMMISSION';
+
 export interface ManagedUser {
   id: string;
   name: string;
-  email: string;
+  /** Normalised digits. One of the two identifiers they can sign in with. */
+  phone: string | null;
+  /** Contact only — not an identifier, and not unique. */
+  secondaryPhone: string | null;
+  email: string | null;
+  address: string | null;
+  /** Canonical `#####-#######-#`. */
+  cnic: string | null;
+  /** ISO date. */
+  joiningDate: string;
+  salaryType: SalaryType;
+  /** Decimal string. Zero unless `salaryType` is FIXED. */
+  salary: string;
+  /** Percentage of sales. Zero unless `salaryType` is COMMISSION. */
+  commissionRate: string;
   roleId: string;
   role: { id: string; slug: string; name: string; active: boolean };
   /**
@@ -42,7 +59,17 @@ export interface UsersQuery {
 
 export interface CreateUserPayload {
   name: string;
-  email: string;
+  /** Required: between the two identifiers, one has to be guaranteed. */
+  phone: string;
+  secondaryPhone: string | null;
+  email: string | null;
+  address: string | null;
+  cnic: string | null;
+  /** ISO date. Omitted means today. */
+  joiningDate?: string;
+  salaryType: SalaryType;
+  salary: string;
+  commissionRate: string;
   password: string;
   roleId: string;
   /** Area routes to assign. Only accepted for a role that can book orders. */

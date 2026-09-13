@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LogOut, Route as RouteIcon } from 'lucide-react';
+import { BadgeCheck, Banknote, LogOut, Route as RouteIcon, UserRound } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -8,8 +9,7 @@ import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Callout } from '@/components/ui/callout';
-import { ActiveToggle } from '@/components/ui/form-dialog';
-import { Field, FormAlert, Input, Select } from '@/components/ui/field';
+import { Field, FormAlert, Input, Select, Textarea } from '@/components/ui/field';
 import { useServerErrors } from '@/lib/use-server-errors';
 import { useSession } from '@/features/auth/session';
 import { reportSessionEnded } from '@/features/auth/session-expiry';
@@ -26,6 +26,12 @@ import type { ManagedUser } from './users.api';
 /**
  * Create/edit dialog for a user.
  *
+ * The form covers a staff record, not just a login: who they are, how to reach
+ * them, when they joined, what they may do, and how they are paid. That is a lot
+ * of fields, so they are grouped into four labelled sections rather than left as
+ * one long column — the operator is filling in a person, and the sections are
+ * the order they would be asked about.
+ *
  * Password behaves differently in the two modes: required on create, optional
  * on edit where a blank field means "leave the current password alone". The
  * schema is built per mode so the rule is enforced, not merely documented.
@@ -35,6 +41,22 @@ import type { ManagedUser } from './users.api';
  * the role's `orders.book` permission, never by its name, so a business that
  * renames Order Booker or adds a second field role keeps working.
  */
+
+/** Mirrors the server's rule. Punctuation is free; the digit count is not. */
+const phoneShape = z
+  .string()
+  .trim()
+  .refine((value) => /^\+?[\d\s().-]+$/.test(value), 'Enter a phone number using digits.')
+  .refine((value) => value.replace(/\D/g, '').length >= 7, 'That phone number is too short.')
+  .refine((value) => value.replace(/\D/g, '').length <= 15, 'That phone number is too long.');
+
+const optional = <T extends z.ZodTypeAny>(inner: T) => z.union([z.literal(''), inner]);
+
+const moneyShape = z
+  .string()
+  .trim()
+  .refine((value) => value === '' || /^\d+(\.\d{1,2})?$/.test(value), 'Enter an amount of 0 or more.');
+
 function buildSchema(mode: 'create' | 'edit') {
   const password =
     mode === 'create'
@@ -47,23 +69,68 @@ function buildSchema(mode: 'create' | 'edit') {
           .max(128, 'Password must be 128 characters or fewer.')
           .refine((value) => value === '' || value.length >= 8, 'Password must be at least 8 characters.');
 
-  return z.object({
-    name: z
-      .string()
-      .trim()
-      .min(2, 'Name must be at least 2 characters.')
-      .max(100, 'Name must be 100 characters or fewer.'),
-    email: z.string().trim().min(1, 'Email address is required.').email('Enter a valid email address.'),
-    password,
-    roleId: z.string().min(1, 'Choose a role.'),
-    routeIds: z.array(z.string()),
-    active: z.boolean(),
-  });
+  return z
+    .object({
+      name: z
+        .string()
+        .trim()
+        .min(2, 'Name must be at least 2 characters.')
+        .max(100, 'Name must be 100 characters or fewer.'),
+      phone: z.string().trim().min(1, 'Phone number is required.').pipe(phoneShape),
+      secondaryPhone: optional(phoneShape),
+      email: optional(z.string().trim().email('Enter a valid email address.')),
+      address: optional(z.string().trim().max(300, 'Address must be 300 characters or fewer.')),
+      cnic: optional(
+        z.string().trim().refine((value) => value.replace(/\D/g, '').length === 13, 'A CNIC has 13 digits, like 12345-1234567-1.'),
+      ),
+      joiningDate: z.string(),
+      salaryType: z.enum(['FIXED', 'COMMISSION']),
+      salary: moneyShape,
+      commissionRate: moneyShape.refine((value) => value === '' || Number(value) <= 100, 'Cannot be more than 100%.'),
+      password,
+      roleId: z.string().min(1, 'Choose a role.'),
+      routeIds: z.array(z.string()),
+      active: z.boolean(),
+    })
+    .superRefine((value, ctx) => {
+      // The same rule the server applies, worded the same way. Without it a
+      // "paid by commission" user can be saved with a commission of zero — a
+      // record that looks complete and pays nobody.
+      if (value.salaryType === 'FIXED' && !(Number(value.salary) > 0)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['salary'],
+          message: 'Enter a salary for a fixed-salary user.',
+        });
+      }
+      if (value.salaryType === 'COMMISSION' && !(Number(value.commissionRate) > 0)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['commissionRate'],
+          message: 'Enter a commission rate for a commission-paid user.',
+        });
+      }
+    });
 }
 
 type UserFormValues = z.infer<ReturnType<typeof buildSchema>>;
 
-const FIELDS = ['name', 'email', 'password', 'roleId', 'routeIds', 'active'] as const;
+const FIELDS = [
+  'name',
+  'phone',
+  'secondaryPhone',
+  'email',
+  'address',
+  'cnic',
+  'joiningDate',
+  'salaryType',
+  'salary',
+  'commissionRate',
+  'password',
+  'roleId',
+  'routeIds',
+  'active',
+] as const;
 
 /** Order-independent comparison, so re-ticking the same boxes is not a change. */
 function sameSet(a: string[], b: string[]): boolean {
@@ -71,6 +138,8 @@ function sameSet(a: string[], b: string[]): boolean {
   const other = new Set(b);
   return a.every((value) => other.has(value));
 }
+
+const today = () => new Date().toISOString().slice(0, 10);
 
 export function UserFormDialog({
   open,
@@ -115,7 +184,22 @@ export function UserFormDialog({
 
   const form = useForm<UserFormValues>({
     resolver: zodResolver(buildSchema(mode)),
-    defaultValues: { name: '', email: '', password: '', roleId: '', routeIds: [], active: true },
+    defaultValues: {
+      name: '',
+      phone: '',
+      secondaryPhone: '',
+      email: '',
+      address: '',
+      cnic: '',
+      joiningDate: today(),
+      salaryType: 'FIXED',
+      salary: '',
+      commissionRate: '',
+      password: '',
+      roleId: '',
+      routeIds: [],
+      active: true,
+    },
   });
 
   const { reset } = form;
@@ -125,7 +209,18 @@ export function UserFormDialog({
       user
         ? {
             name: user.name,
-            email: user.email,
+            phone: user.phone ?? '',
+            secondaryPhone: user.secondaryPhone ?? '',
+            email: user.email ?? '',
+            address: user.address ?? '',
+            cnic: user.cnic ?? '',
+            joiningDate: user.joiningDate.slice(0, 10),
+            salaryType: user.salaryType,
+            // Zero is what the column holds for the figure the pay type does not
+            // use; showing it would put a meaningless 0 in the box the operator
+            // is about to fill in.
+            salary: Number(user.salary) > 0 ? user.salary : '',
+            commissionRate: Number(user.commissionRate) > 0 ? user.commissionRate : '',
             password: '',
             roleId: user.roleId,
             routeIds: user.routes.map((route) => route.id),
@@ -133,7 +228,15 @@ export function UserFormDialog({
           }
         : {
             name: defaultName ?? '',
+            phone: '',
+            secondaryPhone: '',
             email: '',
+            address: '',
+            cnic: '',
+            joiningDate: today(),
+            salaryType: 'FIXED',
+            salary: '',
+            commissionRate: '',
             password: '',
             roleId: defaultRoleId ?? '',
             routeIds: [],
@@ -144,6 +247,7 @@ export function UserFormDialog({
 
   const selectedRoleId = form.watch('roleId');
   const selectedRoutes = form.watch('routeIds');
+  const salaryType = form.watch('salaryType');
   const selectedRole = roles.find((role) => role.id === selectedRoleId);
 
   // The permission decides, not the name. Until the roles arrive, an existing
@@ -170,21 +274,48 @@ export function UserFormDialog({
       // form has already hidden.
       const routeIds = canBookOrders ? values.routeIds : [];
 
+      // Whichever figure the type does not use is sent as zero, matching what
+      // the server stores, so the two never disagree about what was saved.
+      const salary = values.salaryType === 'FIXED' ? values.salary || '0' : '0';
+      const commissionRate = values.salaryType === 'COMMISSION' ? values.commissionRate || '0' : '0';
+
       if (!user) {
         return createUser({
           name: values.name,
-          email: values.email,
+          phone: values.phone,
+          secondaryPhone: values.secondaryPhone || null,
+          email: values.email || null,
+          address: values.address || null,
+          cnic: values.cnic || null,
+          joiningDate: values.joiningDate,
+          salaryType: values.salaryType,
+          salary,
+          commissionRate,
           password: values.password,
           roleId: values.roleId,
           routeIds,
           active: values.active,
         });
       }
-      // Only changed fields are sent, so an edit never rewrites a password or
-      // a role the administrator did not touch.
+
+      // Only changed fields are sent, so an edit never rewrites a password, a
+      // role, or an address the administrator did not touch. An emptied
+      // optional field sends `''`, which the server reads as "clear it" — a
+      // missing key means "leave alone", and the two must not be confused.
+      const changedPay =
+        values.salaryType !== user.salaryType ||
+        salary !== user.salary ||
+        commissionRate !== user.commissionRate;
+
       return updateUser(user.id, {
         ...(values.name === user.name ? {} : { name: values.name }),
-        ...(values.email === user.email ? {} : { email: values.email }),
+        ...(values.phone === (user.phone ?? '') ? {} : { phone: values.phone }),
+        ...(values.secondaryPhone === (user.secondaryPhone ?? '') ? {} : { secondaryPhone: values.secondaryPhone }),
+        ...(values.email === (user.email ?? '') ? {} : { email: values.email }),
+        ...(values.address === (user.address ?? '') ? {} : { address: values.address }),
+        ...(values.cnic === (user.cnic ?? '') ? {} : { cnic: values.cnic }),
+        ...(values.joiningDate === user.joiningDate.slice(0, 10) ? {} : { joiningDate: values.joiningDate }),
+        ...(changedPay ? { salaryType: values.salaryType, salary, commissionRate } : {}),
         ...(values.roleId === user.roleId ? {} : { roleId: values.roleId }),
         ...(sameSet(routeIds, user.routes.map((route) => route.id)) ? {} : { routeIds }),
         ...(values.active === user.active ? {} : { active: values.active }),
@@ -192,16 +323,23 @@ export function UserFormDialog({
       });
     },
     onSuccess: async (saved, values) => {
-      // Changing your own email, password or role ends every session you hold —
-      // the server bumps `tokenVersion` and issues no replacement cookie, so the
+      // Changing your own credentials or role ends every session you hold — the
+      // server bumps `tokenVersion` and issues no replacement cookie, so the
       // session this tab is using died the moment the save succeeded.
       //
       // Nothing may be refetched in that case: the next request would 401 and
       // bounce the user to the sign-in screen with no explanation of what they
       // had just done. The dialog says it plainly instead, and signs them out
       // when they acknowledge it.
+      //
+      // The phone counts alongside the email now — both are identifiers, and
+      // changing either invalidates the session the same way.
       const endsThisSession =
-        isSelf && (values.password !== '' || values.email !== user?.email || values.roleId !== user?.roleId);
+        isSelf &&
+        (values.password !== '' ||
+          values.phone !== (user?.phone ?? '') ||
+          values.email !== (user?.email ?? '') ||
+          values.roleId !== user?.roleId);
 
       if (endsThisSession) {
         setMustSignInAgain(true);
@@ -225,30 +363,92 @@ export function UserFormDialog({
     return <ReauthNotice />;
   }
 
+  const formId = 'user-form';
+
   return (
     <Dialog
       open={open}
       onClose={onClose}
+      size="lg"
       title={user ? `Edit ${user.name}` : 'Add user'}
       description={
         user
-          ? 'Changing the password or access ends this user’s active sessions.'
-          : 'The new user can sign in as soon as you save.'
+          ? 'Changing the password, phone or email ends this user’s active sessions.'
+          : 'The new user can sign in with their phone number as soon as you save.'
+      }
+      /* The actions live outside the scrolling body, so on a short screen they
+         stay reachable instead of being stranded below a long form. */
+      footer={
+        <div className="flex justify-end gap-3">
+          <Button type="button" variant="secondary" onClick={onClose} disabled={mutation.isPending}>
+            Cancel
+          </Button>
+          <Button type="submit" form={formId} loading={mutation.isPending} disabled={noChanges}>
+            {mutation.isPending ? 'Saving…' : user ? 'Save changes' : 'Create user'}
+          </Button>
+        </div>
       }
     >
       <form
+        id={formId}
         noValidate
         onSubmit={form.handleSubmit((values) => {
           setFormError(null);
           mutation.mutate(values);
         })}
+        className="grid gap-6 p-5"
       >
-        <div className="grid gap-5 p-5 md:grid-cols-2">
-          <Field label="Full name" required error={form.formState.errors.name?.message}>
+        <Section icon={UserRound} title="Person" description="Who this record is for.">
+          <Field label="Full name" required error={form.formState.errors.name?.message} span="full">
             {(controlProps) => <Input {...controlProps} autoComplete="name" {...form.register('name')} />}
           </Field>
 
-          <Field label="Email address" required error={form.formState.errors.email?.message}>
+          <Field
+            label="CNIC"
+            description="Optional. 13 digits."
+            error={form.formState.errors.cnic?.message}
+          >
+            {(controlProps) => (
+              <Input {...controlProps} inputMode="numeric" placeholder="35202-1234567-1" {...form.register('cnic')} />
+            )}
+          </Field>
+
+          <Field label="Joining date" error={form.formState.errors.joiningDate?.message}>
+            {(controlProps) => <Input {...controlProps} type="date" max={today()} {...form.register('joiningDate')} />}
+          </Field>
+
+          <Field label="Address" description="Optional." error={form.formState.errors.address?.message} span="full">
+            {(controlProps) => <Textarea {...controlProps} rows={2} {...form.register('address')} />}
+          </Field>
+        </Section>
+
+        <Section
+          icon={BadgeCheck}
+          title="Contact and sign-in"
+          description="The phone number and the email address are both sign-in identifiers. The second number is contact only."
+        >
+          <Field
+            label="Phone number"
+            required
+            description="They sign in with this."
+            error={form.formState.errors.phone?.message}
+          >
+            {(controlProps) => (
+              <Input {...controlProps} inputMode="tel" placeholder="0300 1234567" {...form.register('phone')} />
+            )}
+          </Field>
+
+          <Field
+            label="Second phone"
+            description="Optional. Cannot be used to sign in."
+            error={form.formState.errors.secondaryPhone?.message}
+          >
+            {(controlProps) => (
+              <Input {...controlProps} inputMode="tel" placeholder="042 35700001" {...form.register('secondaryPhone')} />
+            )}
+          </Field>
+
+          <Field label="Email address" description="Optional." error={form.formState.errors.email?.message}>
             {(controlProps) => <Input {...controlProps} type="email" autoComplete="off" {...form.register('email')} />}
           </Field>
 
@@ -262,7 +462,41 @@ export function UserFormDialog({
               <Input {...controlProps} type="password" autoComplete="new-password" {...form.register('password')} />
             )}
           </Field>
+        </Section>
 
+        <Section icon={Banknote} title="Pay" description="Only the figure the chosen type uses is stored.">
+          <Field label="Paid by" required error={form.formState.errors.salaryType?.message}>
+            {(controlProps) => (
+              <Select {...controlProps} {...form.register('salaryType')}>
+                <option value="FIXED">Fixed salary</option>
+                <option value="COMMISSION">Commission</option>
+              </Select>
+            )}
+          </Field>
+
+          {/* One field, not both: showing a greyed-out salary beside a live
+              commission box only invites somebody to fill in the wrong one. */}
+          {salaryType === 'FIXED' ? (
+            <Field label="Salary" required error={form.formState.errors.salary?.message}>
+              {(controlProps) => (
+                <Input {...controlProps} inputMode="decimal" placeholder="45000" {...form.register('salary')} />
+              )}
+            </Field>
+          ) : (
+            <Field
+              label="Commission"
+              required
+              description="Percentage of sales."
+              error={form.formState.errors.commissionRate?.message}
+            >
+              {(controlProps) => (
+                <Input {...controlProps} inputMode="decimal" placeholder="2.5" {...form.register('commissionRate')} />
+              )}
+            </Field>
+          )}
+        </Section>
+
+        <Section icon={RouteIcon} title="Access" description="What this user may do, and where they work.">
           <Field
             label="Role"
             required
@@ -288,6 +522,19 @@ export function UserFormDialog({
             )}
           </Field>
 
+          <label className="flex items-center gap-2.5 self-end pb-2 text-sm font-medium">
+            <input
+              type="checkbox"
+              className="h-4 w-4 rounded border-input accent-primary"
+              disabled={isSelf}
+              {...form.register('active')}
+            />
+            Active
+            <span className="text-xs font-normal text-muted-foreground">
+              {isSelf ? 'You cannot deactivate your own account.' : 'Inactive users cannot sign in.'}
+            </span>
+          </label>
+
           {canBookOrders && (
             <RouteAssignment
               areas={areasQuery.data ?? []}
@@ -303,30 +550,46 @@ export function UserFormDialog({
               error={form.formState.errors.routeIds?.message}
             />
           )}
+        </Section>
 
-          <ActiveToggle
-            register={form.register('active')}
-            disabled={isSelf}
-            hint={isSelf ? 'You cannot deactivate your own account.' : 'Inactive users cannot sign in.'}
-          />
-
-          {formError && (
-            <div className="md:col-span-2">
-              <FormAlert>{formError}</FormAlert>
-            </div>
-          )}
-        </div>
-
-        <div className="flex justify-end gap-3 border-t border-border bg-card px-5 py-4">
-          <Button type="button" variant="secondary" onClick={onClose} disabled={mutation.isPending}>
-            Cancel
-          </Button>
-          <Button type="submit" loading={mutation.isPending} disabled={noChanges}>
-            {mutation.isPending ? 'Saving…' : user ? 'Save changes' : 'Create user'}
-          </Button>
-        </div>
+        {formError && <FormAlert>{formError}</FormAlert>}
       </form>
     </Dialog>
+  );
+}
+
+/**
+ * One labelled group of fields.
+ *
+ * The form asks for eleven things, which as a single column is a wall. Grouping
+ * them under headings the operator would recognise — person, contact, pay,
+ * access — turns it into four short questions instead of one long one.
+ *
+ * The inner grid is one column until `sm`, so on a phone every field is
+ * full-width and nothing is squeezed into half a screen.
+ */
+function Section({
+  icon: Icon,
+  title,
+  description,
+  children,
+}: {
+  icon: typeof UserRound;
+  title: string;
+  description?: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="grid gap-4">
+      <div className="flex items-start gap-2.5 border-b border-border pb-2">
+        <Icon aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold">{title}</h3>
+          {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
+        </div>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-2">{children}</div>
+    </section>
   );
 }
 
@@ -355,14 +618,15 @@ function RouteAssignment({
   error?: string;
 }) {
   return (
-    <fieldset className="grid gap-2 rounded-lg border border-border p-4 md:col-span-2">
+    <fieldset className="grid gap-2 rounded-lg border border-border p-4 sm:col-span-2">
       <legend className="flex items-center gap-1.5 px-1 text-sm font-medium text-foreground">
         <RouteIcon aria-hidden className="h-4 w-4" />
         Area routes
       </legend>
       <p className="text-xs text-muted-foreground">
-        The rounds this booker works. A round belongs to one booker at a time, so an area already assigned to somebody
-        else has to be released from their account first.
+        The rounds this booker works. Only a role that can book orders may hold one. A round can be shared — a street
+        divided between two bookers, each calling on their own shops along it, is one area with both of them on it — so
+        assigning one here takes nothing away from anybody else.
       </p>
 
       {loading ? (
@@ -398,54 +662,34 @@ function RouteAssignment({
 }
 
 /**
- * Shown after a user changes their own sign-in details.
+ * Shown after an administrator changes their own credentials or role.
  *
- * The save succeeded and the session it was made with no longer exists, so this
- * is not a question — there is no "cancel" that gets the session back. It states
- * what happened and does the one thing left to do.
- *
- * Not dismissible: Escape and the backdrop are both inert, because leaving the
- * dialog would drop the user onto a screen whose every request now fails.
+ * The save succeeded and the session it was made with no longer exists, so
+ * there is nothing to return to and nothing safe to refetch. The only honest
+ * next step is signing in again.
  */
 function ReauthNotice() {
-  const { signOut } = useSession();
   const navigate = useNavigate();
-  const [leaving, setLeaving] = useState(false);
+  const { signOut } = useSession();
 
   const finish = async () => {
-    setLeaving(true);
-    try {
-      await signOut();
-    } catch {
-      // The cookie is already worthless; the cache is cleared either way, so a
-      // failed logout call must not strand the user in this dialog.
-    }
-    // Reported after signing out: the logout request can itself answer 401 and
-    // record the generic "expired" reason, and this one is more accurate.
-    reportSessionEnded({ reason: 'credentials-changed' });
+    reportSessionEnded('credentials-changed');
+    await signOut();
     navigate('/login', { replace: true });
   };
 
   return (
-    <Dialog
-      open
-      onClose={() => {
-        /* Deliberately inert — the only way out is to sign in again. */
-      }}
-      title="Sign in again"
-      description="Your sign-in details were changed, which ends every session on this account."
-    >
-      <div className="p-5">
+    <Dialog open onClose={() => void finish()} title="Sign in again" description="Your changes were saved.">
+      <div className="grid gap-4 p-5">
         <Callout tone="warning">
-          The change has been saved. This session ended with it, so you need to sign in with your new details to carry
-          on.
+          Changing your own password, phone number, email address or role ends every session you have open, including
+          this one. Sign in again with your new details to carry on.
         </Callout>
       </div>
-
       <div className="flex justify-end gap-3 border-t border-border bg-card px-5 py-4">
-        <Button onClick={() => void finish()} loading={leaving}>
+        <Button onClick={() => void finish()}>
           <LogOut aria-hidden className="h-4 w-4" />
-          {leaving ? 'Signing out…' : 'Sign in again'}
+          Sign in again
         </Button>
       </div>
     </Dialog>

@@ -71,9 +71,11 @@ describe('application wiring', () => {
     });
 
     it('validates the request body before authorising, without leaking internals', async () => {
-      const response = await request(app).post('/api/auth/login').send({ email: 'nope', password: '' }).expect(422);
+      // Sign-in takes one `identifier` for either a phone number or an email,
+      // so an absent identifier is the missing field — not an absent email.
+      const response = await request(app).post('/api/auth/login').send({ password: '' }).expect(422);
       expect(response.body.error.code).toBe('VALIDATION_ERROR');
-      expect(Object.keys(response.body.error.details.fieldErrors).sort()).toEqual(['email', 'password']);
+      expect(Object.keys(response.body.error.details.fieldErrors).sort()).toEqual(['identifier', 'password']);
     });
 
     it('rejects a malformed JSON body with a 400 rather than a stack trace', async () => {

@@ -13,6 +13,15 @@ export interface StubResponse {
   /** JSON for API routes; a `Blob` for a document route read through `blob()`. */
   body?: unknown;
   headers?: Record<string, string>;
+  /**
+   * Milliseconds to wait before answering.
+   *
+   * Real responses arrive in an order the screen does not control — a record
+   * already in the query cache resolves at once while the lists its selects
+   * need are still on the wire. A test that answers everything instantly can
+   * never reproduce that, so a route can be told to be slow.
+   */
+  delay?: number;
 }
 
 export type RouteMap = Record<string, StubResponse | (() => StubResponse)>;
@@ -53,7 +62,8 @@ export function stubFetch(routes: RouteMap): FetchStub {
       throw new Error(`Unexpected request: ${key}. Declared routes: ${Object.keys(routes).join(', ') || '(none)'}`);
     }
 
-    const { status = 200, body, headers = {} } = typeof route === 'function' ? route() : route;
+    const { status = 200, body, headers = {}, delay } = typeof route === 'function' ? route() : route;
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
 
     return {
       ok: status >= 200 && status < 300,

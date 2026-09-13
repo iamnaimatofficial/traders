@@ -65,12 +65,24 @@ suite('order bookers and area routes', () => {
     return response.body.data.id as string;
   };
 
+  /** Unique per booker, so each one has a usable sign-in identifier. */
+  let nextPhone = 3001000000;
+
   const createBooker = async (name: string, routeIds: string[] = []) => {
     const email = `${name.toLowerCase().replace(/\W+/g, '.')}@naimat.test`;
+    const phone = `+92${nextPhone++}`;
     const response = await request(app)
       .post('/api/users')
       .set('Cookie', adminCookies)
-      .send({ name, email, password: 'CorrectHorse1!', roleId: bookerRoleId, routeIds })
+      .send({
+        name,
+        phone,
+        email,
+        password: 'CorrectHorse1!',
+        salary: '45000',
+        roleId: bookerRoleId,
+        routeIds,
+      })
       .expect(201);
     return { ...response.body.data, email, password: 'CorrectHorse1!' };
   };
@@ -106,8 +118,10 @@ suite('order bookers and area routes', () => {
         .set('Cookie', adminCookies)
         .send({
           name: 'Sara Iqbal',
+          phone: '03009998877',
           email: 'sara@naimat.test',
           password: 'CorrectHorse1!',
+          salary: '45000',
           roleId: staffRoleId,
           routeIds: [iqbal],
         })
@@ -116,31 +130,24 @@ suite('order bookers and area routes', () => {
       expect(Object.keys(response.body.error.details.fieldErrors)).toContain('routeIds');
     });
 
-    it('refuses a round already worked by somebody else, and names who holds it', async () => {
-      const iqbal = await createArea('Iqbal Town');
-      await createBooker('Imran Yousaf', [iqbal]);
-
-      const second = await request(app)
-        .post('/api/users')
-        .set('Cookie', adminCookies)
-        .send({
-          name: 'Zubair Ali',
-          email: 'zubair@naimat.test',
-          password: 'CorrectHorse1!',
-          roleId: bookerRoleId,
-          routeIds: [iqbal],
-        })
-        .expect(422);
-
-      // A field error rather than a bare conflict: the form can point at the
-      // route list, and the message has to say who holds it or the
-      // administrator has no way to act on it.
-      expect(second.body.error.details.fieldErrors.routeIds.join(' ')).toMatch(/Imran Yousaf/);
-    });
-
-    it('releases a round when it is unassigned, so it can be given to somebody else', async () => {
+    it('lets two bookers work the same round', async () => {
+      // A bazaar street divided between two bookers, each calling on their own
+      // shops along it, is one area with both of them on it. Refusing the
+      // second assignment — which the model used to do — made an ordinary
+      // arrangement impossible to record.
       const iqbal = await createArea('Iqbal Town');
       const imran = await createBooker('Imran Yousaf', [iqbal]);
+      const zubair = await createBooker('Zubair Ali', [iqbal]);
+
+      expect((imran.routes as { id: string }[]).map((route) => route.id)).toEqual([iqbal]);
+      expect((zubair.routes as { id: string }[]).map((route) => route.id)).toEqual([iqbal]);
+      expect(await prisma.userRoute.count({ where: { areaId: iqbal } })).toBe(2);
+    });
+
+    it('takes a round off one booker without disturbing the other', async () => {
+      const iqbal = await createArea('Iqbal Town');
+      const imran = await createBooker('Imran Yousaf', [iqbal]);
+      const zubair = await createBooker('Zubair Ali', [iqbal]);
 
       await request(app)
         .patch(`/api/users/${imran.id}`)
@@ -148,8 +155,23 @@ suite('order bookers and area routes', () => {
         .send({ routeIds: [] })
         .expect(200);
 
-      const zubair = await createBooker('Zubair Ali', [iqbal]);
-      expect((zubair.routes as { id: string }[]).map((route) => route.id)).toEqual([iqbal]);
+      expect(await prisma.userRoute.count({ where: { areaId: iqbal } })).toBe(1);
+      expect(await prisma.userRoute.count({ where: { userId: zubair.id, areaId: iqbal } })).toBe(1);
+    });
+
+    it('holds a round once per booker, however many times it is sent', async () => {
+      // The composite key is what survives from the old model, and it is the
+      // half worth keeping: sharing a round is fine, holding it twice is not.
+      const iqbal = await createArea('Iqbal Town');
+      const imran = await createBooker('Imran Yousaf', [iqbal]);
+
+      await request(app)
+        .patch(`/api/users/${imran.id}`)
+        .set('Cookie', adminCookies)
+        .send({ routeIds: [iqbal, iqbal] })
+        .expect(200);
+
+      expect(await prisma.userRoute.count({ where: { userId: imran.id, areaId: iqbal } })).toBe(1);
     });
 
     it('gives up a booker’s rounds when they move to a role that cannot book', async () => {
@@ -180,8 +202,10 @@ suite('order bookers and area routes', () => {
         .set('Cookie', adminCookies)
         .send({
           name: 'Imran Yousaf',
+          phone: '03006665544',
           email: 'imran@naimat.test',
           password: 'CorrectHorse1!',
+          salary: '45000',
           roleId: bookerRoleId,
           routeIds: [retired],
         })
@@ -206,8 +230,10 @@ suite('order bookers and area routes', () => {
         .set('Cookie', adminCookies)
         .send({
           name: 'Kashif Raza',
+          phone: '03007778899',
           email: 'kashif@naimat.test',
           password: 'CorrectHorse1!',
+          salary: '45000',
           roleId: field.body.data.id,
           routeIds: [iqbal],
         })

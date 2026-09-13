@@ -1,4 +1,5 @@
 import bcrypt from "bcryptjs";
+import { looksLikeEmail, normalisePhone } from '../../utils/identity.js';
 import { prisma } from '../../config/prisma.js';
 import { ensureDefaultUnits } from '../units/unit.service.js';
 import { ensureDefaultExpenseCategories } from '../expenses/expense-category.service.js';
@@ -28,7 +29,10 @@ const DUMMY_HASH = bcrypt.hashSync('naimat-traders-invalid-password-placeholder'
 export interface AuthenticatedUser {
   id: string;
   name: string;
-  email: string;
+  /** The signed-in person’s phone, when they have one. */
+  phone: string | null;
+  /** Null for a user who signs in by phone and has no email address. */
+  email: string | null;
   /** The role held, for display. Screens gate on `permissions`, never on this. */
   role: { id: string; slug: string; name: string };
   /**
@@ -43,6 +47,7 @@ export interface AuthenticatedUser {
 const authenticatedUserSelect = {
   id: true,
   name: true,
+  phone: true,
   email: true,
   role: { select: { id: true, slug: true, name: true, permissions: { select: { permission: true } } } },
 } as const;
@@ -50,12 +55,14 @@ const authenticatedUserSelect = {
 function toAuthenticatedUser(user: {
   id: string;
   name: string;
-  email: string;
+  phone: string | null;
+  email: string | null;
   role: { id: string; slug: string; name: string; permissions: { permission: string }[] };
 }): AuthenticatedUser {
   return {
     id: user.id,
     name: user.name,
+    phone: user.phone,
     email: user.email,
     role: { id: user.role.id, slug: user.role.slug, name: user.role.name },
     permissions: user.role.permissions.map((entry) => entry.permission).sort(),
@@ -133,9 +140,25 @@ export async function setupFirstAdministrator(input: SetupInput): Promise<Authen
   });
 }
 
+/**
+ * Signs in with either identifier.
+ *
+ * The `@` decides which column to look in. Both are unique, so this is still a
+ * single-row lookup rather than a scan of two columns — and it cannot match the
+ * wrong person, because a string containing `@` is never a stored phone number
+ * and a normalised phone number is never a stored email.
+ *
+ * The phone is normalised the same way it was on the way in, so somebody who
+ * registered `0300-1234567` can sign in by typing `0300 1234567`.
+ */
 export async function login(input: LoginInput): Promise<LoginResult> {
+  const identifier = input.identifier.trim();
+  const where = looksLikeEmail(identifier)
+    ? { email: identifier.toLowerCase() }
+    : { phone: normalisePhone(identifier) };
+
   const user = await prisma.user.findUnique({
-    where: { email: input.email },
+    where,
     select: {
       ...authenticatedUserSelect,
       active: true,
@@ -152,12 +175,13 @@ export async function login(input: LoginInput): Promise<LoginResult> {
   // a loop with no explanation; and `authenticate` already refuses, so allowing
   // it would only hand out a cookie that cannot be used.
   //
-  // One message for every failure mode. Distinguishing "unknown email" from
-  // "wrong password" would tell an attacker which accounts exist.
+  // One message for every failure mode. Distinguishing "unknown identifier"
+  // from "wrong password" would tell an attacker which accounts exist — and now
+  // that a phone number is an identifier, which numbers belong to staff.
   if (!user || !passwordMatches || !user.active || !user.role.active) {
     const reason = !user ? 'unknown' : !passwordMatches ? 'password' : !user.active ? 'inactive' : 'role-inactive';
-    logger.warn({ email: input.email, reason }, 'Failed sign-in attempt');
-    throw unauthenticated('Email or password is incorrect.');
+    logger.warn({ identifier, reason }, 'Failed sign-in attempt');
+    throw unauthenticated('Those sign-in details are incorrect.');
   }
 
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });

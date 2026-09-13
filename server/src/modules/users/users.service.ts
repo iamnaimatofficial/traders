@@ -1,4 +1,6 @@
+import { SalaryType } from '@prisma/client';
 import type { Prisma, RouteDay } from '@prisma/client';
+import { decimalToString, isPositive } from '../../utils/numeric.js';
 import { prisma } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
 import { duplicateField, notFound, unprocessable } from '../../utils/app-error.js';
@@ -24,7 +26,15 @@ type Client = Prisma.TransactionClient | typeof prisma;
 const userSelect = {
   id: true,
   name: true,
+  phone: true,
+  secondaryPhone: true,
   email: true,
+  address: true,
+  cnic: true,
+  joiningDate: true,
+  salaryType: true,
+  salary: true,
+  commissionRate: true,
   roleId: true,
   active: true,
   lastLoginAt: true,
@@ -50,7 +60,21 @@ type UserRow = Prisma.UserGetPayload<{ select: typeof userSelect }>;
 export interface UserView {
   id: string;
   name: string;
-  email: string;
+  /** Normalised. One of the two identifiers this person can sign in with. */
+  phone: string | null;
+  /** Contact only — never an identifier, so it is deliberately not unique. */
+  secondaryPhone: string | null;
+  email: string | null;
+  address: string | null;
+  /** Canonical `#####-#######-#`. */
+  cnic: string | null;
+  /** A calendar date, not an instant: nobody joins at 14:32 UTC. */
+  joiningDate: Date;
+  salaryType: SalaryType;
+  /** Decimal strings, like every other money figure the API returns. */
+  salary: string;
+  /** Percentage of sales, 0–100. */
+  commissionRate: string;
   roleId: string;
   role: { id: string; slug: string; name: string; active: boolean };
   /**
@@ -72,7 +96,15 @@ function toView(row: UserRow): UserView {
   return {
     id: row.id,
     name: row.name,
+    phone: row.phone,
+    secondaryPhone: row.secondaryPhone,
     email: row.email,
+    address: row.address,
+    cnic: row.cnic,
+    joiningDate: row.joiningDate,
+    salaryType: row.salaryType,
+    salary: decimalToString(row.salary),
+    commissionRate: decimalToString(row.commissionRate),
     roleId: row.roleId,
     role: { id: row.role.id, slug: row.role.slug, name: row.role.name, active: row.role.active },
     canBookOrders: permissions.includes(PERMISSIONS.ORDERS_BOOK),
@@ -106,10 +138,15 @@ async function assertAssignableRole(client: Client, roleId: string): Promise<{ c
 /**
  * Replaces a user's routes with exactly the set given.
  *
- * Three rules, all enforced here so they hold whichever entry point calls in:
- * only an order booker may hold routes, a route must exist and be active to be
- * newly taken, and an area already worked by somebody else is refused by name
- * rather than silently stolen.
+ * Two rules, both enforced here so they hold whichever entry point calls in:
+ * only an order booker may hold routes, and a route must exist and be active to
+ * be newly taken.
+ *
+ * There is deliberately no third rule about a round already having a booker.
+ * Rounds are shared: a street divided between two bookers, each calling on
+ * their own shops along it, is one area with both of them assigned. Refusing
+ * the second assignment — which is what this did while the model claimed an
+ * area had one owner — made a normal arrangement impossible to record.
  */
 async function setRoutes(
   client: Client,
@@ -132,7 +169,7 @@ async function setRoutes(
   if (added.length > 0) {
     const areas = await client.recoveryArea.findMany({
       where: { id: { in: added } },
-      select: { id: true, name: true, active: true, bookers: { select: { user: { select: { id: true, name: true } } } } },
+      select: { id: true, active: true },
     });
     const byId = new Map(areas.map((area) => [area.id, area]));
 
@@ -141,14 +178,6 @@ async function setRoutes(
       if (!area || !area.active) {
         throw unprocessable('One of the selected areas is not available.', {
           fieldErrors: { routeIds: ['Choose active areas.'] },
-        });
-      }
-      const holder = area.bookers[0]?.user;
-      // Naming the current holder rather than moving the round silently: a
-      // reassignment is a decision somebody should make deliberately.
-      if (holder && holder.id !== userId) {
-        throw unprocessable(`${area.name} is already assigned to ${holder.name}.`, {
-          fieldErrors: { routeIds: [`${area.name} is already assigned to ${holder.name}.`] },
         });
       }
     }
@@ -164,6 +193,52 @@ async function setRoutes(
       skipDuplicates: true,
     });
   }
+}
+
+/**
+ * Refuses an identifier that already belongs to somebody else.
+ *
+ * Checked before the write so the operator gets the error on the field they
+ * typed it into, rather than a bare 409 from a unique index. The index is still
+ * the real guarantee — two administrators adding the same number at the same
+ * moment both pass this check and one of them loses at the constraint — but a
+ * race is rare and a typo is not, and only one of the two is worth a good
+ * message.
+ *
+ * `exclude` is the user being edited: their own number is not a collision.
+ */
+async function assertIdentifiersFree(
+  client: Client,
+  values: { phone?: string | null; email?: string | null; cnic?: string | null },
+  exclude?: string,
+): Promise<void> {
+  const checks: { field: 'phone' | 'email' | 'cnic'; value: string; message: string }[] = [];
+  if (values.phone) checks.push({ field: 'phone', value: values.phone, message: 'A user with this phone number already exists.' });
+  if (values.email) checks.push({ field: 'email', value: values.email, message: 'A user with this email address already exists.' });
+  if (values.cnic) checks.push({ field: 'cnic', value: values.cnic, message: 'A user with this CNIC already exists.' });
+
+  for (const check of checks) {
+    const clash = await client.user.findFirst({
+      where: { [check.field]: check.value, ...(exclude ? { id: { not: exclude } } : {}) },
+      select: { id: true },
+    });
+    if (clash) throw duplicateField(check.field, check.message);
+  }
+}
+
+/**
+ * The pay columns to write, with the irrelevant one forced to zero.
+ *
+ * Both are always stored, so a user switched from commission to a fixed salary
+ * would otherwise keep their old percentage sitting in the row: invisible on a
+ * form that no longer shows it, and waiting to be picked up by anything that
+ * later calculates commission. Zeroing on write means the row can only ever
+ * describe one pay arrangement — the one that was chosen.
+ */
+function payColumns(salaryType: SalaryType, salary: string, commissionRate: string) {
+  return salaryType === SalaryType.FIXED
+    ? { salaryType, salary, commissionRate: '0' }
+    : { salaryType, salary: '0', commissionRate };
 }
 
 export async function listUsers(query: ListUsersQuery): Promise<ListUsersResult> {
@@ -201,10 +276,7 @@ export async function getUser(id: string): Promise<UserView> {
 }
 
 export async function createUser(input: CreateUserInput): Promise<UserView> {
-  const existing = await prisma.user.findUnique({ where: { email: input.email }, select: { id: true } });
-  if (existing) {
-    throw duplicateField('email', 'A user with this email address already exists.');
-  }
+  await assertIdentifiersFree(prisma, input);
 
   const passwordHash = await hashPassword(input.password);
 
@@ -214,7 +286,13 @@ export async function createUser(input: CreateUserInput): Promise<UserView> {
     const created = await tx.user.create({
       data: {
         name: input.name,
+        phone: input.phone,
+        secondaryPhone: input.secondaryPhone,
         email: input.email,
+        address: input.address,
+        cnic: input.cnic,
+        joiningDate: input.joiningDate ?? new Date(),
+        ...payColumns(input.salaryType, input.salary, input.commissionRate),
         roleId: input.roleId,
         active: input.active,
         passwordHash,
@@ -250,6 +328,11 @@ export async function updateUser(id: string, input: UpdateUserInput, actingUserI
       id: true,
       roleId: true,
       active: true,
+      phone: true,
+      email: true,
+      salaryType: true,
+      salary: true,
+      commissionRate: true,
       role: { select: { permissions: { select: { permission: true } } } },
     },
   });
@@ -305,12 +388,54 @@ export async function updateUser(id: string, input: UpdateUserInput, actingUserI
     }
   }
 
-  if (input.email) {
-    const clash = await prisma.user.findFirst({
-      where: { email: input.email, id: { not: id } },
-      select: { id: true },
+  await assertIdentifiersFree(prisma, input, id);
+
+  // A user must keep a way in. `email: null` on somebody with no phone would
+  // otherwise be accepted here and rejected by the CHECK constraint as an
+  // opaque database error, when what the operator needs is the reason.
+  const nextPhone = input.phone === undefined ? target.phone : input.phone;
+  const nextEmail = input.email === undefined ? target.email : input.email;
+  if (!nextPhone && !nextEmail) {
+    throw unprocessable('A user needs a phone number or an email address to sign in with.', {
+      fieldErrors: { phone: ['Enter a phone number, or keep the email address.'] },
     });
-    if (clash) throw duplicateField('email', 'A user with this email address already exists.');
+  }
+
+  /**
+   * Pay is only resolved when the request actually touches it.
+   *
+   * The pair still has to agree afterwards — a request naming only the type, or
+   * only the figure, is completed from what is stored — but a request that
+   * mentions neither must leave the columns alone and skip the check entirely.
+   *
+   * Without that guard the rule applies retroactively: every user created
+   * before this feature carries the column default of FIXED with a salary of 0,
+   * which is a legitimate record and not something the operator is being asked
+   * to fix right now. Deactivating one would fail with a complaint about their
+   * salary. The rule binds at the point of change, which is where the person
+   * making it can see the fields.
+   */
+  const touchesPay =
+    input.salaryType !== undefined || input.salary !== undefined || input.commissionRate !== undefined;
+
+  let nextPay: ReturnType<typeof payColumns> | undefined;
+  if (touchesPay) {
+    const nextSalaryType = input.salaryType ?? target.salaryType;
+    nextPay = payColumns(
+      nextSalaryType,
+      input.salary ?? decimalToString(target.salary),
+      input.commissionRate ?? decimalToString(target.commissionRate),
+    );
+    if (nextSalaryType === SalaryType.FIXED && !isPositive(nextPay.salary)) {
+      throw unprocessable('Enter a salary for a fixed-salary user.', {
+        fieldErrors: { salary: ['Enter a salary greater than zero.'] },
+      });
+    }
+    if (nextSalaryType === SalaryType.COMMISSION && !isPositive(nextPay.commissionRate)) {
+      throw unprocessable('Enter a commission rate for a commission-paid user.', {
+        fieldErrors: { commissionRate: ['Enter a commission rate greater than zero.'] },
+      });
+    }
   }
 
   const passwordHash = input.password === undefined ? undefined : await hashPassword(input.password);
@@ -318,12 +443,13 @@ export async function updateUser(id: string, input: UpdateUserInput, actingUserI
   // Changing a credential or revoking access must end every session that user
   // already holds, which `tokenVersion` does without a server-side session store.
   //
-  // The email counts as a credential: it is what the user signs in with, so
-  // leaving old sessions alive after it changes means an account can still be
-  // used under an identity that no longer exists. The name is not — it is a
-  // label, and renaming someone should not sign them out mid-sale.
+  // Both identifiers count as credentials: they are what the user signs in
+  // with, so leaving old sessions alive after one changes means an account can
+  // still be used under an identity that no longer exists. The name is not — it
+  // is a label, and renaming someone should not sign them out mid-sale.
   const invalidatesSessions =
     input.password !== undefined ||
+    input.phone !== undefined ||
     input.email !== undefined ||
     input.active === false ||
     input.roleId !== undefined;
@@ -333,7 +459,13 @@ export async function updateUser(id: string, input: UpdateUserInput, actingUserI
       where: { id },
       data: {
         ...(input.name === undefined ? {} : { name: input.name }),
+        ...(input.phone === undefined ? {} : { phone: input.phone }),
+        ...(input.secondaryPhone === undefined ? {} : { secondaryPhone: input.secondaryPhone }),
         ...(input.email === undefined ? {} : { email: input.email }),
+        ...(input.address === undefined ? {} : { address: input.address }),
+        ...(input.cnic === undefined ? {} : { cnic: input.cnic }),
+        ...(input.joiningDate === undefined ? {} : { joiningDate: input.joiningDate }),
+        ...(nextPay ?? {}),
         ...(input.roleId === undefined ? {} : { roleId: input.roleId }),
         ...(input.active === undefined ? {} : { active: input.active }),
         ...(passwordHash === undefined ? {} : { passwordHash }),

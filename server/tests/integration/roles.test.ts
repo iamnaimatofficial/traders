@@ -245,7 +245,7 @@ suite('/api/roles — dynamic roles', () => {
       // no answer to what they are allowed to do.
       await request(app)
         .post('/api/auth/login')
-        .send({ email: storekeeper.email, password: storekeeper.password })
+        .send({ identifier: storekeeper.email, password: storekeeper.password })
         .expect(401);
     });
   });

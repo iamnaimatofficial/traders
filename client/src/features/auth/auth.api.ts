@@ -12,7 +12,10 @@ export interface SessionRole {
 export interface AuthenticatedUser {
   id: string;
   name: string;
-  email: string;
+  /** The phone they sign in with, when they have one. */
+  phone: string | null;
+  /** Null for staff who sign in by phone and have no email address. */
+  email: string | null;
   role: SessionRole;
   /**
    * Everything this user may do, resolved from their role on the server.
@@ -25,7 +28,13 @@ export interface AuthenticatedUser {
 }
 
 export interface LoginPayload {
-  email: string;
+  /**
+   * Phone number or email address — one box for either.
+   *
+   * The server decides which column to look in from the presence of an `@`,
+   * so the form does not ask the user to classify what they already know.
+   */
+  identifier: string;
   password: string;
 }
 

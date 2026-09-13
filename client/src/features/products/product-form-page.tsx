@@ -233,6 +233,34 @@ function ProductForm({ product, onDone }: { product: Product | null; onDone: (sa
   // allocates a fresh array on every render, which would re-run the effect each
   // time rather than only when the units actually arrive.
   const unitOptions = useMemo(() => units.data ?? [], [units.data]);
+
+  /*
+   * The selects are uncontrolled: react-hook-form writes each one's value into
+   * the DOM once, by ref, when the form mounts. On the edit page that moment
+   * usually comes before the category and unit lists have arrived — the product
+   * itself is cached from the page the operator came from, the lists are being
+   * fetched fresh — so the browser has no option to select and shows the
+   * placeholder. Nothing wrote the value again once the options existed, and
+   * the form sat there showing no category and no unit for a product that
+   * plainly had both. Every text input was fine; they have no options to wait
+   * for.
+   *
+   * Two halves. Each select renders a placeholder option carrying the stored
+   * value while its list is loading, so it is never blank at first paint. And
+   * each time a list lands — the moment that placeholder gives way to the real
+   * option, which is when a browser can drop the selection — the stored values
+   * are pushed back into their selects. `setValue` writes straight to the
+   * element; with the real option now present the browser selects it. The
+   * values themselves never changed, so this marks nothing dirty and validates
+   * nothing.
+   */
+  useEffect(() => {
+    if (!units.data && !categories.data) return;
+    const values = form.getValues();
+    form.setValue('categoryId', values.categoryId);
+    form.setValue('baseUnitId', values.baseUnitId);
+    values.units.forEach((unit, index) => form.setValue(`units.${index}.unitId`, unit.unitId));
+  }, [units.data, categories.data, form]);
   // A new product defaults to pieces once the units arrive, so the common case
   // needs no choice; anything already chosen is left alone.
   useEffect(() => {
@@ -350,9 +378,17 @@ function ProductForm({ product, onDone }: { product: Product | null; onDone: (sa
                       {category.name}
                     </option>
                   ))}
-                  {/* An inactive category stays selectable on a product that already has it. */}
+                  {/* The product's own category whenever the list above does not offer it.
+                      While the list is still loading that is every category, and the option
+                      is what lets the select hold its value from the first paint instead of
+                      showing blank until the list lands. Once the list is here and the
+                      category is still absent, it has been retired — and it stays
+                      selectable on a product that already has it, labelled as such. */}
                   {product && !categoryOptions.some((category) => category.id === product.categoryId) && (
-                    <option value={product.categoryId}>{product.category.name} (inactive)</option>
+                    <option value={product.categoryId}>
+                      {product.category.name}
+                      {categories.isSuccess ? ' (inactive)' : ''}
+                    </option>
                   )}
                 </Select>
               )}
@@ -372,8 +408,13 @@ function ProductForm({ product, onDone }: { product: Product | null; onDone: (sa
                       {unit.name}
                     </option>
                   ))}
+                  {/* Same rule as the category: holds the value while the list loads,
+                      names a retired unit once the list is here. */}
                   {product && !unitOptions.some((unit) => unit.id === product.baseUnitId) && (
-                    <option value={product.baseUnitId}>{product.unit} (inactive)</option>
+                    <option value={product.baseUnitId}>
+                      {product.unit}
+                      {units.isSuccess ? ' (inactive)' : ''}
+                    </option>
                   )}
                 </Select>
               )}
@@ -480,6 +521,20 @@ function ProductForm({ product, onDone }: { product: Product | null; onDone: (sa
                               {unit.name}
                             </option>
                           ))}
+                        {/* The row's own unit whenever the list above does not offer it —
+                            still loading, retired since, or the same as the base unit. Blank
+                            would read as "none chosen", which is the one thing it is not.
+                            Read from the row, not from the product, so removing a row cannot
+                            mislabel the next. The verdict waits for the list. */}
+                        {field.unitId !== '' &&
+                          !unitOptions.some((unit) => unit.id !== baseUnitId && unit.id === field.unitId) && (
+                            <option value={field.unitId}>
+                              {unitOptions.find((unit) => unit.id === field.unitId)?.name ??
+                                product?.units.find((unit) => unit.unitId === field.unitId)?.unitName ??
+                                'Unit'}
+                              {!units.isSuccess ? '' : field.unitId === baseUnitId ? ' (base unit)' : ' (inactive)'}
+                            </option>
+                          )}
                       </Select>
                     )}
                   </Field>

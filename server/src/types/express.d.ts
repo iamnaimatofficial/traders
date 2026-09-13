@@ -5,7 +5,8 @@ declare global {
       user?: {
         id: string;
         name: string;
-        email: string;
+        phone: string | null;
+        email: string | null;
         /** The role held, for display and logging. Never for a gate — use `permissions`. */
         role: { id: string; slug: string; name: string };
         /** Permission keys granted by that role, resolved on this request. */

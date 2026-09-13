@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { Route, Routes } from 'react-router-dom';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@/test/render';
 import { staffUser } from '@/test/session';
@@ -319,5 +319,49 @@ describe('ProductFormPage — editing', () => {
     expect(await screen.findByText(/does not store uploaded files/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^upload$/i })).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/product image file/i)).not.toBeInTheDocument();
+  });
+  it('shows the stored category and unit choices even when those lists arrive after the product', async () => {
+    // The order the real page sees. The product is usually already cached —
+    // the operator came from its page — so it resolves at once, while the
+    // categories and units lists are fetched fresh and land a beat later. A
+    // native select set before its options exist is left blank by the browser,
+    // and nothing re-applied the stored value once the options turned up: the
+    // product plainly had a category and a carton unit, and the form showed
+    // neither.
+    const riceByTheCarton = {
+      ...rice,
+      units: [
+        {
+          id: 'pu1',
+          unitId: CTN_ID,
+          unitName: 'ctn',
+          conversion: '24',
+          sellingPrice: '26000',
+          wholesalePrice: null,
+          barcode: null,
+        },
+      ],
+    };
+    stub = stubFetch({
+      ...BASE,
+      [`GET /api/products/${RICE_ID}`]: dataResponse(riceByTheCarton),
+      'GET /api/categories': { ...page([grains]), delay: 60 },
+      'GET /api/units': { ...page([bag, ctn]), delay: 60 },
+    });
+    renderEdit();
+
+    // Once the lists have landed, the real options exist. Asked of the
+    // variant row: "ctn" is also an option in the base-unit select.
+    await within(await screen.findByLabelText('Unit 1')).findByRole('option', { name: 'ctn' });
+    await screen.findByRole('option', { name: 'Grains' });
+
+    // ...and every select must show what the product already has.
+    await waitFor(() => {
+      expect((screen.getByLabelText(/^category$/i) as HTMLSelectElement).value).toBe(CATEGORY_ID);
+      expect((screen.getByLabelText(/^base unit$/i) as HTMLSelectElement).value).toBe(BAG_ID);
+      expect((screen.getByLabelText('Unit 1') as HTMLSelectElement).value).toBe(CTN_ID);
+    });
+    // Text inputs never had the problem — they have no options to wait for.
+    expect(screen.getByLabelText(/unit 1 conversion/i)).toHaveValue('24');
   });
 });

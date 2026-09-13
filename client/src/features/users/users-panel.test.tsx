@@ -75,6 +75,14 @@ const AREAS = {
 const owner = {
   id: 'u1',
   name: 'Owner',
+  phone: '03001110000',
+  secondaryPhone: null,
+  address: null,
+  cnic: null,
+  joiningDate: '2024-03-15',
+  salaryType: 'FIXED' as const,
+  salary: '50000',
+  commissionRate: '0',
   email: 'owner@naimat.test',
   roleId: ADMIN_ROLE.id,
   role: ADMIN_ROLE,
@@ -89,6 +97,14 @@ const owner = {
 const sara = {
   id: 'u2',
   name: 'Sara Iqbal',
+  phone: '03002220000',
+  secondaryPhone: null,
+  address: null,
+  cnic: null,
+  joiningDate: '2024-03-15',
+  salaryType: 'FIXED' as const,
+  salary: '50000',
+  commissionRate: '0',
   email: 'sara@naimat.test',
   roleId: STAFF_ROLE.id,
   role: STAFF_ROLE,
@@ -104,6 +120,14 @@ const sara = {
 const imran = {
   id: 'u3',
   name: 'Imran Yousaf',
+  phone: '03003330000',
+  secondaryPhone: null,
+  address: null,
+  cnic: null,
+  joiningDate: '2024-03-15',
+  salaryType: 'COMMISSION' as const,
+  salary: '0',
+  commissionRate: '2.5',
   email: 'imran@naimat.test',
   roleId: BOOKER_ROLE.id,
   role: BOOKER_ROLE,
@@ -115,7 +139,12 @@ const imran = {
   updatedAt: '2026-08-10T09:00:00.000Z',
 };
 
-const SESSION = { 'GET /api/auth/me': dataResponse(currentUser), ...ROLES, ...AREAS };
+const SESSION = {
+  'GET /api/auth/me': dataResponse(currentUser),
+  'GET /api/business': dataResponse({ id: 'b1', currency: 'PKR', name: 'Naimat Traders' }),
+  ...ROLES,
+  ...AREAS,
+};
 
 describe('UsersPanel', () => {
   it('lists users with their role and status', async () => {
@@ -175,16 +204,27 @@ describe('UsersPanel', () => {
     await userEvent.click(await screen.findByRole('button', { name: /add user/i }));
 
     await userEvent.type(screen.getByLabelText(/full name/i), 'New Person');
+    await userEvent.type(screen.getByLabelText(/^phone number$/i), '0300 1234567');
     await userEvent.type(screen.getByLabelText(/email address/i), 'new@naimat.test');
+    await userEvent.type(screen.getByLabelText(/^salary$/i), '45000');
     await userEvent.type(screen.getByLabelText(/^password$/i), 'CorrectHorse1!');
     await userEvent.selectOptions(await screen.findByLabelText(/^role$/i), STAFF_ROLE.id);
     await userEvent.click(screen.getByRole('button', { name: /create user/i }));
 
     await waitFor(() => {
       const post = stub?.calls.find((call) => call.key === 'POST /api/users');
-      expect(post?.body).toEqual({
+      expect(post?.body).toMatchObject({
         name: 'New Person',
+        phone: '0300 1234567',
         email: 'new@naimat.test',
+        // The blank optional fields travel as null, which the server reads as
+        // "not given" — distinct from a missing key, which means "leave alone".
+        secondaryPhone: null,
+        address: null,
+        cnic: null,
+        salaryType: 'FIXED',
+        salary: '45000',
+        commissionRate: '0',
         password: 'CorrectHorse1!',
         roleId: STAFF_ROLE.id,
         routeIds: [],
@@ -420,6 +460,79 @@ describe('order booker route assignment', () => {
     await waitFor(() => {
       const patch = stub?.calls.find((call) => call.key === 'PATCH /api/users/u3');
       expect(patch?.body).toEqual({ roleId: STAFF_ROLE.id, routeIds: [] });
+    });
+  });
+
+  describe('the staff record', () => {
+    const openAdd = async () => {
+      stub = stubFetch({
+        ...SESSION,
+        'GET /api/users': usersPage([owner]),
+        'POST /api/users': dataResponse({ ...sara, id: 'u9' }),
+      });
+      renderWithProviders(<UsersPanel />, { user: currentUser });
+      await userEvent.click(await screen.findByRole('button', { name: /add user/i }));
+      await userEvent.type(screen.getByLabelText(/full name/i), 'New Person');
+      await userEvent.type(screen.getByLabelText(/^password$/i), 'CorrectHorse1!');
+      await userEvent.selectOptions(await screen.findByLabelText(/^role$/i), STAFF_ROLE.id);
+    };
+    const posted = () => stub?.calls.find((call) => call.key === 'POST /api/users')?.body as Record<string, unknown>;
+
+    it('requires a phone number but not an email', async () => {
+      // Between the two identifiers one has to be guaranteed, or the person
+      // created here would have no way to sign in.
+      await openAdd();
+      await userEvent.type(screen.getByLabelText(/^salary$/i), '45000');
+      await userEvent.click(screen.getByRole('button', { name: /create user/i }));
+
+      expect(await screen.findByText('Phone number is required.')).toBeInTheDocument();
+      expect(stub?.calls.some((call) => call.key === 'POST /api/users')).toBe(false);
+
+      await userEvent.type(screen.getByLabelText(/^phone number$/i), '03001234567');
+      await userEvent.click(screen.getByRole('button', { name: /create user/i }));
+      await waitFor(() => expect(posted()).toMatchObject({ phone: '03001234567', email: null }));
+    });
+
+    it('asks for a commission instead of a salary once the pay type changes', async () => {
+      // One field, not both: a greyed-out salary beside a live commission box
+      // only invites somebody to fill in the wrong one.
+      await openAdd();
+      expect(screen.getByLabelText(/^salary$/i)).toBeInTheDocument();
+
+      await userEvent.selectOptions(screen.getByLabelText(/paid by/i), 'COMMISSION');
+
+      expect(screen.queryByLabelText(/^salary$/i)).not.toBeInTheDocument();
+      expect(screen.getByLabelText(/^commission$/i)).toBeInTheDocument();
+    });
+
+    it('refuses a pay type with no figure behind it', async () => {
+      await openAdd();
+      await userEvent.type(screen.getByLabelText(/^phone number$/i), '03001234567');
+      await userEvent.click(screen.getByRole('button', { name: /create user/i }));
+
+      expect(await screen.findByText('Enter a salary for a fixed-salary user.')).toBeInTheDocument();
+      expect(stub?.calls.some((call) => call.key === 'POST /api/users')).toBe(false);
+    });
+
+    it('sends only the pay figure the chosen type uses', async () => {
+      await openAdd();
+      await userEvent.type(screen.getByLabelText(/^phone number$/i), '03001234567');
+      await userEvent.selectOptions(screen.getByLabelText(/paid by/i), 'COMMISSION');
+      await userEvent.type(screen.getByLabelText(/^commission$/i), '2.5');
+      await userEvent.click(screen.getByRole('button', { name: /create user/i }));
+
+      await waitFor(() =>
+        expect(posted()).toMatchObject({ salaryType: 'COMMISSION', salary: '0', commissionRate: '2.5' }),
+      );
+    });
+
+    it('shows the phone on the row, and the pay a booker is on', async () => {
+      stub = stubFetch({ ...SESSION, 'GET /api/users': usersPage([owner, imran]) });
+      renderWithProviders(<UsersPanel />, { user: currentUser });
+
+      const row = (await screen.findByText('Imran Yousaf')).closest('tr') as HTMLElement;
+      expect(within(row).getByText(/03003330000/)).toBeInTheDocument();
+      expect(within(row).getByText(/2.5%/)).toBeInTheDocument();
     });
   });
 });

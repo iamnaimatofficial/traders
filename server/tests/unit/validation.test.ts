@@ -4,19 +4,28 @@ import { createUserSchema, listUsersQuerySchema, updateUserSchema } from '../../
 import { updateBusinessSchema } from '../../src/modules/business/business.schema.js';
 
 describe('auth schemas', () => {
-  it('normalises email casing and whitespace before it reaches the database', () => {
-    const parsed = loginSchema.parse({ email: '  Admin@Naimat.LOCAL ', password: 'secret' });
-    expect(parsed.email).toBe('admin@naimat.local');
+  it('trims the sign-in identifier', () => {
+    const parsed = loginSchema.parse({ identifier: '  Admin@Naimat.LOCAL ', password: 'secret' });
+    expect(parsed.identifier).toBe('Admin@Naimat.LOCAL');
   });
 
-  it('rejects a malformed email', () => {
-    expect(loginSchema.safeParse({ email: 'not-an-email', password: 'secret' }).success).toBe(false);
+  it('accepts a phone number as the identifier, in any of the ways it is written', () => {
+    // The login box takes one field for either identifier. Shape is not judged
+    // here — the service decides which column to look in, and an identifier
+    // that matches nothing fails as "incorrect" like any other wrong value.
+    for (const identifier of ['03001234567', '+92 300 1234567', '0300-1234567']) {
+      expect(loginSchema.safeParse({ identifier, password: 'secret' }).success).toBe(true);
+    }
+  });
+
+  it('requires an identifier', () => {
+    expect(loginSchema.safeParse({ identifier: '   ', password: 'secret' }).success).toBe(false);
   });
 
   it('enforces the minimum password length on setup but not on login', () => {
     // Login must accept any string: shortening the rule there would tell an
     // attacker which stored passwords are short.
-    expect(loginSchema.safeParse({ email: 'a@b.co', password: 'short' }).success).toBe(true);
+    expect(loginSchema.safeParse({ identifier: 'a@b.co', password: 'short' }).success).toBe(true);
     expect(setupSchema.safeParse({ name: 'Admin', email: 'a@b.co', password: 'short' }).success).toBe(false);
   });
 
@@ -52,7 +61,7 @@ describe('user schemas', () => {
   });
 
   it('requires a role when creating a user', () => {
-    const base = { name: 'Sara', email: 'a@b.co', password: 'LongEnough1' };
+    const base = { name: 'Sara', phone: '03001234567', password: 'LongEnough1', salary: '50000' };
     expect(createUserSchema.safeParse(base).success).toBe(false);
     // A role name is not a role: roles are rows now, so only an id will do.
     expect(createUserSchema.safeParse({ ...base, roleId: 'staff' }).success).toBe(false);
@@ -60,16 +69,23 @@ describe('user schemas', () => {
   });
 
   it('defaults a user to no routes, so a non-booker is never given a round', () => {
-    const parsed = createUserSchema.parse({ name: 'Sara', email: 'a@b.co', password: 'LongEnough1', roleId: ROLE_ID });
+    const parsed = createUserSchema.parse({
+      name: 'Sara',
+      phone: '03001234567',
+      password: 'LongEnough1',
+      roleId: ROLE_ID,
+      salary: '50000',
+    });
     expect(parsed.routeIds).toEqual([]);
   });
 
   it('de-duplicates route ids so a double-click cannot violate the primary key', () => {
     const parsed = createUserSchema.parse({
       name: 'Sara',
-      email: 'a@b.co',
+      phone: '03001234567',
       password: 'LongEnough1',
       roleId: ROLE_ID,
+      salary: '50000',
       routeIds: [AREA_ID, AREA_ID],
     });
     expect(parsed.routeIds).toEqual([AREA_ID]);
@@ -90,6 +106,76 @@ describe('user schemas', () => {
 
   it('rejects a blank password on update instead of clearing the credential', () => {
     expect(updateUserSchema.safeParse({ password: '' }).success).toBe(false);
+  });
+
+  describe('identity and pay', () => {
+    const base = { name: 'Sara', phone: '03001234567', password: 'LongEnough1', roleId: ROLE_ID, salary: '50000' };
+
+    it('requires a phone number but not an email', () => {
+      // Between the two identifiers one has to be guaranteed, and the phone is
+      // the one everybody in this trade has.
+      const { phone: _phone, ...withoutPhone } = base;
+      expect(createUserSchema.safeParse(withoutPhone).success).toBe(false);
+      expect(createUserSchema.safeParse(base).success).toBe(true);
+      expect(createUserSchema.safeParse({ ...base, email: 'sara@naimat.test' }).success).toBe(true);
+    });
+
+    it('normalises the phone so one number has one spelling', () => {
+      for (const written of ['0300-1234567', '0300 123 4567', '(0300) 1234567']) {
+        expect(createUserSchema.parse({ ...base, phone: written }).phone).toBe('03001234567');
+      }
+      // A leading + is meaning, not punctuation: it separates an international
+      // number from a local one that would otherwise look identical.
+      expect(createUserSchema.parse({ ...base, phone: '+92 300 1234567' }).phone).toBe('+923001234567');
+    });
+
+    it('reads a blank optional field as "not given" and a missing one as "leave alone"', () => {
+      // The distinction the `.optional()` ordering exists to preserve: a patch
+      // that never mentions the address must not clear it.
+      expect(createUserSchema.parse({ ...base, email: '', cnic: '', address: '' })).toMatchObject({
+        email: null,
+        cnic: null,
+        address: null,
+      });
+      expect(updateUserSchema.parse({ active: false })).toEqual({ active: false });
+    });
+
+    it('stores a CNIC canonically however it was typed', () => {
+      for (const written of ['3520212345671', '35202-1234567-1', '35202 1234567 1']) {
+        expect(createUserSchema.parse({ ...base, cnic: written }).cnic).toBe('35202-1234567-1');
+      }
+      expect(createUserSchema.safeParse({ ...base, cnic: '12345' }).success).toBe(false);
+    });
+
+    it('requires a salary for a fixed-salary user and a rate for a commission one', () => {
+      const fixed = { ...base, salaryType: 'FIXED' as const };
+      expect(createUserSchema.safeParse({ ...fixed, salary: '0' }).success).toBe(false);
+      expect(createUserSchema.safeParse({ ...fixed, salary: '50000' }).success).toBe(true);
+
+      const commission = { ...base, salaryType: 'COMMISSION' as const, salary: '0' };
+      expect(createUserSchema.safeParse({ ...commission, commissionRate: '0' }).success).toBe(false);
+      expect(createUserSchema.safeParse({ ...commission, commissionRate: '2.5' }).success).toBe(true);
+    });
+
+    it('puts the pay error on the field the operator has to fix', () => {
+      const result = createUserSchema.safeParse({ ...base, salaryType: 'COMMISSION', salary: '0' });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        expect(result.error.issues.map((issue) => issue.path)).toContainEqual(['commissionRate']);
+      }
+    });
+
+    it('refuses a commission rate above 100%', () => {
+      expect(
+        createUserSchema.safeParse({ ...base, salaryType: 'COMMISSION', salary: '0', commissionRate: '150' }).success,
+      ).toBe(false);
+    });
+
+    it('refuses a joining date in the future', () => {
+      const nextYear = new Date(Date.now() + 365 * 86_400_000).toISOString();
+      expect(createUserSchema.safeParse({ ...base, joiningDate: nextYear }).success).toBe(false);
+      expect(createUserSchema.safeParse({ ...base, joiningDate: '2020-01-15' }).success).toBe(true);
+    });
   });
 });
 
