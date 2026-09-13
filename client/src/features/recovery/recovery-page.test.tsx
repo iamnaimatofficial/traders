@@ -7,6 +7,7 @@ import { staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub, StubResponse } from '@/test/api-mock';
 import { RecoveryPage } from './recovery-page';
+import type { RecoveryChallanSheet } from './recovery.api';
 
 let stub: FetchStub | undefined;
 
@@ -36,7 +37,7 @@ const area = (id: string, name: string, routeDay: string) => ({
   updatedAt: '2026-08-01T09:00:00.000Z',
 });
 
-const iqbalSheet = {
+const iqbalSheet: RecoveryChallanSheet = {
   area: { id: IQBAL, name: 'Iqbal Town', routeDay: 'MONDAY', notes: null },
   orderBookerNames: ['Imran Yousaf'],
   lines: [
@@ -63,7 +64,7 @@ const iqbalSheet = {
   customerCount: 2,
 };
 
-const canttSheet = {
+const canttSheet: RecoveryChallanSheet = {
   // The case the whole feature exists for: one round, two bookers.
   area: { id: CANTT, name: 'Cantt', routeDay: 'FRIDAY', notes: null },
   orderBookerNames: ['Imran Yousaf', 'Sajid Ali'],
@@ -90,7 +91,7 @@ const business = {
   timezone: 'Asia/Karachi',
 };
 
-const challanOf = (sheets: (typeof iqbalSheet)[]) => ({
+const challanOf = (sheets: RecoveryChallanSheet[]) => ({
   business,
   sheets,
   totalOutstanding: sheets.reduce((sum, sheet) => sum + Number(sheet.totalOutstanding), 0).toString(),
