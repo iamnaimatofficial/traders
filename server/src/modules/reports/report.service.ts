@@ -315,6 +315,49 @@ const BUILDERS: Record<ReportKey, { title: string; description: string; filters:
     },
   },
 
+  'sales-by-product': {
+    title: 'Sales by product',
+    description: 'Quantity and revenue per product, taken from the invoice lines themselves.',
+    filters: ['dateRange', 'search', 'product', 'category'],
+    build: async (query, _context, range) => {
+      const columns: ReportColumn[] = [
+        { key: 'product', header: 'Product', format: 'text' },
+        { key: 'sku', header: 'SKU', format: 'text' },
+        { key: 'category', header: 'Category', format: 'text' },
+        { key: 'quantity', header: 'Quantity', format: 'quantity', total: true },
+        { key: 'revenue', header: 'Revenue', format: 'money', total: true },
+      ];
+
+      const conditions = [POSTED, ...dateConditions(Prisma.sql`i.date`, range)];
+      if (query.productId !== 'all') conditions.push(Prisma.sql`p.id = ${query.productId}::uuid`);
+      if (query.categoryId !== 'all') conditions.push(Prisma.sql`p."categoryId" = ${query.categoryId}::uuid`);
+      if (query.search) {
+        const term = `%${query.search}%`;
+        conditions.push(Prisma.sql`(p.name ILIKE ${term} OR p.sku ILIKE ${term})`);
+      }
+
+      const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
+        SELECT
+          p.name                        AS "product",
+          p.sku                         AS "sku",
+          cat.name                      AS "category",
+          -- Base units, so a carton and a piece of the same product add up.
+          SUM(item."baseQuantity")::text AS "quantity",
+          SUM(item."lineTotal")::text   AS "revenue"
+        FROM "InvoiceItem" item
+        JOIN "Invoice" i ON i.id = item."invoiceId"
+        JOIN "Product" p ON p.id = item."productId"
+        JOIN "Category" cat ON cat.id = p."categoryId"
+        WHERE ${and(conditions)}
+        GROUP BY p.id, p.name, p.sku, cat.name
+        ORDER BY SUM(item."lineTotal") DESC, p.name ASC
+        LIMIT ${query.limit}
+      `;
+
+      return { columns, rows };
+    },
+  },
+
   'order-booker-performance': {
     title: 'Order booker performance',
     description:
@@ -385,49 +428,6 @@ const BUILDERS: Record<ReportKey, { title: string; description: string; filters:
           query.search ? Prisma.sql`u.name ILIKE ${`%${query.search}%`}` : Prisma.sql`TRUE`
         }
         ORDER BY COALESCE(s."sales", 0) DESC, COALESCE(r."recovered", 0) DESC, 1 ASC
-        LIMIT ${query.limit}
-      `;
-
-      return { columns, rows };
-    },
-  },
-
-  'sales-by-product': {
-    title: 'Sales by product',
-    description: 'Quantity and revenue per product, taken from the invoice lines themselves.',
-    filters: ['dateRange', 'search', 'product', 'category'],
-    build: async (query, _context, range) => {
-      const columns: ReportColumn[] = [
-        { key: 'product', header: 'Product', format: 'text' },
-        { key: 'sku', header: 'SKU', format: 'text' },
-        { key: 'category', header: 'Category', format: 'text' },
-        { key: 'quantity', header: 'Quantity', format: 'quantity', total: true },
-        { key: 'revenue', header: 'Revenue', format: 'money', total: true },
-      ];
-
-      const conditions = [POSTED, ...dateConditions(Prisma.sql`i.date`, range)];
-      if (query.productId !== 'all') conditions.push(Prisma.sql`p.id = ${query.productId}::uuid`);
-      if (query.categoryId !== 'all') conditions.push(Prisma.sql`p."categoryId" = ${query.categoryId}::uuid`);
-      if (query.search) {
-        const term = `%${query.search}%`;
-        conditions.push(Prisma.sql`(p.name ILIKE ${term} OR p.sku ILIKE ${term})`);
-      }
-
-      const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
-        SELECT
-          p.name                        AS "product",
-          p.sku                         AS "sku",
-          cat.name                      AS "category",
-          -- Base units, so a carton and a piece of the same product add up.
-          SUM(item."baseQuantity")::text AS "quantity",
-          SUM(item."lineTotal")::text   AS "revenue"
-        FROM "InvoiceItem" item
-        JOIN "Invoice" i ON i.id = item."invoiceId"
-        JOIN "Product" p ON p.id = item."productId"
-        JOIN "Category" cat ON cat.id = p."categoryId"
-        WHERE ${and(conditions)}
-        GROUP BY p.id, p.name, p.sku, cat.name
-        ORDER BY SUM(item."lineTotal") DESC, p.name ASC
         LIMIT ${query.limit}
       `;
 

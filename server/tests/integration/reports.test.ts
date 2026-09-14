@@ -157,6 +157,7 @@ suite('/api/reports', () => {
         'sales-monthly',
         'sales-by-customer',
         'sales-by-product',
+        'order-booker-performance',
         'stock-current',
         'stock-low',
         'stock-movement',
