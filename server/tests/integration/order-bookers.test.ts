@@ -16,6 +16,7 @@ import {
   testApp,
 } from '../helpers/database.js';
 import { createCategoryRecord, createCustomerTypeRecord, createProductRecord } from '../helpers/master-data.js';
+import { getCharts } from '../../src/modules/dashboard/dashboard.service.js';
 
 const suite = databaseAvailable ? describe : describe.skip;
 if (!databaseAvailable) console.warn(SKIP_REASON);
@@ -611,6 +612,147 @@ suite('order bookers and area routes', () => {
         'Imran Yousaf',
         'Zubair Ali',
       ]);
+    });
+  });
+
+  describe('what each booker is worth', () => {
+    let customerId: string;
+
+    beforeEach(async () => {
+      customerId = await createCustomer('Ali Traders', null);
+      // Stocked once, generously. An opening balance is a one-off per product,
+      // so a helper that re-opened it before every sale would conflict on the
+      // second call rather than on the first.
+      await request(app)
+        .post('/api/stock/movements')
+        .set('Cookie', adminCookies)
+        .send({ productId: riceId, movementType: 'OPENING', quantity: '100' })
+        .expect(201);
+    });
+
+    /** A sale credited to `bookerId`, with `paid` taken at the counter. */
+    const sellFor = (bookerId: string | null, unitPrice: string, paid: string) =>
+      request(app)
+        .post('/api/invoices')
+        .set('Cookie', adminCookies)
+        .send({
+          customerId,
+          items: [{ productId: riceId, quantity: '1', unitPrice }],
+          paidAmount: paid,
+          ...(bookerId ? { orderBookerId: bookerId } : {}),
+        })
+        .expect(201);
+
+    const report = () =>
+      request(app)
+        .get('/api/reports/order-booker-performance')
+        .set('Cookie', adminCookies)
+        .expect(200);
+
+    const rowFor = (body: { data: { rows: Record<string, unknown>[] } }, name: string) =>
+      body.data.rows.find((row) => row.booker === name);
+
+    it('credits a sale to the booker named on it, not to whoever keyed it in', async () => {
+      // The administrator posts the invoice; the booker gets the sale. That is
+      // the whole point of the field — a counter clerk raising a bill for a
+      // booker's customer must not take the credit for it.
+      const imran = await createBooker('Imran Yousaf');
+
+      await sellFor(imran.id, '4000', '1500');
+
+      const response = await report();
+      expect(rowFor(response.body, 'Imran Yousaf')).toMatchObject({
+        invoices: 1,
+        sales: '4000',
+        collected: '1500',
+        credit: '2500',
+      });
+      // The administrator keyed it in and appears nowhere as a seller.
+      expect(rowFor(response.body, 'Owner')?.sales ?? '0').toBe('0');
+    });
+
+    it('does not count money taken at the counter as a recovery', async () => {
+      // A till payment writes a Payment row exactly as a collector's recovery
+      // does. Counting every payment as recovery would credit the same money
+      // twice — once in "collected at till" and again in "recovered later".
+      const imran = await createBooker('Imran Yousaf');
+      await sellFor(imran.id, '4000', '1500');
+
+      const response = await report();
+      expect(rowFor(response.body, 'Imran Yousaf')).toMatchObject({
+        collected: '1500',
+        recovered: '0',
+      });
+    });
+
+    it('credits a later receipt to whoever recorded it', async () => {
+      const imran = await createBooker('Imran Yousaf');
+      await sellFor(imran.id, '4000', '0');
+
+      const cookies = await signIn(app, imran);
+      await request(app)
+        .post('/api/payments')
+        .set('Cookie', cookies)
+        .send({ partyType: 'CUSTOMER', customerId, amount: '1200', paymentMethod: 'Cash' })
+        .expect(201);
+
+      const response = await report();
+      expect(rowFor(response.body, 'Imran Yousaf')).toMatchObject({
+        credit: '4000',
+        recovered: '1200',
+        // Credit added this period, less what came back in it.
+        netCredit: '2800',
+      });
+    });
+
+    it('keeps a counter sale in the report, so the totals still match the shop', async () => {
+      // A sale with no booker belongs to nobody, and dropping the row would
+      // leave the report's total short of what the shop actually sold — which
+      // is the one thing that would make it useless.
+      await sellFor((await createBooker('Imran Yousaf')).id, '4000', '0');
+      // The same sale with nobody named on it.
+      await sellFor(null, '1000', '1000');
+
+      const response = await report();
+      expect(rowFor(response.body, 'No order booker')).toMatchObject({ invoices: 1, sales: '1000' });
+      expect(response.body.data.totals.sales).toBe('5000');
+    });
+
+    it('shows somebody who only collected, even though they sold nothing', async () => {
+      // The office recording a recovery has no sales row at all. A plain join
+      // would drop them and lose the money; the report has to show it.
+      const imran = await createBooker('Imran Yousaf');
+      await sellFor(imran.id, '4000', '0');
+
+      await request(app)
+        .post('/api/payments')
+        .set('Cookie', adminCookies)
+        .send({ partyType: 'CUSTOMER', customerId, amount: '900', paymentMethod: 'Cash' })
+        .expect(201);
+
+      const response = await report();
+      expect(rowFor(response.body, 'Owner')).toMatchObject({
+        invoices: 0,
+        sales: '0',
+        recovered: '900',
+      });
+      expect(response.body.data.totals.recovered).toBe('900');
+    });
+
+    it('ranks bookers for the dashboard, leaving counter sales out of the ranking', async () => {
+      // The chart ranks people; "nobody" is not a person to rank. The report
+      // above is where the counter sale is accounted for.
+      const imran = await createBooker('Imran Yousaf');
+      await sellFor(imran.id, '4000', '0');
+      // Bigger than the booker's sale, so if counter sales did leak into the
+      // ranking they would top it and the assertion below could not pass by
+      // accident of ordering.
+      await sellFor(null, '9000', '9000');
+
+      const charts = await getCharts({ days: 30, topProducts: 5 });
+
+      expect(charts.orderBookers.map((row) => row.name)).toEqual(['Imran Yousaf']);
+      expect(charts.orderBookers[0]).toMatchObject({ invoices: 1, sales: '4000', credit: '4000', recovered: '0' });
     });
   });
 });

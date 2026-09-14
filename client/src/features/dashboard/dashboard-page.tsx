@@ -42,6 +42,7 @@ import { SalesOverviewChart } from './sales-overview-chart';
 import { CashCollectedChart } from './cash-collected-chart';
 import { TopProductsChart } from './top-products-chart';
 import { TopCustomersChart } from './top-customers-chart';
+import { OrderBookersChart } from './order-bookers-chart';
 import { PaymentMethodsChart } from './payment-methods-chart';
 import { ReceivablesAgeingChart } from './receivables-ageing-chart';
 import { ExpensesByCategoryChart } from './expenses-by-category-chart';
@@ -421,6 +422,33 @@ export function DashboardPage() {
           </CardBody>
         </Card>
       </div>
+
+      <Card className="mb-6">
+        <CardHeader
+          title="Order booker performance"
+          description={`Who sold the most over the last ${days} days, and what they brought back. Sales follow the booker named on the invoice; recovery follows whoever recorded the receipt.`}
+          actions={
+            <ButtonLink to="/reports?report=order-booker-performance" variant="secondary">
+              Full report
+              <ArrowRight aria-hidden className="h-4 w-4" />
+            </ButtonLink>
+          }
+        />
+        <CardBody>
+          {charts.isPending ? (
+            <LoadingState label="Loading bookers…" />
+          ) : charts.isError ? (
+            <ErrorState message={charts.error.message} onRetry={() => void charts.refetch()} />
+          ) : charts.data.orderBookers.length === 0 ? (
+            <EmptyState
+              title="No sales credited to a booker"
+              description="Every sale in this period was a counter sale. Name an order booker on a sale and their figures will appear here."
+            />
+          ) : (
+            <OrderBookersChart data={charts.data.orderBookers} currency={currency} days={days} />
+          )}
+        </CardBody>
+      </Card>
 
       <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
         <RecentInvoicesCard invoices={data.recentInvoices} currency={currency} />

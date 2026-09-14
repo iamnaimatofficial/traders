@@ -94,6 +94,12 @@ const charts = (days: number) => ({
     { customerId: 'c1', name: 'Bilal General Store', revenue: '31960', invoices: 7 },
     { customerId: 'c2', name: 'Ayesha Khan', revenue: '4190', invoices: 2 },
   ],
+  // Two bookers: one who sells and collects, one who sells and does not — the
+  // contrast the chart exists to make visible.
+  orderBookers: [
+    { userId: 'u2', name: 'Imran Yousaf', invoices: 9, sales: '48200', credit: '30000', recovered: '26500' },
+    { userId: 'u3', name: 'Sajid Ali', invoices: 4, sales: '21400', credit: '19000', recovered: '0' },
+  ],
   paymentMethods: [
     { method: 'Cash', total: '56574', count: 12 },
     { method: 'Bank', total: '20000', count: 2 },
@@ -462,5 +468,42 @@ describe('DashboardPage', () => {
     renderDashboard();
 
     expect(await screen.findByText('Nothing outstanding')).toBeInTheDocument();
+  });
+
+  it('ranks order bookers by sales and shows what each brought back', async () => {
+    // A long bar with nothing collected is the case this card exists to make
+    // visible, so the recovery figure rides beside the bar rather than being
+    // reachable only by hovering it.
+    stub = stubFetch({ ...BASE });
+    renderDashboard();
+
+    const table = await screen.findByRole('table', { name: /order booker performance, last 30 days/i });
+    const rows = within(table).getAllByRole('row').slice(1);
+    expect(within(rows[0]!).getByRole('rowheader').textContent).toBe('Imran Yousaf');
+
+    // Sold well, collected nothing — stated in words, not left to the eye.
+    // The figures sit in their own spans, so the row is what carries the claim.
+    const row = screen.getByText(/Sajid Ali · 4 invoices/).closest('li')!;
+    expect(row.textContent).toContain('21,400.00');
+    expect(row.textContent).toMatch(/sold/);
+    expect(row.textContent).toMatch(/0.00 collected/);
+  });
+
+  it('links through to the full report, landing on it rather than on the default', async () => {
+    stub = stubFetch({ ...BASE });
+    renderDashboard();
+
+    const link = await screen.findByRole('link', { name: /full report/i });
+    expect(link).toHaveAttribute('href', '/reports?report=order-booker-performance');
+  });
+
+  it('says so when every sale was a counter sale, rather than drawing an empty ranking', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/dashboard/charts': dataResponse({ ...charts(30), orderBookers: [] }),
+    });
+    renderDashboard();
+
+    expect(await screen.findByText('No sales credited to a booker')).toBeInTheDocument();
   });
 });

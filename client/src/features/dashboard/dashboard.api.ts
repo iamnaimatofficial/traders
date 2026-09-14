@@ -70,6 +70,21 @@ export interface DashboardCharts {
   cashCollected: { date: string; amount: string; receipts: number }[];
   topProducts: { productId: string; name: string; sku: string; quantity: string; revenue: string }[];
   topCustomers: { customerId: string; name: string; revenue: string; invoices: number }[];
+  /**
+   * How each order booker did, best-selling first.
+   *
+   * Sales are credited to the booker named on the invoice, frozen at posting.
+   * Recovery is credited to whoever recorded the receipt. Counter sales with no
+   * booker are left out: this ranks people, and nobody is not a person.
+   */
+  orderBookers: {
+    userId: string;
+    name: string;
+    invoices: number;
+    sales: string;
+    credit: string;
+    recovered: string;
+  }[];
   paymentMethods: { method: string; total: string; count: number }[];
   /** A snapshot of the ledger as it stands — not a figure for the selected window. */
   receivablesAgeing: { bucket: AgeingBucket; total: string; customers: number }[];

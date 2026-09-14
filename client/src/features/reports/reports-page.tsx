@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { PageHeading } from '@/components/app-shell';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -7,7 +8,7 @@ import { cn } from '@/lib/cn';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { ReportControls } from './report-controls';
 import { ReportTable } from './report-table';
-import { fetchReport, fetchReportCatalogue, reportCatalogueQueryKey, reportQueryKey } from './reports.api';
+import { REPORT_KEYS, fetchReport, fetchReportCatalogue, reportCatalogueQueryKey, reportQueryKey } from './reports.api';
 import type { ReportCatalogueEntry, ReportKey, ReportQuery } from './reports.api';
 
 /**
@@ -30,7 +31,18 @@ const EMPTY_QUERY: ReportQuery = {
 };
 
 export function ReportsPage() {
-  const [reportKey, setReportKey] = useState<ReportKey>('sales-daily');
+  // `?report=` opens straight onto one, so a card elsewhere can link to "the
+  // full report" and land on it rather than on whatever the default happens to
+  // be. Read once as the initial value rather than held in sync: after arrival
+  // the picker owns the choice, and a URL that kept overriding it would fight
+  // the person using it.
+  const [searchParams] = useSearchParams();
+  const [reportKey, setReportKey] = useState<ReportKey>(() => {
+    const requested = searchParams.get('report');
+    return requested && (REPORT_KEYS as readonly string[]).includes(requested)
+      ? (requested as ReportKey)
+      : 'sales-daily';
+  });
   const [query, setQuery] = useState<ReportQuery>(EMPTY_QUERY);
   const [search, setSearch] = useState('');
 

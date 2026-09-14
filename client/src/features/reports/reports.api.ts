@@ -10,17 +10,31 @@ import { apiRequest } from '@/lib/api';
  * that is for the client to have no idea how any of it is derived.
  */
 
-export type ReportKey =
-  | 'sales-daily'
-  | 'sales-monthly'
-  | 'sales-by-customer'
-  | 'sales-by-product'
-  | 'stock-current'
-  | 'stock-low'
-  | 'stock-movement'
-  | 'credit-customers'
-  | 'credit-suppliers'
-  | 'profit';
+/**
+ * Mirrors REPORT_KEYS on the server.
+ *
+ * The picker is built from the catalogue the API returns, so a key missing here
+ * still appears on screen — which is how this list fell behind by two without
+ * anything breaking. It is worth keeping in step anyway: it is what makes a
+ * typo in a deep link a compile error rather than a 422 at runtime.
+ */
+export const REPORT_KEYS = [
+  'sales-daily',
+  'sales-monthly',
+  'sales-by-customer',
+  'sales-by-product',
+  'order-booker-performance',
+  'stock-current',
+  'stock-low',
+  'stock-movement',
+  'credit-customers',
+  'credit-suppliers',
+  'profit',
+  'expenses',
+  'profit-summary',
+] as const;
+
+export type ReportKey = (typeof REPORT_KEYS)[number];
 
 export type ColumnFormat = 'text' | 'money' | 'quantity' | 'number' | 'date' | 'datetime';
 

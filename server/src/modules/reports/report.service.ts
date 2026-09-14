@@ -192,6 +192,24 @@ type ReportBuilder = (
 
 const POSTED = Prisma.sql`i.status = 'POSTED'::"InvoiceStatus"`;
 
+/**
+ * A receipt that was *not* taken with a sale.
+ *
+ * Money handed over at the counter writes a `Payment` row exactly as a
+ * collector's recovery does, so counting every payment as recovery would count
+ * the till twice — once in an invoice's `paidAmount` and again here. The two
+ * are structurally distinguishable: the ledger entry a till payment writes
+ * carries the invoice it settled, and a standalone receipt's does not. That is
+ * the test, rather than matching on the note text the invoice happens to write.
+ */
+const RECOVERY_ONLY = Prisma.sql`
+  p."partyType" = 'CUSTOMER'::"PaymentPartyType"
+  AND EXISTS (
+    SELECT 1 FROM "CustomerTransaction" t
+    WHERE t."referenceType" = 'PAYMENT' AND t."referenceId" = p.id AND t."invoiceId" IS NULL
+  )
+`;
+
 const BUILDERS: Record<ReportKey, { title: string; description: string; filters: ReportResult['filters']; build: ReportBuilder }> = {
   'sales-daily': {
     title: 'Daily sales',
@@ -290,6 +308,83 @@ const BUILDERS: Record<ReportKey, { title: string; description: string; filters:
         WHERE ${and(conditions)}
         GROUP BY c.id, c.name, c.phone
         ORDER BY SUM(i.total) DESC, c.name ASC
+        LIMIT ${query.limit}
+      `;
+
+      return { columns, rows };
+    },
+  },
+
+  'order-booker-performance': {
+    title: 'Order booker performance',
+    description:
+      'What each booker sold in the period and what they brought back. Sales are credited to the booker named on the invoice; recovery is credited to whoever recorded the receipt.',
+    filters: ['dateRange', 'search'],
+    build: async (query, _context, range) => {
+      const columns: ReportColumn[] = [
+        { key: 'booker', header: 'Order booker', format: 'text' },
+        { key: 'invoices', header: 'Invoices', format: 'number', total: true },
+        { key: 'sales', header: 'Sales', format: 'money', total: true },
+        { key: 'collected', header: 'Collected at till', format: 'money', total: true },
+        { key: 'credit', header: 'Credit given', format: 'money', total: true },
+        { key: 'recovered', header: 'Recovered later', format: 'money', total: true },
+        { key: 'netCredit', header: 'Net credit added', format: 'money', total: true },
+      ];
+
+      const saleConditions = [POSTED, ...dateConditions(Prisma.sql`i.date`, range)];
+      const recoveryConditions = [RECOVERY_ONLY, ...dateConditions(Prisma.sql`p.date`, range)];
+
+      /*
+       * Two attributions, deliberately different, joined on the person.
+       *
+       * A sale belongs to the booker frozen on the invoice at posting time —
+       * reassigning a route later must never move last month's sales. A receipt
+       * belongs to whoever recorded it, because that is the only thing the data
+       * actually knows about who collected it.
+       *
+       * FULL OUTER JOIN because either side can exist alone: a counter sale has
+       * no booker, and somebody in the office can record a recovery without
+       * having sold anything. Both still have to appear, or the totals would
+       * stop matching the shop's own figures — which is the one thing that would
+       * make this report useless.
+       */
+      const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
+        WITH sales AS (
+          SELECT
+            i."orderBookerId"           AS "personId",
+            COUNT(*)::int               AS "invoices",
+            SUM(i.total)                AS "sales",
+            SUM(i."paidAmount")         AS "collected",
+            SUM(i."creditAmount")       AS "credit"
+          FROM "Invoice" i
+          WHERE ${and(saleConditions)}
+          GROUP BY 1
+        ),
+        recovery AS (
+          SELECT
+            p."createdById"  AS "personId",
+            SUM(p.amount)    AS "recovered"
+          FROM "Payment" p
+          WHERE ${and(recoveryConditions)}
+          GROUP BY 1
+        )
+        SELECT
+          -- A counter sale has no booker, and saying so is more useful than
+          -- dropping the row and leaving the total short.
+          COALESCE(u.name, 'No order booker')          AS "booker",
+          COALESCE(s."invoices", 0)                    AS "invoices",
+          COALESCE(s."sales", 0)::text                 AS "sales",
+          COALESCE(s."collected", 0)::text             AS "collected",
+          COALESCE(s."credit", 0)::text                AS "credit",
+          COALESCE(r."recovered", 0)::text             AS "recovered",
+          (COALESCE(s."credit", 0) - COALESCE(r."recovered", 0))::text AS "netCredit"
+        FROM sales s
+        FULL OUTER JOIN recovery r ON r."personId" = s."personId"
+        LEFT JOIN "User" u ON u.id = COALESCE(s."personId", r."personId")
+        WHERE ${
+          query.search ? Prisma.sql`u.name ILIKE ${`%${query.search}%`}` : Prisma.sql`TRUE`
+        }
+        ORDER BY COALESCE(s."sales", 0) DESC, COALESCE(r."recovered", 0) DESC, 1 ASC
         LIMIT ${query.limit}
       `;
 
@@ -737,6 +832,7 @@ export function listReports(): { key: ReportKey; title: string; description: str
     'sales-monthly': 'Sales',
     'sales-by-customer': 'Sales',
     'sales-by-product': 'Sales',
+    'order-booker-performance': 'Sales',
     'stock-current': 'Stock',
     'stock-low': 'Stock',
     'stock-movement': 'Stock',
