@@ -1,4 +1,4 @@
-import { InvoiceStatus, Prisma } from '@prisma/client';
+import { InvoiceStatus, PaymentPartyType, Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { conflict } from '../../utils/app-error.js';
 import { decimalToString, normaliseDecimalString, toDecimal } from '../../utils/numeric.js';
@@ -49,18 +49,55 @@ async function businessContext(): Promise<BusinessContext> {
   };
 }
 
-/** Sum of `total` over posted invoices in a half-open instant range. */
-async function salesBetween(start: Date, end: Date): Promise<{ total: string; count: number }> {
+/**
+ * Posted invoices in a half-open instant range, and how they were settled.
+ *
+ * `paid` and `credit` sum to `total`: every sale is either money taken now or
+ * money owed. Splitting them here is what lets the dashboard say how much of the
+ * day's trade actually turned into cash, which for a shop selling on credit is a
+ * different question from how much it sold.
+ */
+async function salesBetween(
+  start: Date,
+  end: Date,
+): Promise<{ total: string; paid: string; credit: string; count: number }> {
   const result = await prisma.invoice.aggregate({
     where: { status: InvoiceStatus.POSTED, date: { gte: start, lt: end } },
-    _sum: { total: true },
+    _sum: { total: true, paidAmount: true, creditAmount: true },
+    _count: { _all: true },
+  });
+
+  const zero = new Prisma.Decimal(0);
+  return {
+    // COALESCE by hand: an empty range aggregates to null, and the dashboard
+    // must show zero rather than a blank.
+    total: decimalToString(result._sum.total ?? zero),
+    paid: decimalToString(result._sum.paidAmount ?? zero),
+    credit: decimalToString(result._sum.creditAmount ?? zero),
+    count: result._count._all,
+  };
+}
+
+/**
+ * Money actually received from customers in a range.
+ *
+ * Every receipt, whichever door it came in by: cash taken at the counter with a
+ * sale writes a `Payment` row just as a collector's recovery does. So this is a
+ * larger and more useful figure than the paid portion of today's invoices — it
+ * includes yesterday's credit being settled today, which is the whole point of
+ * sending anyone out on a round.
+ *
+ * Supplier payments are excluded. This is money in, not money moved.
+ */
+async function receiptsBetween(start: Date, end: Date): Promise<{ total: string; count: number }> {
+  const result = await prisma.payment.aggregate({
+    where: { partyType: PaymentPartyType.CUSTOMER, date: { gte: start, lt: end } },
+    _sum: { amount: true },
     _count: { _all: true },
   });
 
   return {
-    // COALESCE by hand: an empty range aggregates to null, and the dashboard
-    // must show zero rather than a blank.
-    total: decimalToString(result._sum.total ?? new Prisma.Decimal(0)),
+    total: decimalToString(result._sum.amount ?? new Prisma.Decimal(0)),
     count: result._count._all,
   };
 }
@@ -75,6 +112,20 @@ export interface DashboardSummary {
     todayCount: number;
     monthTotal: string;
     monthCount: number;
+  };
+  /**
+   * Today's money, by where it stands rather than what was sold.
+   *
+   * `paidOnInvoices` is the part of today's sales settled on the spot;
+   * `creditGiven` is the rest, and the two add up to `sales.todayTotal`.
+   * `received` counts every receipt banked today whatever it was against, so it
+   * includes old credit coming back and is not a component of today's sales.
+   */
+  todayMoney: {
+    paidOnInvoices: string;
+    creditGiven: string;
+    received: string;
+    receiptCount: number;
   };
   receivables: { total: string; parties: number };
   payables: { total: string; parties: number };
@@ -111,6 +162,7 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
   const [
     todaySales,
     monthSales,
+    todayReceipts,
     receivables,
     payables,
     customers,
@@ -122,6 +174,7 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
   ] = await Promise.all([
     salesBetween(today.start, today.end),
     salesBetween(month.start, month.end),
+    receiptsBetween(today.start, today.end),
 
     // Receivables and payables are the sum of *positive* balances only. Netting
     // an advance held for one customer against what another owes would hide
@@ -207,6 +260,12 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
       monthTotal: monthSales.total,
       monthCount: monthSales.count,
     },
+    todayMoney: {
+      paidOnInvoices: todaySales.paid,
+      creditGiven: todaySales.credit,
+      received: todayReceipts.total,
+      receiptCount: todayReceipts.count,
+    },
     receivables: {
       total: normaliseDecimalString(receivables[0].total),
       parties: receivables[0].parties,
@@ -234,12 +293,46 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
   };
 }
 
+/**
+ * How stale a customer's debt is, by when they last paid anything.
+ *
+ * Ordered, and the order is the point: these are age bands, so they are read as
+ * a sequence rather than as four unrelated categories.
+ *
+ * This ages the *customer*, not the individual invoice. Ageing an invoice
+ * properly needs payments allocated against specific bills, and this system
+ * deliberately keeps one running balance per customer instead — so the honest
+ * question it can answer is "how long since this customer paid anything", which
+ * is also the question a collector actually acts on.
+ */
+export const AGEING_BUCKETS = ['DAYS_0_30', 'DAYS_31_60', 'DAYS_61_90', 'DAYS_90_PLUS'] as const;
+export type AgeingBucket = (typeof AGEING_BUCKETS)[number];
+
 export interface DashboardCharts {
   currency: string;
   days: number;
   /** One point per local day, including days with no sales. */
   salesOverview: { date: string; total: string; cost: string; profit: string; invoices: number }[];
+  /** One point per local day, including days when nothing was collected. */
+  cashCollected: { date: string; amount: string; receipts: number }[];
   topProducts: { productId: string; name: string; sku: string; quantity: string; revenue: string }[];
+  /** Who spent the most over the window, by posted invoice value. */
+  topCustomers: { customerId: string; name: string; revenue: string; invoices: number }[];
+  /**
+   * How receipts arrived, biggest first. Not windowed to a percentage here — the
+   * chart ranks the methods rather than claiming a share of a whole.
+   */
+  paymentMethods: { method: string; total: string; count: number }[];
+  /**
+   * Outstanding customer money by how long since that customer last paid.
+   *
+   * Every bucket is present even at zero, so the bars keep their positions as
+   * the window changes and the reader is never shown a three-band scale that
+   * silently became four. Unlike everything else here it is a snapshot of the
+   * ledger as it stands, not a figure for the selected window: a debt does not
+   * belong to the last 30 days just because that is what the chart above shows.
+   */
+  receivablesAgeing: { bucket: AgeingBucket; total: string; customers: number }[];
   /** Revenue, cost, expenses and what is left, over the same window as the charts above. */
   profitSummary: ExpenseSummary;
 }
@@ -251,7 +344,8 @@ export async function getCharts(query: ChartsQuery, now: Date = new Date()): Pro
   const firstDate = dateKeys[0];
   const lastDate = dateKeys[dateKeys.length - 1];
 
-  const [rows, dailyCost, topProducts, profitSummary] = await Promise.all([
+  const [rows, dailyCost, receiptRows, topProducts, topCustomers, paymentMethods, ageing, profitSummary] =
+    await Promise.all([
     // Bucketing happens in PostgreSQL, converting each UTC instant into the
     // business's local date first. Doing this in Node would mean shipping every
     // invoice in the window to the server process to add them up.
@@ -285,6 +379,23 @@ export async function getCharts(query: ChartsQuery, now: Date = new Date()): Pro
       GROUP BY 1
     `,
 
+    // Receipts bucketed by local day, the same way sales are. Kept separate
+    // from the invoice query on purpose: a receipt is not a sale. Yesterday's
+    // credit settled this morning is cash arriving today and revenue that was
+    // already booked, and adding the two together would count it twice.
+    prisma.$queryRaw<{ date: string; amount: string; receipts: number }[]>`
+      SELECT
+        to_char((p.date AT TIME ZONE 'UTC' AT TIME ZONE ${business.timezone})::date, 'YYYY-MM-DD') AS "date",
+        SUM(p.amount)::text AS "amount",
+        COUNT(*)::int       AS "receipts"
+      FROM "Payment" p
+      WHERE p."partyType" = 'CUSTOMER'::"PaymentPartyType"
+        AND p.date >= ${utcInstant(window.start)}
+        AND p.date <  ${utcInstant(window.end)}
+      GROUP BY 1
+      ORDER BY 1
+    `,
+
     prisma.$queryRaw<{ productId: string; name: string; sku: string; quantity: string; revenue: string }[]>`
       SELECT
         p.id::text            AS "productId",
@@ -305,6 +416,70 @@ export async function getCharts(query: ChartsQuery, now: Date = new Date()): Pro
       GROUP BY p.id, p.name, p.sku
       ORDER BY SUM(item."lineTotal") DESC, p.name ASC
       LIMIT ${query.topProducts}
+    `,
+
+    prisma.$queryRaw<{ customerId: string; name: string; revenue: string; invoices: number }[]>`
+      SELECT
+        c.id::text          AS "customerId",
+        c.name              AS "name",
+        SUM(i.total)::text  AS "revenue",
+        COUNT(*)::int       AS "invoices"
+      FROM "Invoice" i
+      JOIN "Customer" c ON c.id = i."customerId"
+      WHERE i.status = 'POSTED'::"InvoiceStatus"
+        AND i.date >= ${utcInstant(window.start)}
+        AND i.date <  ${utcInstant(window.end)}
+      GROUP BY c.id, c.name
+      ORDER BY SUM(i.total) DESC, c.name ASC
+      LIMIT ${query.topProducts}
+    `,
+
+    prisma.$queryRaw<{ method: string; total: string; count: number }[]>`
+      SELECT
+        p."paymentMethod"   AS "method",
+        SUM(p.amount)::text AS "total",
+        COUNT(*)::int       AS "count"
+      FROM "Payment" p
+      WHERE p."partyType" = 'CUSTOMER'::"PaymentPartyType"
+        AND p.date >= ${utcInstant(window.start)}
+        AND p.date <  ${utcInstant(window.end)}
+      GROUP BY 1
+      ORDER BY SUM(p.amount) DESC, 1 ASC
+      LIMIT 6
+    `,
+
+    // Ageing is a snapshot, so it takes `now` rather than the window: what is
+    // owed today is owed today whichever period the charts above are showing.
+    //
+    // The balance is the same grouped sum every other screen uses. The last
+    // payment is a scalar subquery rather than a second join, for the reason
+    // the recovery challan documents at length: joining Payment alongside
+    // CustomerTransaction multiplies each ledger row by each payment row and
+    // reports a customer with three receipts as owing three times what they do.
+    prisma.$queryRaw<{ bucket: AgeingBucket; total: string; customers: number }[]>`
+      SELECT
+        CASE
+          WHEN "lastPaidAt" >= ${utcInstant(now)}::timestamptz - INTERVAL '30 days' THEN 'DAYS_0_30'
+          WHEN "lastPaidAt" >= ${utcInstant(now)}::timestamptz - INTERVAL '60 days' THEN 'DAYS_31_60'
+          WHEN "lastPaidAt" >= ${utcInstant(now)}::timestamptz - INTERVAL '90 days' THEN 'DAYS_61_90'
+          -- Never paid falls here too. The age of that debt is unknown, but it
+          -- is at least as stale as one last paid ninety days ago, so putting it
+          -- in the worst band understates nothing.
+          ELSE 'DAYS_90_PLUS'
+        END           AS "bucket",
+        SUM(balance)::text AS "total",
+        COUNT(*)::int      AS "customers"
+      FROM (
+        SELECT
+          COALESCE(SUM(t.amount), 0) AS balance,
+          (SELECT MAX(p.date) FROM "Payment" p WHERE p."customerId" = c.id) AS "lastPaidAt"
+        FROM "Customer" c
+        LEFT JOIN "CustomerTransaction" t ON t."customerId" = c.id
+        WHERE c.active = true
+        GROUP BY c.id
+      ) AS balances
+      WHERE balance > 0
+      GROUP BY 1
     `,
 
     // The same derivation the Expenses screen reads, over the identical window
@@ -330,15 +505,41 @@ export async function getCharts(query: ChartsQuery, now: Date = new Date()): Pro
     };
   });
 
+  // A day nobody paid on is a real zero, the same as a day nobody bought on.
+  const receiptsByDate = new Map(receiptRows.map((row) => [row.date, row]));
+  const cashCollected = dateKeys.map((date) => {
+    const row = receiptsByDate.get(date);
+    return {
+      date,
+      amount: decimalToString(toDecimal(row?.amount ?? '0')),
+      receipts: row?.receipts ?? 0,
+    };
+  });
+
+  // Every band, in order, whether or not the ledger put anything in it.
+  const ageingByBucket = new Map(ageing.map((row) => [row.bucket, row]));
+  const receivablesAgeing = AGEING_BUCKETS.map((bucket) => {
+    const row = ageingByBucket.get(bucket);
+    return {
+      bucket,
+      total: normaliseDecimalString(row?.total ?? '0'),
+      customers: row?.customers ?? 0,
+    };
+  });
+
   return {
     currency: business.currency,
     days: query.days,
     salesOverview,
+    cashCollected,
     topProducts: topProducts.map((row) => ({
       ...row,
       quantity: normaliseDecimalString(row.quantity),
       revenue: normaliseDecimalString(row.revenue),
     })),
+    topCustomers: topCustomers.map((row) => ({ ...row, revenue: normaliseDecimalString(row.revenue) })),
+    paymentMethods: paymentMethods.map((row) => ({ ...row, total: normaliseDecimalString(row.total) })),
+    receivablesAgeing,
     profitSummary,
   };
 }

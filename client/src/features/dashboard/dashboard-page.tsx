@@ -5,6 +5,7 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
   ArrowRight,
+  BadgeCheck,
   Boxes,
   CalendarRange,
   CircleDollarSign,
@@ -38,7 +39,11 @@ import {
 } from './dashboard.api';
 import type { ChartWindow, DashboardCharts, DashboardSummary } from './dashboard.api';
 import { SalesOverviewChart } from './sales-overview-chart';
+import { CashCollectedChart } from './cash-collected-chart';
 import { TopProductsChart } from './top-products-chart';
+import { TopCustomersChart } from './top-customers-chart';
+import { PaymentMethodsChart } from './payment-methods-chart';
+import { ReceivablesAgeingChart } from './receivables-ageing-chart';
 import { ExpensesByCategoryChart } from './expenses-by-category-chart';
 import { StockHealthChart } from './stock-health-chart';
 
@@ -160,6 +165,40 @@ export function DashboardPage() {
         />
       </StatGrid>
 
+      {/* Today's money, which is a different question from today's sales.
+          Paid and Credit split the day's takings into what was settled on the
+          spot and what went on the book — they add up to Today's sales above.
+          Received is not part of that split: it counts every receipt banked
+          today whatever it was against, so a collector bringing in last month's
+          credit lands here and in neither of the other two. */}
+      <StatGrid className="lg:grid-cols-3">
+        <StatTile
+          icon={BadgeCheck}
+          accent="green"
+          label="Paid on invoices today"
+          value={formatMoney(data.todayMoney.paidOnInvoices, currency)}
+          detail="Settled at the counter with the sale"
+        />
+        <StatTile
+          icon={Coins}
+          accent="amber"
+          label="Received today"
+          value={formatMoney(data.todayMoney.received, currency)}
+          detail={`${data.todayMoney.receiptCount} receipt${
+            data.todayMoney.receiptCount === 1 ? '' : 's'
+          } · includes recoveries`}
+          to="/payments"
+        />
+        <StatTile
+          icon={Receipt}
+          accent="violet"
+          label="Credit given today"
+          value={formatMoney(data.todayMoney.creditGiven, currency)}
+          detail="Added to what customers owe"
+          to="/sales-invoices"
+        />
+      </StatGrid>
+
       {/* Counts rather than money, rendered at secondary emphasis so the band
           above stays the thing the eye lands on first. */}
       <StatGrid>
@@ -197,33 +236,45 @@ export function DashboardPage() {
         />
       </StatGrid>
 
+      {/* One filter row, above everything it scopes.
+          The period used to live in the first chart's header while quietly
+          driving all of them, which reads as belonging to that one card. Every
+          chart below re-renders against this slice; the bands above it do not
+          move, because they are today and now. */}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle pb-4">
+        <div>
+          <h2 className="text-h3 font-semibold text-ink">Trends</h2>
+          <p className="text-caption text-ink-muted">
+            Every chart below covers the last {days} days. Cancelled sales are excluded throughout.
+          </p>
+        </div>
+        {/* One segmented control with a shared edge, rather than three separate
+            outlines competing for attention. */}
+        <div className="flex -space-x-px" role="group" aria-label="Chart period">
+          {CHART_WINDOWS.map((window, index) => (
+            <Button
+              key={window}
+              size="sm"
+              variant={days === window ? 'primary' : 'secondary'}
+              onClick={() => setDays(window)}
+              aria-pressed={days === window}
+              className={cn(
+                'relative',
+                days === window && 'z-sticky',
+                index > 0 && 'rounded-l-none',
+                index < CHART_WINDOWS.length - 1 && 'rounded-r-none',
+              )}
+            >
+              {window} days
+            </Button>
+          ))}
+        </div>
+      </div>
+
       <Card className="mb-6">
         <CardHeader
           title="Revenue & profit"
-          description={`Daily takings and what they left after cost, over the last ${days} days. Cancelled sales are excluded.`}
-          actions={
-            // One segmented control with a shared edge, rather than three
-            // separate outlines competing for attention.
-            <div className="flex -space-x-px" role="group" aria-label="Chart period">
-              {CHART_WINDOWS.map((window, index) => (
-                <Button
-                  key={window}
-                  size="sm"
-                  variant={days === window ? 'primary' : 'secondary'}
-                  onClick={() => setDays(window)}
-                  aria-pressed={days === window}
-                  className={cn(
-                    'relative',
-                    days === window && 'z-sticky',
-                    index > 0 && 'rounded-l-none',
-                    index < CHART_WINDOWS.length - 1 && 'rounded-r-none',
-                  )}
-                >
-                  {window} days
-                </Button>
-              ))}
-            </div>
-          }
+          description="Daily takings and what they left after cost."
         />
         <CardBody className="grid gap-6">
           {charts.isPending ? (
@@ -248,6 +299,52 @@ export function DashboardPage() {
           )}
         </CardBody>
       </Card>
+
+      {/* Money in, and how old the money still out is. The two belong side by
+          side: one is what came back this month, the other is what has not. */}
+      <div className="mb-6 grid gap-6 lg:grid-cols-2 lg:items-start">
+        <Card>
+          <CardHeader
+            title="Money received"
+            description="What customers actually paid, day by day — counter takings and recoveries together."
+          />
+          <CardBody>
+            {charts.isPending ? (
+              <LoadingState label="Loading receipts…" />
+            ) : charts.isError ? (
+              <ErrorState message={charts.error.message} onRetry={() => void charts.refetch()} />
+            ) : charts.data.cashCollected.every((point) => Number(point.amount) === 0) ? (
+              <EmptyState
+                title="Nothing received in this period"
+                description={`No customer payment was recorded in the last ${days} days.`}
+              />
+            ) : (
+              <CashCollectedChart data={charts.data.cashCollected} currency={currency} days={days} />
+            )}
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader
+            title="Outstanding by age"
+            description="What is owed, grouped by how long since that customer last paid anything. A snapshot of now, not of the period."
+          />
+          <CardBody>
+            {charts.isPending ? (
+              <LoadingState label="Loading balances…" />
+            ) : charts.isError ? (
+              <ErrorState message={charts.error.message} onRetry={() => void charts.refetch()} />
+            ) : charts.data.receivablesAgeing.every((band) => Number(band.total) === 0) ? (
+              <EmptyState
+                title="Nothing outstanding"
+                description="No active customer is carrying a balance."
+              />
+            ) : (
+              <ReceivablesAgeingChart data={charts.data.receivablesAgeing} currency={currency} />
+            )}
+          </CardBody>
+        </Card>
+      </div>
 
       <div className="mb-6 grid gap-6 lg:grid-cols-2 lg:items-start">
         <Card>
@@ -282,6 +379,44 @@ export function DashboardPage() {
               />
             ) : (
               <ExpensesByCategoryChart data={charts.data.profitSummary.byCategory} currency={currency} days={days} />
+            )}
+          </CardBody>
+        </Card>
+      </div>
+
+      <div className="mb-6 grid gap-6 lg:grid-cols-2 lg:items-start">
+        <Card>
+          <CardHeader title="Top customers" description={`By invoice value over the last ${days} days.`} />
+          <CardBody>
+            {charts.isPending ? (
+              <LoadingState label="Loading customers…" />
+            ) : charts.isError ? (
+              <ErrorState message={charts.error.message} onRetry={() => void charts.refetch()} />
+            ) : charts.data.topCustomers.length === 0 ? (
+              <EmptyState
+                title="No sales in this period"
+                description="Record a sale and your biggest customers will appear here."
+              />
+            ) : (
+              <TopCustomersChart data={charts.data.topCustomers} currency={currency} days={days} />
+            )}
+          </CardBody>
+        </Card>
+
+        <Card>
+          <CardHeader title="How money arrived" description={`Receipts by method over the last ${days} days.`} />
+          <CardBody>
+            {charts.isPending ? (
+              <LoadingState label="Loading receipts…" />
+            ) : charts.isError ? (
+              <ErrorState message={charts.error.message} onRetry={() => void charts.refetch()} />
+            ) : charts.data.paymentMethods.length === 0 ? (
+              <EmptyState
+                title="Nothing received in this period"
+                description="Record a payment and the methods used will appear here."
+              />
+            ) : (
+              <PaymentMethodsChart data={charts.data.paymentMethods} currency={currency} days={days} />
             )}
           </CardBody>
         </Card>

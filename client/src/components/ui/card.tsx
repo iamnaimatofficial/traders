@@ -1,8 +1,23 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 
+/**
+ * `data-slot` marks the structure without styling it.
+ *
+ * Tests need to ask "is this control inside a card, or above the whole band of
+ * them?" — a real question, because a filter that scopes every chart must not
+ * look like it belongs to one. Asking it through the class list would couple
+ * the test to `rounded-lg`; asking it through a named attribute says what is
+ * meant and survives restyling.
+ */
 export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn('rounded-lg border border-border bg-card text-card-foreground shadow-sm', className)} {...props} />;
+  return (
+    <div
+      data-slot="card"
+      className={cn('rounded-lg border border-border bg-card text-card-foreground shadow-sm', className)}
+      {...props}
+    />
+  );
 }
 
 export function CardHeader({

@@ -9,6 +9,14 @@ export interface DashboardSummary {
   /** The local date these figures belong to, as YYYY-MM-DD. */
   today: string;
   sales: { todayTotal: string; todayCount: number; monthTotal: string; monthCount: number };
+  /**
+   * Today's money by where it stands, rather than by what was sold.
+   *
+   * `paidOnInvoices` and `creditGiven` add up to `sales.todayTotal`. `received`
+   * counts every receipt banked today whatever it was against, so it includes
+   * old credit coming back and is not a component of that split.
+   */
+  todayMoney: { paidOnInvoices: string; creditGiven: string; received: string; receiptCount: number };
   receivables: { total: string; parties: number };
   payables: { total: string; parties: number };
   counts: { customers: number; products: number; suppliers: number };
@@ -45,12 +53,26 @@ export interface DashboardProfitSummary {
   byCategory: { categoryId: string; categoryName: string; amount: string; count: number }[];
 }
 
+/**
+ * How stale a customer's debt is, by when they last paid anything.
+ *
+ * Ordered, and the order is the point — these are age bands, read as a sequence.
+ */
+export const AGEING_BUCKETS = ['DAYS_0_30', 'DAYS_31_60', 'DAYS_61_90', 'DAYS_90_PLUS'] as const;
+export type AgeingBucket = (typeof AGEING_BUCKETS)[number];
+
 export interface DashboardCharts {
   currency: string;
   days: number;
   /** One point per local day, including days with no sales. */
   salesOverview: { date: string; total: string; cost: string; profit: string; invoices: number }[];
+  /** One point per local day, including days when nothing was collected. */
+  cashCollected: { date: string; amount: string; receipts: number }[];
   topProducts: { productId: string; name: string; sku: string; quantity: string; revenue: string }[];
+  topCustomers: { customerId: string; name: string; revenue: string; invoices: number }[];
+  paymentMethods: { method: string; total: string; count: number }[];
+  /** A snapshot of the ledger as it stands — not a figure for the selected window. */
+  receivablesAgeing: { bucket: AgeingBucket; total: string; customers: number }[];
   profitSummary: DashboardProfitSummary;
 }
 

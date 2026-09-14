@@ -514,4 +514,167 @@ suite('/api/dashboard', () => {
       expect(dashboard.counts.customers).toBe(await prisma.customer.count({ where: { active: true } }));
     });
   });
+
+  describe("today's money", () => {
+    it('splits the day into what was settled and what went on the book', async () => {
+      // Paid + credit is the whole sale, every time. If these ever stopped
+      // adding up, one of the three would be reading a different column.
+      await stockUp(riceId, '20');
+      await sell([[riceId, '4', '1000']], { paidAmount: '2500' }).expect(201);
+
+      const response = await summary();
+      const { sales, todayMoney } = response.body.data;
+
+      expect(todayMoney.paidOnInvoices).toBe('2500');
+      expect(todayMoney.creditGiven).toBe('1500');
+      expect(Number(todayMoney.paidOnInvoices) + Number(todayMoney.creditGiven)).toBe(Number(sales.todayTotal));
+    });
+
+    it('counts every receipt banked today, not only the part paid with a sale', async () => {
+      // The figure a shopkeeper cares about at closing time: what actually came
+      // in. Money taken at the counter writes a payment row just as a
+      // collector's recovery does, so both land here — and the recovery lands
+      // in nothing else, which is why this is its own tile.
+      await stockUp(riceId, '20');
+      await sell([[riceId, '4', '1000']], { paidAmount: '2500' }).expect(201);
+
+      await request(app)
+        .post('/api/payments')
+        .set('Cookie', adminCookies)
+        .send({ partyType: 'CUSTOMER', customerId, amount: '1000', paymentMethod: 'Cash' })
+        .expect(201);
+
+      const { todayMoney } = (await summary()).body.data;
+
+      expect(todayMoney.received).toBe('3500');
+      expect(todayMoney.receiptCount).toBe(2);
+      // Larger than the paid-at-counter figure by exactly the recovery, and
+      // deliberately not a component of today's sales.
+      expect(Number(todayMoney.received) - Number(todayMoney.paidOnInvoices)).toBe(1000);
+    });
+
+    it('reports zero rather than a blank on a day with no trade at all', async () => {
+      const { todayMoney } = (await summary()).body.data;
+      expect(todayMoney).toMatchObject({
+        paidOnInvoices: '0',
+        creditGiven: '0',
+        received: '0',
+        receiptCount: 0,
+      });
+    });
+  });
+
+  describe('the money-in charts', () => {
+    it('buckets receipts by local day and fills the days nobody paid on', async () => {
+      await stockUp(riceId, '20');
+      await sell([[riceId, '4', '1000']], { paidAmount: '2500' }).expect(201);
+
+      const charts = await getCharts({ days: 7, topProducts: 5 });
+
+      expect(charts.cashCollected).toHaveLength(7);
+      // A day nobody paid on is a real zero, not a gap: left out, the line
+      // would join across it and imply money that did not arrive.
+      expect(charts.cashCollected.every((point) => typeof point.amount === 'string')).toBe(true);
+      const collected = charts.cashCollected.reduce((sum, point) => sum + Number(point.amount), 0);
+      expect(collected).toBe(2500);
+    });
+
+    it('ranks customers and payment methods by what they were worth', async () => {
+      const secondType = await createCustomerTypeRecord({ name: 'Wholesale' });
+      const second = await prisma.customer.create({ data: { name: 'Bilal Store', typeId: secondType.id } });
+
+      await stockUp(riceId, '40');
+      await sell([[riceId, '4', '1000']], { paidAmount: '4000', paymentMethod: 'Cash' }).expect(201);
+      await request(app)
+        .post('/api/invoices')
+        .set('Cookie', adminCookies)
+        .send({
+          customerId: second.id,
+          items: [{ productId: riceId, quantity: '10', unitPrice: '1000' }],
+          paidAmount: '10000',
+          paymentMethod: 'Bank',
+        })
+        .expect(201);
+
+      const charts = await getCharts({ days: 7, topProducts: 5 });
+
+      expect(charts.topCustomers.map((row) => row.name)).toEqual(['Bilal Store', 'Ali Traders']);
+      expect(charts.topCustomers[0]).toMatchObject({ revenue: '10000', invoices: 1 });
+      expect(charts.paymentMethods.map((row) => row.method)).toEqual(['Bank', 'Cash']);
+      expect(charts.paymentMethods[0]).toMatchObject({ total: '10000', count: 1 });
+    });
+  });
+
+  describe('receivables ageing', () => {
+    it('returns every band in order, even the empty ones', async () => {
+      // The bars keep their positions as the ledger moves. A scale that
+      // silently goes from four bands to two is a scale the reader cannot
+      // compare against what they saw yesterday.
+      const charts = await getCharts({ days: 30, topProducts: 5 });
+
+      expect(charts.receivablesAgeing.map((band) => band.bucket)).toEqual([
+        'DAYS_0_30',
+        'DAYS_31_60',
+        'DAYS_61_90',
+        'DAYS_90_PLUS',
+      ]);
+      expect(charts.receivablesAgeing.every((band) => band.total === '0')).toBe(true);
+    });
+
+    it('adds up to the receivable figure, because it is that figure taken apart', async () => {
+      // Two customers owing, one of whom has never paid anything. The bands are
+      // a decomposition, not a second derivation — if they disagreed with the
+      // headline, one of the two would be wrong and neither would say which.
+      const otherType = await createCustomerTypeRecord({ name: 'Wholesale' });
+      const other = await prisma.customer.create({ data: { name: 'Never Paid', typeId: otherType.id } });
+
+      await stockUp(riceId, '40');
+      await sell([[riceId, '4', '1000']], { paidAmount: '0' }).expect(201);
+      await request(app)
+        .post('/api/invoices')
+        .set('Cookie', adminCookies)
+        .send({ customerId: other.id, items: [{ productId: riceId, quantity: '3', unitPrice: '1000' }], paidAmount: '0' })
+        .expect(201);
+
+      const [summaryData, charts] = await Promise.all([
+        getSummary(),
+        getCharts({ days: 30, topProducts: 5 }),
+      ]);
+
+      const banded = charts.receivablesAgeing.reduce((sum, band) => sum + Number(band.total), 0);
+      expect(banded).toBe(Number(summaryData.receivables.total));
+      expect(banded).toBe(7000);
+    });
+
+    it('puts a customer who has never paid in the oldest band', async () => {
+      // Their debt's age is unknown, but it is at least as stale as one last
+      // paid three months ago, so the worst band understates nothing.
+      await stockUp(riceId, '20');
+      await sell([[riceId, '4', '1000']], { paidAmount: '0' }).expect(201);
+
+      const charts = await getCharts({ days: 30, topProducts: 5 });
+      const byBucket = new Map(charts.receivablesAgeing.map((band) => [band.bucket, band]));
+
+      expect(byBucket.get('DAYS_90_PLUS')).toMatchObject({ total: '4000', customers: 1 });
+      expect(byBucket.get('DAYS_0_30')).toMatchObject({ total: '0', customers: 0 });
+    });
+
+    it('moves a customer into the newest band the moment they pay something', async () => {
+      await stockUp(riceId, '20');
+      await sell([[riceId, '4', '1000']], { paidAmount: '0' }).expect(201);
+
+      await request(app)
+        .post('/api/payments')
+        .set('Cookie', adminCookies)
+        .send({ partyType: 'CUSTOMER', customerId, amount: '1000', paymentMethod: 'Cash' })
+        .expect(201);
+
+      const charts = await getCharts({ days: 30, topProducts: 5 });
+      const byBucket = new Map(charts.receivablesAgeing.map((band) => [band.bucket, band]));
+
+      // What is left owing, now aged from today rather than from never.
+      expect(byBucket.get('DAYS_0_30')).toMatchObject({ total: '3000', customers: 1 });
+      expect(byBucket.get('DAYS_90_PLUS')).toMatchObject({ total: '0', customers: 0 });
+    });
+  });
 });

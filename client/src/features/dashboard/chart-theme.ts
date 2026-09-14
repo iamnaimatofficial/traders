@@ -37,6 +37,16 @@ export interface ChartTheme {
   PROFIT: string;
   /** A single hue for the "money going out" chart, distinct from revenue. */
   EXPENSE: string;
+  /**
+   * Four steps of one hue, light → dark, for the receivables ageing chart.
+   *
+   * An ordinal ramp rather than four categorical hues: the buckets are age
+   * bands, so swapping their order would change what the chart says, and a
+   * ramp is what makes that order visible. Index 0 is the newest band.
+   *
+   * Dark mode supplies its own steps running the other way — see the tokens.
+   */
+  AGE_RAMP: readonly [string, string, string, string];
   /** Hairline grid, one shade off the surface. Solid — never dashed. */
   GRID: string;
   /** Axis labels wear text tokens, never the series colour. */
@@ -58,6 +68,12 @@ export function useChartTheme(): ChartTheme {
       DATA_FILL: DATA,
       PROFIT: readToken('--chart-profit', '120 100% 26%'),
       EXPENSE: readToken('--chart-4', '340 58% 48%'),
+      AGE_RAMP: [
+        readToken('--chart-age-1', '190 70% 56%'),
+        readToken('--chart-age-2', '190 70% 44%'),
+        readToken('--chart-age-3', '190 70% 32%'),
+        readToken('--chart-age-4', '190 70% 20%'),
+      ] as const,
       GRID: readToken('--chart-grid', '229 18% 92%'),
       AXIS_TEXT,
       SURFACE: readToken('--chart-surface', '0 0% 100%'),

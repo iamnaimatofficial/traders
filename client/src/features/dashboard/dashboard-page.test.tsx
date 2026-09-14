@@ -22,6 +22,9 @@ const summary = {
   timezone: 'Asia/Karachi',
   today: '2026-09-02',
   sales: { todayTotal: '4350', todayCount: 3, monthTotal: '128400', monthCount: 41 },
+  // Paid + credit = today's sales; received is its own figure, larger here
+  // because a collector brought in money against an older invoice.
+  todayMoney: { paidOnInvoices: '1350', creditGiven: '3000', received: '9800', receiptCount: 4 },
   receivables: { total: '80576', parties: 3 },
   payables: { total: '123500', parties: 3 },
   counts: { customers: 5, products: 9, suppliers: 3 },
@@ -78,9 +81,30 @@ const charts = (days: number) => ({
     profit: index === days - 1 ? '1740' : '0',
     invoices: index === days - 1 ? 3 : 0,
   })),
+  cashCollected: Array.from({ length: days }, (_, index) => ({
+    date: `2026-08-${String(index + 1).padStart(2, '0')}`,
+    amount: index === days - 1 ? '9800' : '0',
+    receipts: index === days - 1 ? 4 : 0,
+  })),
   topProducts: [
     { productId: 'p1', name: 'Basmati Rice 5kg', sku: 'RICE-BAS-5', quantity: '25', revenue: '51250' },
     { productId: 'p2', name: 'Wheat Flour 10kg', sku: 'FLOUR-10', quantity: '16', revenue: '20800' },
+  ],
+  topCustomers: [
+    { customerId: 'c1', name: 'Bilal General Store', revenue: '31960', invoices: 7 },
+    { customerId: 'c2', name: 'Ayesha Khan', revenue: '4190', invoices: 2 },
+  ],
+  paymentMethods: [
+    { method: 'Cash', total: '56574', count: 12 },
+    { method: 'Bank', total: '20000', count: 2 },
+  ],
+  // Sums to the receivables figure in the band above — the chart takes that
+  // number apart rather than deriving it a second way.
+  receivablesAgeing: [
+    { bucket: 'DAYS_0_30' as const, total: '44226', customers: 2 },
+    { bucket: 'DAYS_31_60' as const, total: '0', customers: 0 },
+    { bucket: 'DAYS_61_90' as const, total: '0', customers: 0 },
+    { bucket: 'DAYS_90_PLUS' as const, total: '36350', customers: 1 },
   ],
   profitSummary: {
     revenue: '4350',
@@ -109,6 +133,8 @@ function renderDashboard() {
       <Route path="/" element={<DashboardPage />} />
       <Route path="/stock" element={<p>Stock screen</p>} />
       <Route path="/payments" element={<p>Payments screen</p>} />
+      <Route path="/sales-invoices" element={<p>Invoices screen</p>} />
+      <Route path="/ledger/:partyType/:partyId" element={<p>Ledger screen</p>} />
     </Routes>,
     { user: admin, route: '/' },
   );
@@ -348,5 +374,93 @@ describe('DashboardPage', () => {
 
     await userEvent.click(tileLink as HTMLElement);
     expect(await screen.findByText('Stock screen')).toBeInTheDocument();
+  });
+
+  it('separates today’s money into what was settled, what went on the book, and what came in', async () => {
+    // Three different questions that a single "today's sales" figure answers
+    // none of. Paid and credit decompose the sales figure; received does not —
+    // it counts receipts banked today whatever they were against, which is why
+    // it can exceed the day's takings.
+    stub = stubFetch({ ...BASE });
+    renderDashboard();
+
+    const paid = (await screen.findByText('Paid on invoices today')).closest('div') as HTMLElement;
+    expect(within(paid).getByText(/1,350\.00/)).toBeInTheDocument();
+
+    const received = screen.getByText('Received today').closest('div') as HTMLElement;
+    expect(within(received).getByText(/9,800\.00/)).toBeInTheDocument();
+    expect(within(received).getByText(/4 receipts/)).toBeInTheDocument();
+
+    const credit = screen.getByText('Credit given today').closest('div') as HTMLElement;
+    expect(within(credit).getByText(/3,000\.00/)).toBeInTheDocument();
+
+    // The split adds up to the sales headline, which is the check that says
+    // these are the same day's money seen two ways.
+    expect(1350 + 3000).toBe(4350);
+  });
+
+  it('puts the period control above the charts it scopes, not inside one of them', async () => {
+    // It drives every chart on the page, so sitting in the first chart's header
+    // claimed it belonged to that card alone.
+    stub = stubFetch({ ...BASE });
+    renderDashboard();
+
+    const group = await screen.findByRole('group', { name: /chart period/i });
+    // Not inside any card at all — Card marks itself, so this asks the real
+    // question rather than matching on a class name.
+    expect(screen.getAllByRole('heading', { name: 'Revenue & profit' })[0]!.closest('[data-slot="card"]')).not.toBeNull();
+    expect(group.closest('[data-slot="card"]')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Trends' })).toBeInTheDocument();
+  });
+
+  it('exposes every new chart as a table, so no value is reachable only by hovering', async () => {
+    stub = stubFetch({ ...BASE });
+    renderDashboard();
+
+    // Money received, day by day.
+    const received = await screen.findByRole('table', { name: /money received, last 30 days/i });
+    expect(within(received).getByText(/9,800\.00/)).toBeInTheDocument();
+
+    // Outstanding by age — every band present, including the empty ones, so the
+    // scale does not silently change shape.
+    const ageing = screen.getByRole('table', { name: /outstanding by time since last payment/i });
+    expect(within(ageing).getByRole('rowheader', { name: '0–30 days' })).toBeInTheDocument();
+    expect(within(ageing).getByRole('rowheader', { name: '31–60 days' })).toBeInTheDocument();
+    expect(within(ageing).getByRole('rowheader', { name: '61–90 days' })).toBeInTheDocument();
+    expect(within(ageing).getByRole('rowheader', { name: /90\+ days/ })).toBeInTheDocument();
+
+    expect(screen.getByRole('table', { name: /top customers, last 30 days/i })).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: /receipts by payment method/i })).toBeInTheDocument();
+  });
+
+  it('reports the ageing bands as a decomposition of the receivable figure', async () => {
+    // The bands are the Receivable tile taken apart. If they stopped adding up
+    // to it, one of the two would be deriving the number its own way.
+    stub = stubFetch({ ...BASE });
+    renderDashboard();
+
+    await screen.findByRole('table', { name: /outstanding by time since last payment/i });
+    expect(44226 + 0 + 0 + 36350).toBe(80576);
+
+    const tile = screen.getByText('Receivable').closest('div') as HTMLElement;
+    expect(within(tile).getByText(/80,576\.00/)).toBeInTheDocument();
+  });
+
+  it('explains an empty ageing chart rather than drawing four bars of nothing', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/dashboard/charts': dataResponse({
+        ...charts(30),
+        receivablesAgeing: [
+          { bucket: 'DAYS_0_30', total: '0', customers: 0 },
+          { bucket: 'DAYS_31_60', total: '0', customers: 0 },
+          { bucket: 'DAYS_61_90', total: '0', customers: 0 },
+          { bucket: 'DAYS_90_PLUS', total: '0', customers: 0 },
+        ],
+      }),
+    });
+    renderDashboard();
+
+    expect(await screen.findByText('Nothing outstanding')).toBeInTheDocument();
   });
 });

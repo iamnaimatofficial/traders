@@ -219,6 +219,37 @@ const ICON_ACCENTS: Record<StatAccent, string> = {
   neutral: 'bg-surface-sunken text-ink-muted',
 };
 
+/**
+ * The soft wash across the card.
+ *
+ * A tile with a coloured chip and an otherwise white card reads as a white card
+ * with a sticker on it. Carrying a little of the accent across the whole
+ * surface is what makes a band of these look like a set rather than six
+ * identical boxes — and it stays a *wash*: the tint surfaces are already the
+ * palest step of each family, taken here at well under half strength and fading
+ * out by the middle of the card, so the figure on top never loses contrast.
+ *
+ * Nothing is encoded by this. The accent is identity, not status — every tile
+ * still carries its own label and its own number.
+ */
+const SURFACE_ACCENTS: Record<StatAccent, string> = {
+  blue: 'from-tint-blue-surface/50',
+  teal: 'from-tint-teal-surface/50',
+  violet: 'from-tint-violet-surface/50',
+  rose: 'from-tint-rose-surface/50',
+  amber: 'from-tint-amber-surface/50',
+  green: 'from-tint-green-surface/50',
+  neutral: 'from-surface-sunken/40',
+};
+
+const SURFACE_TONES: Record<StatTone, string> = {
+  default: 'from-surface-sunken/40',
+  success: 'from-success-surface/50',
+  warning: 'from-warning-surface/50',
+  danger: 'from-danger-surface/50',
+  accent: 'from-accent-surface/50',
+};
+
 const GLOW_TONES: Record<StatTone, string> = {
   default: 'bg-ink-subtle',
   success: 'bg-success',
@@ -271,6 +302,10 @@ export function StatTile({
   const glowClassName = accent
     ? GLOW_ACCENTS[accent]
     : GLOW_TONES[tone];
+
+  const surfaceClassName = accent
+    ? SURFACE_ACCENTS[accent]
+    : SURFACE_TONES[tone];
 
   const body = (
     <>
@@ -379,7 +414,11 @@ export function StatTile({
       className={cn(
         'group relative overflow-hidden',
         'border border-line/70',
-        'bg-gradient-to-br from-surface via-surface to-surface-sunken/30',
+        // The wash runs from the accent's palest step at the top-left out to
+        // the plain surface by the middle, so it is scenery behind the figure
+        // rather than a block the figure has to sit on.
+        'bg-gradient-to-br via-surface to-surface',
+        surfaceClassName,
         'px-5 py-4',
         'shadow-[0_1px_2px_rgba(0,0,0,0.025)]',
         'transition-all duration-200 ease-out',

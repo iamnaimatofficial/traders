@@ -196,6 +196,31 @@
        every gate. --chart-2..5 were not: their chroma reads as near-grey, so
        they stay reserved rather than pressed into a pairing that would fail. */
     --chart-profit: 120 100% 26%;
+
+    /* An ORDINAL ramp — one hue, four monotone steps — for the one chart whose
+       categories are a sequence rather than a set: receivables aged by how long
+       since the customer last paid. Age bands are read in order, so the colour
+       carries that order and the reader sees "further along" without reading a
+       legend.
+
+       Teal rather than the accent, so a ramp of four steps never reads as four
+       attempts at --chart-1; and deliberately not the danger scale, because
+       status colours are reserved for states the system is reporting, not for
+       buckets it is counting.
+
+       Validated as a ramp, not as a categorical palette — the checks are
+       different ones (monotone lightness, a visible gap between steps, and a
+       light end that still separates from the surface):
+
+         node scripts/validate_palette.js "#40c3dd,#22a5bf,#18788b,#0f4b57" \
+           --ordinal --mode light --surface "#ffffff"
+
+       ALL CHECKS PASS · light end 2.09:1 (2:1 floor) · hue spread 1°. */
+    --chart-age-1: 190 70% 56%;
+    --chart-age-2: 190 70% 44%;
+    --chart-age-3: 190 70% 32%;
+    --chart-age-4: 190 70% 20%;
+
     --chart-grid: 229 18% 92%;
     --chart-axis: 229 11% 48%; /* 4.77:1 — 11px tick labels pass AA */
     --chart-surface: 0 0% 100%;
@@ -399,6 +424,21 @@
       --chart-4: 340 80% 70%;
       --chart-5: 152 55% 58%;
       --chart-profit: 140 65% 55%; /* lightened from the light theme's #008300 */
+
+      /* The ordinal ramp with its anchor flipped: on a dark ground the far end
+         of a sequence has to get *lighter* to stay the most prominent step, so
+         these run dark → light where the light theme runs light → dark. Stepped
+         for this surface and validated against it, not an automatic inversion:
+
+           node scripts/validate_palette.js "#1d6c7c,#2997ae,#41bad2,#73ccde" \
+             --ordinal --mode dark --surface "#1a1c29"
+
+         ALL CHECKS PASS · light end 2.81:1 · hue spread 3°. */
+      --chart-age-1: 190 62% 30%;
+      --chart-age-2: 190 62% 42%;
+      --chart-age-3: 190 62% 54%;
+      --chart-age-4: 190 62% 66%;
+
       --chart-grid: 229 18% 20%;
       --chart-axis: 229 11% 62%; /* 5.83:1 — 11px tick labels pass AA */
       --chart-surface: 229 23% 13%;
