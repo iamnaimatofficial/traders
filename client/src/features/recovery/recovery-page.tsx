@@ -87,7 +87,7 @@ function Chip({
 /** A labelled row of chips. */
 function ChipRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <fieldset className="grid gap-2">
+    <fieldset className="grid grid-cols-1 gap-2">
       <legend className="text-caption font-medium text-ink-muted">{label}</legend>
       <div className="flex flex-wrap gap-2">{children}</div>
     </fieldset>
@@ -312,7 +312,7 @@ export function RecoveryPage() {
               description="An administrator can add areas under Settings → Reference data, then assign customers to them."
             />
           ) : (
-            <div className="grid gap-4">
+            <div className="grid grid-cols-1 gap-4">
               <ChipRow label="Route days">
                 <Chip label="Every day" pressed={days.length === 0} onClick={() => setDays([])} />
                 {ROUTE_DAYS.map((day) => (

@@ -396,7 +396,7 @@ export function UserFormDialog({
           setFormError(null);
           mutation.mutate(values);
         })}
-        className="grid gap-6 p-5"
+        className="grid grid-cols-1 gap-6 p-5"
       >
         <Section icon={UserRound} title="Person" description="Who this record is for.">
           <Field label="Full name" required error={form.formState.errors.name?.message} span="full">
@@ -580,7 +580,7 @@ function Section({
   children: ReactNode;
 }) {
   return (
-    <section className="grid gap-4">
+    <section className="grid grid-cols-1 gap-4">
       <div className="flex items-start gap-2.5 border-b border-border pb-2">
         <Icon aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
         <div className="min-w-0">
@@ -588,7 +588,7 @@ function Section({
           {description && <p className="mt-0.5 text-xs text-muted-foreground">{description}</p>}
         </div>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-2">{children}</div>
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-2">{children}</div>
     </section>
   );
 }
@@ -618,7 +618,7 @@ function RouteAssignment({
   error?: string;
 }) {
   return (
-    <fieldset className="grid gap-2 rounded-lg border border-border p-4 sm:col-span-2">
+    <fieldset className="grid grid-cols-1 gap-2 rounded-lg border border-border p-4 sm:col-span-2">
       <legend className="flex items-center gap-1.5 px-1 text-sm font-medium text-foreground">
         <RouteIcon aria-hidden className="h-4 w-4" />
         Area routes
@@ -636,7 +636,7 @@ function RouteAssignment({
           No active recovery areas yet. Create one under Settings → Recovery areas before assigning a round.
         </p>
       ) : (
-        <div className="grid gap-1.5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
           {areas.map((area) => (
             <label key={area.id} className="flex items-center gap-2.5 rounded-md px-1 py-1 text-sm">
               <input
@@ -680,7 +680,7 @@ function ReauthNotice() {
 
   return (
     <Dialog open onClose={() => void finish()} title="Sign in again" description="Your changes were saved.">
-      <div className="grid gap-4 p-5">
+      <div className="grid grid-cols-1 gap-4 p-5">
         <Callout tone="warning">
           Changing your own password, phone number, email address or role ends every session you have open, including
           this one. Sign in again with your new details to carry on.

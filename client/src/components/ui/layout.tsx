@@ -35,8 +35,8 @@ export function SidePanelLayout({
         className,
       )}
     >
-      <div className="grid min-w-0 gap-6">{children}</div>
-      <div className="grid gap-6">{side}</div>
+      <div className="grid grid-cols-1 min-w-0 gap-6">{children}</div>
+      <div className="grid grid-cols-1 gap-6">{side}</div>
     </div>
   );
 }

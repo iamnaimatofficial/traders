@@ -266,7 +266,7 @@ export function Combobox({
               // people who never use the mouse.
               tabIndex={-1}
               aria-label="Clear selection"
-              className="grid h-7 w-7 place-items-center rounded text-muted-foreground hover:text-foreground"
+              className="grid grid-cols-1 h-7 w-7 place-items-center rounded text-muted-foreground hover:text-foreground"
               onClick={() => {
                 onChange('');
                 close();

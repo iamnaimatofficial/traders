@@ -155,7 +155,7 @@ export function BusinessSettingsForm() {
   }
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start">
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:items-start">
       <Card>
         <CardHeader title="Business details" description="Used on invoices, documents and reports across the system." />
         <form
@@ -166,7 +166,7 @@ export function BusinessSettingsForm() {
             mutation.mutate(values);
           })}
         >
-          <CardBody className="grid gap-8">
+          <CardBody className="grid grid-cols-1 gap-8">
             <FormSection title="Identity" description="How the business names and describes itself on every document.">
               <Field label="Business name" required error={form.formState.errors.name?.message} span="full">
                 {(controlProps) => <Input {...controlProps} autoComplete="organization" {...form.register('name')} />}
@@ -342,7 +342,7 @@ function LogoPanel({ settings }: { settings: BusinessSettings }) {
     <Card>
       <CardHeader title="Business logo" description="Appears on printed and downloaded invoices." />
       <CardBody className="space-y-4">
-        <div className="grid h-40 place-items-center gap-2 rounded-md border border-dashed border-input bg-muted/40">
+        <div className="grid grid-cols-1 h-40 place-items-center gap-2 rounded-md border border-dashed border-input bg-muted/40">
           {/* The preview always shows what will actually print: the uploaded
               logo when there is one, and otherwise the logo that ships with the
               system — which is what the document renderer falls back to. An
@@ -435,7 +435,7 @@ function PhoneList({ form }: { form: UseFormReturn<BusinessFormValues> }) {
   const atLimit = fields.length >= PHONE_LIMIT;
 
   return (
-    <div className="grid gap-2 md:col-span-2">
+    <div className="grid grid-cols-1 gap-2 md:col-span-2">
       <div className="flex items-baseline justify-between gap-4">
         <p className="text-sm font-medium text-foreground">Phone numbers</p>
         <p className="text-caption text-ink-muted">
@@ -449,12 +449,12 @@ function PhoneList({ form }: { form: UseFormReturn<BusinessFormValues> }) {
         </p>
       )}
 
-      <ul className="grid gap-2">
+      <ul className="grid grid-cols-1 gap-2">
         {fields.map((field, index) => {
           const numberError = form.formState.errors.phones?.[index]?.number?.message;
 
           return (
-            <li key={field.id} className="grid gap-1">
+            <li key={field.id} className="grid grid-cols-1 gap-1">
               <div className="flex items-start gap-2">
                 <Input
                   aria-label={`Phone ${index + 1} name`}

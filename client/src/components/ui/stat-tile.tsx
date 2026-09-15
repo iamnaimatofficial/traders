@@ -463,7 +463,11 @@ export function StatGrid({
   return (
     <div
       className={cn(
-        'mb-6 grid gap-4',
+        // `grid-cols-1` rather than letting the single column be implicit: an
+        // implicit column is sized to its content and cannot shrink below it,
+        // so one tile with a long unbroken figure widens the whole page on a
+        // phone. Tailwind's `grid-cols-1` is `repeat(1, minmax(0, 1fr))`.
+        'mb-6 grid grid-cols-1 gap-4',
         'sm:grid-cols-2',
         'lg:grid-cols-4',
         className,

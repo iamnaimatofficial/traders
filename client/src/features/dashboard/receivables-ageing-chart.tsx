@@ -141,7 +141,7 @@ export function ReceivablesAgeingChart({
       {/* Four bands is few enough to label each without it becoming noise, and
           it puts the figure beside the swatch for a reader who cannot use the
           ramp. The swatch carries the identity; the text stays in text tokens. */}
-      <ul className="mt-3 grid gap-1.5">
+      <ul className="mt-3 grid grid-cols-1 gap-1.5">
         {bars.map((band) => (
           <li key={band.bucket} className="flex items-baseline justify-between gap-4 text-xs">
             <span className="flex min-w-0 items-baseline gap-2">

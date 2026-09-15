@@ -78,7 +78,7 @@ export function StockHealthChart({ data }: { data: StockHealthData }) {
       </table>
 
       {total === 0 ? (
-        <p className="grid h-40 place-items-center text-center text-sm text-muted-foreground">
+        <p className="grid grid-cols-1 h-40 place-items-center text-center text-sm text-muted-foreground">
           No active products yet.
         </p>
       ) : (
@@ -106,13 +106,13 @@ export function StockHealthChart({ data }: { data: StockHealthData }) {
                 </Pie>
               </PieChart>
             </ResponsiveContainer>
-            <div className="pointer-events-none absolute inset-0 grid place-items-center">
+            <div className="pointer-events-none absolute inset-0 grid grid-cols-1 place-items-center">
               <span className="tabular text-h2 font-semibold text-ink">{total}</span>
               <span className="sr-only">active products</span>
             </div>
           </div>
 
-          <ul className="grid w-full gap-2">
+          <ul className="grid grid-cols-1 w-full gap-2">
             {segments.map((segment) => (
               <StockLegendRow key={segment.id} {...segment} total={total} />
             ))}
@@ -142,7 +142,7 @@ function StockLegendRow({
   return (
     <li className={cn('flex items-center gap-2.5 text-sm', value === 0 && 'opacity-50')}>
       <span
-        className="grid h-6 w-6 shrink-0 place-items-center rounded-full"
+        className="grid grid-cols-1 h-6 w-6 shrink-0 place-items-center rounded-full"
         style={{ backgroundColor: wash, color }}
       >
         <Icon aria-hidden className="h-3.5 w-3.5" />

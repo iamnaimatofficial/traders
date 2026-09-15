@@ -656,6 +656,55 @@
     box-shadow: none;
   }
 
+  /* A table cannot honour `sr-only` on its own.
+     `sr-only` hides an element by shrinking it to `width: 1px` and clipping
+     the rest. On a table that width is a *floor*, not a ceiling: the automatic
+     layout algorithm grows the table to fit its content regardless, and because
+     `sr-only` also makes it absolutely positioned, the oversized box then
+     extends the page's own scrollable width. Every chart ships one of these as
+     its table-view twin, so a dashboard full of them quietly made the page
+     scroll sideways on a phone — an accessibility affordance breaking the
+     layout for everyone.
+     Fixing the layout algorithm makes the declared width authoritative; the
+     `overflow: hidden` that `sr-only` already sets clips what spills out. */
+  table.sr-only {
+    table-layout: fixed;
+  }
+
+  /* `table-layout: fixed` governs the columns, not the caption. A caption is
+     laid out beside the table box and the table grows to at least the caption's
+     min-content width, so the chart captions still pushed these tables to
+     ~330px. Taking the caption out of flow leaves it readable to a screen
+     reader — the table is its containing block, and `sr-only` already clips
+     it — while removing it from the width calculation. */
+  table.sr-only > caption {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  /* Horizontal scrollers must anchor their own absolutely-positioned children.
+     `sr-only` is `position: absolute`, so a visually hidden heading with no
+     positioned ancestor is laid out against the *initial containing block* at
+     its static position. Inside a row that scrolls sideways that position can
+     be a thousand pixels to the right, and because the element's containing
+     block sits outside the scroller, the scroller's `overflow-x` never clips
+     it — a 1px box then extends the document's scrollable width and the whole
+     page pans. On the reports screen the group headings put the page's
+     scrollWidth at 1591px in a 740px viewport; in the invoice editor a single
+     "Actions" column label did the same at 830px.
+     Anchoring the scroller puts those boxes back inside it, where its own
+     overflow clips them. Declared in `components` so an explicit `absolute`,
+     `fixed` or `sticky` utility on the same element still wins. */
+  .overflow-x-auto,
+  .overflow-x-scroll,
+  .overflow-auto,
+  .overflow-scroll {
+    position: relative;
+  }
+
   /* Skip link. Transform rather than `sr-only`/`not-sr-only`, which would
      reflow the header the instant it is focused. */
   .skip-link {

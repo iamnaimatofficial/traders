@@ -105,7 +105,7 @@ export function ExpensesByCategoryChart({
       </div>
 
       {/* Few enough bars that labelling each is readable rather than noise. */}
-      <ol className="mt-3 grid gap-1.5">
+      <ol className="mt-3 grid grid-cols-1 gap-1.5">
         {bars.map((category) => (
           <li key={category.categoryId} className="flex items-baseline justify-between gap-4 text-xs">
             <span className="truncate text-muted-foreground">

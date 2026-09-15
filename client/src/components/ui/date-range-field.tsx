@@ -134,7 +134,7 @@ export function DateRangeField({
   // natural order to type one in.
   const inputs = (
     <>
-      <div className="grid gap-1">
+      <div className="grid grid-cols-1 gap-1">
         {showLabels && (
           <label htmlFor={fromId} className="text-caption font-medium text-ink-muted">
             {fromLabel}
@@ -149,7 +149,7 @@ export function DateRangeField({
           className="date-input h-10 w-40 text-body-sm sm:h-9"
         />
       </div>
-      <div className="grid gap-1">
+      <div className="grid grid-cols-1 gap-1">
         {showLabels && (
           <label htmlFor={toId} className="text-caption font-medium text-ink-muted">
             {toLabel}

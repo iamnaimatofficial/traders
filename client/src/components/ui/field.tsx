@@ -91,13 +91,13 @@ export function FormSection({
 
   return (
     <section aria-labelledby={headingId} className={cn('grid gap-4', className)}>
-      <div className="grid gap-0.5">
+      <div className="grid grid-cols-1 gap-0.5">
         <h2 id={headingId} className="text-sm font-semibold tracking-tight text-ink">
           {title}
         </h2>
         {description && <p className="text-caption text-ink-muted">{description}</p>}
       </div>
-      <div className="grid gap-5 md:grid-cols-2">{children}</div>
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2">{children}</div>
     </section>
   );
 }

@@ -62,7 +62,7 @@ export function AuthLayout({
           <div className="w-full max-w-md animate-fade-in">
             {/* The brand, for the widths where the panel is not shown. */}
             <div className="mb-8 flex flex-col items-center text-center lg:hidden">
-              <span className="grid h-12 w-12 place-items-center rounded-xl bg-brand text-brand-ink">
+              <span className="grid grid-cols-1 h-12 w-12 place-items-center rounded-xl bg-brand text-brand-ink">
                 <Store aria-hidden className="h-6 w-6" />
               </span>
               <p className="mt-4 text-body font-semibold tracking-tight text-ink">Naimat Traders</p>
@@ -109,7 +109,7 @@ function BrandPanel() {
 
       <div className="relative">
         <div className="flex items-center gap-3">
-          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-sidebar-brand text-accent-solid-ink">
+          <span className="grid grid-cols-1 h-11 w-11 shrink-0 place-items-center rounded-xl bg-sidebar-brand text-accent-solid-ink">
             <Store aria-hidden className="h-6 w-6" />
           </span>
           <span className="min-w-0">
@@ -128,10 +128,10 @@ function BrandPanel() {
           ledger.
         </p>
 
-        <ul className="mt-10 grid gap-6">
+        <ul className="mt-10 grid grid-cols-1 gap-6">
           {CAPABILITIES.map(({ Icon, title, body }) => (
             <li key={title} className="flex gap-4">
-              <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-sidebar-raised text-sidebar-ink">
+              <span className="mt-0.5 grid grid-cols-1 h-9 w-9 shrink-0 place-items-center rounded-lg bg-sidebar-raised text-sidebar-ink">
                 <Icon aria-hidden className="h-[18px] w-[18px]" />
               </span>
               <span className="min-w-0">

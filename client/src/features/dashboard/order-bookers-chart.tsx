@@ -105,7 +105,7 @@ export function OrderBookersChart({
       {/* The qualifying figures, beside the bar rather than on it. Recovery is
           the one worth reading against the length: a long bar with nothing
           collected is what this is for. */}
-      <ul className="mt-3 grid gap-1.5">
+      <ul className="mt-3 grid grid-cols-1 gap-1.5">
         {bars.map((booker) => (
           <li key={booker.userId} className="flex items-baseline justify-between gap-4 text-xs">
             <span className="truncate text-muted-foreground">

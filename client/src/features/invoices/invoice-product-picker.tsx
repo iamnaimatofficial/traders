@@ -154,7 +154,7 @@ export function InvoiceProductPicker({ open, onClose, products, currency, onPick
         </div>
       }
     >
-      <div className="grid gap-3 p-4">
+      <div className="grid grid-cols-1 gap-3 p-4">
         <div className="relative">
           <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-muted" />
           <Input
@@ -187,7 +187,7 @@ export function InvoiceProductPicker({ open, onClose, products, currency, onPick
             tabIndex={0}
             aria-label={`Units for ${chosen.name}`}
             aria-activedescendant={units[unitHighlight] ? `${unitListId}-${units[unitHighlight].unitId}` : undefined}
-            className="grid gap-1 rounded-md border border-line bg-surface p-2 outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            className="grid grid-cols-1 gap-1 rounded-md border border-line bg-surface p-2 outline-none focus-visible:ring-2 focus-visible:ring-primary"
             onKeyDown={onUnitKey}
           >
             <p className="px-2 py-1 text-caption text-ink-muted">
@@ -221,7 +221,7 @@ export function InvoiceProductPicker({ open, onClose, products, currency, onPick
             })}
           </div>
         ) : (
-          <div id={listId} role="listbox" aria-label="Products" className="grid max-h-[55vh] gap-1 overflow-y-auto">
+          <div id={listId} role="listbox" aria-label="Products" className="grid grid-cols-1 max-h-[55vh] gap-1 overflow-y-auto">
             {results.length === 0 && (
               <p className="px-3 py-6 text-center text-sm text-ink-muted">No product matches “{term}”.</p>
             )}
@@ -246,7 +246,7 @@ export function InvoiceProductPicker({ open, onClose, products, currency, onPick
                   onMouseEnter={() => setHighlight(index)}
                   onClick={() => choose(product)}
                 >
-                  <span className="grid h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-md border border-line bg-surface">
+                  <span className="grid grid-cols-1 h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-md border border-line bg-surface">
                     {product.imagePath ? (
                       <img src={product.imagePath} alt="" className="h-full w-full object-cover" />
                     ) : (

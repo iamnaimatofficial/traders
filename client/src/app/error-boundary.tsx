@@ -29,7 +29,7 @@ export class AppErrorBoundary extends Component<{ children: ReactNode }, State> 
     if (!this.state.error) return this.props.children;
 
     return (
-      <main className="grid min-h-screen place-items-center bg-background p-6">
+      <main className="grid grid-cols-1 min-h-screen place-items-center bg-background p-6">
         <div className="max-w-md text-center" role="alert">
           <h1 className="text-xl font-semibold tracking-tight">Something went wrong</h1>
           <p className="mt-2 text-sm text-muted-foreground">

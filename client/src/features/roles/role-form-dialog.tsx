@@ -148,8 +148,8 @@ export function RoleFormDialog({
           mutation.mutate(values);
         })}
       >
-        <div className="grid gap-5 p-5">
-          <div className="grid gap-5 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 p-5">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             <Field label="Name" required error={form.formState.errors.name?.message}>
               {(controlProps) => <Input {...controlProps} autoComplete="off" {...form.register('name')} />}
             </Field>
@@ -184,7 +184,7 @@ export function RoleFormDialog({
             />
           )}
 
-          <div className="grid gap-5 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
             <ActiveToggle
               register={form.register('active')}
               disabled={role?.system ?? false}
@@ -247,14 +247,14 @@ function PermissionPicker({
   const held = new Set(selected);
 
   return (
-    <fieldset className="grid gap-4">
+    <fieldset className="grid grid-cols-1 gap-4">
       <legend className="text-sm font-medium text-foreground">Permissions</legend>
 
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {groups.map((group) => (
-          <div key={group.group} className="grid gap-2 rounded-lg border border-border p-4">
+          <div key={group.group} className="grid grid-cols-1 gap-2 rounded-lg border border-border p-4">
             <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{group.group}</h3>
-            <div className="grid gap-2.5">
+            <div className="grid grid-cols-1 gap-2.5">
               {group.permissions.map((permission) => (
                 <label key={permission.key} className="grid grid-cols-[auto_1fr] items-start gap-2.5 text-sm">
                   <input

@@ -70,7 +70,7 @@ export function ProductsPage() {
           ) : (
             <span
               aria-hidden
-              className="grid h-9 w-9 shrink-0 place-items-center rounded border border-border bg-muted text-[10px] text-muted-foreground"
+              className="grid grid-cols-1 h-9 w-9 shrink-0 place-items-center rounded border border-border bg-muted text-[10px] text-muted-foreground"
             >
               —
             </span>

@@ -88,7 +88,7 @@ export function DashboardPage() {
         <div className="mb-6">
           <CardSkeleton bodyLines={6} />
         </div>
-        <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
           <CardSkeleton bodyLines={5} />
           <CardSkeleton bodyLines={5} />
         </div>
@@ -277,7 +277,7 @@ export function DashboardPage() {
           title="Revenue & profit"
           description="Daily takings and what they left after cost."
         />
-        <CardBody className="grid gap-6">
+        <CardBody className="grid grid-cols-1 gap-6">
           {charts.isPending ? (
             <LoadingState label="Loading sales…" />
           ) : charts.isError ? (
@@ -303,7 +303,7 @@ export function DashboardPage() {
 
       {/* Money in, and how old the money still out is. The two belong side by
           side: one is what came back this month, the other is what has not. */}
-      <div className="mb-6 grid gap-6 lg:grid-cols-2 lg:items-start">
+      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
         <Card>
           <CardHeader
             title="Money received"
@@ -347,7 +347,7 @@ export function DashboardPage() {
         </Card>
       </div>
 
-      <div className="mb-6 grid gap-6 lg:grid-cols-2 lg:items-start">
+      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
         <Card>
           <CardHeader title="Top selling products" description={`By revenue over the last ${days} days.`} />
           <CardBody>
@@ -385,7 +385,7 @@ export function DashboardPage() {
         </Card>
       </div>
 
-      <div className="mb-6 grid gap-6 lg:grid-cols-2 lg:items-start">
+      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
         <Card>
           <CardHeader title="Top customers" description={`By invoice value over the last ${days} days.`} />
           <CardBody>
@@ -450,10 +450,10 @@ export function DashboardPage() {
         </CardBody>
       </Card>
 
-      <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
         <RecentInvoicesCard invoices={data.recentInvoices} currency={currency} />
 
-        <div className="grid gap-6">
+        <div className="grid grid-cols-1 gap-6">
           <Card>
             <CardHeader title="Stock health" description="Every active product, by status." />
             <CardBody>

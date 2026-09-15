@@ -96,7 +96,7 @@ export function CardSkeleton({ header = true, bodyLines = 4 }: { header?: boolea
 /** A band of metric tiles. Bars only — never the labels. */
 export function StatBandSkeleton({ count = 4, label = 'Loading figures…' }: { count?: number; label?: string }) {
   return (
-    <div className="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <LoadingAnnouncement label={label} />
       {Array.from({ length: count }, (_, index) => (
         <div key={index} aria-hidden className="rounded-lg border border-line bg-surface px-5 py-4 shadow-sm">

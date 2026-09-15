@@ -59,7 +59,7 @@ export function SetupPage() {
 
   if (setupStatus.isPending) {
     return (
-      <div className="grid min-h-screen place-items-center bg-background">
+      <div className="grid grid-cols-1 min-h-screen place-items-center bg-background">
         <LoadingState label="Checking system status…" />
       </div>
     );

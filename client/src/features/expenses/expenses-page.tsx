@@ -213,7 +213,7 @@ export function ExpensesPage() {
         />
       </StatGrid>
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:items-start">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:items-start">
         <Card>
           <CardHeader
             title="Recorded expenses"
@@ -300,7 +300,7 @@ export function ExpensesPage() {
               // Named, because the same heading and amount also appear in the
               // table beside it — without this there is no way to say which of
               // the two a reader (or a test) is looking at.
-              <dl aria-label="Expenses by category" className="grid gap-2 text-sm">
+              <dl aria-label="Expenses by category" className="grid grid-cols-1 gap-2 text-sm">
                 {summary.data.byCategory.map((entry) => (
                   <div key={entry.categoryId} className="flex justify-between gap-4">
                     <dt className="min-w-0">
@@ -378,7 +378,7 @@ function DeleteExpenseDialog({
         </div>
       }
     >
-      <div className="grid gap-3 p-5 text-sm">
+      <div className="grid grid-cols-1 gap-3 p-5 text-sm">
         <p>
           It will be removed from the expense total and from the net profit figure for this period. Nothing else in the
           system refers to it.

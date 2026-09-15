@@ -345,7 +345,7 @@ function ProductForm({ product, onDone }: { product: Product | null; onDone: (sa
           setFormError(null);
           mutation.mutate(values);
         })}
-        className="grid gap-6"
+        className="grid grid-cols-1 gap-6"
       >
         <Card>
           <CardHeader title="Identity" description="How the product is found — on a screen, on a shelf, on a scanner." />
@@ -475,7 +475,7 @@ function ProductForm({ product, onDone }: { product: Product | null; onDone: (sa
               </Button>
             }
           />
-          <CardBody className="grid gap-3">
+          <CardBody className="grid grid-cols-1 gap-3">
             {sellingUnits.fields.length === 0 && (
               <p className="text-sm text-muted-foreground">
                 This product is sold only in {baseUnitName}. Add a selling unit if it also goes out by the carton or
@@ -722,7 +722,7 @@ function ProductImagePanel({ product }: { product: Product }) {
       />
       <CardBody>
         <div className="flex flex-wrap items-center gap-4">
-          <div className="grid h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-md border border-input bg-card">
+          <div className="grid grid-cols-1 h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-md border border-input bg-card">
             {imagePath ? (
               <img src={imagePath} alt={product.name} className="h-full w-full object-contain" />
             ) : (

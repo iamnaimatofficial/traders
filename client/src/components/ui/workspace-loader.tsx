@@ -8,7 +8,7 @@ import type { ReactNode } from 'react';
  * page.
  */
 export function WorkspaceScreen({ children }: { children: ReactNode }) {
-  return <div className="grid min-h-screen place-items-center bg-canvas px-6">{children}</div>;
+  return <div className="grid grid-cols-1 min-h-screen place-items-center bg-canvas px-6">{children}</div>;
 }
 
 /**
@@ -26,9 +26,9 @@ export function WorkspaceScreen({ children }: { children: ReactNode }) {
 export function WorkspaceLoader({ label = 'Loading…' }: { label?: string }) {
   return (
     <div className="flex flex-col items-center gap-6">
-      <div aria-hidden className="relative grid h-16 w-16 place-items-center">
+      <div aria-hidden className="relative grid grid-cols-1 h-16 w-16 place-items-center">
         <span className="absolute inset-0 rounded-2xl bg-brand/15 animate-workspace-pulse" />
-        <span className="relative grid h-14 w-14 place-items-center rounded-2xl bg-brand text-lg font-bold text-brand-ink shadow-lg">
+        <span className="relative grid grid-cols-1 h-14 w-14 place-items-center rounded-2xl bg-brand text-lg font-bold text-brand-ink shadow-lg">
           NT
         </span>
       </div>

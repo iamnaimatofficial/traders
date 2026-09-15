@@ -97,7 +97,7 @@ export function TopCustomersChart({
 
       {/* The figures beside the marks, and a way through to the ledger — which
           is the thing an operator wants next after seeing who owes the most. */}
-      <ol className="mt-3 grid gap-1.5">
+      <ol className="mt-3 grid grid-cols-1 gap-1.5">
         {bars.map((customer) => (
           <li key={customer.customerId} className="flex items-baseline justify-between gap-4 text-xs">
             <Link

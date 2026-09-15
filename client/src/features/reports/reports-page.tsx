@@ -87,7 +87,7 @@ export function ReportsPage() {
         description="Fixed reports built from the same records the screens show. Export any of them to PDF or Excel."
       />
 
-      <div className="grid gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[260px_minmax(0,1fr)]">
         {/*
           A rail on a wide screen; a horizontally scrolling row of chips below
           `lg`, where ten stacked entries would otherwise push the report itself

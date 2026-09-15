@@ -90,8 +90,8 @@ export function ProductDetailPage() {
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start">
-        <div className="grid gap-6">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start">
+        <div className="grid grid-cols-1 gap-6">
           <Card>
             <CardHeader
               title="Product"
@@ -99,7 +99,7 @@ export function ProductDetailPage() {
             />
             <CardBody>
               <div className="flex flex-wrap gap-5">
-                <div className="grid h-28 w-28 shrink-0 place-items-center overflow-hidden rounded-md border border-border bg-surface-sunken">
+                <div className="grid grid-cols-1 h-28 w-28 shrink-0 place-items-center overflow-hidden rounded-md border border-border bg-surface-sunken">
                   {data.imagePath ? (
                     <img src={data.imagePath} alt={data.name} className="h-full w-full object-contain" />
                   ) : (
@@ -107,7 +107,7 @@ export function ProductDetailPage() {
                   )}
                 </div>
 
-                <dl className="grid min-w-56 flex-1 gap-2 text-sm">
+                <dl className="grid grid-cols-1 min-w-56 flex-1 gap-2 text-sm">
                   <Row label="SKU" value={<span className="font-mono">{data.sku}</span>} />
                   <Row
                     label="Barcode"
@@ -142,7 +142,7 @@ export function ProductDetailPage() {
           </Card>
         </div>
 
-        <div className="grid gap-6">
+        <div className="grid grid-cols-1 gap-6">
           <Card>
             <CardHeader title="Stock" description="Changed only from the Stock screen." />
             <CardBody>
@@ -153,7 +153,7 @@ export function ProductDetailPage() {
               <div className="mt-2">
                 <Badge tone={stockTone}>{stockLabel}</Badge>
               </div>
-              <dl className="mt-4 grid gap-2 border-t border-border pt-3 text-sm">
+              <dl className="mt-4 grid grid-cols-1 gap-2 border-t border-border pt-3 text-sm">
                 <Row
                   label="Minimum stock"
                   value={
@@ -177,7 +177,7 @@ export function ProductDetailPage() {
           <Card>
             <CardHeader title="Pricing" description={`Per one ${data.unit}.`} />
             <CardBody>
-              <dl className="grid gap-2 text-sm">
+              <dl className="grid grid-cols-1 gap-2 text-sm">
                 <Row label="Purchase" value={<span className="tabular">{formatMoney(data.purchasePrice, currency)}</span>} />
                 <Row label="Selling" value={<span className="tabular">{formatMoney(data.sellingPrice, currency)}</span>} />
                 <Row
@@ -198,7 +198,7 @@ export function ProductDetailPage() {
           <Card>
             <CardHeader title="Record" />
             <CardBody>
-              <dl className="grid gap-2 text-sm">
+              <dl className="grid grid-cols-1 gap-2 text-sm">
                 <Row label="Added" value={formatDateTime(data.createdAt)} />
                 <Row label="Last updated" value={formatDateTime(data.updatedAt)} />
               </dl>

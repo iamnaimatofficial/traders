@@ -59,7 +59,7 @@ export function SettingsPage() {
       <Tabs label="Settings sections" tabs={tabs} value={tab} onChange={setTab}>
         {tab === 'business' && <BusinessSettingsForm />}
         {tab === 'reference' && (
-          <div className="grid gap-6 lg:grid-cols-2 lg:items-start">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
             <CategoriesPanel />
             <CustomerTypesPanel />
             <UnitsPanel />
@@ -119,7 +119,7 @@ function ChangePasswordCard() {
           mutation.mutate(values);
         })}
       >
-        <CardBody className="grid gap-5">
+        <CardBody className="grid grid-cols-1 gap-5">
           <Field label="Current password" required error={form.formState.errors.currentPassword?.message}>
             {(controlProps) => (
               <Input

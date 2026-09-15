@@ -142,7 +142,7 @@ export function Dialog({ open, onClose, title, description, children, footer, si
           type="button"
           onClick={onClose}
           aria-label="Close dialog"
-          className="grid h-9 w-9 shrink-0 place-items-center rounded-md text-ink-muted transition hover:bg-surface-sunken hover:text-ink"
+          className="grid grid-cols-1 h-9 w-9 shrink-0 place-items-center rounded-md text-ink-muted transition hover:bg-surface-sunken hover:text-ink"
         >
           <X aria-hidden className="h-5 w-5" />
         </button>
@@ -174,7 +174,7 @@ export function DialogStatStrip({
   return (
     <div className="flex flex-wrap items-center gap-x-8 gap-y-3 border-b border-line bg-surface-sunken px-5 py-4 text-body-sm">
       {items.map((item) => (
-        <span key={item.label} className="grid gap-0.5">
+        <span key={item.label} className="grid grid-cols-1 gap-0.5">
           <span className="overline">{item.label}</span>
           <span className="tabular font-semibold text-ink">{item.value}</span>
         </span>

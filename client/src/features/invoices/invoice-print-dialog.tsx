@@ -121,7 +121,7 @@ export function InvoicePrintDialog({ open, onClose, invoiceId, invoiceNumber }: 
         </div>
       }
     >
-      <div className="grid gap-3 p-4">
+      <div className="grid grid-cols-1 gap-3 p-4">
         {notice && (
           <Callout tone={notice.tone} size="md" role="status">
             {notice.text}

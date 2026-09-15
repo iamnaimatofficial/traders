@@ -70,7 +70,7 @@ export function FormDialog({
       }
     >
       <form id={formId} noValidate onSubmit={onSubmit}>
-        <div className="grid gap-5 p-5 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 p-5 md:grid-cols-2">
           {children}
           {formError && (
             <div className="md:col-span-2">

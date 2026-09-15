@@ -500,12 +500,12 @@ export function InvoiceFormPage() {
           setFormError(null);
           mutation.mutate({ values, draft: false });
         })}
-        className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start"
+        className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start"
       >
-        <div className="grid gap-6">
+        <div className="grid grid-cols-1 gap-6">
           <Card>
             {/* <CardHeader title="Customer" /> */}
-            <CardBody className="grid gap-5 sm:grid-cols-2">
+            <CardBody className="grid grid-cols-1 gap-5 sm:grid-cols-2">
               <Field
                 label="Customer"
                 required
@@ -554,7 +554,7 @@ export function InvoiceFormPage() {
                 </Field>
               )}
 
-              <div className="grid content-end gap-1 text-sm">
+              <div className="grid grid-cols-1 content-end gap-1 text-sm">
                 {credit.data && (
                   <>
                     <span className="text-muted-foreground">Currently outstanding</span>
@@ -575,7 +575,7 @@ export function InvoiceFormPage() {
               title="Items"
               description="Prices follow the unit chosen and can be adjusted per line."
             />
-            <CardBody className="grid gap-4">
+            <CardBody className="grid grid-cols-1 gap-4">
               <div ref={itemsRef} className="overflow-x-auto">
                 <table className="w-full min-w-[46rem] border-separate border-spacing-0 text-body-sm">
                   <thead>
@@ -804,8 +804,8 @@ export function InvoiceFormPage() {
         */}
         <Card className="lg:sticky lg:top-20 max-lg:sticky max-lg:bottom-0 max-lg:z-sticky">
           <CardHeader title="Invoice summary" description="Recalculated by the server on save." />
-          <CardBody className="grid gap-4">
-            <dl className="grid gap-2 text-sm">
+          <CardBody className="grid grid-cols-1 gap-4">
+            <dl className="grid grid-cols-1 gap-2 text-sm">
               <div className="flex justify-between gap-4">
                 <dt className="text-muted-foreground">Subtotal</dt>
                 <dd className="tabular font-medium">{formatMoney(totals.subtotal, currency)}</dd>
@@ -840,7 +840,7 @@ export function InvoiceFormPage() {
               to hand back, and settles `paidAmount` at whichever is smaller —
               the tender or the total.
             */}
-            <div className="grid gap-2 border-t border-border pt-3">
+            <div className="grid grid-cols-1 gap-2 border-t border-border pt-3">
               <span className="overline">Payment</span>
               <div className="flex flex-wrap items-center gap-2">
                 <Button size="sm" variant="secondary" disabled={totalNumber <= 0} onClick={() => tender(totals.total)}>

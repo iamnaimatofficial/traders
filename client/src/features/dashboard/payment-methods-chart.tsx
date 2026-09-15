@@ -94,7 +94,7 @@ export function PaymentMethodsChart({
         </ResponsiveContainer>
       </div>
 
-      <ol className="mt-3 grid gap-1.5">
+      <ol className="mt-3 grid grid-cols-1 gap-1.5">
         {bars.map((method) => (
           <li key={method.method} className="flex items-baseline justify-between gap-4 text-xs">
             <span className="truncate text-muted-foreground">

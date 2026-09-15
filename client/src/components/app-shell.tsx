@@ -106,7 +106,7 @@ export function AppShell() {
           {/* Navy ink, not white: the tile is the vivid golden in both themes,
               where white measures 2.4:1. `--accent-solid-ink` is the token that
               exists for exactly this pairing — 7.45:1 light, 8.07:1 dark. */}
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-sidebar-brand text-body-sm font-bold text-accent-solid-ink">
+          <span className="grid grid-cols-1 h-9 w-9 shrink-0 place-items-center rounded-md bg-sidebar-brand text-body-sm font-bold text-accent-solid-ink">
             NT
           </span>
           <span className={cn('min-w-0', collapsed && 'lg:hidden')}>
@@ -219,7 +219,7 @@ export function AppShell() {
         </button>
 
         <div className={cn('flex items-center gap-3 rounded-md bg-sidebar-raised p-2.5', collapsed && 'lg:justify-center lg:p-1.5')}>
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-sidebar-active text-body-sm font-bold text-sidebar-ink">
+          <span className="grid grid-cols-1 h-9 w-9 shrink-0 place-items-center rounded-full bg-sidebar-active text-body-sm font-bold text-sidebar-ink">
             {initials(user.name)}
           </span>
           <span className={cn('min-w-0 flex-1', collapsed && 'lg:hidden')}>
@@ -275,7 +275,7 @@ export function AppShell() {
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-line text-ink-muted transition hover:bg-surface-sunken hover:text-ink lg:hidden"
+            className="grid grid-cols-1 h-9 w-9 shrink-0 place-items-center rounded-md border border-line text-ink-muted transition hover:bg-surface-sunken hover:text-ink lg:hidden"
             aria-label="Open navigation"
           >
             <Menu aria-hidden className="h-5 w-5" />

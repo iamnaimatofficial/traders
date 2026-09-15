@@ -145,7 +145,7 @@ export function InvoiceDetailPage() {
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start">
         <Card>
           <CardHeader
             title="Items"
@@ -164,11 +164,11 @@ export function InvoiceDetailPage() {
           />
         </Card>
 
-        <div className="grid gap-6">
+        <div className="grid grid-cols-1 gap-6">
           <Card>
             <CardHeader title="Totals" />
             <CardBody>
-              <dl className="grid gap-2 text-sm">
+              <dl className="grid grid-cols-1 gap-2 text-sm">
                 <Row label="Subtotal" value={formatMoney(data.subtotal, currency)} />
                 <Row label="Product discounts" value={formatMoney(data.itemDiscount, currency)} />
                 <Row label="Invoice discount" value={formatMoney(data.discount, currency)} />
@@ -188,7 +188,7 @@ export function InvoiceDetailPage() {
           <Card>
             <CardHeader title="Details" />
             <CardBody>
-              <dl className="grid gap-2 text-sm">
+              <dl className="grid grid-cols-1 gap-2 text-sm">
                 <Row
                   label="Customer"
                   value={
@@ -293,7 +293,7 @@ function PostDraftDialog({
       title="Post this sale?"
       description="The draft is given a real invoice number, stock leaves the shelf and the customer's balance is updated."
     >
-      <div className="grid gap-4 p-5">
+      <div className="grid grid-cols-1 gap-4 p-5">
         <p className="text-sm text-muted-foreground">
           {itemCount === 0
             ? 'This draft has no items yet, so it cannot be posted.'
@@ -354,7 +354,7 @@ function DiscardDraftDialog({
       title={`Discard ${invoiceNumber}?`}
       description="The draft is deleted. Nothing is reversed because nothing was posted — no stock moved and no balance changed."
     >
-      <div className="grid gap-4 p-5">
+      <div className="grid grid-cols-1 gap-4 p-5">
         <p className="text-sm text-muted-foreground">This cannot be undone, and the draft will not appear anywhere.</p>
         {error && <FormAlert>{error}</FormAlert>}
       </div>
@@ -473,7 +473,7 @@ function NotesCard({ invoiceId, notes, editable }: { invoiceId: string; notes: s
             : 'A cancelled invoice cannot be edited.'
         }
       />
-      <CardBody className="grid gap-3">
+      <CardBody className="grid grid-cols-1 gap-3">
         <Field label="Notes">
           {(controlProps) => (
             <Textarea
@@ -544,7 +544,7 @@ function CancelInvoiceDialog({
       title={`Cancel ${invoiceNumber}?`}
       description="Stock returns to the shelf and the customer's balance is reversed. The invoice itself is kept, along with everything it recorded."
     >
-      <div className="grid gap-4 p-5">
+      <div className="grid grid-cols-1 gap-4 p-5">
         <Field label="Reason" description="Recorded against the reversal so the history explains itself.">
           {(controlProps) => (
             <Textarea

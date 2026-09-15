@@ -187,7 +187,11 @@ export function ReportControls({
         </label>
       )}
 
-      <div className="ml-auto flex items-end gap-2">
+      {/* Full width on a phone so Reset and the export group land on separate
+          rows rather than forcing the card 393px wide inside a 360px screen.
+          The group itself is 306px and stays intact — splitting its shared edge
+          across two lines would read as three unrelated buttons. */}
+      <div className="flex w-full flex-wrap items-end justify-end gap-2 sm:ml-auto sm:w-auto">
         <Button size="sm" variant="ghost" onClick={onReset}>
           <RotateCcw aria-hidden className="h-4 w-4" />
           Reset

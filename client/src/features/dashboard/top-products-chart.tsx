@@ -107,7 +107,7 @@ export function TopProductsChart({
 
       {/* Few enough bars that labelling each is readable rather than noise, and
           it puts the exact figure beside the mark without a hover. */}
-      <ol className="mt-3 grid gap-1.5">
+      <ol className="mt-3 grid grid-cols-1 gap-1.5">
         {bars.map((product) => (
           <li key={product.productId} className="flex items-baseline justify-between gap-4 text-xs">
             <span className="truncate text-muted-foreground">
