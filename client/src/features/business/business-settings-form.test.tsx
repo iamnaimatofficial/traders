@@ -29,6 +29,7 @@ const settings = {
   defaultPaymentMethod: 'Cash',
   lowStockThreshold: '5',
   invoiceNote: 'Please check the stock and amount on the spot.',
+  invoiceShowSku: true,
   updatedAt: '2026-09-01T10:00:00.000Z',
 };
 
@@ -42,6 +43,28 @@ describe('BusinessSettingsForm', () => {
     expect(await screen.findByLabelText(/business name/i)).toHaveValue('Naimat Traders');
     expect(screen.getByLabelText(/invoice prefix/i)).toHaveValue('NT-');
     expect(screen.getByLabelText(/low stock threshold/i)).toHaveValue(5);
+  });
+
+  it('reflects the SKU switch and sends the change', async () => {
+    stub = stubFetch({
+      'GET /api/business': dataResponse(settings),
+      'GET /api/customer-types': customerTypes,
+      'PUT /api/business': dataResponse({ ...settings, invoiceShowSku: false }),
+    });
+    renderWithProviders(<BusinessSettingsForm />, { withSession: false });
+
+    const toggle = await screen.findByLabelText(/print skus on invoices/i);
+    expect(toggle).toBeChecked();
+
+    await userEvent.click(toggle);
+    await userEvent.click(screen.getByRole('button', { name: /save/i }));
+
+    await waitFor(() => {
+      const put = stub?.calls.find((call) => call.key === 'PUT /api/business');
+      // Sent explicitly rather than omitted: an absent boolean would be read
+      // as "no opinion" and the server would reject the body.
+      expect(put?.body).toMatchObject({ invoiceShowSku: false });
+    });
   });
 
   it('renders an error state with a retry when loading fails', async () => {

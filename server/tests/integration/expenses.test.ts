@@ -12,7 +12,12 @@ import {
   signIn,
   testApp,
 } from '../helpers/database.js';
-import { createCategoryRecord, createCustomerTypeRecord, createProductRecord } from '../helpers/master-data.js';
+import {
+  createCategoryRecord,
+  createCustomerTypeRecord,
+  createProductRecord,
+  customerCodeFixture,
+} from '../helpers/master-data.js';
 
 const suite = databaseAvailable ? describe : describe.skip;
 if (!databaseAvailable) console.warn(SKIP_REASON);
@@ -243,7 +248,7 @@ suite('/api/expenses', () => {
       const categoryId = (await createCategoryRecord({ name: `Cat ${Math.random().toString(36).slice(2, 7)}` })).id;
       const product = await createProductRecord(categoryId, { purchasePrice: '100', sellingPrice: '150' });
       const typeId = (await createCustomerTypeRecord({ name: `Type ${Math.random().toString(36).slice(2, 7)}` })).id;
-      const customer = await prisma.customer.create({ data: { name: 'Buyer', typeId }, select: { id: true } });
+      const customer = await prisma.customer.create({ data: { code: customerCodeFixture(), name: 'Buyer', typeId }, select: { id: true } });
 
       await request(app)
         .post('/api/stock/movements')

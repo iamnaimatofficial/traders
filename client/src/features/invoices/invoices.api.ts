@@ -41,6 +41,8 @@ export interface InvoiceSummary {
   invoiceNumber: string;
   date: string;
   customerId: string;
+  /** Human-readable customer number, e.g. `C-000123`. */
+  customerCode: string;
   customerName: string;
   customerPhone: string | null;
   /** Sum of the lines before any discount. */

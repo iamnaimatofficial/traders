@@ -4,6 +4,8 @@ import type { RouteDay } from '@/features/recovery/recovery.api';
 
 export interface Customer {
   id: string;
+  /** Human-readable customer number, e.g. `C-000123`. Issued on creation. */
+  code: string;
   name: string;
   phone: string | null;
   address: string | null;

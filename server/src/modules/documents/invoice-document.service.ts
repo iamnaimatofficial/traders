@@ -34,6 +34,8 @@ export interface InvoiceDocumentBusiness {
   logo: Buffer | null;
   /** Standing note printed beneath the items ("check the stock on the spot…"). */
   note: string | null;
+  /** Whether the items grid prints each line’s SKU beneath its name. */
+  showSku: boolean;
 }
 
 export interface InvoiceDocumentLine {
@@ -69,6 +71,8 @@ export interface InvoiceDocument {
    */
   voidLabel: string | null;
   customer: {
+    /** Human-readable customer number printed on the document, e.g. `C-000123`. */
+    code: string;
     name: string;
     phone: string | null;
     address: string | null;
@@ -92,18 +96,23 @@ export interface InvoiceDocument {
   previousBalance: string;
   /** Previous balance plus this invoice. */
   totalBalance: string;
-  /** Total balance less the cash received with this invoice. */
+  /**
+   * Total balance less the payment received with this invoice — what the
+   * customer still owes once this delivery and its payment are accounted for.
+   * Printed as the last line of the summary box, "Outstanding Balance".
+   */
   balanceDue: string;
   /** Spoken name of the currency for the amount-in-words line, e.g. "Rupees". */
   currencyName: string;
   /**
-   * `totalBalance` spelled out — deliberately NOT this invoice's own total.
+   * `balanceDue` spelled out, currency included — deliberately NOT this
+   * invoice's own total.
    *
    * The amount in words is the figure the customer is being asked to agree to,
-   * and on a running distributor account that is what they owe in total, not
-   * the value of the goods on this one delivery. Spelling the invoice total
-   * next to a summary box whose bottom line is several times larger is what
-   * made the two disagree on the page.
+   * and on a running distributor account that is what they still owe once this
+   * delivery and any payment against it are counted — not the value of the
+   * goods on this one delivery. It is the bottom line of the summary box, so
+   * the words always restate a figure printed directly above them.
    */
   amountInWords: string;
   notes: string | null;
@@ -152,6 +161,7 @@ async function loadBusiness(): Promise<InvoiceDocumentBusiness> {
       timezone: true,
       logoPath: true,
       invoiceNote: true,
+      invoiceShowSku: true,
       phones: { select: { number: true }, orderBy: { sortOrder: 'asc' } },
     },
     orderBy: { createdAt: 'asc' },
@@ -174,6 +184,7 @@ async function loadBusiness(): Promise<InvoiceDocumentBusiness> {
     // letterhead, and a shop that simply has not got round to it gets one too.
     logo: (key ? await readStoredFile('business', key) : null) ?? (await defaultLogo()),
     note: business.invoiceNote,
+    showSku: business.invoiceShowSku,
   };
 }
 
@@ -218,6 +229,7 @@ export async function buildInvoiceDocument(invoiceId: string): Promise<InvoiceDo
     status: invoice.status,
     voidLabel: invoice.status === 'POSTED' ? null : invoice.status,
     customer: {
+      code: invoice.customerCode,
       name: invoice.customerName,
       phone: invoice.customerPhone,
       address: invoice.customerAddress,
@@ -249,13 +261,15 @@ export async function buildInvoiceDocument(invoiceId: string): Promise<InvoiceDo
     totalBalance: decimalToString(totalBalance),
     balanceDue: decimalToString(balanceDue),
     currencyName: words.name,
-    // Spelled from the same string that is printed on the Total balance row —
-    // `decimalToString` is applied once, above, and both fields read it — so
-    // the words and the figure cannot disagree by construction.
-    amountInWords: amountInWords(
-      decimalToString(totalBalance),
-      words.fraction ? { fractionName: words.fraction } : {},
-    ),
+    // Spelled from the same value that is printed on the Outstanding Balance
+    // row — `decimalToString` is applied to `balanceDue` for both fields — so
+    // the words and the figure cannot disagree by construction. The currency
+    // is spoken inside the words now that the line is labelled "Amount in
+    // Words" rather than "Rupees".
+    amountInWords: amountInWords(decimalToString(balanceDue), {
+      currencyName: words.name,
+      ...(words.fraction ? { fractionName: words.fraction } : {}),
+    }),
     notes: invoice.notes,
     preparedBy: invoice.createdByName,
     orderBookerName: invoice.orderBookerName,

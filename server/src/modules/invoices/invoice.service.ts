@@ -105,7 +105,7 @@ const invoiceListSelect = {
   creditAmount: true,
   status: true,
   createdAt: true,
-  customer: { select: { id: true, name: true, phone: true } },
+  customer: { select: { id: true, code: true, name: true, phone: true } },
   createdBy: { select: { name: true } },
   // The booker credited with the sale, snapshotted at posting time. Read from
   // the invoice's own column, never re-derived from the customer's area — so a
@@ -118,7 +118,7 @@ const invoiceDetailSelect = {
   ...invoiceListSelect,
   notes: true,
   updatedAt: true,
-  customer: { select: { id: true, name: true, phone: true, address: true, type: { select: { name: true } } } },
+  customer: { select: { id: true, code: true, name: true, phone: true, address: true, type: { select: { name: true } } } },
   items: {
     select: {
       id: true,
@@ -148,6 +148,8 @@ export interface InvoiceSummaryView {
   invoiceNumber: string;
   date: Date;
   customerId: string;
+  /** Human-readable customer number, e.g. `C-000123`. */
+  customerCode: string;
   customerName: string;
   customerPhone: string | null;
   /** Sum of the lines before any discount. */
@@ -207,6 +209,7 @@ function toSummary(row: InvoiceListRow): InvoiceSummaryView {
     invoiceNumber: row.invoiceNumber,
     date: row.date,
     customerId: row.customerId,
+    customerCode: row.customer.code,
     customerName: row.customer.name,
     customerPhone: row.customer.phone,
     subtotal: decimalToString(row.subtotal),
@@ -227,6 +230,7 @@ function toSummary(row: InvoiceListRow): InvoiceSummaryView {
 function toDetail(row: InvoiceDetailRow): InvoiceDetailView {
   return {
     ...toSummary(row as unknown as InvoiceListRow),
+    customerCode: row.customer.code,
     customerName: row.customer.name,
     customerPhone: row.customer.phone,
     customerAddress: row.customer.address,

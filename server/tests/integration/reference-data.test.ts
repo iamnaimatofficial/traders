@@ -12,7 +12,12 @@ import {
   signIn,
   testApp,
 } from '../helpers/database.js';
-import { createCategoryRecord, createCustomerTypeRecord, createProductRecord } from '../helpers/master-data.js';
+import {
+  createCategoryRecord,
+  createCustomerTypeRecord,
+  createProductRecord,
+  customerCodeFixture,
+} from '../helpers/master-data.js';
 
 const suite = databaseAvailable ? describe : describe.skip;
 if (!databaseAvailable) console.warn(SKIP_REASON);
@@ -76,7 +81,7 @@ suite('/api/customer-types and /api/categories — reference data', () => {
 
     it('deactivates a type without touching the customers that use it', async () => {
       const type = await createCustomerTypeRecord({ name: 'Retail' });
-      await prisma.customer.create({ data: { name: 'Ali Traders', typeId: type.id } });
+      await prisma.customer.create({ data: { code: customerCodeFixture(), name: 'Ali Traders', typeId: type.id } });
 
       await request(app).patch(`/api/customer-types/${type.id}`).set('Cookie', adminCookies).send({ active: false }).expect(200);
 

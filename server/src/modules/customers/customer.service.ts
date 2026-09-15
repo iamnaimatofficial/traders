@@ -6,6 +6,7 @@ import { notFound, unprocessable } from '../../utils/app-error.js';
 import { activeFilter, searchFilter, skipFor } from '../../utils/query.js';
 import { isPositive, optionalDecimalToString, decimalToString, toDecimal, toOptionalDecimal } from '../../utils/numeric.js';
 import { routeScopeFor } from '../roles/route-scope.js';
+import { formatCustomerCode } from './customer.code.js';
 import type { CreateCustomerInput, ListCustomersQuery, UpdateCustomerInput } from './customer.schema.js';
 
 /**
@@ -20,6 +21,7 @@ import type { CreateCustomerInput, ListCustomersQuery, UpdateCustomerInput } fro
 
 const customerSelect = {
   id: true,
+  code: true,
   name: true,
   phone: true,
   address: true,
@@ -39,6 +41,8 @@ type CustomerRow = Prisma.CustomerGetPayload<{ select: typeof customerSelect }>;
 
 export interface CustomerView {
   id: string;
+  /** Human-readable customer number, e.g. `C-000123`. Issued on creation. */
+  code: string;
   name: string;
   phone: string | null;
   address: string | null;
@@ -127,7 +131,10 @@ export async function listCustomers(
 ): Promise<{ rows: CustomerView[]; total: number }> {
   const where = await confineToRoutes(
     {
-      ...searchFilter(query.search, ['name', 'phone', 'address']),
+      // `code` is searchable because it is the handle printed on the invoice:
+      // a customer ringing up quotes it, and the only useful thing to do with
+      // it is type it into this box.
+      ...searchFilter(query.search, ['code', 'name', 'phone', 'address']),
       ...activeFilter(query.status),
       ...(query.typeId === 'all' ? {} : { typeId: query.typeId }),
       ...(query.areaId === 'all' ? {} : query.areaId === 'none' ? { areaId: null } : { areaId: query.areaId }),
@@ -181,6 +188,27 @@ async function assertWithinRoutes(areaId: string | null, actor: Actor): Promise<
   });
 }
 
+/**
+ * Issues the next customer code, inside the caller’s transaction.
+ *
+ * The counter lives on Business and is incremented with the read, the same way
+ * invoice numbers are issued, so two clerks saving a customer at the same
+ * moment are handed different codes rather than racing for one. The unique
+ * index on the column is the backstop, not the mechanism.
+ */
+async function nextCustomerCode(tx: Prisma.TransactionClient): Promise<string> {
+  const business = await tx.business.findFirst({ select: { id: true }, orderBy: { createdAt: 'asc' } });
+  if (!business) {
+    throw unprocessable('Business settings have not been initialised. Complete first-run setup.');
+  }
+  const counter = await tx.business.update({
+    where: { id: business.id },
+    data: { nextCustomerNumber: { increment: 1 } },
+    select: { nextCustomerNumber: true },
+  });
+  return formatCustomerCode(counter.nextCustomerNumber - 1);
+}
+
 export async function createCustomer(input: CreateCustomerInput, actor: Actor): Promise<CustomerView> {
   await assertWithinRoutes(input.areaId ?? null, actor);
 
@@ -190,6 +218,7 @@ export async function createCustomer(input: CreateCustomerInput, actor: Actor): 
 
     const customer = await tx.customer.create({
       data: {
+        code: await nextCustomerCode(tx),
         name: input.name,
         phone: input.phone ?? null,
         address: input.address ?? null,

@@ -90,6 +90,45 @@ suite('/api/business — settings', () => {
       expect(stored.lowStockThreshold.toString()).toBe('12.5');
     });
 
+    it('stores the SKU switch, which decides what the printed invoice shows', async () => {
+      const off = await request(app)
+        .put('/api/business')
+        .set('Cookie', adminCookies)
+        .send({ ...validSettings, invoiceShowSku: false })
+        .expect(200);
+
+      expect(off.body.data.invoiceShowSku).toBe(false);
+      expect((await prisma.business.findFirstOrThrow()).invoiceShowSku).toBe(false);
+
+      const on = await request(app)
+        .put('/api/business')
+        .set('Cookie', adminCookies)
+        .send({ ...validSettings, invoiceShowSku: true })
+        .expect(200);
+
+      expect(on.body.data.invoiceShowSku).toBe(true);
+    });
+
+    it('leaves the SKU switch alone when the body does not mention it', async () => {
+      // A whole-record PUT from a client built before the field existed. It must
+      // not quietly switch codes back on for a shop that turned them off — and
+      // it must not be refused either, or that client can no longer save at all.
+      await request(app)
+        .put('/api/business')
+        .set('Cookie', adminCookies)
+        .send({ ...validSettings, invoiceShowSku: false })
+        .expect(200);
+
+      const response = await request(app)
+        .put('/api/business')
+        .set('Cookie', adminCookies)
+        .send({ ...validSettings, name: 'Renamed By An Older Client' })
+        .expect(200);
+
+      expect(response.body.data.name).toBe('Renamed By An Older Client');
+      expect(response.body.data.invoiceShowSku).toBe(false);
+    });
+
     it('rejects Staff — the write is blocked on the server', async () => {
       await request(app).put('/api/business').set('Cookie', staffCookies).send(validSettings).expect(403);
       const stored = await prisma.business.findFirstOrThrow();

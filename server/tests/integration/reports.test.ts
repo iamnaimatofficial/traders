@@ -13,7 +13,12 @@ import {
   signIn,
   testApp,
 } from '../helpers/database.js';
-import { createCategoryRecord, createCustomerTypeRecord, createProductRecord } from '../helpers/master-data.js';
+import {
+  createCategoryRecord,
+  createCustomerTypeRecord,
+  createProductRecord,
+  customerCodeFixture,
+} from '../helpers/master-data.js';
 
 const suite = databaseAvailable ? describe : describe.skip;
 if (!databaseAvailable) console.warn(SKIP_REASON);
@@ -73,8 +78,8 @@ suite('/api/reports', () => {
     staffCookies = await signIn(app, await createTestUser({ role: 'staff' }));
 
     const typeId = (await createCustomerTypeRecord({ name: 'Regular' })).id;
-    customerId = (await prisma.customer.create({ data: { name: 'Ali Traders', phone: '+92 300 1', typeId } })).id;
-    otherCustomerId = (await prisma.customer.create({ data: { name: 'Bilal Stores', typeId } })).id;
+    customerId = (await prisma.customer.create({ data: { code: customerCodeFixture(), name: 'Ali Traders', phone: '+92 300 1', typeId } })).id;
+    otherCustomerId = (await prisma.customer.create({ data: { code: customerCodeFixture(), name: 'Bilal Stores', typeId } })).id;
     supplierId = (await prisma.supplier.create({ data: { companyName: 'Punjab Mills', contactPerson: 'Usman' } })).id;
 
     categoryId = (await createCategoryRecord({ name: 'Grains' })).id;

@@ -25,6 +25,7 @@ const invoice = {
   invoiceNumber: 'NT-000001',
   date: '2026-09-02T10:00:00.000Z',
   customerId: '11111111-1111-4111-8111-111111111111',
+  customerCode: 'C-000001',
   customerName: 'Ali Traders',
   customerPhone: '03001234567',
   customerAddress: '12 Market Road',
@@ -109,6 +110,20 @@ describe('InvoiceDetailPage', () => {
     // Subtotal and total: the same figure when the line carries no discount.
     expect(within(row).getAllByText(/376\.50/)).toHaveLength(2);
     expect(within(row).getByText('bag')).toBeInTheDocument();
+  });
+
+  it('shows the customer code that the printed invoice carries', async () => {
+    stub = stubFetch({
+      'GET /api/auth/me': dataResponse(admin),
+      'GET /api/business': business,
+      [`GET /api/invoices/${INVOICE_ID}`]: dataResponse(invoice),
+    });
+    renderDetail(admin);
+
+    // A customer ringing up quotes the code off the paper; it has to be
+    // findable on the screen that answers them.
+    const row = (await screen.findByText('Customer ID')).closest('div') as HTMLElement;
+    expect(within(row).getByText('C-000001')).toBeInTheDocument();
   });
 
   it('shows the totals the server calculated, not a recomputation', async () => {

@@ -95,6 +95,20 @@ export const updateBusinessSchema = z.object({
     .nonnegative('Low stock threshold cannot be negative.')
     .max(1_000_000, 'Low stock threshold is unrealistically large.'),
 
+  /**
+   * Whether the invoice prints each line’s SKU beside the product name.
+   *
+   * Not coerced. `z.coerce.boolean()` would read the string "false" as true,
+   * which is exactly the value an HTML form would send for an unticked box.
+   *
+   * Optional, and absent means "leave it as it is" rather than "turn it on".
+   * This is a whole-record PUT, so a client built before the field existed sends
+   * a body without it; rejecting that would stop it saving anything, and
+   * defaulting it would silently switch codes back on for a shop that had turned
+   * them off. Neither is a thing the save was asked to do.
+   */
+  invoiceShowSku: z.boolean({ invalid_type_error: 'Choose whether to print SKUs.' }).optional(),
+
   /** Standing note printed beneath the items on every invoice. Blank prints none. */
   invoiceNote: optionalText(300, 'Invoice note'),
 });

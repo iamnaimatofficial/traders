@@ -197,6 +197,9 @@ export function InvoiceDetailPage() {
                     </Link>
                   }
                 />
+                {/* The same code the printed invoice carries, so a customer
+                    quoting it can be matched against this screen. */}
+                <Row label="Customer ID" value={data.customerCode} />
                 <Row label="Customer type" value={data.customerTypeName} />
                 {data.customerPhone && <Row label="Phone" value={data.customerPhone} />}
                 <Row label="Recorded by" value={data.createdByName} />

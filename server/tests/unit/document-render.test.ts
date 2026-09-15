@@ -34,12 +34,19 @@ function invoiceDocument(overrides: Partial<InvoiceDocument> = {}): InvoiceDocum
       timezone: 'Asia/Karachi',
       logo: null,
       note: 'Please check the stock and amount against this bill on the spot.',
+      showSku: true,
     },
     invoiceNumber: 'NT-000012',
     date: new Date('2026-09-01T09:30:00Z'),
     status: 'POSTED',
     voidLabel: null,
-    customer: { name: 'Ali Hassan', phone: '+92 301 9999999', address: 'Shop 4, Anarkali', typeName: 'Retail' },
+    customer: {
+        code: 'C-000042',
+        name: 'Ali Hassan',
+        phone: '+92 301 9999999',
+        address: 'Shop 4, Anarkali',
+        typeName: 'Retail',
+      },
     lines: [
       {
         index: 1,
@@ -161,6 +168,123 @@ function expectCompletePdf(bytes: Buffer): void {
   expect(bytes.byteLength).toBeGreaterThan(800);
 }
 
+/**
+ * Every string the page draws, in the order it was drawn.
+ *
+ * The document uses the standard Helvetica faces rather than an embedded
+ * subset, so pdfkit writes each run as the hex of its WinAnsi bytes — unreadable
+ * with a plain string search, but decodable, which is what lets these tests
+ * assert on the actual words a customer reads rather than on a run count. A
+ * label placed with `lineBreak: false` is one run, so short labels come back
+ * whole.
+ */
+function printedText(bytes: Buffer): string {
+  const runs: string[] = [];
+  for (const show of contentStream(bytes).matchAll(/\[(.*?)\]\s*TJ/gs)) {
+    const run = [...(show[1] ?? '').matchAll(/<([0-9a-fA-F]*)>/g)]
+      .map((part) => Buffer.from(part[1] ?? '', 'hex').toString('latin1'))
+      .join('');
+    if (run.trim()) runs.push(run);
+  }
+  return runs.join('\n');
+}
+
+describe('the invoice summary block', () => {
+  it('uses the labels the paper form uses', async () => {
+    const text = printedText(await renderInvoicePdf(invoiceDocument()));
+
+    expect(text).toContain('Customer ID');
+    expect(text).toContain('Invoice Date');
+    expect(text).toContain('Invoice Total');
+    expect(text).toContain('Previous Balance');
+    expect(text).toContain('Payment Received');
+    expect(text).toContain('Outstanding Balance');
+    expect(text).toContain('Amount in Words:');
+
+    // The wording each of those replaced. Asserted absent because a renamed
+    // label that is merely added leaves the document saying both.
+    expect(text).not.toContain('Dated');
+    expect(text).not.toContain('Cash received');
+    expect(text).not.toContain('Balance due');
+    // The running balance no longer prints its own intermediate row.
+    expect(text).not.toContain('This invoice');
+    expect(text).not.toContain('Total balance');
+  });
+
+  it('spells the amount without repeating the currency as a label', async () => {
+    const text = printedText(
+      await renderInvoicePdf(
+        invoiceDocument({ amountInWords: 'Eight Thousand Five Hundred Rupees', currencyName: 'Rupees' }),
+      ),
+    );
+
+    expect(text).toContain('Amount in Words: Eight Thousand Five Hundred Rupees Only');
+    // The old line was "Rupees: Eight Thousand Five Hundred". The currency is
+    // spoken inside the words now, so it must not also head the line.
+    expect(text).not.toContain('Rupees: ');
+  });
+
+  it('prints the customer code so a customer can quote it back', async () => {
+    const text = printedText(await renderInvoicePdf(invoiceDocument()));
+    expect(text).toContain('C-000042');
+  });
+});
+
+describe('the SKU line', () => {
+  it('prints each line code beside its product name', async () => {
+    const text = printedText(await renderInvoicePdf(invoiceDocument()));
+    expect(text).toContain('RICE-5KG');
+  });
+
+  it('is dropped entirely when the shop turns it off', async () => {
+    const document = invoiceDocument();
+    const off = printedText(
+      await renderInvoicePdf({ ...document, business: { ...document.business, showSku: false } }),
+    );
+
+    expect(off).not.toContain('RICE-5KG');
+    // The product names themselves are untouched — the setting hides a code, it
+    // does not change what the grid says the customer bought.
+    expect(off).toContain('Basmati Rice 5kg');
+  });
+
+  it('prints no separator for a product that has no code', async () => {
+    const document = invoiceDocument();
+    const [first, ...rest] = document.lines;
+    const text = printedText(
+      await renderInvoicePdf({ ...document, lines: [{ ...first!, sku: '' }, ...rest] }),
+    );
+
+    // A bare middot with nothing after it reads as a missing value rather than
+    // as a product that was never coded.
+    expect(text).not.toMatch(/\u00b7\s*$/m);
+    expect(text).toContain('Basmati Rice 5kg');
+  });
+
+  it('does not cost an extra sheet of paper on a long invoice', async () => {
+    // The code shares the name's line, so a coded row is the same 20pt as an
+    // uncoded one until the two together actually wrap. Forty rows fit two
+    // pages either way — which is the whole reason it is not on its own line.
+    const lines = Array.from({ length: 40 }, (_, index) => ({
+      index: index + 1,
+      productName: `Product ${index + 1}`,
+      sku: `SKU-${1000 + index}`,
+      unit: 'pcs',
+      quantity: '1',
+      unitPrice: '10.00',
+      lineSubtotal: '10.00',
+      discount: '0.00',
+      lineTotal: '10.00',
+    }));
+    const document = invoiceDocument({ lines });
+
+    expect(countPages(await renderInvoicePdf(document))).toBe(2);
+    expect(
+      countPages(await renderInvoicePdf({ ...document, business: { ...document.business, showSku: false } })),
+    ).toBe(2);
+  });
+});
+
 describe('renderInvoicePdf', () => {
   it('produces a complete PDF', async () => {
     expectCompletePdf(await renderInvoicePdf(invoiceDocument()));
@@ -199,8 +323,12 @@ describe('renderInvoicePdf', () => {
       lineTotal: '9.00',
     });
 
-    const two = await renderInvoicePdf(invoiceDocument({ lines: [line(1), line(2)] }));
-    const three = await renderInvoicePdf(invoiceDocument({ lines: [line(1), line(2), line(3)] }));
+    // Without a code, so the count is exactly one run per column. A coded row
+    // draws the name and the code as two runs, which the SKU tests cover; this
+    // one is about the grid.
+    const uncoded = (index: number) => ({ ...line(index), sku: '' });
+    const two = await renderInvoicePdf(invoiceDocument({ lines: [uncoded(1), uncoded(2)] }));
+    const three = await renderInvoicePdf(invoiceDocument({ lines: [uncoded(1), uncoded(2), uncoded(3)] }));
 
     expect(textRuns(three) - textRuns(two)).toBe(COLUMNS.length);
   });
@@ -329,6 +457,7 @@ describe('renderInvoicePdf', () => {
           timezone: 'Asia/Karachi',
           logo: null,
           note: null,
+          showSku: true,
         },
       }),
     );
@@ -349,6 +478,7 @@ describe('renderInvoicePdf', () => {
           timezone: 'Asia/Karachi',
           logo: null,
           note: null,
+          showSku: true,
         },
       }),
     );
@@ -378,7 +508,7 @@ describe('renderInvoicePdf', () => {
   it('renders without the optional blocks', async () => {
     const bare = invoiceDocument({
       notes: null,
-      customer: { name: 'Walk-in', phone: null, address: null, typeName: 'Retail' },
+      customer: { code: 'C-000043', name: 'Walk-in', phone: null, address: null, typeName: 'Retail' },
       business: {
         name: 'Naimat Traders',
         address: null,
@@ -387,6 +517,7 @@ describe('renderInvoicePdf', () => {
         timezone: 'Asia/Karachi',
         logo: null,
         note: null,
+        showSku: true,
       },
     });
     expectCompletePdf(await renderInvoicePdf(bare));

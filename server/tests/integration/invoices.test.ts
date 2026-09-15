@@ -14,7 +14,12 @@ import {
   signIn,
   testApp,
 } from '../helpers/database.js';
-import { createCategoryRecord, createCustomerTypeRecord, createProductRecord } from '../helpers/master-data.js';
+import {
+  createCategoryRecord,
+  createCustomerTypeRecord,
+  createProductRecord,
+  customerCodeFixture,
+} from '../helpers/master-data.js';
 import { getCurrentStock } from '../../src/modules/stock/stock.service.js';
 import { getCustomerBalance } from '../../src/modules/invoices/invoice.service.js';
 import { buildInvoiceDocument } from '../../src/modules/documents/invoice-document.service.js';
@@ -58,7 +63,7 @@ suite('/api/invoices', () => {
     staffCookies = await signIn(app, await createTestUser({ role: 'staff' }));
 
     const typeId = (await createCustomerTypeRecord({ name: 'Regular' })).id;
-    customerId = (await prisma.customer.create({ data: { name: 'Ali Traders', typeId } })).id;
+    customerId = (await prisma.customer.create({ data: { code: customerCodeFixture(), name: 'Ali Traders', typeId } })).id;
 
     const categoryId = (await createCategoryRecord({ name: 'Grains' })).id;
     riceId = (await createProductRecord(categoryId, { name: 'Basmati Rice 5kg', sku: 'RICE-5KG' })).id;
@@ -622,7 +627,7 @@ suite('/api/invoices', () => {
       await createInvoice({ customerId, items: [{ productId: riceId, quantity: '2', unitPrice: '100' }] }).expect(201);
 
       const typeId = (await createCustomerTypeRecord({ name: 'Wholesale' })).id;
-      const other = await prisma.customer.create({ data: { name: 'Bilal Store', typeId } });
+      const other = await prisma.customer.create({ data: { code: customerCodeFixture(), name: 'Bilal Store', typeId } });
       await createInvoice({ customerId: other.id, items: [{ productId: flourId, quantity: '1', unitPrice: '75' }] }).expect(201);
     });
 
@@ -1103,11 +1108,11 @@ suite('/api/invoices', () => {
         },
       });
 
-    it('spells the total balance, not this invoice, in the amount-in-words line', async () => {
+    it('spells the outstanding balance, not this invoice, in the amount-in-words line', async () => {
       // The reported defect, as a case: an 11,000 running balance and a 2,830
       // delivery. The document said "Two Thousand Eight Hundred Thirty" beside
-      // a summary box whose Total balance read 13,830 — the words named the
-      // goods while the box named the debt.
+      // a summary box whose bottom line read 13,830 — the words named the goods
+      // while the box named the debt.
       await openingDebit('11000');
       const created = await createInvoice({
         customerId,
@@ -1119,15 +1124,19 @@ suite('/api/invoices', () => {
 
       expect(document.total).toBe('2830');
       expect(document.previousBalance).toBe('11000');
-      expect(document.totalBalance).toBe('13830');
-      expect(document.amountInWords).toBe('Thirteen Thousand Eight Hundred Thirty');
+      expect(document.balanceDue).toBe('13830');
+      // The currency is spoken inside the words now that the printed line is
+      // labelled "Amount in Words" rather than by the currency itself.
+      expect(document.amountInWords).toBe('Thirteen Thousand Eight Hundred Thirty Rupees');
       expect(document.currencyName).toBe('Rupees');
     });
 
-    it('keeps the words and the Total balance figure in step when cash is taken', async () => {
-      // Cash received moves Balance due but NOT Total balance, so the words
-      // must not follow it — this is the pair that would drift if the line were
-      // ever re-pointed at `balanceDue`.
+    it('follows the payment down, because the payment is inside the figure it spells', async () => {
+      // The words restate the last row of the summary box, and that row is
+      // Outstanding Balance — previous balance, plus this invoice, less what was
+      // handed over. A payment therefore has to move the words with it; if it
+      // did not, the customer would read a figure larger than the one printed
+      // directly above the line.
       await openingDebit('500');
       const created = await createInvoice({
         customerId,
@@ -1139,10 +1148,10 @@ suite('/api/invoices', () => {
 
       expect(document.totalBalance).toBe('800');
       expect(document.balanceDue).toBe('700');
-      expect(document.amountInWords).toBe('Eight Hundred');
+      expect(document.amountInWords).toBe('Seven Hundred Rupees');
     });
 
-    it('spells a customer who owes nothing as Zero rather than omitting the line', async () => {
+    it('spells a settled account as Zero rather than omitting the line', async () => {
       const created = await createInvoice({
         customerId,
         items: [{ productId: riceId, quantity: '1', unitPrice: '250' }],
@@ -1153,9 +1162,10 @@ suite('/api/invoices', () => {
 
       expect(document.totalBalance).toBe('250');
       expect(document.balanceDue).toBe('0');
-      // Settled in full, but the invoice still carried 250 of goods, so the
-      // total balance — and the words — are 250, not zero.
-      expect(document.amountInWords).toBe('Two Hundred Fifty');
+      // The goods were 250 and 250 was paid, so nothing is outstanding. The line
+      // still prints: "Zero Rupees Only" tells the customer the account is
+      // clear, which is information; a missing line is not.
+      expect(document.amountInWords).toBe('Zero Rupees');
     });
 
     it('spells an advance as a negative balance rather than dropping the sign', async () => {
@@ -1169,8 +1179,8 @@ suite('/api/invoices', () => {
 
       const document = await buildInvoiceDocument(created.body.data.invoice.id);
 
-      expect(document.totalBalance).toBe('-3800');
-      expect(document.amountInWords).toBe('Minus Three Thousand Eight Hundred');
+      expect(document.balanceDue).toBe('-3800');
+      expect(document.amountInWords).toBe('Minus Three Thousand Eight Hundred Rupees');
     });
 
     it('spells the paisa when the balance is not a whole rupee', async () => {
@@ -1182,8 +1192,8 @@ suite('/api/invoices', () => {
 
       const document = await buildInvoiceDocument(created.body.data.invoice.id);
 
-      expect(document.totalBalance).toBe('15.75');
-      expect(document.amountInWords).toBe('Fifteen and Seventy Five Paisa');
+      expect(document.balanceDue).toBe('15.75');
+      expect(document.amountInWords).toBe('Fifteen Rupees and Seventy Five Paisa');
     });
   });
 });

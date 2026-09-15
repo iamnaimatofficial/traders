@@ -86,7 +86,11 @@ export function CustomersPage() {
       render: (row) => (
         <>
           <span className="block font-medium">{row.name}</span>
-          <span className="block text-xs text-muted-foreground">{row.phone ?? 'No phone number'}</span>
+          {/* The code is here because it is what a customer quotes off their
+              invoice, and this box searches it. */}
+          <span className="block text-xs text-muted-foreground">
+            {row.code} &middot; {row.phone ?? 'No phone number'}
+          </span>
         </>
       ),
     },
@@ -186,7 +190,7 @@ export function CustomersPage() {
           search={search}
           onSearchChange={setSearch}
           searchLabel="Search customers"
-          placeholder="Search by name, phone or address…"
+          placeholder="Search by code, name, phone or address…"
         >
           <FilterSelect
             label="Filter by customer type"

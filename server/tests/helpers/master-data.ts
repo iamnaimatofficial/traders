@@ -8,6 +8,18 @@ import { prisma } from '../../src/config/prisma.js';
  * exercise.
  */
 
+/**
+ * A unique customer code for a fixture.
+ *
+ * `Customer.code` is unique and has no database default: the application
+ * issues it from a counter on Business inside the create transaction, so a
+ * fixture writing straight through Prisma has to bring its own. Random rather
+ * than sequential because fixtures in one file are not created in a
+ * predictable order and a collision would fail the test for the wrong reason.
+ */
+export function customerCodeFixture(): string {
+  return `C-${Math.random().toString(36).slice(2, 10).toUpperCase()}`;
+}
 export async function createCustomerTypeRecord(
   overrides: Partial<{ name: string; active: boolean }> = {},
 ): Promise<{ id: string; name: string }> {

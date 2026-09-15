@@ -30,6 +30,7 @@ const businessSelect = {
   defaultPaymentMethod: true,
   lowStockThreshold: true,
   invoiceNote: true,
+  invoiceShowSku: true,
   updatedAt: true,
 } satisfies Prisma.BusinessSelect;
 
@@ -121,6 +122,8 @@ export async function updateBusiness(input: UpdateBusinessInput): Promise<Busine
         defaultPaymentMethod: input.defaultPaymentMethod,
         lowStockThreshold: new Prisma.Decimal(input.lowStockThreshold),
         invoiceNote: input.invoiceNote ?? null,
+        // Absent means unchanged — see the schema.
+        invoiceShowSku: input.invoiceShowSku ?? current.invoiceShowSku,
       },
       select: businessSelect,
     });

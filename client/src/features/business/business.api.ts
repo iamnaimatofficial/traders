@@ -32,6 +32,8 @@ export interface BusinessSettings {
   lowStockThreshold: string;
   /** Standing note printed beneath the items on every invoice; null prints none. */
   invoiceNote: string | null;
+  /** Whether the invoice prints each line's SKU beneath the product name. */
+  invoiceShowSku: boolean;
   updatedAt: string;
 }
 
@@ -46,6 +48,7 @@ export interface BusinessSettingsPayload {
   defaultPaymentMethod: string;
   lowStockThreshold: number;
   invoiceNote: string | null;
+  invoiceShowSku: boolean;
 }
 
 export const businessQueryKey = ['business'] as const;

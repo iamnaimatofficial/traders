@@ -13,7 +13,10 @@ import {
   signIn,
   testApp,
 } from '../helpers/database.js';
-import { createCustomerTypeRecord } from '../helpers/master-data.js';
+import {
+  createCustomerTypeRecord,
+  customerCodeFixture,
+} from '../helpers/master-data.js';
 import { createCustomer as createCustomerService } from '../../src/modules/customers/customer.service.js';
 
 const suite = databaseAvailable ? describe : describe.skip;
@@ -79,6 +82,42 @@ suite('/api/customers', () => {
       });
       expect(response.body.data.type).toMatchObject({ id: typeId, name: 'Regular' });
       expect(typeof response.body.data.openingBalance).toBe('string');
+    });
+
+    it('issues a sequential customer code, which the invoice prints', async () => {
+      const first = await request(app)
+        .post('/api/customers')
+        .set('Cookie', staffCookies)
+        .send({ name: 'First Shop', typeId })
+        .expect(201);
+      const second = await request(app)
+        .post('/api/customers')
+        .set('Cookie', staffCookies)
+        .send({ name: 'Second Shop', typeId })
+        .expect(201);
+
+      // Padded and prefixed so it is readable off a printed invoice and down a
+      // phone line, and drawn from a counter so two clerks saving at once are
+      // handed different ones.
+      expect(first.body.data.code).toMatch(/^C-\d{6}$/);
+      expect(second.body.data.code).not.toBe(first.body.data.code);
+      expect(Number(second.body.data.code.slice(2))).toBe(Number(first.body.data.code.slice(2)) + 1);
+    });
+
+    it('finds a customer by the code printed on their invoice', async () => {
+      const created = await request(app)
+        .post('/api/customers')
+        .set('Cookie', staffCookies)
+        .send({ name: 'Quoted By Code', typeId })
+        .expect(201);
+
+      const response = await request(app)
+        .get(`/api/customers?search=${created.body.data.code}`)
+        .set('Cookie', staffCookies)
+        .expect(200);
+
+      expect(response.body.data).toHaveLength(1);
+      expect(response.body.data[0].name).toBe('Quoted By Code');
     });
 
     it('records a positive opening balance as a ledger transaction in the same write', async () => {
@@ -248,9 +287,9 @@ suite('/api/customers', () => {
       const wholesale = await createCustomerTypeRecord({ name: 'Wholesale' });
       await prisma.customer.createMany({
         data: [
-          { name: 'Ali Traders', phone: '03001234567', typeId },
-          { name: 'Bilal Store', phone: '03119876543', typeId: wholesale.id },
-          { name: 'Closed Shop', typeId, active: false },
+          { code: customerCodeFixture(), name: 'Ali Traders', phone: '03001234567', typeId },
+          { code: customerCodeFixture(), name: 'Bilal Store', phone: '03119876543', typeId: wholesale.id },
+          { code: customerCodeFixture(), name: 'Closed Shop', typeId, active: false },
         ],
       });
     });

@@ -37,6 +37,7 @@ const FIELDS = [
   'defaultCustomerTypeId',
   'timezone',
   'invoiceNote',
+  'invoiceShowSku',
 ] as const;
 
 const LOGO_MAX_BYTES = 2 * 1024 * 1024;
@@ -74,6 +75,7 @@ function toFormValues(settings: BusinessSettings): BusinessFormValues {
     lowStockThreshold: Number(settings.lowStockThreshold),
     defaultCustomerTypeId: settings.defaultCustomerTypeId ?? '',
     invoiceNote: settings.invoiceNote ?? '',
+    invoiceShowSku: settings.invoiceShowSku,
   };
 }
 
@@ -108,6 +110,7 @@ export function BusinessSettingsForm() {
       lowStockThreshold: 0,
       defaultCustomerTypeId: '',
       invoiceNote: '',
+      invoiceShowSku: true,
     },
   });
 
@@ -140,6 +143,7 @@ export function BusinessSettingsForm() {
         defaultPaymentMethod: values.defaultPaymentMethod,
         lowStockThreshold: values.lowStockThreshold,
         invoiceNote: values.invoiceNote.trim() === '' ? null : values.invoiceNote,
+        invoiceShowSku: values.invoiceShowSku,
       }),
     onSuccess: (settings) => {
       queryClient.setQueryData(businessQueryKey, settings);
@@ -208,6 +212,21 @@ export function BusinessSettingsForm() {
                   <Textarea {...controlProps} rows={2} maxLength={300} {...form.register('invoiceNote')} />
                 )}
               </Field>
+
+              {/* A plain checkbox rather than a Field: there is no label/control
+                  pair to align, and the explanation belongs beside the box. */}
+              <label className="flex items-center gap-2.5 text-sm font-medium md:col-span-2">
+                <input
+                  type="checkbox"
+                  className="h-4 w-4 rounded border-input accent-primary"
+                  {...form.register('invoiceShowSku')}
+                />
+                Print SKUs on invoices
+                <span className="text-xs font-normal text-muted-foreground">
+                  Shows each line&rsquo;s product code beneath its name. Turning it off changes the printed
+                  invoice only &mdash; the code stays on the record.
+                </span>
+              </label>
             </FormSection>
 
             <FormSection title="Defaults" description="Starting values and thresholds used across the app.">

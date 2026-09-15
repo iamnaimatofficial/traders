@@ -277,6 +277,15 @@ model Business {
   /// issued a real invoice number only at the moment they are posted.
   nextDraftNumber Int @default(1)
 
+  /// Counter behind customer codes. Incremented inside the create transaction,
+  /// so two clerks adding a customer at once cannot be issued the same code.
+  nextCustomerNumber Int @default(1)
+
+  /// Whether the invoice prints each line’s SKU beneath the product name.
+  /// Shops that sell by name alone find it noise; shops picking from a
+  /// warehouse need it. Off does not remove the SKU from the record.
+  invoiceShowSku Boolean @default(true)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
@@ -293,6 +302,12 @@ model CustomerType {
 
 model Customer {
   id             String                @id @default(uuid()) @db.Uuid
+  /// Human-readable customer number printed on invoices, e.g. `C-000123`.
+  ///
+  /// The UUID identifies the row; this identifies the customer to a person.
+  /// Issued from a counter on Business the way invoice numbers are, so it is
+  /// stable, short enough to read down a phone line, and never reused.
+  code           String                @unique
   name           String
   phone          String?
   address        String?

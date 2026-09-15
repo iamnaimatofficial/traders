@@ -13,7 +13,12 @@ import {
   signIn,
   testApp,
 } from '../helpers/database.js';
-import { createCategoryRecord, createCustomerTypeRecord, createProductRecord } from '../helpers/master-data.js';
+import {
+  createCategoryRecord,
+  createCustomerTypeRecord,
+  createProductRecord,
+  customerCodeFixture,
+} from '../helpers/master-data.js';
 import { getCharts, getSummary } from '../../src/modules/dashboard/dashboard.service.js';
 
 const suite = databaseAvailable ? describe : describe.skip;
@@ -44,7 +49,7 @@ suite('/api/dashboard', () => {
     staffCookies = await signIn(app, await createTestUser({ role: 'staff' }));
 
     const typeId = (await createCustomerTypeRecord({ name: 'Regular' })).id;
-    customerId = (await prisma.customer.create({ data: { name: 'Ali Traders', typeId } })).id;
+    customerId = (await prisma.customer.create({ data: { code: customerCodeFixture(), name: 'Ali Traders', typeId } })).id;
 
     const categoryId = (await createCategoryRecord({ name: 'Grains' })).id;
     riceId = (await createProductRecord(categoryId, { name: 'Basmati Rice 5kg', sku: 'RICE-5KG' })).id;
@@ -581,7 +586,7 @@ suite('/api/dashboard', () => {
 
     it('ranks customers and payment methods by what they were worth', async () => {
       const secondType = await createCustomerTypeRecord({ name: 'Wholesale' });
-      const second = await prisma.customer.create({ data: { name: 'Bilal Store', typeId: secondType.id } });
+      const second = await prisma.customer.create({ data: { code: customerCodeFixture(), name: 'Bilal Store', typeId: secondType.id } });
 
       await stockUp(riceId, '40');
       await sell([[riceId, '4', '1000']], { paidAmount: '4000', paymentMethod: 'Cash' }).expect(201);
@@ -626,7 +631,7 @@ suite('/api/dashboard', () => {
       // a decomposition, not a second derivation — if they disagreed with the
       // headline, one of the two would be wrong and neither would say which.
       const otherType = await createCustomerTypeRecord({ name: 'Wholesale' });
-      const other = await prisma.customer.create({ data: { name: 'Never Paid', typeId: otherType.id } });
+      const other = await prisma.customer.create({ data: { code: customerCodeFixture(), name: 'Never Paid', typeId: otherType.id } });
 
       await stockUp(riceId, '40');
       await sell([[riceId, '4', '1000']], { paidAmount: '0' }).expect(201);

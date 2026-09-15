@@ -25,6 +25,7 @@ const regularType = { id: '11111111-1111-4111-8111-111111111111', name: 'Regular
 
 const ali = {
   id: '22222222-2222-4222-8222-222222222222',
+  code: 'C-000001',
   name: 'Ali Traders',
   phone: '03001234567',
   address: null,
@@ -40,7 +41,15 @@ const ali = {
   updatedAt: '2026-08-01T09:00:00.000Z',
 };
 
-const closed = { ...ali, id: '33333333-3333-4333-8333-333333333333', name: 'Closed Shop', phone: null, creditLimit: null, active: false };
+const closed = {
+  ...ali,
+  id: '33333333-3333-4333-8333-333333333333',
+  code: 'C-000002',
+  name: 'Closed Shop',
+  phone: null,
+  creditLimit: null,
+  active: false,
+};
 
 const iqbalTown = {
   id: '44444444-4444-4444-8444-444444444444',
@@ -73,7 +82,9 @@ describe('CustomersPage', () => {
 
     const inactiveRow = screen.getByText('Closed Shop').closest('tr') as HTMLElement;
     expect(within(inactiveRow).getByText('Inactive')).toBeInTheDocument();
-    expect(within(inactiveRow).getByText('No phone number')).toBeInTheDocument();
+    // The code and the phone share one line, so the assertion matches the line
+    // rather than the phrase alone.
+    expect(within(inactiveRow).getByText(/C-000002 · No phone number/)).toBeInTheDocument();
   });
 
   it('shows an empty state inviting the first customer', async () => {

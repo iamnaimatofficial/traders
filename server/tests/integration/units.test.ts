@@ -20,6 +20,7 @@ import {
   createProductRecord,
   createProductUnitRecord,
   ensureUnitRecord,
+  customerCodeFixture,
 } from '../helpers/master-data.js';
 
 const suite = databaseAvailable ? describe : describe.skip;
@@ -50,7 +51,7 @@ suite('units, selling units and multi-unit sales', () => {
     staffCookies = await signIn(app, await createTestUser({ role: 'staff' }));
     categoryId = (await createCategoryRecord({ name: 'Snacks' })).id;
     const typeId = (await createCustomerTypeRecord({ name: 'Regular' })).id;
-    customerId = (await prisma.customer.create({ data: { name: 'Naimat Store', typeId } })).id;
+    customerId = (await prisma.customer.create({ data: { code: customerCodeFixture(), name: 'Naimat Store', typeId } })).id;
   });
 
   const stockUp = (productId: string, quantity: string) =>

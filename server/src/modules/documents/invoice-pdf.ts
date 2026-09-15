@@ -74,6 +74,9 @@ const CONTACT_ICON_GAP = 4;
 
 const SUMMARY_WIDTH = 210;
 const SUMMARY_ROW = 16;
+/** Blank paper between the invoice block and the running-balance block. */
+const SUMMARY_GAP = 8;
+
 
 function line(doc: Pdf, x1: number, y1: number, x2: number, y2: number): void {
   doc.save().lineWidth(0.6).strokeColor(INK.line).moveTo(x1, y1).lineTo(x2, y2).stroke().restore();
@@ -201,6 +204,7 @@ function parties(doc: Pdf, document: InvoiceDocument, y: number): number {
 
   const customer: Fact[] = [
     { label: 'Customer', value: document.customer.name, strong: true },
+    { label: 'Customer ID', value: document.customer.code },
     ...(document.customer.phone ? [{ label: 'Phone', value: document.customer.phone }] : []),
     ...(document.customer.address ? [{ label: 'Address', value: document.customer.address }] : []),
     { label: 'Type', value: document.customer.typeName },
@@ -208,7 +212,7 @@ function parties(doc: Pdf, document: InvoiceDocument, y: number): number {
 
   const invoice: Fact[] = [
     { label: 'Invoice #', value: document.invoiceNumber, strong: true },
-    { label: 'Dated', value: formatDate(document.date, document.business.timezone) },
+    { label: 'Invoice Date', value: formatDate(document.date, document.business.timezone) },
     { label: 'Prepared by', value: document.preparedBy },
     // Absent when the sale was not booked on a round. The line disappears
     // rather than printing a placeholder — spreading the block's rows the same
@@ -233,6 +237,38 @@ function tableHead(doc: Pdf, y: number): number {
 /** Closes the grid on a page: the column rules from the head down to `bottom`. */
 function columnRules(doc: Pdf, top: number, bottom: number): void {
   for (const x of COLUMN_X) line(doc, x, top, x, bottom);
+}
+
+/**
+ * The description cell: the product name, and the line's code beside it when
+ * the shop prints codes.
+ *
+ * One continued run rather than two lines. A code on its own line adds about
+ * 8pt to every row, which on a forty-line invoice is a third sheet of paper
+ * for something that fits in the space already there. The code is set smaller
+ * and muted, behind a middot, so it reads as an annotation on the name rather
+ * than as part of it.
+ */
+function descriptionCell(doc: Pdf, name: string, sku: string, y: number, maxHeight: number): void {
+  const index = COLUMNS.findIndex((column) => column.key === 'productName');
+  const column = COLUMNS[index];
+  const x = COLUMN_X[index];
+  if (!column || x === undefined) return;
+
+  const width = column.width - CELL_PAD * 2;
+  const options = { width, align: column.align, lineBreak: true, height: maxHeight };
+
+  doc.font('Helvetica').fontSize(8).fillColor(INK.text);
+  if (!sku) {
+    doc.text(name, x + CELL_PAD, y, options);
+    return;
+  }
+
+  doc.text(name, x + CELL_PAD, y, { ...options, continued: true });
+  doc.font('Helvetica').fontSize(6.5).fillColor(INK.muted);
+  doc.text(`  · ${sku}`, { continued: false });
+  // Restored for the columns that follow, which expect the row's own face.
+  doc.font('Helvetica').fontSize(8).fillColor(INK.text);
 }
 
 /**
@@ -269,9 +305,17 @@ function items(doc: Pdf, document: InvoiceDocument, startY: number): number {
   for (const item of document.lines) {
     doc.font('Helvetica').fontSize(8).fillColor(INK.text);
 
+    // Blank when the shop has the setting off, or when a product genuinely has
+    // no code — a bare middot with nothing after it would read as a missing
+    // value rather than as a product that was never coded.
+    const sku = document.business.showSku && item.sku ? item.sku : '';
+
     // Measured with the row's own font already selected — `heightOfString`
     // answers for whatever font is current, not for the one used later.
-    const nameHeight = doc.heightOfString(item.productName, { width: innerWidth('productName') });
+    // The code is measured at the name’s size even though it prints smaller,
+    // so a row that is about to wrap is over-estimated rather than clipped.
+    const described = sku ? `${item.productName}  · ${sku}` : item.productName;
+    const nameHeight = doc.heightOfString(described, { width: innerWidth('productName') });
     const rowHeight = Math.min(Math.max(ROW_HEIGHT, nameHeight + 10), maxRowHeight);
 
     if (y + rowHeight > limit) {
@@ -280,12 +324,13 @@ function items(doc: Pdf, document: InvoiceDocument, startY: number): number {
     }
 
     cell(doc, 'index', String(item.index), y + 6);
-    cell(doc, 'productName', item.productName, y + 6, true, rowHeight - 10);
+    descriptionCell(doc, item.productName, sku, y + 6, rowHeight - 10);
     cell(doc, 'quantity', formatQuantity(item.quantity), y + 6);
     cell(doc, 'unit', item.unit, y + 6);
     cell(doc, 'unitPrice', formatMoney(item.unitPrice), y + 6);
     cell(doc, 'discount', discountCell(item.discount), y + 6);
     cell(doc, 'lineTotal', formatMoney(item.lineTotal), y + 6);
+
 
     y += rowHeight;
     line(doc, LEFT, y, RIGHT, y);
@@ -327,19 +372,36 @@ function closing(doc: Pdf, document: InvoiceDocument, startY: number): number {
   const summaryX = RIGHT - SUMMARY_WIDTH;
   const leftWidth = summaryX - LEFT - 20;
 
-  const rows: Fact[] = [
-    { label: 'Subtotal', value: formatMoney(document.subtotal) },
-    // One Discount line rather than a per-line and an invoice-level row. The
-    // figure is the sum of both, so subtotal − discount still equals the invoice
-    // total; splitting it told the customer nothing they could act on.
-    { label: 'Discount', value: formatMoney(document.totalDiscount) },
-    { label: 'This invoice', value: formatMoney(document.total), strong: true },
-    { label: 'Previous balance', value: formatMoney(document.previousBalance) },
-    { label: 'Total balance', value: formatMoney(document.totalBalance), strong: true },
-    { label: 'Cash received', value: formatMoney(document.paidAmount) },
-    { label: 'Balance due', value: formatMoney(document.balanceDue), strong: true },
+  /*
+   * Two blocks, each closing on its own total.
+   *
+   * The first answers "what is this delivery worth" and the second "where does
+   * the account stand now". Running them together as one seven-row column made
+   * the reader work out which lines belonged to which question, and put two
+   * bold figures next to each other that mean different things.
+   *
+   * The running balance no longer prints its own subtotal row: previous balance
+   * plus this invoice, before the payment, is an intermediate nobody acts on,
+   * and dropping it leaves the block as the three figures a customer checks —
+   * what they owed, what they handed over, what is left.
+   */
+  const groups: Fact[][] = [
+    [
+      { label: 'Subtotal', value: formatMoney(document.subtotal) },
+      // One Discount line rather than a per-line and an invoice-level row. The
+      // figure is the sum of both, so subtotal − discount still equals the
+      // invoice total; splitting it told the customer nothing they could act on.
+      { label: 'Discount', value: formatMoney(document.totalDiscount) },
+      { label: 'Invoice Total', value: formatMoney(document.total), strong: true },
+    ],
+    [
+      { label: 'Previous Balance', value: formatMoney(document.previousBalance) },
+      { label: 'Payment Received', value: formatMoney(document.paidAmount) },
+      { label: 'Outstanding Balance', value: formatMoney(document.balanceDue), strong: true },
+    ],
   ];
-  const summaryHeight = rows.length * SUMMARY_ROW;
+  const rowCount = groups.reduce((count, group) => count + group.length, 0);
+  const summaryHeight = rowCount * SUMMARY_ROW + (groups.length - 1) * SUMMARY_GAP;
 
   let y = startY + 12;
   if (y + summaryHeight + 60 > doc.page.height - PAGE.margin) {
@@ -349,15 +411,26 @@ function closing(doc: Pdf, document: InvoiceDocument, startY: number): number {
 
   // Balance box.
   let cursor = y;
-  for (const row of rows) {
-    if (row.strong) band(doc, summaryX, cursor, SUMMARY_WIDTH, SUMMARY_ROW);
-    doc.font(row.strong ? 'Helvetica-Bold' : 'Helvetica').fontSize(8).fillColor(row.strong ? INK.text : INK.muted);
-    doc.text(row.label, summaryX + 6, cursor + 4.5, { width: 110, lineBreak: false });
-    doc.fillColor(INK.text);
-    doc.text(row.value, summaryX + 110, cursor + 4.5, { width: SUMMARY_WIDTH - 116, align: 'right', lineBreak: false });
-    cursor += SUMMARY_ROW;
-    line(doc, summaryX, cursor, RIGHT, cursor);
-  }
+  groups.forEach((group, groupIndex) => {
+    for (const row of group) {
+      // The rule above a total is what separates it from the figures it sums,
+      // and it is drawn before the band so the band's top edge carries it.
+      if (row.strong) {
+        line(doc, summaryX, cursor, RIGHT, cursor);
+        band(doc, summaryX, cursor, SUMMARY_WIDTH, SUMMARY_ROW);
+      }
+      doc.font(row.strong ? 'Helvetica-Bold' : 'Helvetica').fontSize(8).fillColor(row.strong ? INK.text : INK.muted);
+      doc.text(row.label, summaryX + 6, cursor + 4.5, { width: 116, lineBreak: false });
+      doc.fillColor(INK.text);
+      doc.text(row.value, summaryX + 116, cursor + 4.5, { width: SUMMARY_WIDTH - 122, align: 'right', lineBreak: false });
+      cursor += SUMMARY_ROW;
+    }
+    // A blank band of paper between the groups rather than a rule: the rule
+    // above each total already does the dividing, and a second one here would
+    // make five lines out of two ideas.
+    if (groupIndex < groups.length - 1) cursor += SUMMARY_GAP;
+  });
+  line(doc, summaryX, cursor, RIGHT, cursor);
   box(doc, summaryX, y, SUMMARY_WIDTH, summaryHeight);
 
   // Standing note, centred in the space beside the box — the line the customer
@@ -377,18 +450,18 @@ function closing(doc: Pdf, document: InvoiceDocument, startY: number): number {
 
   const bottom = Math.max(cursor, leftY) + 12;
 
-  // Labelled, not a bare "Rupees:". The line spells the Total balance, which on
-  // a running account is not the invoice total printed directly above it — an
-  // unlabelled figure that matches neither the goods nor the last row of the
-  // box reads as an error on a document the customer signs.
+  // Labelled "Amount in Words" rather than by the currency, with the currency
+  // spoken inside the words instead. "Rupees: Five Thousand Five Hundred" reads
+  // as a second figure the customer has to reconcile; "Amount in Words: Five
+  // Thousand Five Hundred Rupees Only" restates the Outstanding Balance printed
+  // directly above it, which is the point of the line.
   doc.font('Helvetica-Bold').fontSize(8.5).fillColor(INK.text);
-  doc.text(`${document.currencyName}: ${document.amountInWords} Only`, LEFT, bottom, {
+  doc.text(`Amount in Words: ${document.amountInWords} Only`, LEFT, bottom, {
     width: PAGE.width,
   });
 
   return doc.y + 6;
 }
-
 /** Two signature rules, pinned to the foot of the last page. */
 function signatures(doc: Pdf, y: number): void {
   const bottomLimit = doc.page.height - PAGE.margin;
