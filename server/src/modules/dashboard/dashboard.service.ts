@@ -1,5 +1,6 @@
 import { InvoiceStatus, PaymentPartyType, Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
+import { cashPosition } from '../cash/cash.service.js';
 import { conflict } from '../../utils/app-error.js';
 import { decimalToString, normaliseDecimalString, toDecimal } from '../../utils/numeric.js';
 import { dayRange, enumerateDateKeys, monthRange, trailingDaysRange } from '../../utils/date-range.js';
@@ -102,6 +103,40 @@ async function receiptsBetween(start: Date, end: Date): Promise<{ total: string;
   };
 }
 
+/**
+ * Money paid out to suppliers in a range — the mirror of `receiptsBetween`.
+ *
+ * The dashboard showed only money coming in, which made a day look profitable
+ * on the strength of its takings alone. Whatever went back out the same day
+ * belongs beside it.
+ */
+async function supplierPaymentsBetween(start: Date, end: Date): Promise<{ total: string; count: number }> {
+  const result = await prisma.payment.aggregate({
+    where: { partyType: PaymentPartyType.SUPPLIER, date: { gte: start, lt: end } },
+    _sum: { amount: true },
+    _count: { _all: true },
+  });
+
+  return {
+    total: decimalToString(result._sum.amount ?? new Prisma.Decimal(0)),
+    count: result._count._all,
+  };
+}
+
+/** Running costs recorded in a range, whatever they were settled with. */
+async function expensesBetween(start: Date, end: Date): Promise<{ total: string; count: number }> {
+  const result = await prisma.expense.aggregate({
+    where: { date: { gte: start, lt: end } },
+    _sum: { amount: true },
+    _count: { _all: true },
+  });
+
+  return {
+    total: decimalToString(result._sum.amount ?? new Prisma.Decimal(0)),
+    count: result._count._all,
+  };
+}
+
 export interface DashboardSummary {
   currency: string;
   timezone: string;
@@ -126,6 +161,32 @@ export interface DashboardSummary {
     creditGiven: string;
     received: string;
     receiptCount: number;
+    /** Paid to suppliers today, by any method. */
+    supplierPaid: string;
+    /** Running costs recorded today, by any method. */
+    expensesPaid: string;
+  };
+  /**
+   * Cash in the drawer, and what moved through it today.
+   *
+   * Related to `todayMoney` but answering a different question, and the two will
+   * not tally — deliberately. `todayMoney` counts every movement whatever it was
+   * settled with, so a bank transfer is in it; `cash` counts only methods flagged
+   * `isCash`, because a bank transfer never reached the till. A shop banking
+   * half its takings sees a large `received` and a smaller `todayIn`, and both
+   * are correct.
+   *
+   * `inHand` is the whole position — opening balance plus every cash movement
+   * ever recorded — not today's part of it.
+   */
+  cash: {
+    inHand: string;
+    /** Cash declared as already in the drawer when the system was adopted. */
+    openingBalance: string;
+    /** The day that opening figure was true; null when none was declared. */
+    openingDate: Date | null;
+    todayIn: string;
+    todayOut: string;
   };
   receivables: { total: string; parties: number };
   payables: { total: string; parties: number };
@@ -163,6 +224,9 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
     todaySales,
     monthSales,
     todayReceipts,
+    todaySupplierPayments,
+    todayExpenses,
+    cash,
     receivables,
     payables,
     customers,
@@ -175,6 +239,12 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
     salesBetween(today.start, today.end),
     salesBetween(month.start, month.end),
     receiptsBetween(today.start, today.end),
+    supplierPaymentsBetween(today.start, today.end),
+    expensesBetween(today.start, today.end),
+    // The window is today, so `in`/`out` are the day’s cash movements while
+    // `inHand` stays the whole position. Derived by the cash service, which is
+    // the only place that knows which methods touch the till.
+    cashPosition(today),
 
     // Receivables and payables are the sum of *positive* balances only. Netting
     // an advance held for one customer against what another owes would hide
@@ -265,6 +335,15 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
       creditGiven: todaySales.credit,
       received: todayReceipts.total,
       receiptCount: todayReceipts.count,
+      supplierPaid: todaySupplierPayments.total,
+      expensesPaid: todayExpenses.total,
+    },
+    cash: {
+      inHand: cash.inHand,
+      openingBalance: cash.openingBalance,
+      openingDate: cash.openingDate,
+      todayIn: cash.in,
+      todayOut: cash.out,
     },
     receivables: {
       total: normaliseDecimalString(receivables[0].total),

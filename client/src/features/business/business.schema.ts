@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { moneyInput } from '@/lib/form-schema';
 
 /** Matches the server cap: the letterhead prints every stored number. */
 export const PHONE_LIMIT = 4;
@@ -57,6 +58,25 @@ export const businessFormSchema = z.object({
   lowStockThreshold: z.coerce
     .number({ invalid_type_error: 'Low stock threshold must be a number.' })
     .nonnegative('Low stock threshold cannot be negative.'),
+  /**
+   * Cash counted in the drawer when the shop adopted this system, and the day
+   * it was counted.
+   *
+   * The balance is held as a typed string rather than a number, like every
+   * other amount in the app: money goes to the server as a decimal string so
+   * two places survive exactly, and coercing through a float here would be the
+   * one point where that guarantee is lost. Blank reads as zero.
+   *
+   * The date is blank when no opening position has been declared, which the
+   * form sends as null — the server then counts cash from inception.
+   */
+  openingCashBalance: moneyInput('Opening cash balance'),
+  openingCashDate: z
+    .string()
+    .refine(
+      (value) => value === '' || Date.parse(value) <= Date.now() + 86_400_000,
+      'The opening cash date cannot be in the future.',
+    ),
   /** Empty string means "no default"; the server stores null. */
   defaultCustomerTypeId: z.string(),
   invoiceNote: z.string().trim().max(300, 'Invoice note must be 300 characters or fewer.'),

@@ -28,6 +28,8 @@ const settings = {
   defaultCustomerTypeId: null,
   defaultPaymentMethod: 'Cash',
   lowStockThreshold: '5',
+  openingCashBalance: '12500.00',
+  openingCashDate: '2026-09-01T00:00:00.000Z',
   invoiceNote: 'Please check the stock and amount on the spot.',
   invoiceShowSku: true,
   updatedAt: '2026-09-01T10:00:00.000Z',
@@ -65,6 +67,64 @@ describe('BusinessSettingsForm', () => {
       // as "no opinion" and the server would reject the body.
       expect(put?.body).toMatchObject({ invoiceShowSku: false });
     });
+  });
+
+  it('populates the opening cash position and sends a change as a decimal string', async () => {
+    stub = stubFetch({
+      'GET /api/business': dataResponse(settings),
+      'GET /api/customer-types': customerTypes,
+      'PUT /api/business': dataResponse({ ...settings, openingCashBalance: '9000.50' }),
+    });
+    renderWithProviders(<BusinessSettingsForm />, { withSession: false });
+
+    const balance = await screen.findByLabelText(/opening cash balance/i);
+    expect(balance).toHaveValue('12500.00');
+    // The column is a date, so only the day reaches the input.
+    expect(screen.getByLabelText(/counted on/i)).toHaveValue('2026-09-01');
+
+    await userEvent.clear(balance);
+    await userEvent.type(balance, '9000.50');
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => {
+      const put = stub?.calls.find((call) => call.key === 'PUT /api/business');
+      // A string, never a number: the two decimal places have to survive the
+      // round trip exactly.
+      expect(put?.body).toMatchObject({ openingCashBalance: '9000.50', openingCashDate: '2026-09-01' });
+    });
+  });
+
+  it('withdraws the opening position when the date is cleared, and reads a blank amount as zero', async () => {
+    stub = stubFetch({
+      'GET /api/business': dataResponse(settings),
+      'GET /api/customer-types': customerTypes,
+      'PUT /api/business': dataResponse({ ...settings, openingCashBalance: '0.00', openingCashDate: null }),
+    });
+    renderWithProviders(<BusinessSettingsForm />, { withSession: false });
+
+    await userEvent.clear(await screen.findByLabelText(/opening cash balance/i));
+    await userEvent.clear(screen.getByLabelText(/counted on/i));
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => {
+      const put = stub?.calls.find((call) => call.key === 'PUT /api/business');
+      // Null rather than omitted: absent would mean "leave it as it is", and
+      // the stored date would go on hiding every movement before it.
+      expect(put?.body).toMatchObject({ openingCashBalance: '0', openingCashDate: null });
+    });
+  });
+
+  it('refuses an opening cash date in the future before it reaches the API', async () => {
+    stub = stubFetch({ 'GET /api/business': dataResponse(settings), 'GET /api/customer-types': customerTypes });
+    renderWithProviders(<BusinessSettingsForm />, { withSession: false });
+
+    const counted = await screen.findByLabelText(/counted on/i);
+    await userEvent.clear(counted);
+    await userEvent.type(counted, '2031-01-01');
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    expect(await screen.findByText(/cannot be in the future/i)).toBeInTheDocument();
+    expect(stub.calls.some((call) => call.key === 'PUT /api/business')).toBe(false);
   });
 
   it('renders an error state with a retry when loading fails', async () => {

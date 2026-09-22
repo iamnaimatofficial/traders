@@ -16,7 +16,34 @@ export interface DashboardSummary {
    * counts every receipt banked today whatever it was against, so it includes
    * old credit coming back and is not a component of that split.
    */
-  todayMoney: { paidOnInvoices: string; creditGiven: string; received: string; receiptCount: number };
+  todayMoney: {
+    paidOnInvoices: string;
+    creditGiven: string;
+    received: string;
+    receiptCount: number;
+    /** Paid to suppliers today, by any method. */
+    supplierPaid: string;
+    /** Running costs recorded today, by any method. */
+    expensesPaid: string;
+  };
+  /**
+   * Cash in the drawer, and what moved through it today.
+   *
+   * Does not tally with `todayMoney`, and is not meant to: that counts every
+   * movement whatever it was settled with, while this counts only methods the
+   * business has flagged as cash. A shop banking half its takings sees a large
+   * `received` and a smaller `todayIn`, and both are right.
+   *
+   * `inHand` is the whole position, not today's part of it.
+   */
+  cash: {
+    inHand: string;
+    openingBalance: string;
+    /** ISO date, or null when no opening position has been declared. */
+    openingDate: string | null;
+    todayIn: string;
+    todayOut: string;
+  };
   receivables: { total: string; parties: number };
   payables: { total: string; parties: number };
   counts: { customers: number; products: number; suppliers: number };

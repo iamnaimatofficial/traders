@@ -4,8 +4,11 @@ import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
+  ArrowDownToLine,
   ArrowRight,
+  ArrowUpFromLine,
   BadgeCheck,
+  Banknote,
   Boxes,
   CalendarRange,
   CircleDollarSign,
@@ -197,6 +200,50 @@ export function DashboardPage() {
           value={formatMoney(data.todayMoney.creditGiven, currency)}
           detail="Added to what customers owe"
           to="/sales-invoices"
+        />
+      </StatGrid>
+
+      {/* The drawer.
+          Deliberately its own band rather than a fourth tile above, because it
+          answers a different question and will not tally with that row: the
+          band above counts every movement whatever it was settled with, while
+          these three count only methods the business has flagged as cash. A
+          shop banking half its takings sees a large "Received today" and a
+          smaller "Cash in today", and both are correct.
+
+          Cash in hand is the whole position — opening balance plus every cash
+          movement ever recorded — not today's part of it, which is why it reads
+          at primary emphasis beside two tiles that are about today. */}
+      <StatGrid className="lg:grid-cols-3">
+        <StatTile
+          icon={Banknote}
+          accent="teal"
+          label="Cash in hand"
+          value={formatMoney(data.cash.inHand, currency)}
+          detail={
+            data.cash.openingDate
+              ? `Opened at ${formatMoney(data.cash.openingBalance, currency)} on ${formatDate(data.cash.openingDate)}`
+              : 'No opening balance set — this is movement only'
+          }
+        />
+        <StatTile
+          icon={ArrowDownToLine}
+          accent="green"
+          label="Cash in today"
+          value={formatMoney(data.cash.todayIn, currency)}
+          detail="Received in cash"
+          to="/payments"
+        />
+        <StatTile
+          icon={ArrowUpFromLine}
+          accent="rose"
+          label="Cash out today"
+          value={formatMoney(data.cash.todayOut, currency)}
+          detail={`Suppliers ${formatMoney(data.todayMoney.supplierPaid, currency)} · expenses ${formatMoney(
+            data.todayMoney.expensesPaid,
+            currency,
+          )} (all methods)`}
+          to="/expenses"
         />
       </StatGrid>
 

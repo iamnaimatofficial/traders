@@ -3,6 +3,7 @@ import { looksLikeEmail, normalisePhone } from '../../utils/identity.js';
 import { prisma } from '../../config/prisma.js';
 import { ensureDefaultUnits } from '../units/unit.service.js';
 import { ensureDefaultExpenseCategories } from '../expenses/expense-category.service.js';
+import { ensureDefaultPaymentMethods } from '../payment-methods/payment-method.service.js';
 import { logger } from '../../config/logger.js';
 import { conflict, invalidSession, unauthenticated, unprocessable } from '../../utils/app-error.js';
 import { issueSessionToken } from "./session.js";
@@ -134,6 +135,11 @@ export async function setupFirstAdministrator(input: SetupInput): Promise<Authen
 
     // Starting expense headings, so the expenses screen is usable immediately.
     await ensureDefaultExpenseCategories(tx);
+
+    // Starting payment methods, with Cash flagged as the till method. Seeded
+    // here so cash in hand is answerable from the very first sale rather than
+    // only after somebody has been into Settings.
+    await ensureDefaultPaymentMethods(tx);
 
     logger.info({ userId: user.id }, 'Initial administrator created');
     return toAuthenticatedUser(user);

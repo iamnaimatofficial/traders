@@ -3,6 +3,7 @@ import request from 'supertest';
 import { PaymentPartyType } from '@prisma/client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
+import { ensureDefaultPaymentMethods } from '../../src/modules/payment-methods/payment-method.service.js';
 import {
   SKIP_REASON,
   createBusinessRecord,
@@ -566,6 +567,126 @@ suite('/api/dashboard', () => {
         received: '0',
         receiptCount: 0,
       });
+    });
+
+    it('shows what went out today, not only what came in', async () => {
+      // The dashboard used to answer "how much did we take?" and nothing about
+      // where it went, which made any day look good on takings alone.
+      const supplierId = (await prisma.supplier.create({ data: { companyName: 'Rice Mills Ltd' } })).id;
+      const categoryId = (await prisma.expenseCategory.create({ data: { name: 'Fuel' } })).id;
+
+      await request(app)
+        .post('/api/payments')
+        .set('Cookie', adminCookies)
+        .send({ partyType: 'SUPPLIER', supplierId, amount: '4000', paymentMethod: 'Cash' })
+        .expect(201);
+      await request(app)
+        .post('/api/expenses')
+        .set('Cookie', adminCookies)
+        .send({ categoryId, amount: '600', paymentMethod: 'Cash' })
+        .expect(201);
+
+      const { todayMoney } = (await summary()).body.data;
+      expect(todayMoney).toMatchObject({ supplierPaid: '4000', expensesPaid: '600' });
+      // Supplier payments stay out of `received`, which is money in only.
+      expect(todayMoney.received).toBe('0');
+    });
+  });
+
+  describe('cash in hand', () => {
+    let supplierId: string;
+    let expenseCategoryId: string;
+    let bankId: string;
+
+    beforeEach(async () => {
+      await ensureDefaultPaymentMethods();
+      bankId = (await prisma.paymentMethod.findFirstOrThrow({ where: { name: 'Bank' } })).id;
+      supplierId = (await prisma.supplier.create({ data: { companyName: 'Rice Mills Ltd' } })).id;
+      expenseCategoryId = (await prisma.expenseCategory.create({ data: { name: 'Fuel' } })).id;
+    });
+
+    const cash = async () => (await summary()).body.data.cash;
+
+    it('reports the drawer, and what moved through it today', async () => {
+      await prisma.business.updateMany({
+        data: { openingCashBalance: '10000', openingCashDate: new Date('2026-09-01') },
+      });
+
+      await request(app)
+        .post('/api/payments')
+        .set('Cookie', adminCookies)
+        .send({ partyType: 'CUSTOMER', customerId, amount: '2000', paymentMethod: 'Cash' })
+        .expect(201);
+      await request(app)
+        .post('/api/expenses')
+        .set('Cookie', adminCookies)
+        .send({ categoryId: expenseCategoryId, amount: '500', paymentMethod: 'Cash' })
+        .expect(201);
+
+      expect(await cash()).toMatchObject({
+        openingBalance: '10000',
+        todayIn: '2000',
+        todayOut: '500',
+        inHand: '11500',
+      });
+    });
+
+    it('counts only what touched the till, unlike the band above it', async () => {
+      // The one thing most likely to be misread on this screen: `received`
+      // counts every method, `cash.todayIn` only the till ones. They are
+      // different questions and are allowed to disagree.
+      await request(app)
+        .post('/api/payments')
+        .set('Cookie', adminCookies)
+        .send({ partyType: 'CUSTOMER', customerId, amount: '3000', paymentMethodId: bankId, paymentMethod: 'Bank' })
+        .expect(201);
+      await request(app)
+        .post('/api/payments')
+        .set('Cookie', adminCookies)
+        .send({ partyType: 'CUSTOMER', customerId, amount: '700', paymentMethod: 'Cash' })
+        .expect(201);
+
+      const { todayMoney, cash: drawer } = (await summary()).body.data;
+
+      expect(todayMoney.received).toBe('3700');
+      expect(drawer.todayIn).toBe('700');
+      expect(drawer.inHand).toBe('700');
+    });
+
+    it('subtracts cash paid to a supplier', async () => {
+      await request(app)
+        .post('/api/payments')
+        .set('Cookie', adminCookies)
+        .send({ partyType: 'CUSTOMER', customerId, amount: '5000', paymentMethod: 'Cash' })
+        .expect(201);
+      await request(app)
+        .post('/api/payments')
+        .set('Cookie', adminCookies)
+        .send({ partyType: 'SUPPLIER', supplierId, amount: '1200', paymentMethod: 'Cash' })
+        .expect(201);
+
+      expect(await cash()).toMatchObject({ todayIn: '5000', todayOut: '1200', inHand: '3800' });
+    });
+
+    it('counts cash taken with a sale once, through the payment it wrote', async () => {
+      await stockUp(riceId, '20');
+      await sell([[riceId, '4', '1000']], { paidAmount: '2500' }).expect(201);
+
+      const drawer = await cash();
+      expect(drawer.todayIn).toBe('2500');
+      expect(drawer.inHand).toBe('2500');
+    });
+
+    it('says so when no opening position has been declared', async () => {
+      // The figure is then movement since inception, which will not match a
+      // physical count — the tile tells the operator that rather than implying
+      // a balance it cannot know.
+      const drawer = await cash();
+      expect(drawer).toMatchObject({ openingBalance: '0', openingDate: null, inHand: '0' });
+    });
+
+    it('reports zeroes on a quiet day rather than blanks', async () => {
+      expect(await cash()).toMatchObject({ todayIn: '0', todayOut: '0', inHand: '0' });
     });
   });
 

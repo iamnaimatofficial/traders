@@ -34,6 +34,8 @@ const FIELDS = [
   'currency',
   'defaultPaymentMethod',
   'lowStockThreshold',
+  'openingCashBalance',
+  'openingCashDate',
   'defaultCustomerTypeId',
   'timezone',
   'invoiceNote',
@@ -73,6 +75,10 @@ function toFormValues(settings: BusinessSettings): BusinessFormValues {
     timezone: settings.timezone,
     defaultPaymentMethod: settings.defaultPaymentMethod,
     lowStockThreshold: Number(settings.lowStockThreshold),
+    openingCashBalance: settings.openingCashBalance,
+    // A `date` input takes YYYY-MM-DD, and the column is a date — the time part
+    // the server sends is always midnight, so trimming it loses nothing.
+    openingCashDate: settings.openingCashDate?.slice(0, 10) ?? '',
     defaultCustomerTypeId: settings.defaultCustomerTypeId ?? '',
     invoiceNote: settings.invoiceNote ?? '',
     invoiceShowSku: settings.invoiceShowSku,
@@ -108,6 +114,8 @@ export function BusinessSettingsForm() {
       timezone: '',
       defaultPaymentMethod: '',
       lowStockThreshold: 0,
+      openingCashBalance: '0',
+      openingCashDate: '',
       defaultCustomerTypeId: '',
       invoiceNote: '',
       invoiceShowSku: true,
@@ -142,6 +150,12 @@ export function BusinessSettingsForm() {
         defaultCustomerTypeId: values.defaultCustomerTypeId === '' ? null : values.defaultCustomerTypeId,
         defaultPaymentMethod: values.defaultPaymentMethod,
         lowStockThreshold: values.lowStockThreshold,
+        // A cleared amount is zero — the field is not optional, it is "nothing
+        // was in the drawer". A cleared date is null, which is a different
+        // statement: no opening position was declared at all, and cash is then
+        // counted from the first movement on record.
+        openingCashBalance: values.openingCashBalance.trim() === '' ? '0' : values.openingCashBalance.trim(),
+        openingCashDate: values.openingCashDate === '' ? null : values.openingCashDate,
         invoiceNote: values.invoiceNote.trim() === '' ? null : values.invoiceNote,
         invoiceShowSku: values.invoiceShowSku,
       }),
@@ -288,6 +302,39 @@ export function BusinessSettingsForm() {
                   <Input {...controlProps} type="number" min={0} step="0.001" {...form.register('lowStockThreshold')} />
                 )}
               </Field>
+            </FormSection>
+
+            <FormSection
+              title="Cash in hand"
+              description="Where the cash figure starts. Everything after it is added up from the receipts, supplier payments and expenses recorded in the system."
+            >
+              <Field
+                label="Opening cash balance"
+                description="Cash counted in the drawer on the day below. Leave it at 0 if the shop started from nothing."
+                error={form.formState.errors.openingCashBalance?.message}
+              >
+                {(controlProps) => (
+                  <Input
+                    {...controlProps}
+                    inputMode="decimal"
+                    placeholder="0.00"
+                    {...form.register('openingCashBalance')}
+                  />
+                )}
+              </Field>
+
+              <Field
+                label="Counted on"
+                description="Cash recorded before this day is left out, so the count is not added twice. Blank counts everything on record."
+                error={form.formState.errors.openingCashDate?.message}
+              >
+                {(controlProps) => <Input {...controlProps} type="date" {...form.register('openingCashDate')} />}
+              </Field>
+
+              <p className="text-caption text-ink-muted md:col-span-2">
+                Which methods reach the drawer is decided per method under Reference data &rarr; Payment methods. A
+                bank transfer or a cheque is money received, but not cash in hand.
+              </p>
             </FormSection>
 
             {formError && <FormAlert>{formError}</FormAlert>}

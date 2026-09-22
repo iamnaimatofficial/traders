@@ -3,6 +3,7 @@ import request from 'supertest';
 import { loadSheet } from '../helpers/spreadsheet.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
+import { ensureDefaultPaymentMethods } from '../../src/modules/payment-methods/payment-method.service.js';
 import {
   SKIP_REASON,
   createBusinessRecord,
@@ -170,6 +171,8 @@ suite('/api/reports', () => {
         'credit-suppliers',
         'profit',
         'expenses',
+        'cash-book',
+        'cash-daily',
         'profit-summary',
       ]);
 
@@ -552,6 +555,169 @@ suite('/api/reports', () => {
 
       const body = await report('profit');
       expect(Number(body.totals.grossProfit)).toBe(1_500);
+    });
+  });
+
+  describe('the cash reports', () => {
+    let expenseCategoryId: string;
+    let bankId: string;
+
+    beforeEach(async () => {
+      await ensureDefaultPaymentMethods();
+      bankId = (await prisma.paymentMethod.findFirstOrThrow({ where: { name: 'Bank' } })).id;
+      expenseCategoryId = (await prisma.expenseCategory.create({ data: { name: 'Fuel' } })).id;
+    });
+
+    const receive = (amount: string, extra: Record<string, unknown> = {}) =>
+      request(app)
+        .post('/api/payments')
+        .set('Cookie', adminCookies)
+        .send({ partyType: 'CUSTOMER', customerId, amount, paymentMethod: 'Cash', ...extra })
+        .expect(201);
+
+    const spend = (amount: string, extra: Record<string, unknown> = {}) =>
+      request(app)
+        .post('/api/expenses')
+        .set('Cookie', adminCookies)
+        .send({ categoryId: expenseCategoryId, amount, paymentMethod: 'Cash', ...extra })
+        .expect(201);
+
+    describe('cash book', () => {
+      it('brackets the movements with an opening and a closing balance', async () => {
+        await prisma.business.updateMany({
+          data: { openingCashBalance: '10000', openingCashDate: new Date('2026-09-01') },
+        });
+        await receive('2000');
+        await spend('500');
+
+        const body = await report('cash-book');
+        const types = body.rows.map((row) => row.type);
+
+        expect(types[0]).toBe('Opening balance');
+        expect(types[types.length - 1]).toBe('Closing balance');
+        expect(body.rows[0]?.balance).toBe('10000');
+        expect(body.rows[body.rows.length - 1]?.balance).toBe('11500');
+      });
+
+      it('runs the balance forward through each movement', async () => {
+        await receive('800');
+        await spend('300');
+
+        const body = await report('cash-book');
+        const movements = body.rows.filter((row) => row.type !== 'Opening balance' && row.type !== 'Closing balance');
+
+        expect(movements.map((row) => [row.type, row.in, row.out, row.balance])).toEqual([
+          ['Receipt', '800', null, '800'],
+          ['Expense', null, '300', '500'],
+        ]);
+      });
+
+      it('names who the money came from or went to', async () => {
+        await receive('500');
+        await request(app)
+          .post('/api/payments')
+          .set('Cookie', adminCookies)
+          .send({ partyType: 'SUPPLIER', supplierId, amount: '200', paymentMethod: 'Cash' })
+          .expect(201);
+        await spend('100');
+
+        const body = await report('cash-book');
+        const parties = body.rows.map((row) => row.party).filter(Boolean);
+
+        expect(parties).toContain('Ali Traders');
+        expect(parties).toContain('Punjab Mills');
+        expect(parties).toContain('Fuel');
+      });
+
+      it('leaves out money that never touched the till', async () => {
+        await receive('900', { paymentMethodId: bankId, paymentMethod: 'Bank' });
+        await receive('100');
+
+        const body = await report('cash-book');
+        const movements = body.rows.filter((row) => row.type === 'Receipt');
+
+        expect(movements).toHaveLength(1);
+        expect(movements[0]?.in).toBe('100');
+      });
+
+      it('keeps each row’s real balance when a search narrows the sheet', async () => {
+        // The balance has to be computed over the whole series: a row's balance
+        // is what the drawer actually held at that moment, not a re-run over
+        // whatever survived the filter.
+        await receive('1000');
+        await spend('400');
+
+        const all = await report('cash-book');
+        const expenseBalance = all.rows.find((row) => row.type === 'Expense')?.balance;
+
+        const filtered = await report('cash-book', 'search=Fuel');
+        const movements = filtered.rows.filter((row) => row.type === 'Expense');
+
+        expect(movements).toHaveLength(1);
+        expect(movements[0]?.balance).toBe(expenseBalance);
+        expect(filtered.rows.some((row) => row.type === 'Receipt')).toBe(false);
+      });
+
+      it('reports only the balances on a period with no cash movement', async () => {
+        await prisma.business.updateMany({
+          data: { openingCashBalance: '7500', openingCashDate: new Date('2026-09-01') },
+        });
+
+        const body = await report('cash-book');
+        expect(body.rows).toHaveLength(2);
+        expect(body.rows.map((row) => row.balance)).toEqual(['7500', '7500']);
+      });
+    });
+
+    describe('daily cash summary', () => {
+      it('gives one row per day, newest first, carrying the balance across', async () => {
+        await prisma.business.updateMany({
+          data: { openingCashBalance: '5000', openingCashDate: new Date('2026-09-01') },
+        });
+        await receive('600');
+
+        const today = new Date().toLocaleDateString('en-CA', { timeZone: KARACHI });
+        const body = await report('cash-daily', `dateFrom=2026-09-20&dateTo=${today}`);
+
+        expect(body.rows[0]?.date).toBe(today);
+        expect(body.rows[0]).toMatchObject({ in: '600', out: '0', closing: '5600' });
+        // Quiet days are present rather than skipped — a gap would read as
+        // missing data, and the balance still has to carry across them.
+        expect(body.rows.length).toBeGreaterThan(1);
+        expect(body.rows.every((row) => row.opening !== null && row.closing !== null)).toBe(true);
+      });
+
+      it('totals only the movement columns, not the balances', async () => {
+        // Summing opening or closing down a column would be meaningless — they
+        // are positions, not flows.
+        await receive('300');
+
+        const body = await report('cash-daily');
+        const totalled = body.columns.filter((column) => column.total).map((column) => column.key);
+
+        expect(totalled).toEqual(['in', 'out']);
+      });
+    });
+
+    it('offers both under a Cash heading in the catalogue', async () => {
+      const catalogue = await request(app).get('/api/reports').set('Cookie', adminCookies).expect(200);
+      const cash = (catalogue.body.data as { key: string; group: string }[]).filter((row) => row.group === 'Cash');
+
+      expect(cash.map((row) => row.key).sort()).toEqual(['cash-book', 'cash-daily']);
+    });
+
+    it('exports both to PDF and Excel with no per-report work', async () => {
+      await receive('450');
+
+      for (const key of ['cash-book', 'cash-daily']) {
+        for (const format of ['pdf', 'xlsx']) {
+          // `download` sets responseType('blob'); without it supertest has no
+          // parser for these bodies and leaves them as {}, so every assertion
+          // about the bytes would silently be checking an empty object.
+          const response = await download(`/api/reports/${key}/export?format=${format}`).expect(200);
+          expect(response.body.length).toBeGreaterThan(800);
+        }
+      }
     });
   });
 

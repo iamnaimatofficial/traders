@@ -31,6 +31,8 @@ export const createExpenseSchema = z
     /** Optional; defaults to today. Backdating is allowed, a future date is not. */
     date: z.coerce.date().optional(),
     paymentMethod: paymentMethodField,
+    /** Links the expense to the method table; see `resolvePaymentMethod`. */
+    paymentMethodId: z.string().uuid('Choose a valid payment method.').optional(),
     reference: optionalText(100, 'Reference'),
     notes: optionalText(500, 'Notes'),
   })
@@ -49,6 +51,7 @@ export const updateExpenseSchema = z
     amount: moneyField('Amount').optional(),
     date: z.coerce.date().optional(),
     paymentMethod: paymentMethodField.optional(),
+    paymentMethodId: z.string().uuid('Choose a valid payment method.').optional(),
     reference: optionalText(100, 'Reference'),
     notes: optionalText(500, 'Notes'),
   })

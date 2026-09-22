@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { moneyField } from '../../utils/numeric.js';
 
 /** The letterhead prints every stored number, so the list is capped. */
 export const PHONE_LIMIT = 4;
@@ -94,6 +95,32 @@ export const updateBusinessSchema = z.object({
     .number({ invalid_type_error: 'Low stock threshold must be a number.' })
     .nonnegative('Low stock threshold cannot be negative.')
     .max(1_000_000, 'Low stock threshold is unrealistically large.'),
+
+  /**
+   * Cash already in the drawer when this system was adopted, and the day that
+   * was true.
+   *
+   * Both optional, and absent means "leave as is" — this is a whole-record PUT,
+   * so a client built before these fields existed must not silently reset them
+   * to zero. Money, so a decimal string like every other amount.
+   */
+  openingCashBalance: moneyField('Opening cash balance').optional(),
+  /**
+   * Refused in the future: cash cannot have been counted on a day that has not
+   * happened, and a forward date would exclude every movement recorded so far
+   * and read as an empty till.
+   *
+   * Nullable as well as optional, and the two mean different things. Absent is
+   * "leave it as it is"; an explicit null withdraws the opening position, so
+   * the balance goes back to counting every movement on record. Without the
+   * null a date once saved could never be taken back, and it would keep hiding
+   * everything before it from the cash figures.
+   */
+  openingCashDate: z.coerce
+    .date()
+    .refine((value) => value.getTime() <= Date.now() + 86_400_000, 'The opening cash date cannot be in the future.')
+    .nullable()
+    .optional(),
 
   /**
    * Whether the invoice prints each line’s SKU beside the product name.

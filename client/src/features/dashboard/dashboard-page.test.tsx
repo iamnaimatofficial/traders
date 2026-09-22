@@ -24,7 +24,23 @@ const summary = {
   sales: { todayTotal: '4350', todayCount: 3, monthTotal: '128400', monthCount: 41 },
   // Paid + credit = today's sales; received is its own figure, larger here
   // because a collector brought in money against an older invoice.
-  todayMoney: { paidOnInvoices: '1350', creditGiven: '3000', received: '9800', receiptCount: 4 },
+  todayMoney: {
+    paidOnInvoices: '1350',
+    creditGiven: '3000',
+    received: '9800',
+    receiptCount: 4,
+    supplierPaid: '2400',
+    expensesPaid: '650',
+  },
+  // Smaller than `received` on purpose: the rest of the day’s takings went to
+  // the bank and never reached the till.
+  cash: {
+    inHand: '15250',
+    openingBalance: '12000',
+    openingDate: '2026-09-01T00:00:00.000Z',
+    todayIn: '4500',
+    todayOut: '1250',
+  },
   receivables: { total: '80576', parties: 3 },
   payables: { total: '123500', parties: 3 },
   counts: { customers: 5, products: 9, suppliers: 3 },
@@ -163,6 +179,46 @@ describe('DashboardPage', () => {
     expect(within(payable).getByText(/123,500\.00/)).toBeInTheDocument();
   });
 
+  it('shows the drawer, and does not conflate it with all money received', async () => {
+    // The distinction most likely to be misread on this screen: “Received
+    // today” counts every method, “Cash in today” only the till ones. The two
+    // are allowed to disagree, and the tiles must not imply otherwise.
+    stub = stubFetch({ ...BASE });
+    renderDashboard();
+
+    const inHand = (await screen.findByText('Cash in hand')).closest('div') as HTMLElement;
+    expect(within(inHand).getByText(/15,250.00/)).toBeInTheDocument();
+    // The opening position is named, so the figure can be reconciled against
+    // a physical count rather than taken on trust.
+    expect(within(inHand).getByText(/Opened at/)).toBeInTheDocument();
+
+    const cashIn = screen.getByText('Cash in today').closest('div') as HTMLElement;
+    expect(within(cashIn).getByText(/4,500.00/)).toBeInTheDocument();
+
+    const received = screen.getByText('Received today').closest('div') as HTMLElement;
+    expect(within(received).getByText(/9,800.00/)).toBeInTheDocument();
+
+    const cashOut = screen.getByText('Cash out today').closest('div') as HTMLElement;
+    expect(within(cashOut).getByText(/1,250.00/)).toBeInTheDocument();
+    // Money out is broken down, because “cash out” alone does not say where it
+    // went — and the breakdown is all-methods, which the tile states.
+    expect(within(cashOut).getByText(/all methods/)).toBeInTheDocument();
+  });
+
+  it('says the balance is movement only when no opening position is declared', async () => {
+    // Without an opening figure the total cannot match a physical count, and
+    // saying so is better than implying a balance the system cannot know.
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/dashboard/summary': dataResponse({
+        ...summary,
+        cash: { ...summary.cash, openingBalance: '0', openingDate: null },
+      }),
+    });
+    renderDashboard();
+
+    expect(await screen.findByText(/movement only/)).toBeInTheDocument();
+  });
   it('names the date and timezone the figures belong to', async () => {
     stub = stubFetch({ ...BASE });
     renderDashboard();

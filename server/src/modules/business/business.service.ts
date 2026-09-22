@@ -4,6 +4,7 @@ import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { conflict, unprocessable } from '../../utils/app-error.js';
 import { assertValidTimeZone } from '../../utils/date-range.js';
+import { decimalToString, toDecimal } from '../../utils/numeric.js';
 import { IMAGE_TYPES, deleteFile, keyFromUrl, storeFile } from '../storage/storage.service.js';
 import type { UpdateBusinessInput } from './business.schema.js';
 
@@ -29,6 +30,8 @@ const businessSelect = {
   defaultCustomerTypeId: true,
   defaultPaymentMethod: true,
   lowStockThreshold: true,
+  openingCashBalance: true,
+  openingCashDate: true,
   invoiceNote: true,
   invoiceShowSku: true,
   updatedAt: true,
@@ -36,9 +39,11 @@ const businessSelect = {
 
 type BusinessRow = Prisma.BusinessGetPayload<{ select: typeof businessSelect }>;
 
-export interface BusinessView extends Omit<BusinessRow, 'lowStockThreshold'> {
+export interface BusinessView extends Omit<BusinessRow, 'lowStockThreshold' | 'openingCashBalance'> {
   /** Serialised as a string: JSON numbers cannot represent decimals exactly. */
   lowStockThreshold: string;
+  /** Cash in the drawer when this system was adopted. */
+  openingCashBalance: string;
   /**
    * Whether this deployment can keep an uploaded file.
    *
@@ -54,6 +59,7 @@ function toView(row: BusinessRow): BusinessView {
   return {
     ...row,
     lowStockThreshold: row.lowStockThreshold.toString(),
+    openingCashBalance: decimalToString(row.openingCashBalance),
     uploadsEnabled: env.STORAGE_DRIVER === 'local',
   };
 }
@@ -121,6 +127,13 @@ export async function updateBusiness(input: UpdateBusinessInput): Promise<Busine
         defaultCustomerTypeId: input.defaultCustomerTypeId ?? null,
         defaultPaymentMethod: input.defaultPaymentMethod,
         lowStockThreshold: new Prisma.Decimal(input.lowStockThreshold),
+        // Absent means unchanged, not zero: a client built before these fields
+        // existed sends neither, and resetting a declared opening balance to 0
+        // would silently move the cash figure.
+        ...(input.openingCashBalance === undefined
+          ? {}
+          : { openingCashBalance: toDecimal(input.openingCashBalance) }),
+        ...(input.openingCashDate === undefined ? {} : { openingCashDate: input.openingCashDate }),
         invoiceNote: input.invoiceNote ?? null,
         // Absent means unchanged — see the schema.
         invoiceShowSku: input.invoiceShowSku ?? current.invoiceShowSku,

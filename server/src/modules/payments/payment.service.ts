@@ -1,5 +1,6 @@
 import { LedgerEntryType, PaymentPartyType, Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
+import { resolvePaymentMethod } from '../payment-methods/payment-method.service.js';
 import { logger } from '../../config/logger.js';
 import { notFound, unprocessable } from '../../utils/app-error.js';
 import { decimalToString, toDecimal } from '../../utils/numeric.js';
@@ -44,6 +45,7 @@ const paymentSelect = {
   amount: true,
   date: true,
   paymentMethod: true,
+  paymentMethodId: true,
   reference: true,
   notes: true,
   createdAt: true,
@@ -63,6 +65,8 @@ export interface PaymentView {
   amount: string;
   date: Date;
   paymentMethod: string;
+  /** Null for a row whose method was free text matching no configured method. */
+  paymentMethodId: string | null;
   reference: string | null;
   notes: string | null;
   createdByName: string;
@@ -79,6 +83,7 @@ function toView(row: PaymentRow): PaymentView {
     amount: decimalToString(row.amount),
     date: row.date,
     paymentMethod: row.paymentMethod,
+    paymentMethodId: row.paymentMethodId,
     reference: row.reference,
     notes: row.notes,
     createdByName: row.createdBy.name,
@@ -174,7 +179,11 @@ async function postPayment(input: CreatePaymentInput, actorId: string): Promise<
         supplierId: isCustomer ? null : partyId,
         amount,
         date,
-        paymentMethod: input.paymentMethod,
+        // Resolved rather than stored raw: this links the row to the method
+        // table, which is what lets cash figures tell a till receipt from a
+        // bank transfer, and normalises the snapshot to the method's own
+        // spelling.
+        ...(await resolvePaymentMethod(input, tx)),
         reference: input.reference ?? null,
         clientRequestId: input.clientRequestId ?? null,
         notes: input.notes ?? null,

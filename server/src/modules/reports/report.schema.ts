@@ -23,6 +23,8 @@ export const REPORT_KEYS = [
   'expenses',
   'profit-summary',
   'order-booker-performance',
+  'cash-book',
+  'cash-daily',
 ] as const;
 
 export type ReportKey = (typeof REPORT_KEYS)[number];

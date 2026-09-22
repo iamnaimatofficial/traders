@@ -30,6 +30,21 @@ export interface BusinessSettings {
   defaultPaymentMethod: string;
   /** Decimal, serialised as a string so precision survives the JSON round trip. */
   lowStockThreshold: string;
+  /**
+   * Cash already in the drawer when the shop started using this system.
+   *
+   * Decimal as a string, like every other amount. Read together with
+   * `openingCashDate`: cash in hand is this balance plus every cash movement
+   * recorded on or after that day.
+   */
+  openingCashBalance: string;
+  /**
+   * The day that opening balance was counted, as an ISO timestamp at midnight.
+   *
+   * Null when no opening position has been declared, and then cash in hand is
+   * movement since inception rather than a counted starting point.
+   */
+  openingCashDate: string | null;
   /** Standing note printed beneath the items on every invoice; null prints none. */
   invoiceNote: string | null;
   /** Whether the invoice prints each line's SKU beneath the product name. */
@@ -47,6 +62,9 @@ export interface BusinessSettingsPayload {
   defaultCustomerTypeId: string | null;
   defaultPaymentMethod: string;
   lowStockThreshold: number;
+  openingCashBalance: string;
+  /** Null withdraws the opening position; the server then counts from inception. */
+  openingCashDate: string | null;
   invoiceNote: string | null;
   invoiceShowSku: boolean;
 }

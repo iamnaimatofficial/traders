@@ -8,6 +8,7 @@ import {
 } from '@prisma/client';
 import type { LineDiscountType } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
+import { resolvePaymentMethod } from '../payment-methods/payment-method.service.js';
 import { logger } from '../../config/logger.js';
 import { conflict, notFound, unprocessable } from '../../utils/app-error.js';
 import { decimalToString, optionalDecimalToString } from '../../utils/numeric.js';
@@ -638,7 +639,13 @@ export async function createInvoice(input: CreateInvoiceInput, actorId: string):
             customerId: customer.id,
             amount: totals.paidAmount,
             date: input.date ?? new Date(),
-            paymentMethod: input.paymentMethod ?? business.defaultPaymentMethod,
+            // Resolved so cash taken at the counter lands in the cash figure.
+            // Without the link this payment would be indistinguishable from a
+            // bank transfer and the drawer would read short.
+            ...(await resolvePaymentMethod(
+              { paymentMethod: input.paymentMethod ?? business.defaultPaymentMethod },
+              tx,
+            )),
             reference: invoice.invoiceNumber,
             notes: 'Received with invoice',
             createdById: actorId,
@@ -998,7 +1005,7 @@ export async function postDraft(id: string, actorId: string): Promise<CreateInvo
           customerId: customer.id,
           amount: invoice.paidAmount,
           date: postedAt,
-          paymentMethod: business.defaultPaymentMethod,
+          ...(await resolvePaymentMethod({ paymentMethod: business.defaultPaymentMethod }, tx)),
           reference: invoiceNumber,
           notes: 'Received with invoice',
           createdById: actorId,

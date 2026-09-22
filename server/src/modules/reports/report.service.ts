@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
+import { cashBook, cashSummaryByDay } from '../cash/cash.service.js';
 import { conflict, notFound } from '../../utils/app-error.js';
 import { normaliseDecimalString } from '../../utils/numeric.js';
 import { startOfDayUtc } from '../../utils/date-range.js';
@@ -758,6 +759,118 @@ const BUILDERS: Record<ReportKey, { title: string; description: string; filters:
   },
 
   /**
+   * The day book: every cash movement in the period, with a running balance.
+   *
+   * Both cash reports delegate to `cash.service` rather than summing anything
+   * here. That service is also what the dashboard tile reads, so the sheet and
+   * the tile cannot disagree about what is in the drawer — which is the only
+   * property that makes either of them worth printing.
+   *
+   * Opening and closing balances are rows in the grid rather than separate
+   * fields, because the export path renders a table: as ordinary rows they land
+   * in the PDF and the spreadsheet with no per-report export code at all.
+   */
+  'cash-book': {
+    title: 'Cash book',
+    description:
+      'Every movement through the till in the period — receipts, supplier payments and expenses — with the balance after each one.',
+    filters: ['dateRange', 'search'],
+    build: async (query, _context, range) => {
+      const columns: ReportColumn[] = [
+        { key: 'date', header: 'Date', format: 'date' },
+        { key: 'type', header: 'Type', format: 'text' },
+        { key: 'party', header: 'Paid by / to', format: 'text' },
+        { key: 'reference', header: 'Reference', format: 'text' },
+        { key: 'method', header: 'Method', format: 'text' },
+        { key: 'in', header: 'In', format: 'money', total: true },
+        { key: 'out', header: 'Out', format: 'money', total: true },
+        { key: 'balance', header: 'Balance', format: 'money' },
+      ];
+
+      const book = await cashBook(range);
+
+      const LABELS: Record<string, string> = {
+        RECEIPT: 'Receipt',
+        SUPPLIER_PAYMENT: 'Supplier payment',
+        EXPENSE: 'Expense',
+      };
+
+      // Filtering here rather than in SQL: the movement set is one union over
+      // three tables with different searchable columns, and the running balance
+      // has to be computed over the unfiltered series or every balance after a
+      // hidden row would be wrong. So the search narrows what is *shown*, and
+      // each row keeps the balance it actually had.
+      const term = query.search.trim().toLowerCase();
+      const shown = term
+        ? book.movements.filter((row) =>
+            [row.party, row.reference ?? '', row.method, LABELS[row.kind] ?? row.kind]
+              .join(' ')
+              .toLowerCase()
+              .includes(term),
+          )
+        : book.movements;
+
+      const rows: Record<string, string | number | null>[] = [
+        { date: null, type: 'Opening balance', party: null, reference: null, method: null, in: null, out: null, balance: book.opening },
+        ...shown.slice(0, query.limit).map((row) => ({
+          date: row.date.toISOString(),
+          type: LABELS[row.kind] ?? row.kind,
+          party: row.party,
+          reference: row.reference,
+          method: row.method,
+          in: row.kind === 'RECEIPT' ? row.amount : null,
+          out: row.kind === 'RECEIPT' ? null : row.amount,
+          balance: row.balance,
+        })),
+        { date: null, type: 'Closing balance', party: null, reference: null, method: null, in: null, out: null, balance: book.closing },
+      ];
+
+      return { columns, rows };
+    },
+  },
+
+  /**
+   * One row per day: what the drawer opened with, what moved, what it closed on.
+   *
+   * The overall view the day book cannot give: a month of trading as thirty
+   * lines instead of several hundred. Every day in the period appears, including
+   * the quiet ones — a gap in a cash sheet reads as missing data rather than as
+   * a day nobody traded, and the balance still has to carry across it.
+   */
+  'cash-daily': {
+    title: 'Daily cash summary',
+    description: 'Opening cash, what came in, what went out and the closing balance, for each day of the period.',
+    filters: ['dateRange'],
+    build: async (query, _context, range) => {
+      const columns: ReportColumn[] = [
+        { key: 'date', header: 'Date', format: 'date' },
+        { key: 'opening', header: 'Opening', format: 'money' },
+        { key: 'in', header: 'In', format: 'money', total: true },
+        { key: 'out', header: 'Out', format: 'money', total: true },
+        { key: 'closing', header: 'Closing', format: 'money' },
+      ];
+
+      const summary = await cashSummaryByDay(range);
+
+      // Newest first, matching every other dated report here — but the limit is
+      // applied after that sort, so a truncated sheet keeps the most recent days
+      // rather than the oldest.
+      const rows = [...summary.days]
+        .reverse()
+        .slice(0, query.limit)
+        .map((day) => ({
+          date: day.date,
+          opening: day.opening,
+          in: day.in,
+          out: day.out,
+          closing: day.closing,
+        }));
+
+      return { columns, rows };
+    },
+  },
+
+  /**
    * The figure an owner actually asks for: what is left after the shop's own
    * costs.
    *
@@ -841,6 +954,8 @@ export function listReports(): { key: ReportKey; title: string; description: str
     profit: 'Profit',
     expenses: 'Profit',
     'profit-summary': 'Profit',
+    'cash-book': 'Cash',
+    'cash-daily': 'Cash',
   };
 
   return (Object.keys(BUILDERS) as ReportKey[]).map((key) => ({

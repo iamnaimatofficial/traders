@@ -258,6 +258,19 @@ model Business {
   defaultPaymentMethod String  @default("Cash")
   lowStockThreshold    Decimal @default(5) @db.Decimal(14, 3)
 
+  /// Cash in the drawer when the shop started using this system, and the day
+  /// that figure was true.
+  ///
+  /// Cash in hand is otherwise only the movement this system has recorded, which
+  /// would never match a physical count of a till that already had money in it.
+  /// Movements before `openingCashDate` are excluded from the total — they are
+  /// already inside the opening figure, and counting both would double them.
+  ///
+  /// A null date means no opening position has been declared; the balance is
+  /// then read as movement since inception, which is honest about what is known.
+  openingCashBalance Decimal   @default(0) @db.Decimal(14, 2)
+  openingCashDate    DateTime? @db.Date
+
   /// Printed beneath the items on every invoice — the "check your stock on the
   /// spot" line a customer signs against. Editable in Business settings; blank
   /// prints nothing.
@@ -406,6 +419,37 @@ model Unit {
 
   baseOfProducts Product[]     @relation("ProductBaseUnit")
   productUnits   ProductUnit[]
+}
+
+/// How money moved — cash, a bank transfer, a cheque, a mobile wallet.
+///
+/// Configurable rows rather than an enum, for the same reason units and expense
+/// categories are: a business settles by whatever it settles by, and adding a
+/// method must not need a migration.
+///
+/// The column that earns this table is `isCash`. Both `Payment.paymentMethod`
+/// and `Expense.paymentMethod` are free text, trimmed but never case-folded, so
+/// "Cash", "cash" and "CASH" are three different strings and no query could
+/// safely ask whether money went through the till. `isCash` makes that a stored
+/// fact, and it is the single switch every cash figure reads.
+model PaymentMethod {
+  id String @id @default(uuid()) @db.Uuid
+  /// Unique case-sensitively in the database; the service additionally refuses a
+  /// name that differs only in case, exactly as the units module does.
+  name String @unique
+
+  /// Whether money moved this way sits in the drawer. A bank transfer never
+  /// touches it, so only methods flagged here count towards cash in hand.
+  isCash Boolean @default(false)
+
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  payments Payment[]
+  expenses Expense[]
+
+  @@index([active, name])
 }
 
 /// An additional selling unit of a product: a carton of 24 pieces, a bundle of
@@ -608,28 +652,42 @@ model Payment {
   partyType     PaymentPartyType
   customerId    String?          @db.Uuid
   supplierId    String?          @db.Uuid
-  amount        Decimal          @db.Decimal(14, 2)
-  date          DateTime         @default(now())
+  amount Decimal  @db.Decimal(14, 2)
+  date   DateTime @default(now())
+
+  /// The method's name as it stood when the money moved.
+  ///
+  /// Kept alongside `paymentMethodId` on purpose — the same snapshot rule as
+  /// `InvoiceItem.unitName`. Renaming "Bank" to "Bank transfer" must not rewrite
+  /// what a receipt from last year said it was.
   paymentMethod String
-  reference     String?
-  notes         String?
+  /// Null on rows recorded before payment methods became configurable, and on
+  /// any whose free-text method matched no row at backfill time. Cash figures
+  /// fall back to a case-insensitive name match for those; see `cash.service`.
+  paymentMethodId String? @db.Uuid
+
+  reference String?
+  notes     String?
 
   /// Idempotency key supplied by the browser, matching the invoice pattern. A
   /// retried or double-submitted payment carrying the same value returns the
   /// payment already recorded instead of taking the money twice.
   clientRequestId String? @unique @db.Uuid
 
-  createdById String    @db.Uuid
-  createdAt   DateTime  @default(now())
-  customer    Customer? @relation(fields: [customerId], references: [id], onDelete: Restrict)
-  supplier    Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict)
-  createdBy   User      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdById String         @db.Uuid
+  createdAt   DateTime       @default(now())
+  customer    Customer?      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  supplier    Supplier?      @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  createdBy   User           @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  method      PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
 
   @@index([customerId, date])
   @@index([supplierId, date])
   /// Supports the combined payment log, which filters by party kind and orders
   /// by date alone.
   @@index([partyType, date])
+  /// Cash in hand sums by method over a date range, from both directions.
+  @@index([paymentMethodId, date])
 }
 
 /// What a shop spends money on — rent, electricity, salaries, fuel. Configurable
@@ -660,21 +718,29 @@ model Expense {
   categoryId    String   @db.Uuid
   amount        Decimal  @db.Decimal(14, 2)
   /// The date the money went out, in the business time zone.
-  date          DateTime @default(now())
-  paymentMethod String
+  date DateTime @default(now())
+
+  /// Snapshot of the method's name, kept beside the id for the same reason
+  /// `Payment.paymentMethod` is.
+  paymentMethod   String
+  paymentMethodId String? @db.Uuid
+
   /// Bill number, receipt number, whatever the business writes on it.
-  reference     String?
-  notes         String?
-  createdById   String   @db.Uuid
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  reference   String?
+  notes       String?
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
   category  ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   createdBy User            @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  method    PaymentMethod?  @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
 
   /// The expense list and the monthly summary both order and filter by date.
   @@index([date])
   @@index([categoryId, date])
+  /// Cash out sums expenses by method over a date range.
+  @@index([paymentMethodId, date])
 }
 
 /// One contact number on the business letterhead.

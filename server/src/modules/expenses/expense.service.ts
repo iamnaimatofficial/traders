@@ -1,5 +1,6 @@
 import { InvoiceStatus, Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
+import { resolvePaymentMethod } from '../payment-methods/payment-method.service.js';
 import { logger } from '../../config/logger.js';
 import { conflict, notFound, unprocessable } from '../../utils/app-error.js';
 import { decimalToString, normaliseDecimalString, toDecimal } from '../../utils/numeric.js';
@@ -30,6 +31,7 @@ const expenseSelect = {
   amount: true,
   date: true,
   paymentMethod: true,
+  paymentMethodId: true,
   reference: true,
   notes: true,
   createdAt: true,
@@ -46,6 +48,8 @@ export interface ExpenseView {
   amount: string;
   date: Date;
   paymentMethod: string;
+  /** Null for a row whose method was free text matching no configured method. */
+  paymentMethodId: string | null;
   reference: string | null;
   notes: string | null;
   createdByName: string;
@@ -60,6 +64,7 @@ function toView(row: ExpenseRow): ExpenseView {
     amount: decimalToString(row.amount),
     date: row.date,
     paymentMethod: row.paymentMethod,
+    paymentMethodId: row.paymentMethodId,
     reference: row.reference,
     notes: row.notes,
     createdByName: row.createdBy.name,
@@ -174,7 +179,9 @@ export async function createExpense(input: CreateExpenseInput, actorId: string):
       categoryId: input.categoryId,
       amount: toDecimal(input.amount),
       date: input.date ?? new Date(),
-      paymentMethod: input.paymentMethod,
+      // Links the expense to the method table so cash out can be told apart
+      // from a bank payment; see `resolvePaymentMethod`.
+      ...(await resolvePaymentMethod(input)),
       reference: input.reference ?? null,
       notes: input.notes ?? null,
       createdById: actorId,
@@ -200,7 +207,13 @@ export async function updateExpense(id: string, input: UpdateExpenseInput): Prom
       ...(input.categoryId === undefined ? {} : { categoryId: input.categoryId }),
       ...(input.amount === undefined ? {} : { amount: toDecimal(input.amount) }),
       ...(input.date === undefined ? {} : { date: input.date }),
-      ...(input.paymentMethod === undefined ? {} : { paymentMethod: input.paymentMethod }),
+      // Both halves move together or neither does. Writing the name without
+      // re-resolving the link would leave a row whose snapshot said "Cash" and
+      // whose foreign key still pointed at Bank — and the cash figure reads the
+      // key, so the expense would silently stay out of the drawer.
+      ...(input.paymentMethod === undefined
+        ? {}
+        : await resolvePaymentMethod({ paymentMethod: input.paymentMethod, paymentMethodId: input.paymentMethodId })),
       ...(input.reference === undefined ? {} : { reference: input.reference }),
       ...(input.notes === undefined ? {} : { notes: input.notes }),
     },

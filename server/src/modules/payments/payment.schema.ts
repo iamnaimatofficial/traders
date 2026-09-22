@@ -38,7 +38,19 @@ export const createPaymentSchema = z
 
     amount: moneyField('Amount'),
     date: z.coerce.date().optional(),
+    /**
+     * The method's name. Still required and still free text, so a client that
+     * predates the payment-method table keeps working unchanged.
+     */
     paymentMethod: paymentMethodField,
+    /**
+     * The method chosen from the list, when the client offered one.
+     *
+     * Optional on purpose: sending it is what links the payment to the method
+     * table and therefore what lets it count towards cash in hand, but a bare
+     * name is still resolved by matching — see `resolvePaymentMethod`.
+     */
+    paymentMethodId: z.string().uuid('Choose a valid payment method.').optional(),
 
     /** Cheque number, transfer reference, receipt number — whatever the business uses. */
     reference: optionalText(100, 'Reference'),

@@ -18,6 +18,7 @@ import { CategoriesPanel } from '@/features/categories/categories-panel';
 import { CustomerTypesPanel } from '@/features/customer-types/customer-types-panel';
 import { UnitsPanel } from '@/features/units/units-panel';
 import { ExpenseCategoriesPanel } from '@/features/expenses/expense-categories-panel';
+import { PaymentMethodsPanel } from '@/features/payment-methods/payment-methods-panel';
 import { RecoveryAreasPanel } from '@/features/recovery/recovery-areas-panel';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
@@ -64,6 +65,7 @@ export function SettingsPage() {
             <CustomerTypesPanel />
             <UnitsPanel />
             <ExpenseCategoriesPanel />
+            <PaymentMethodsPanel />
             <RecoveryAreasPanel />
           </div>
         )}
