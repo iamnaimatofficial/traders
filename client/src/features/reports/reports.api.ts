@@ -32,6 +32,8 @@ export const REPORT_KEYS = [
   'profit',
   'expenses',
   'profit-summary',
+  'cash-book',
+  'cash-daily',
 ] as const;
 
 export type ReportKey = (typeof REPORT_KEYS)[number];
@@ -46,6 +48,14 @@ export interface ReportColumn {
   header: string;
   format: ColumnFormat;
   total?: boolean;
+  /**
+   * Which way money moved, on a column that holds one side of a flow.
+   *
+   * Declared by the cash sheets only. The table marks the two apart with a
+   * glyph as well as a colour, so the distinction survives a monochrome print
+   * and a reader who cannot tell red from green.
+   */
+  direction?: 'in' | 'out';
 }
 
 export interface ReportRow {
@@ -60,6 +70,15 @@ export interface ReportResult {
   columns: ReportColumn[];
   rows: ReportRow[];
   totals: Record<string, string>;
+  /**
+   * Whether the row order is part of what the report means.
+   *
+   * Declared by a sheet that reads down the page — a day book whose every row
+   * carries the balance after it, a statement whose lines run in sequence. The
+   * table offers no column sorting on those: re-ordering one leaves every
+   * figure correct and the sheet unreadable.
+   */
+  ordered?: boolean;
   rangeLabel: string;
   currency: string;
   timezone: string;

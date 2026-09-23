@@ -31,6 +31,16 @@ export interface ReportColumn {
   format: ColumnFormat;
   /** Included in the totals row of the table, the sheet and the document. */
   total?: boolean;
+  /**
+   * Which way money moved, for a column that holds one side of a flow.
+   *
+   * Only the cash sheets declare it. It exists so the screen can mark an inflow
+   * apart from an outflow by something other than colour — a shopkeeper reading
+   * two adjacent money columns has nothing else to go on, and "In" and "Out" are
+   * a single character apart at a glance. Purely presentational: the amount is
+   * positive either way, and the exports ignore it.
+   */
+  direction?: 'in' | 'out';
 }
 
 export interface ReportResult {
@@ -43,6 +53,17 @@ export interface ReportResult {
   rows: Record<string, string | number | null>[];
   /** Keyed by column, for the columns marked `total`. */
   totals: Record<string, string>;
+  /**
+   * Whether the row order is part of what the report means.
+   *
+   * True for a sheet that reads down the page: a day book whose every row
+   * carries the balance after it, a profit-and-loss statement whose lines only
+   * make sense in sequence. Re-sorting one of those by another column leaves
+   * every figure correct and the whole thing unreadable, so the screen offers
+   * no sorting on them. False — the default — is an ordinary table of
+   * independent rows, where the order is a convenience the reader may change.
+   */
+  ordered?: boolean;
   /** Human summary of the range actually applied, for the document header. */
   rangeLabel: string;
   currency: string;
@@ -211,7 +232,17 @@ const RECOVERY_ONLY = Prisma.sql`
   )
 `;
 
-const BUILDERS: Record<ReportKey, { title: string; description: string; filters: ReportResult['filters']; build: ReportBuilder }> = {
+const BUILDERS: Record<
+  ReportKey,
+  {
+    title: string;
+    description: string;
+    filters: ReportResult['filters'];
+    /** Set only where the row order carries meaning. See `ReportResult.ordered`. */
+    ordered?: boolean;
+    build: ReportBuilder;
+  }
+> = {
   'sales-daily': {
     title: 'Daily sales',
     description: 'Posted invoices grouped by the day they were raised, in the business time zone.',
@@ -526,6 +557,7 @@ const BUILDERS: Record<ReportKey, { title: string; description: string; filters:
     title: 'Stock movement',
     description: 'Every recorded inventory change, with the balance it left behind.',
     filters: ['dateRange', 'search', 'product', 'category'],
+    ordered: true,
     build: async (query, _context, range) => {
       const columns: ReportColumn[] = [
         { key: 'recordedAt', header: 'Recorded', format: 'datetime' },
@@ -775,6 +807,7 @@ const BUILDERS: Record<ReportKey, { title: string; description: string; filters:
     description:
       'Every movement through the till in the period — receipts, supplier payments and expenses — with the balance after each one.',
     filters: ['dateRange', 'search'],
+    ordered: true,
     build: async (query, _context, range) => {
       const columns: ReportColumn[] = [
         { key: 'date', header: 'Date', format: 'date' },
@@ -782,9 +815,12 @@ const BUILDERS: Record<ReportKey, { title: string; description: string; filters:
         { key: 'party', header: 'Paid by / to', format: 'text' },
         { key: 'reference', header: 'Reference', format: 'text' },
         { key: 'method', header: 'Method', format: 'text' },
-        { key: 'in', header: 'In', format: 'money', total: true },
-        { key: 'out', header: 'Out', format: 'money', total: true },
-        { key: 'balance', header: 'Balance', format: 'money' },
+        // Named for what they are rather than "In" and "Out". The same wording
+        // reaches the PDF and the spreadsheet, where there is no tooltip to
+        // explain a one-word heading.
+        { key: 'in', header: 'Cash received', format: 'money', total: true, direction: 'in' },
+        { key: 'out', header: 'Cash paid out', format: 'money', total: true, direction: 'out' },
+        { key: 'balance', header: 'Balance after', format: 'money' },
       ];
 
       const book = await cashBook(range);
@@ -844,10 +880,10 @@ const BUILDERS: Record<ReportKey, { title: string; description: string; filters:
     build: async (query, _context, range) => {
       const columns: ReportColumn[] = [
         { key: 'date', header: 'Date', format: 'date' },
-        { key: 'opening', header: 'Opening', format: 'money' },
-        { key: 'in', header: 'In', format: 'money', total: true },
-        { key: 'out', header: 'Out', format: 'money', total: true },
-        { key: 'closing', header: 'Closing', format: 'money' },
+        { key: 'opening', header: 'Opening cash', format: 'money' },
+        { key: 'in', header: 'Cash received', format: 'money', total: true, direction: 'in' },
+        { key: 'out', header: 'Cash paid out', format: 'money', total: true, direction: 'out' },
+        { key: 'closing', header: 'Closing cash', format: 'money' },
       ];
 
       const summary = await cashSummaryByDay(range);
@@ -883,6 +919,7 @@ const BUILDERS: Record<ReportKey, { title: string; description: string; filters:
     title: 'Profit and loss',
     description: 'Sales less the cost of goods sold, then less the running costs, for the period.',
     filters: ['dateRange'],
+    ordered: true,
     build: async (query) => {
       const columns: ReportColumn[] = [
         { key: 'line', header: 'Line', format: 'text' },
@@ -925,6 +962,7 @@ export async function runReport(key: ReportKey, query: ReportQuery): Promise<Rep
     title: definition.title,
     description: definition.description,
     filters: definition.filters,
+    ordered: definition.ordered ?? false,
     columns,
     rows: normalised,
     totals: computeTotals(columns, normalised),
@@ -945,7 +983,9 @@ export function listReports(): { key: ReportKey; title: string; description: str
     'sales-monthly': 'Sales',
     'sales-by-customer': 'Sales',
     'sales-by-product': 'Sales',
-    'order-booker-performance': 'Sales',
+    // Its own heading rather than a fourth sales report: this one ranks people,
+    // and somebody looking for "how is Imran doing" does not look under Sales.
+    'order-booker-performance': 'Team',
     'stock-current': 'Stock',
     'stock-low': 'Stock',
     'stock-movement': 'Stock',

@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-react';
 import { Button } from './button';
 import { EmptyState, ErrorState, LoadingState } from './states';
 import { TableSkeleton } from './skeleton';
@@ -44,6 +45,15 @@ export interface Column<T> {
    * inside a priority-1 cell, so narrowing the viewport never loses a fact.
    */
   priority?: 1 | 2 | 3;
+  /**
+   * Makes the header a sort control.
+   *
+   * The table does not sort: it renders what it is given, and the caller that
+   * owns the rows owns their order. All this adds is the affordance and the
+   * `aria-sort` state, so a sorted column is announced as sorted rather than
+   * only looking it.
+   */
+  sort?: { direction: 'ascending' | 'descending' | 'none'; onToggle: () => void };
 }
 
 const PRIORITY: Record<NonNullable<Column<unknown>['priority']>, string> = {
@@ -147,8 +157,19 @@ export function DataTable<T>({
           <thead className={cn(stickyHeader && 'sticky top-0 z-sticky bg-surface')}>
             <tr>
               {columns.map((column) => (
-                <th key={column.key} scope="col" className={cellClass(column)}>
-                  {column.srOnlyHeader ? <span className="sr-only">{column.header}</span> : column.header}
+                <th
+                  key={column.key}
+                  scope="col"
+                  className={cellClass(column)}
+                  aria-sort={column.sort?.direction}
+                >
+                  {column.srOnlyHeader ? (
+                    <span className="sr-only">{column.header}</span>
+                  ) : column.sort ? (
+                    <SortButton column={column} />
+                  ) : (
+                    column.header
+                  )}
                 </th>
               ))}
             </tr>
@@ -191,5 +212,34 @@ export function DataTable<T>({
         </div>
       )}
     </>
+  );
+}
+
+/**
+ * A sortable column's header.
+ *
+ * The whole header is the control, because that is where a reader already
+ * points to sort a table. The glyph states the column's part in the order: a
+ * faint pair of arrows on a column that *could* be sorted, a single arrow on
+ * the one that is — and `aria-sort` on the cell says the same thing without
+ * relying on the glyph at all.
+ */
+function SortButton<T>({ column }: { column: Column<T> }) {
+  const direction = column.sort?.direction ?? 'none';
+  const Icon = direction === 'ascending' ? ArrowUp : direction === 'descending' ? ArrowDown : ArrowUpDown;
+
+  return (
+    <button
+      type="button"
+      onClick={column.sort?.onToggle}
+      className={cn(
+        'inline-flex items-center gap-1 rounded-sm uppercase tracking-wider transition-colors',
+        'hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
+        direction !== 'none' && 'text-ink',
+      )}
+    >
+      {column.header}
+      <Icon aria-hidden className={cn('h-3 w-3 shrink-0', direction === 'none' && 'opacity-40')} />
+    </button>
   );
 }

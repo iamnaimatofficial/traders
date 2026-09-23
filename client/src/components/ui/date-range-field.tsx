@@ -4,6 +4,7 @@ import { CalendarDays, X } from 'lucide-react';
 import { Calendar } from './calendar';
 import { Input } from './field';
 import { useMediaQuery } from '@/lib/use-media-query';
+import { fromIsoDate, rangePresets, toIsoDate } from '@/lib/date-ranges';
 import { cn } from '@/lib/cn';
 
 /**
@@ -19,55 +20,6 @@ import { cn } from '@/lib/cn';
  * The browser's own calendar button is hidden (`::-webkit-calendar-picker-indicator`
  * in globals.css) so there is one picker rather than two side by side.
  */
-
-/** `Date` → `yyyy-mm-dd`, read in local time so the day is the one that was clicked. */
-function toIso(date: Date | undefined): string {
-  if (!date) return '';
-  const month = `${date.getMonth() + 1}`.padStart(2, '0');
-  const day = `${date.getDate()}`.padStart(2, '0');
-  return `${date.getFullYear()}-${month}-${day}`;
-}
-
-/**
- * `yyyy-mm-dd` → local midnight.
- *
- * `new Date('2026-06-01')` parses as UTC midnight, which in any zone behind UTC
- * is the previous day — the calendar would highlight 31 May for a range the user
- * set to 1 June. The parts are passed separately so the date stays local.
- */
-function fromIso(value: string): Date | undefined {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return undefined;
-  const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-  return Number.isNaN(date.getTime()) ? undefined : date;
-}
-
-function startOfMonth(date: Date, monthsAgo = 0) {
-  return new Date(date.getFullYear(), date.getMonth() - monthsAgo, 1);
-}
-
-function endOfMonth(date: Date, monthsAgo = 0) {
-  return new Date(date.getFullYear(), date.getMonth() - monthsAgo + 1, 0);
-}
-
-function daysAgo(date: Date, days: number) {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate() - days);
-}
-
-/**
- * The ranges a shop actually asks for. "Last 7 days" includes today, so it is
- * six days back rather than seven — a week's trade ending now.
- */
-function presets(today: Date): { label: string; from: Date; to: Date }[] {
-  return [
-    { label: 'Today', from: today, to: today },
-    { label: 'Last 7 days', from: daysAgo(today, 6), to: today },
-    { label: 'Last 30 days', from: daysAgo(today, 29), to: today },
-    { label: 'This month', from: startOfMonth(today), to: today },
-    { label: 'Last month', from: startOfMonth(today, 1), to: endOfMonth(today, 1) },
-    { label: 'This year', from: new Date(today.getFullYear(), 0, 1), to: today },
-  ];
-}
 
 export interface DateRangeFieldProps {
   from: string;
@@ -97,7 +49,7 @@ export function DateRangeField({
   const fromId = useId();
   const toId = useId();
 
-  const selected: DateRange | undefined = from || to ? { from: fromIso(from), to: fromIso(to) } : undefined;
+  const selected: DateRange | undefined = from || to ? { from: fromIsoDate(from), to: fromIsoDate(to) } : undefined;
   const hasRange = Boolean(from || to);
 
   // Dismiss on an outside pointer press or Escape. Escape returns focus to the
@@ -126,7 +78,7 @@ export function DateRangeField({
   const today = new Date();
 
   const apply = (range: DateRange | undefined) => {
-    onChange({ from: toIso(range?.from), to: toIso(range?.to) });
+    onChange({ from: toIsoDate(range?.from), to: toIsoDate(range?.to) });
   };
 
   // `min`/`max` are not set from the opposite end of the range: they would stop
@@ -208,7 +160,7 @@ export function DateRangeField({
           className="absolute left-0 top-full z-dropdown mt-2 flex flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-lg sm:flex-row"
         >
           <ul className="flex shrink-0 flex-wrap gap-1 border-line p-2 sm:w-40 sm:flex-col sm:border-r">
-            {presets(today).map((preset) => (
+            {rangePresets(today).map((preset) => (
               <li key={preset.label}>
                 <button
                   type="button"
