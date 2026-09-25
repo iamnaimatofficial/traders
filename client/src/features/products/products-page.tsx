@@ -1,21 +1,25 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { Eye, Pencil, Plus } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
 import { Button } from '@/components/ui/button';
+import { Callout } from '@/components/ui/callout';
+import { Switch } from '@/components/ui/switch';
 
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { useListFilters } from '@/lib/use-list-filters';
 import { formatMoney, formatQuantity } from '@/lib/format';
+import { cn } from '@/lib/cn';
 import { activeCategoriesQueryKey, fetchActiveCategories } from '@/features/categories/categories.api';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
-import { fetchProducts, productsQueryKey } from './products.api';
+import { fetchProducts, productsQueryKey, updateProduct } from './products.api';
 import type { Product, ProductsQuery } from './products.api';
 
 const PAGE_SIZE = 15;
@@ -58,6 +62,39 @@ export function ProductsPage() {
     staleTime: 5 * 60_000,
   });
   const currency = business.data?.currency ?? 'PKR';
+
+  const queryClient = useQueryClient();
+  // Which row is saving, so only that switch goes busy rather than the column.
+  const [pendingId, setPendingId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ name: string; active: boolean } | null>(null);
+  const [statusError, setStatusError] = useState<string | null>(null);
+
+  /**
+   * Retire a product, or bring it back.
+   *
+   * Not optimistic. The row is refetched after the server confirms, because
+   * under the `Active products` filter a deactivated product leaves the list
+   * entirely — a row that vanished before the save succeeded and then came back
+   * on failure would be worse than a moment's wait. The message below says what
+   * happened, so a row disappearing is explained rather than startling.
+   */
+  const toggleActive = useMutation({
+    mutationFn: ({ id, active }: { id: string; name: string; active: boolean }) => updateProduct(id, { active }),
+    onMutate: ({ id }) => {
+      setPendingId(id);
+      setStatusError(null);
+      setNotice(null);
+    },
+    onSuccess: async (_product, { name, active }) => {
+      setNotice({ name, active });
+      // The whole `products` root: the list, the product's own detail page, and
+      // the options the sale screen picks from — an inactive product must stop
+      // appearing there too.
+      await queryClient.invalidateQueries({ queryKey: ['products'] });
+    },
+    onError: (error: Error) => setStatusError(error.message),
+    onSettled: () => setPendingId(null),
+  });
 
   const columns: Column<Product>[] = [
     {
@@ -120,9 +157,36 @@ export function ProductsPage() {
       ),
     },
     {
-      key: 'status', align: 'center',
+      key: 'status',
+      align: 'center',
       header: 'Status',
-      render: (row) => <Badge tone={row.active ? 'success' : 'neutral'}>{row.active ? 'Active' : 'Inactive'}</Badge>,
+      /*
+       * Switched here rather than only inside the edit form. Retiring a line and
+       * bringing it back is the one catalogue change a shop makes often — a
+       * season ends, a supplier stops stocking something — and walking through a
+       * whole product form to flip one boolean is the long way round.
+       *
+       * A reader who cannot change the catalogue still sees the state, as a
+       * badge. Showing them a disabled switch would only raise the question of
+       * why it is disabled.
+       */
+      render: (row) =>
+        canManage ? (
+          <span className="inline-flex items-center gap-2">
+            <Switch
+              checked={row.active}
+              busy={pendingId === row.id}
+              label={`${row.name} is ${row.active ? 'active' : 'inactive'}`}
+              onChange={(next) => toggleActive.mutate({ id: row.id, name: row.name, active: next })}
+            />
+            {/* The word, not just the colour and the knob position. */}
+            <span className={cn('text-xs', row.active ? 'text-ink' : 'text-ink-muted')}>
+              {row.active ? 'Active' : 'Inactive'}
+            </span>
+          </span>
+        ) : (
+          <Badge tone={row.active ? 'success' : 'neutral'}>{row.active ? 'Active' : 'Inactive'}</Badge>
+        ),
     },
     {
       key: 'actions',
@@ -158,6 +222,21 @@ export function ProductsPage() {
           )
         }
       />
+
+      {/* Said out here rather than in the row, because under the `Active
+          products` filter the row it refers to has just left the table. */}
+      {notice && (
+        <Callout tone="success" role="status" className="mb-4">
+          {notice.name} is now {notice.active ? 'active' : 'inactive'}.
+          {!notice.active && ' It stays on past invoices but can no longer be sold or restocked.'}
+        </Callout>
+      )}
+
+      {statusError && (
+        <Callout tone="danger" role="alert" className="mb-4">
+          {statusError}
+        </Callout>
+      )}
 
       <Card>
         <CardHeader

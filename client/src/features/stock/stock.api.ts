@@ -8,6 +8,22 @@ export type ManualMovementType = 'OPENING' | 'ENTRY' | 'RETURN' | 'ADJUSTMENT';
 export type MovementType = ManualMovementType | 'SALE' | 'REVERSAL';
 export type MovementDirection = 'IN' | 'OUT';
 
+/**
+ * What is on hand, counted in one of the product's units.
+ *
+ * The same holding said a second way — a shop that buys in cartons and sells in
+ * pieces should not have to divide in its head. The server does the conversion
+ * with decimal arithmetic and sends the result; the browser only prints it.
+ */
+export interface StockUnitBreakdown {
+  unitId: string;
+  name: string;
+  /** Base units in one of this unit. `1` for the base unit itself. */
+  conversion: string;
+  quantity: string;
+  isBase: boolean;
+}
+
 export interface StockLevel {
   productId: string;
   name: string;
@@ -21,6 +37,8 @@ export interface StockLevel {
   effectiveThreshold: string;
   status: StockStatus;
   active: boolean;
+  /** The holding in every unit this product is handled in, base unit first. */
+  units: StockUnitBreakdown[];
 }
 
 export interface StockSummary {

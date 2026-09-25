@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { ArrowDownRight, ArrowUpRight } from 'lucide-react';
 import { Dialog, DialogStatStrip } from '@/components/ui/dialog';
@@ -16,9 +16,62 @@ import {
   movementsQueryKey,
   productStockQueryKey,
 } from './stock.api';
-import type { MovementsQuery, StockMovement } from './stock.api';
+import type { MovementsQuery, StockMovement, StockUnitBreakdown } from './stock.api';
 
 const PAGE_SIZE = 10;
+
+/**
+ * The holding, counted in each of the product's units.
+ *
+ * One quantity, said as many ways as the shop handles the goods — so somebody
+ * who buys by the carton and sells by the piece can read either without doing
+ * the arithmetic. Every figure comes from the server, converted there with
+ * decimal arithmetic; the conversion is printed beside each one so the number
+ * can be checked rather than taken on trust.
+ *
+ * The base unit is marked, because it is the one the threshold, the movements
+ * below and the reorder status are all counted in.
+ */
+function UnitBreakdown({ units, baseUnit }: { units: StockUnitBreakdown[]; baseUnit: string }) {
+  const headingId = useId();
+
+  // Nothing to show for a product sold only in its base unit: a one-row table
+  // headed "in each unit" says less than the figure already above it does.
+  if (!units || units.length < 2) return null;
+
+  return (
+    <section aria-labelledby={headingId} className="border-b border-border px-5 py-4">
+      <h3 id={headingId} className="overline">
+        On hand, in each unit
+      </h3>
+      <ul className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+        {units.map((unit) => (
+          <li
+            key={unit.unitId}
+            className={cn(
+              'rounded-md border px-3 py-2',
+              unit.isBase ? 'border-accent/40 bg-accent/5' : 'border-line bg-surface-sunken/40',
+            )}
+          >
+            <p className="flex items-baseline justify-between gap-2">
+              <span className="tabular text-body font-semibold text-ink">{formatQuantity(unit.quantity)}</span>
+              <span className="text-caption text-ink-muted">{unit.name}</span>
+            </p>
+            <p className="mt-0.5 text-caption text-ink-subtle">
+              {unit.isBase ? 'Counted in this unit' : `1 ${unit.name} = ${formatQuantity(unit.conversion)} ${baseUnit}`}
+            </p>
+          </li>
+        ))}
+      </ul>
+      {/* Said once, here, rather than repeated on every card: a converted
+          figure is a view of the base holding and can round at the third
+          decimal, and the base figure is the one that is true. */}
+      <p className="mt-2 text-caption text-ink-subtle">
+        Converted from {baseUnit} and rounded to three decimal places.
+      </p>
+    </section>
+  );
+}
 
 /**
  * Per-product movement history.
@@ -113,8 +166,8 @@ export function StockHistoryDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      title={`Stock history — ${productName}`}
-      description="Newest first. Every quantity change ever recorded for this product."
+      title={`Stock details — ${productName}`}
+      description="What is on hand, in every unit this product is handled in, and every change ever recorded."
     >
       {detail.isPending ? (
         <LoadingState label="Loading stock…" />
@@ -152,6 +205,8 @@ export function StockHistoryDialog({
           }
         />
       ) : null}
+
+      {detail.data && <UnitBreakdown units={detail.data.units} baseUnit={detail.data.unit} />}
 
       <DataTable
         columns={columns}
