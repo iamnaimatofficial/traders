@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@/test/render';
 import { staffUser } from '@/test/session';
@@ -336,22 +336,36 @@ describe('InvoiceFormPage', () => {
     const search = await screen.findByRole('combobox', { name: /search products/i });
     await userEvent.type(search, 'flour{Enter}');
 
-    // Flour has one unit, so Enter adds it straight away and the picker stays
-    // open for the next product.
+    // Enter chooses the product and asks how many; a second Enter takes the
+    // default of one. The picker stays open for the next product.
+    await userEvent.keyboard('{Enter}');
     expect(screen.getByLabelText(/line 1 product/i)).toHaveValue(FLOUR_ID);
     expect(screen.getByRole('combobox', { name: /search products/i })).toHaveValue('');
 
-    // Rice sells in two units, so Enter asks which; ↓ then Enter takes the carton.
+    // Rice sells in two units; ↓ moves to the carton without leaving the
+    // quantity box, and the quantity and discount go in on the same pass.
     await userEvent.type(screen.getByRole('combobox', { name: /search products/i }), 'rice{Enter}');
-    const units = await screen.findByRole('listbox', { name: /units for basmati rice/i });
-    expect(units).toHaveFocus();
-    await userEvent.keyboard('{ArrowDown}{Enter}');
+    await screen.findByRole('listbox', { name: /units for basmati rice/i });
+
+    // Scoped to the dialog: the sale behind it has quantity and discount
+    // fields of its own on every line.
+    const picker = within(screen.getByRole('dialog'));
+    expect(picker.getByLabelText('Quantity')).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}3');
+    await userEvent.type(picker.getByLabelText('Discount'), '50');
+    await userEvent.keyboard('{Enter}');
 
     expect(screen.getAllByLabelText(/line \d+ product/i)[1]).toHaveValue(RICE_ID);
     expect(screen.getAllByLabelText(/line \d+ unit/i)[1]).toHaveValue(CTN);
 
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('combobox', { name: /search products/i })).not.toBeInTheDocument());
+
+    // Asserted once the dialog is gone: the sale's own line fields carry the
+    // same labels, and the quantity and discount typed in the picker are what
+    // the line ends up holding.
+    expect(screen.getAllByLabelText('Quantity')[1]).toHaveValue('3');
+    expect(screen.getAllByLabelText(/line \d+ discount$/i)[1]).toHaveValue('50');
   });
 
   it('requires a customer and a product before calling the API', async () => {
