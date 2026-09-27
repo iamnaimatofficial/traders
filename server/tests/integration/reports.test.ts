@@ -41,9 +41,10 @@ const KARACHI = 'Asia/Karachi';
 interface ReportBody {
   key: string;
   title: string;
-  columns: { key: string; header: string; format: string; total?: boolean }[];
+  columns: { key: string; header: string; format: string; total?: boolean; direction?: 'in' | 'out' }[];
   rows: Record<string, string | number | null>[];
   totals: Record<string, string>;
+  ordered?: boolean;
   rangeLabel: string;
   timezone: string;
   truncated: boolean;
@@ -658,6 +659,21 @@ suite('/api/reports', () => {
         expect(filtered.rows.some((row) => row.type === 'Receipt')).toBe(false);
       });
 
+      it('declares that its row order is the report, so nothing offers to re-sort it', async () => {
+        // Every row carries the balance after it, and the opening and closing
+        // rows bracket the list. Re-ordering by another column leaves every
+        // figure correct and the sheet unreadable, so the screen is told not to
+        // offer it.
+        await receive('100');
+
+        const book = await report('cash-book');
+        const summary = await report('cash-daily');
+
+        expect(book.ordered).toBe(true);
+        // A day in the summary stands on its own, so that one may be sorted.
+        expect(summary.ordered).toBe(false);
+      });
+
       it('reports only the balances on a period with no cash movement', async () => {
         await prisma.business.updateMany({
           data: { openingCashBalance: '7500', openingCashDate: new Date('2026-09-01') },
@@ -685,6 +701,21 @@ suite('/api/reports', () => {
         // missing data, and the balance still has to carry across them.
         expect(body.rows.length).toBeGreaterThan(1);
         expect(body.rows.every((row) => row.opening !== null && row.closing !== null)).toBe(true);
+      });
+
+      it('names its columns in full and says which way each flow ran', async () => {
+        // "In" and "Out" are a single character apart, and the PDF has no
+        // tooltip to explain them. The direction is declared beside the column
+        // so a screen can mark the two apart by something other than colour;
+        // the exports ignore it, which is why the wording has to carry on its
+        // own as well.
+        const body = await report('cash-daily');
+        const columns = Object.fromEntries(body.columns.map((column) => [column.key, column]));
+
+        expect(columns.opening?.header).toBe('Opening cash');
+        expect(columns.closing?.header).toBe('Closing cash');
+        expect(columns.in).toMatchObject({ header: 'Cash received', direction: 'in' });
+        expect(columns.out).toMatchObject({ header: 'Cash paid out', direction: 'out' });
       });
 
       it('totals only the movement columns, not the balances', async () => {

@@ -46,3 +46,10 @@ if (!HTMLDialogElement.prototype.close) {
     this.dispatchEvent(new Event('close'));
   };
 }
+
+// jsdom has no layout, so nothing that scrolls is implemented. A no-op keeps a
+// component that keeps its selection in view from throwing here; a test that
+// cares whether it was called spies on it.
+if (!Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = function scrollIntoView() {};
+}

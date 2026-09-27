@@ -340,6 +340,23 @@ async function businessLowStockThreshold(): Promise<string> {
   return decimalToString(business?.lowStockThreshold ?? new Prisma.Decimal(0));
 }
 
+/**
+ * What is on hand, counted in one of the product's units.
+ *
+ * Stock is held in base units and nothing changes that: this is the same
+ * quantity said a second way, for a shopkeeper who buys in tons, counts in kilos
+ * and sells in grams and should not have to do the division in their head.
+ */
+export interface StockUnitView {
+  unitId: string;
+  name: string;
+  /** Base units in one of this unit. `1` for the base unit itself. */
+  conversion: string;
+  /** What is on hand, counted in this unit. */
+  quantity: string;
+  isBase: boolean;
+}
+
 export interface StockLevelView {
   productId: string;
   name: string;
@@ -352,6 +369,83 @@ export interface StockLevelView {
   effectiveThreshold: string;
   status: StockStatus;
   active: boolean;
+  /** The same quantity in every unit this product is handled in, base first. */
+  units: StockUnitView[];
+}
+
+interface PackUnitRow {
+  unitId: string;
+  name: string;
+  conversion: Prisma.Decimal;
+}
+
+/**
+ * The quantity on hand, expressed in each of a product's units.
+ *
+ * Derived here rather than in the browser for the reason every other quantity
+ * is: dividing a decimal by a conversion in JavaScript floating point is how
+ * "1.25 ton" becomes "1.2499999999999998". The base unit comes first, because
+ * that is what stock is actually counted in and what every other figure on the
+ * screen — the threshold, the movements, the reorder status — refers to.
+ *
+ * The converted figures are rounded to three places, matching the scale stock
+ * itself is stored at. That makes them a *view* of the holding, not a second
+ * record of it: a pack quantity may not multiply back to the base figure
+ * exactly, and the base figure is the one that is true.
+ */
+export function unitBreakdown(
+  currentStock: Prisma.Decimal,
+  base: { id: string; name: string },
+  packs: readonly PackUnitRow[],
+): StockUnitView[] {
+  return [
+    {
+      unitId: base.id,
+      name: base.name,
+      conversion: '1',
+      quantity: decimalToString(currentStock),
+      isBase: true,
+    },
+    // A zero or negative conversion cannot be divided by and should not exist;
+    // skipped rather than allowed to produce an infinity on a stock screen.
+    ...packs
+      .filter((pack) => pack.conversion.gt(0))
+      .map((pack) => ({
+        unitId: pack.unitId,
+        name: pack.name,
+        conversion: decimalToString(pack.conversion),
+        quantity: decimalToString(currentStock.div(pack.conversion).toDecimalPlaces(3)),
+        isBase: false,
+      })),
+  ];
+}
+
+/**
+ * The active pack units for a set of products, grouped by product.
+ *
+ * One query for the whole page rather than one per row. Inactive pack sizes are
+ * left out: a retired pack is no longer a way this shop handles the goods, and
+ * showing a holding in it would invite recording one.
+ */
+async function packUnitsFor(productIds: readonly string[]): Promise<Map<string, PackUnitRow[]>> {
+  const grouped = new Map<string, PackUnitRow[]>();
+  if (productIds.length === 0) return grouped;
+
+  const rows = await prisma.productUnit.findMany({
+    where: { productId: { in: [...productIds] }, active: true },
+    select: { productId: true, unitId: true, conversion: true, unit: { select: { name: true } } },
+    // Smallest pack first, so a list reads from the finest measure upwards.
+    orderBy: { conversion: 'asc' },
+  });
+
+  for (const row of rows) {
+    const existing = grouped.get(row.productId);
+    const pack = { unitId: row.unitId, name: row.unit.name, conversion: row.conversion };
+    if (existing) existing.push(pack);
+    else grouped.set(row.productId, [pack]);
+  }
+
+  return grouped;
 }
 
 interface RawStockLevelRow {
@@ -359,6 +453,7 @@ interface RawStockLevelRow {
   name: string;
   sku: string;
   unit: string;
+  baseUnitId: string;
   categoryName: string;
   currentStock: string;
   minimumStock: string;
@@ -403,6 +498,7 @@ export async function listStockLevels(query: ListStockQuery): Promise<{ rows: St
       p.name                AS "name",
       p.sku                 AS "sku",
       u.name                AS "unit",
+      u.id::text            AS "baseUnitId",
       c.name                AS "categoryName",
       p."currentStock"::text AS "currentStock",
       p."minimumStock"::text AS "minimumStock",
@@ -424,14 +520,20 @@ export async function listStockLevels(query: ListStockQuery): Promise<{ rows: St
     WHERE ${where}
   `;
 
+  const packs = await packUnitsFor(rows.map((row) => row.productId));
+
   // Raw SQL renders NUMERIC with the column's scale (100.000); the rest of
   // the API uses canonical decimals (100). Normalised here so one contract holds.
-  const normalised = rows.map((row) => ({
-    ...row,
-    currentStock: normaliseDecimalString(row.currentStock),
-    minimumStock: normaliseDecimalString(row.minimumStock),
-    effectiveThreshold: normaliseDecimalString(row.effectiveThreshold),
-  }));
+  const normalised = rows.map(({ baseUnitId, ...row }) => {
+    const currentStock = normaliseDecimalString(row.currentStock);
+    return {
+      ...row,
+      currentStock,
+      minimumStock: normaliseDecimalString(row.minimumStock),
+      effectiveThreshold: normaliseDecimalString(row.effectiveThreshold),
+      units: unitBreakdown(toDecimal(currentStock), { id: baseUnitId, name: row.unit }, packs.get(row.productId) ?? []),
+    };
+  });
 
   return { rows: normalised, total: count };
 }
@@ -483,7 +585,12 @@ export async function getProductStock(productId: string): Promise<ProductStockDe
       currentStock: true,
       minimumStock: true,
       category: { select: { name: true } },
-      baseUnit: { select: { name: true } },
+      baseUnit: { select: { id: true, name: true } },
+      units: {
+        where: { active: true },
+        select: { unitId: true, conversion: true, unit: { select: { name: true } } },
+        orderBy: { conversion: 'asc' },
+      },
     },
   });
   if (!product) throw notFound('That product was not found.');
@@ -510,6 +617,11 @@ export async function getProductStock(productId: string): Promise<ProductStockDe
     effectiveThreshold: decimalToString(effective),
     status: deriveStockStatus(product.currentStock, product.minimumStock, threshold),
     active: product.active,
+    units: unitBreakdown(
+      product.currentStock,
+      { id: product.baseUnit.id, name: product.baseUnit.name },
+      product.units.map((pack) => ({ unitId: pack.unitId, name: pack.unit.name, conversion: pack.conversion })),
+    ),
     movementsTotal: decimalToString(movementsTotal),
     reconciles: movementsTotal.equals(product.currentStock),
   };

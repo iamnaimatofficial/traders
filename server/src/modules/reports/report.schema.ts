@@ -69,6 +69,16 @@ export const reportQuerySchema = dateRangeSchema.extend({
   balance: z.enum(['nonzero', 'owing', 'settled', 'advance', 'all']).default('nonzero'),
   partyStatus: z.enum(['all', 'active', 'inactive']).default('all'),
   /**
+   * The recovery round, for the customer outstanding report.
+   *
+   * Same reason as `balance` and `partyStatus` above: an export launched from
+   * the Credits screen has to return the rows that were on the screen. `all`
+   * is the default, so the Reports screen is unchanged.
+   */
+  areaId: z
+    .union([z.string().uuid('That area route is not valid.'), z.literal('all'), z.literal('none')])
+    .default('all'),
+  /**
    * Reports are read whole — a page of a total is not a total — but the row
    * list still has a ceiling so one request cannot stream an unbounded result.
    */

@@ -36,6 +36,12 @@ const rice = {
   effectiveThreshold: '10',
   status: 'IN_STOCK',
   active: true,
+  // The server converts and sends the result; the browser never divides.
+  units: [
+    { unitId: 'u-bag', name: 'bag', conversion: '1', quantity: '42.5', isBase: true },
+    { unitId: 'u-ctn', name: 'ctn', conversion: '24', quantity: '1.771', isBase: false },
+    { unitId: 'u-pallet', name: 'pallet', conversion: '240', quantity: '0.177', isBase: false },
+  ],
 };
 
 const lowFlour = {
@@ -57,6 +63,8 @@ const outSugar = {
   sku: 'SUGAR-1KG',
   currentStock: '0',
   status: 'OUT_OF_STOCK',
+  // Sold only by the bag: nothing to convert into.
+  units: [{ unitId: 'u-bag', name: 'bag', conversion: '1', quantity: '0', isBase: true }],
 };
 
 const summary = { totalProducts: 3, inStock: 1, lowStock: 1, outOfStock: 1 };
@@ -97,6 +105,47 @@ describe('StockPage', () => {
 
     const sugarRow = screen.getByText('Sugar 1kg').closest('tr') as HTMLElement;
     expect(within(sugarRow).getByText('Out of stock')).toBeInTheDocument();
+  });
+
+  it('says what the holding comes to in the other units the product is handled in', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/stock': page([rice, outSugar]) });
+    renderWithProviders(<StockPage />, { user: admin });
+
+    // The complaint this answers: "42.5" alone does not tell a shopkeeper how
+    // many cartons are on the shelf.
+    const riceRow = (await screen.findByText('Basmati Rice 5kg')).closest('tr') as HTMLElement;
+    const riceOnHand = within(riceRow).getAllByRole('cell')[1]!;
+    expect(riceOnHand.textContent).toContain('42.5 bag');
+    expect(riceOnHand.textContent).toContain('1.771 ctn');
+    expect(riceOnHand.textContent).toContain('0.177 pallet');
+
+    // A product sold only in its base unit gets no second line — there is
+    // nothing to convert into, and a repeat of the same figure is noise.
+    const sugarRow = screen.getByText('Sugar 1kg').closest('tr') as HTMLElement;
+    expect(within(sugarRow).getAllByRole('cell')[1]!.textContent).toBe('0 bag');
+  });
+
+  it('caps the units shown beside the figure and counts the rest', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/stock': page([
+        {
+          ...rice,
+          units: [
+            ...rice.units,
+            { unitId: 'u-truck', name: 'truck', conversion: '2400', quantity: '0.018', isBase: false },
+            { unitId: 'u-kg', name: 'kg', conversion: '0.2', quantity: '212.5', isBase: false },
+          ],
+        },
+      ]),
+    });
+    renderWithProviders(<StockPage />, { user: admin });
+
+    // Six pack sizes would push every row to three lines and make the table
+    // harder to read than it was before.
+    const row = (await screen.findByText('Basmati Rice 5kg')).closest('tr') as HTMLElement;
+    expect(row.textContent).toContain('+2 more');
+    expect(row.textContent).not.toContain('truck');
   });
 
   it('shows summary counts aggregated by the server, not derived from the page', async () => {
@@ -387,6 +436,49 @@ describe('StockPage history', () => {
     expect(screen.getByText('Opening stock')).toBeInTheDocument();
     expect(screen.getByText('−7.5')).toBeInTheDocument();
     expect(screen.getByText('+50')).toBeInTheDocument();
+  });
+
+  it('lists the holding in every unit, with the conversion behind each figure', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/stock': page([rice]),
+      [`GET /api/stock/${PRODUCT_ID}`]: dataResponse(detail),
+      'GET /api/stock/movements': movements,
+    });
+    renderWithProviders(<StockPage />, { user: admin });
+
+    const row = (await screen.findByText('Basmati Rice 5kg')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: /history/i }));
+
+    const breakdown = await screen.findByRole('region', { name: /on hand, in each unit/i });
+
+    // Every unit, not just the two that fit in the table cell.
+    expect(within(breakdown).getByText('1.771')).toBeInTheDocument();
+    expect(within(breakdown).getByText('0.177')).toBeInTheDocument();
+    // The conversion is printed so the figure can be checked rather than
+    // taken on trust.
+    expect(within(breakdown).getByText('1 ctn = 24 bag')).toBeInTheDocument();
+    expect(within(breakdown).getByText('Counted in this unit')).toBeInTheDocument();
+  });
+
+  it('shows no unit breakdown for a product sold only in its base unit', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/stock': page([outSugar]),
+      [`GET /api/stock/${outSugar.productId}`]: dataResponse({
+        ...outSugar,
+        movementsTotal: '0',
+        reconciles: true,
+      }),
+      'GET /api/stock/movements': page([]),
+    });
+    renderWithProviders(<StockPage />, { user: admin });
+
+    const row = (await screen.findByText('Sugar 1kg')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: /history/i }));
+
+    await screen.findByText('No movements yet');
+    expect(screen.queryByRole('region', { name: /on hand, in each unit/i })).not.toBeInTheDocument();
   });
 
   it('confirms the cached quantity reconciles with its movement history', async () => {

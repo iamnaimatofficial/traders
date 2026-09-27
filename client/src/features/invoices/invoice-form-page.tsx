@@ -37,6 +37,7 @@ import { activeCustomerOptionsQueryKey, fetchActiveCustomerOptions } from './cus
 import { createInvoice, customerCreditQueryKey, fetchCustomerCredit } from './invoices.api';
 import { computeTotals } from './invoice-totals';
 import { InvoiceProductPicker } from './invoice-product-picker';
+import type { PickedLine } from './invoice-product-picker';
 
 /**
  * New sale.
@@ -275,7 +276,12 @@ export function InvoiceFormPage() {
    * three, which is what the printed document should say. The same product in
    * a different unit is a different line: a carton is not a piece.
    */
-  const addLine = (product: ProductOption, unit: SellingUnit, quantity = 1) => {
+  const addLine = (product: ProductOption, unit: SellingUnit, picked: Partial<PickedLine> = {}) => {
+    const quantity = Number(picked.quantity ?? '1');
+    const added = Number.isFinite(quantity) && quantity > 0 ? quantity : 1;
+    const discountType = picked.discountType ?? 'AMOUNT';
+    const discountValue = (picked.discountValue ?? '').trim();
+
     const current = form.getValues('items');
     const existing = current.findIndex(
       (item) => item.productId === product.id && (item.unitId || product.baseUnitId) === unit.unitId,
@@ -283,10 +289,18 @@ export function InvoiceFormPage() {
 
     if (existing !== -1) {
       const previous = Number(current[existing]?.quantity ?? '0');
-      setValue(`items.${existing}.quantity`, String((Number.isFinite(previous) ? previous : 0) + quantity), {
+      setValue(`items.${existing}.quantity`, String((Number.isFinite(previous) ? previous : 0) + added), {
         shouldDirty: true,
         shouldValidate: true,
       });
+      // A discount typed on this pass is the operator's latest word on what
+      // this product is going out at, so it replaces what the line carried.
+      // Adding again *without* one leaves an agreed discount alone rather than
+      // silently clearing it.
+      if (discountValue !== '') {
+        setValue(`items.${existing}.discountType`, discountType, { shouldDirty: true });
+        setValue(`items.${existing}.discountValue`, discountValue, { shouldDirty: true, shouldValidate: true });
+      }
       return;
     }
 
@@ -295,10 +309,10 @@ export function InvoiceFormPage() {
     const line: LineValues = {
       productId: product.id,
       unitId: unit.unitId,
-      quantity: String(quantity),
+      quantity: String(added),
       unitPrice: unit.sellingPrice,
-      discountType: 'AMOUNT',
-      discountValue: '',
+      discountType,
+      discountValue,
     };
     if (blank === -1) {
       // Focus stays where the operator is — the scan box or the picker — so
@@ -951,7 +965,7 @@ export function InvoiceFormPage() {
         onClose={() => setPickerOpen(false)}
         products={products.data}
         currency={currency}
-        onPick={(product, unit) => addLine(product, unit)}
+        onPick={(product, unit, picked) => addLine(product, unit, picked)}
       />
 
       {/* Quick add, without leaving the sale.

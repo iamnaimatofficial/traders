@@ -19,6 +19,7 @@ const staff = staffUser({ id: 'u2', name: 'Sara', email: 'sara@naimat.test' });
 
 const CUSTOMER_ID = '11111111-1111-4111-8111-111111111111';
 const SUPPLIER_ID = '22222222-2222-4222-8222-222222222222';
+const AREA_ID = '44444444-4444-4444-8444-444444444444';
 
 const outstanding = (rows: unknown[], summary: Record<string, unknown>): StubResponse => ({
   status: 200,
@@ -32,6 +33,8 @@ const ali = {
   partyId: CUSTOMER_ID,
   name: 'Ali Traders',
   contact: '03001234567',
+  address: 'Shop 14, Iqbal Town Main Bazaar',
+  areaName: 'Iqbal Town',
   balance: '10000',
   creditLimit: '50000',
   active: true,
@@ -42,10 +45,21 @@ const metro = {
   partyId: SUPPLIER_ID,
   name: 'Metro Wholesale',
   contact: 'Imran',
+  address: 'Industrial Estate, Lahore',
+  // Suppliers have no rounds; the API sends null and the chip must not show.
+  areaName: null,
   balance: '40000',
   creditLimit: null,
   active: true,
   lastMovementAt: '2026-09-01T09:00:00.000Z',
+};
+
+const walkIn = {
+  ...ali,
+  partyId: '33333333-3333-4333-8333-333333333333',
+  name: 'Walk-in Customer',
+  address: 'House 22, Gulberg Colony',
+  areaName: null,
 };
 
 const customerSummary = { totalOutstanding: '10000', totalAdvance: '0', partiesOwing: 1, partiesInAdvance: 0 };
@@ -63,6 +77,15 @@ const BASE = {
   'GET /api/business': business,
   'GET /api/credits/customers': outstanding([ali], customerSummary),
   'GET /api/credits/suppliers': outstanding([metro], supplierSummary),
+  // The route filter loads the rounds; without this the select is empty and
+  // the query below has nothing to select.
+  'GET /api/recovery-areas': {
+    status: 200,
+    body: {
+      data: [{ id: AREA_ID, name: 'Iqbal Town', routeDay: 'MONDAY', notes: null, active: true, customerCount: 1 }],
+      meta: { total: 1, page: 1, pageSize: 100, pageCount: 1 },
+    },
+  },
 };
 
 function stubRandomUuid(value = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') {
@@ -77,10 +100,64 @@ describe('PaymentsPage — customer credits', () => {
 
     const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
     expect(within(row).getByText(/10,000\.00/)).toBeInTheDocument();
-    expect(within(row).getByText('03001234567')).toBeInTheDocument();
+    // Phone and address share one line: a balance list is read to decide who
+    // to go and see, and the name alone does not say which shop is meant.
+    expect(within(row).getByText('03001234567 · Shop 14, Iqbal Town Main Bazaar')).toBeInTheDocument();
+    expect(within(row).getByText('Iqbal Town')).toBeInTheDocument();
 
     const tile = screen.getByText('Total receivable').closest('div') as HTMLElement;
     await waitFor(() => expect(within(tile).getByText(/10,000\.00/)).toBeInTheDocument());
+  });
+
+  it('falls back to a dash when a party has neither phone nor address', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/credits/customers': outstanding(
+        [{ ...ali, contact: null, address: null, areaName: null }],
+        customerSummary,
+      ),
+    });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    expect(within(row).getByText('—')).toBeInTheDocument();
+    // No round, so no chip — an empty one would read as a round called nothing.
+    expect(within(row).queryByText('Iqbal Town')).not.toBeInTheDocument();
+  });
+
+  it('narrows the list to one route, and asks the server rather than filtering in the page', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/credits/customers': outstanding([ali, walkIn], customerSummary),
+    });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    await screen.findByText('Ali Traders');
+    await userEvent.selectOptions(screen.getByLabelText(/filter by route/i), AREA_ID);
+
+    // The balance is a database aggregate over the whole book, so the filter
+    // has to reach the query that computes it — a page that filtered its own
+    // rows would leave the summary tiles describing a different set.
+    await waitFor(() => {
+      const call = stub?.calls.filter((c) => c.key === 'GET /api/credits/customers').at(-1);
+      expect(call?.url).toContain('areaId=' + AREA_ID);
+    });
+  });
+
+  it('offers the unassigned bucket, which is who is left once the rounds are done', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/credits/customers': outstanding([ali, walkIn], customerSummary),
+    });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    await screen.findByText('Ali Traders');
+    await userEvent.selectOptions(screen.getByLabelText(/filter by route/i), 'none');
+
+    await waitFor(() => {
+      const call = stub?.calls.filter((c) => c.key === 'GET /api/credits/customers').at(-1);
+      expect(call?.url).toContain('areaId=none');
+    });
   });
 
   it('shows a negative balance as an advance rather than a debt', async () => {

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { renderWithProviders } from '@/test/render';
@@ -134,6 +134,66 @@ describe('ProductsPage', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: /add product/i }));
     expect(await screen.findByText('add form')).toBeInTheDocument();
+  });
+
+  it('retires a product from the table, and says what happened to it', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/products': page([rice]),
+      [`PATCH /api/products/${rice.id}`]: dataResponse({ ...rice, active: false }),
+    });
+    renderWithProviders(<ProductsPage />, { user: currentUser });
+
+    const row = (await screen.findByText('Basmati Rice 5kg')).closest('tr') as HTMLElement;
+    const toggle = within(row).getByRole('switch');
+    expect(toggle).toBeChecked();
+    // The word as well as the knob: state carried by colour alone is unreadable
+    // to a good number of the people who will use this.
+    expect(within(row).getByText('Active')).toBeInTheDocument();
+
+    await userEvent.click(toggle);
+
+    await waitFor(() => {
+      const patch = stub?.calls.find((call) => call.key === `PATCH /api/products/${rice.id}`);
+      // Only the flag — a toggle must not resubmit prices it never showed.
+      expect(patch?.body).toEqual({ active: false });
+    });
+
+    // Under the `Active products` filter the row has just left the table, so
+    // the confirmation is stated outside it.
+    expect(await screen.findByText(/Basmati Rice 5kg is now inactive/i)).toBeInTheDocument();
+    expect(screen.getByText(/stays on past invoices/i)).toBeInTheDocument();
+  });
+
+  it('keeps the switch as it was when the save fails, and says why', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/products': page([rice]),
+      [`PATCH /api/products/${rice.id}`]: errorResponse(409, 'CONFLICT', 'That product is on an open invoice.'),
+    });
+    renderWithProviders(<ProductsPage />, { user: currentUser });
+
+    const row = (await screen.findByText('Basmati Rice 5kg')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('switch'));
+
+    expect(await screen.findByText('That product is on an open invoice.')).toBeInTheDocument();
+    // Nothing was changed optimistically, so the control still reports the
+    // state the server actually holds.
+    expect(within(row).getByRole('switch')).toBeChecked();
+  });
+
+  it('shows the state but no switch to someone who may not manage the catalogue', async () => {
+    const seller = staffUser({
+      id: 'u3',
+      permissions: [PERMISSIONS.INVOICES_CREATE, PERMISSIONS.INVOICES_VIEW, PERMISSIONS.STOCK_VIEW],
+    });
+    stub = stubFetch({ ...BASE, 'GET /api/auth/me': dataResponse(seller), 'GET /api/products': page([rice]) });
+    routed(seller);
+
+    const row = (await screen.findByText('Basmati Rice 5kg')).closest('tr') as HTMLElement;
+    // A disabled switch would only raise the question of why it is disabled.
+    expect(within(row).queryByRole('switch')).not.toBeInTheDocument();
+    expect(within(row).getByText('Active')).toBeInTheDocument();
   });
 
   it('offers View rather than Edit to someone who may not manage the catalogue', async () => {

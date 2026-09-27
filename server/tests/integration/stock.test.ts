@@ -13,13 +13,21 @@ import {
   signIn,
   testApp,
 } from '../helpers/database.js';
-import { createCategoryRecord, createProductRecord } from '../helpers/master-data.js';
+import { createCategoryRecord, createProductRecord, createProductUnitRecord } from '../helpers/master-data.js';
 import {
   deriveStockStatus,
   getCurrentStock,
   listStockLevels,
   postStockTransaction,
 } from '../../src/modules/stock/stock.service.js';
+
+interface StockUnitBody {
+  unitId: string;
+  name: string;
+  conversion: string;
+  quantity: string;
+  isBase: boolean;
+}
 
 const suite = databaseAvailable ? describe : describe.skip;
 if (!databaseAvailable) console.warn(SKIP_REASON);
@@ -359,6 +367,36 @@ suite('/api/stock', () => {
       expect(byId.get(productId)).toMatchObject({ status: 'IN_STOCK', effectiveThreshold: '20' });
       expect(byId.get(lowId)).toMatchObject({ status: 'LOW_STOCK', effectiveThreshold: '5' });
       expect(byId.get(outId)).toMatchObject({ status: 'OUT_OF_STOCK' });
+    });
+
+    it('says what the holding comes to in every unit the product is handled in', async () => {
+      // 100 pcs, handled in cartons of 24 and pallets of 240.
+      await createProductUnitRecord(productId, 'ctn', { conversion: '24' });
+      await createProductUnitRecord(productId, 'pallet', { conversion: '240' });
+
+      const response = await request(app).get('/api/stock?pageSize=100').set('Cookie', adminCookies).expect(200);
+      const row = (response.body.data as { productId: string; units: StockUnitBody[] }[]).find(
+        (entry) => entry.productId === productId,
+      );
+
+      // The base unit first: it is what the threshold, the movements and the
+      // reorder status are all counted in.
+      expect(row?.units[0]).toMatchObject({ name: 'pcs', conversion: '1', quantity: '100', isBase: true });
+      // Converted in the database's decimal arithmetic, not in the browser:
+      // 100 / 24 in floating point is 4.166666666666667.
+      expect(row?.units[1]).toMatchObject({ name: 'ctn', conversion: '24', quantity: '4.167', isBase: false });
+      expect(row?.units[2]).toMatchObject({ name: 'pallet', quantity: '0.417', isBase: false });
+    });
+
+    it('leaves a retired pack size out of the breakdown', async () => {
+      // A pack that is no longer a way this shop handles the goods is not a
+      // way to read its holding either — and showing one invites recording it.
+      await createProductUnitRecord(productId, 'ctn', { conversion: '24' });
+      await prisma.productUnit.updateMany({ where: { productId }, data: { active: false } });
+
+      const response = await request(app).get(`/api/stock/${productId}`).set('Cookie', adminCookies).expect(200);
+
+      expect((response.body.data.units as StockUnitBody[]).map((unit) => unit.name)).toEqual(['pcs']);
     });
 
     it('agrees with the shared status function, so SQL and TypeScript cannot drift apart', async () => {

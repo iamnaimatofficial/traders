@@ -80,7 +80,11 @@ export function LedgerPage() {
   const party: OutstandingRow = {
     partyId: data.partyId,
     name: data.name,
+    // The dialogs read the id, the name and the balance; the rest of the row
+    // is only there to satisfy the shape.
     contact: null,
+    address: null,
+    areaName: null,
     balance: data.balance,
     creditLimit: data.creditLimit,
     active: true,

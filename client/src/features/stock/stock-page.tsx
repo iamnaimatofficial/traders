@@ -18,7 +18,7 @@ import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { activeCategoriesQueryKey, fetchActiveCategories } from '@/features/categories/categories.api';
 import { STATUS_LABELS, fetchStockLevels, fetchStockSummary, stockQueryKey, stockSummaryQueryKey } from './stock.api';
-import type { StockLevel, StockQuery, StockStatus } from './stock.api';
+import type { StockLevel, StockQuery, StockStatus, StockUnitBreakdown } from './stock.api';
 import { StockMovementDialog } from './stock-movement-dialog';
 import { StockHistoryDialog } from './stock-history-dialog';
 
@@ -29,6 +29,44 @@ const STATUS_TONE: Record<StockStatus, 'success' | 'warning' | 'danger'> = {
   LOW_STOCK: 'warning',
   OUT_OF_STOCK: 'danger',
 };
+
+/** How many alternates fit beside the figure before the cell stops being scannable. */
+const INLINE_UNITS = 2;
+
+/**
+ * The same holding in the product's other units, under the base figure.
+ *
+ * The complaint this answers is a real one: a column reading "42.5" tells a
+ * shopkeeper nothing if what they want to know is how many cartons that is. The
+ * base unit stays the headline — it is what the threshold and every movement are
+ * counted in — and the rest follow it, so the two can never be confused for
+ * different holdings.
+ *
+ * Capped, because a product with six pack sizes would otherwise push the row to
+ * three lines and make the whole table harder to read than it was. The rest are
+ * counted, and the details dialog lists every one.
+ */
+function AlternateUnits({ units }: { units: StockUnitBreakdown[] }) {
+  // `?? []` rather than a required read: the field was added after this screen
+  // shipped, and a page served by an older API build must not blank the table.
+  const alternates = (units ?? []).filter((unit) => !unit.isBase);
+  if (alternates.length === 0) return null;
+
+  const shown = alternates.slice(0, INLINE_UNITS);
+  const hidden = alternates.length - shown.length;
+
+  return (
+    <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
+      {shown.map((unit, index) => (
+        <span key={unit.unitId}>
+          {index > 0 && ' · '}
+          {formatQuantity(unit.quantity)} {unit.name}
+        </span>
+      ))}
+      {hidden > 0 && <span> · +{hidden} more</span>}
+    </span>
+  );
+}
 
 export function StockPage() {
   const { can } = useSession();
@@ -104,10 +142,13 @@ export function StockPage() {
       align: 'right',
       className: 'tabular',
       render: (row) => (
-        <span className={cn('font-medium', row.status === 'OUT_OF_STOCK' && 'text-destructive')}>
-          {formatQuantity(row.currentStock)}{' '}
-          <span className="text-xs font-normal text-muted-foreground">{row.unit}</span>
-        </span>
+        <>
+          <span className={cn('block font-medium', row.status === 'OUT_OF_STOCK' && 'text-destructive')}>
+            {formatQuantity(row.currentStock)}{' '}
+            <span className="text-xs font-normal text-muted-foreground">{row.unit}</span>
+          </span>
+          <AlternateUnits units={row.units} />
+        </>
       ),
     },
     {

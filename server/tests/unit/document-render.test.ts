@@ -687,7 +687,7 @@ function recoveryChallan(overrides: Partial<RecoveryChallan> = {}): RecoveryChal
 
 describe('recovery challan renderer', () => {
   it('keeps the grid inside the page width', async () => {
-    // Eight columns on A4 portrait, three of them empty boxes for a pen. A
+    // Nine columns on A4 portrait, three of them empty boxes for a pen. A
     // column widened without taking the width from another pushes the grid
     // past the right margin, where it is clipped rather than reported.
     const sum = CHALLAN_COLUMNS.reduce((total, column) => total + column.width, 0);
@@ -716,6 +716,21 @@ describe('recovery challan renderer', () => {
     const three = await renderRecoveryChallanPdf(withRows(3));
 
     expect(textRuns(three) - textRuns(two)).toBe(CHALLAN_COLUMNS.length - 3);
+  });
+
+  it('carries a number to ring for each customer, and says plainly when there is none', async () => {
+    // A collector who cannot find the shop rings it rather than walking away,
+    // and the office is not there to ask. A blank cell would read as missing
+    // data; the dash says the shop has no number for this customer, which is
+    // worth knowing before setting off.
+    const text = printedText(await renderRecoveryChallanPdf(recoveryChallan()));
+
+    expect(text).toContain('Contact');
+    expect(text).toContain('0300 1234567');
+    // The em-dash, as this extractor sees it: the glyph bytes are decoded as
+    // latin1, and an em-dash in the font's WinAnsi encoding is 0x97. Asserting
+    // on '—' can never match, whatever the page actually says.
+    expect(text).toContain('\u0097');
   });
 
   it('renders a complete single-page sheet', async () => {

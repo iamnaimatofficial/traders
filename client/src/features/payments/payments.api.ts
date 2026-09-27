@@ -34,6 +34,10 @@ export interface OutstandingRow {
   partyId: string;
   name: string;
   contact: string | null;
+  /** Where the party is — two shops in this trade often share a name. */
+  address: string | null;
+  /** The recovery round this customer sits on. Always null for a supplier. */
+  areaName: string | null;
   /** Positive means money is owed; negative means the party holds an advance. */
   balance: string;
   creditLimit: string | null;
@@ -78,6 +82,8 @@ export interface OutstandingQuery {
   search: string;
   status: 'active' | 'inactive' | 'all';
   balance: 'owing' | 'settled' | 'advance' | 'all';
+  /** A round id, `all`, or `none` for customers on no round. Customers only. */
+  areaId: string;
   page: number;
   pageSize: number;
 }
