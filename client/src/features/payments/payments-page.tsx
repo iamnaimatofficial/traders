@@ -14,6 +14,11 @@ import { StatGrid, StatTile } from '@/components/ui/stat-tile';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { useListFilters } from '@/lib/use-list-filters';
+import {
+  ROUTE_DAY_LABELS,
+  activeRecoveryAreasQueryKey,
+  fetchActiveRecoveryAreas,
+} from '@/features/recovery/recovery.api';
 import { formatDate, formatMoney } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
@@ -67,6 +72,7 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
   const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({
     balance: 'owing' as OutstandingQuery['balance'],
     status: 'active' as OutstandingQuery['status'],
+    areaId: 'all',
   });
 
   const [paymentFor, setPaymentFor] = useState<OutstandingRow | null>(null);
@@ -76,9 +82,20 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
     search: debouncedSearch,
     balance: filters.balance,
     status: filters.status,
+    // Suppliers have no rounds. Pinned to `all` rather than left at whatever
+    // the customer tab was on, so switching tabs cannot hide half the book.
+    areaId: isCustomer ? filters.areaId : 'all',
     page,
     pageSize: PAGE_SIZE,
   };
+
+  // Only the customer list offers the round filter, so only it loads the list.
+  const areas = useQuery({
+    queryKey: activeRecoveryAreasQueryKey,
+    queryFn: ({ signal }) => fetchActiveRecoveryAreas(signal),
+    staleTime: 5 * 60_000,
+    enabled: isCustomer,
+  });
 
   const outstanding = useQuery({
     queryKey: outstandingQueryKey(partyType, query),
@@ -93,13 +110,27 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
     {
       key: 'name',
       header: isCustomer ? 'Customer' : 'Supplier',
+      // A floor, not a fixed width: the cell holds a name above a contact and
+      // an address, and without one the address wraps a word at a time and the
+      // row grows to three lines.
+      className: 'min-w-[15rem]',
       render: (row) => (
         <>
           <span className="block font-medium">
             {row.name}
+            {row.areaName && (
+              <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
+                {row.areaName}
+              </span>
+            )}
             {!row.active && <span className="ml-2 text-xs text-muted-foreground">(inactive)</span>}
           </span>
-          <span className="block text-xs text-muted-foreground">{row.contact ?? '—'}</span>
+          {/* Contact and address on one line beneath the name. A balance list is
+              read to decide who to go and see, and the name alone does not say
+              which of two shops with the same name is meant. */}
+          <span className="block text-xs text-muted-foreground">
+            {[row.contact, row.address].filter(Boolean).join(' · ') || '—'}
+          </span>
         </>
       ),
     },
@@ -107,7 +138,7 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
       key: 'balance',
       header: isCustomer ? 'Owes' : 'Owed',
       align: 'right',
-      className: 'tabular',
+      className: 'tabular whitespace-nowrap',
       render: (row) => {
         const balance = Number(row.balance);
         if (balance === 0) return <span className="text-muted-foreground">Settled</span>;
@@ -124,7 +155,7 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
             key: 'creditLimit',
             header: 'Credit limit',
             align: 'right' as const,
-            className: 'tabular text-muted-foreground',
+            className: 'tabular whitespace-nowrap text-muted-foreground',
             render: (row: OutstandingRow) => (row.creditLimit === null ? '—' : formatMoney(row.creditLimit, currency)),
           },
         ]
@@ -199,6 +230,7 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
               search={debouncedSearch}
               balance={filters.balance}
               status={filters.status}
+              areaId={query.areaId}
             />
           }
         />
@@ -207,8 +239,27 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
           search={search}
           onSearchChange={setSearch}
           searchLabel={isCustomer ? 'Search customers' : 'Search suppliers'}
-          placeholder={isCustomer ? 'Search by name or phone…' : 'Search by company or contact…'}
+          placeholder={
+            isCustomer ? 'Search by name, phone or address…' : 'Search by company, contact or address…'
+          }
         >
+          {isCustomer && (
+            <FilterSelect
+              label="Filter by route"
+              value={filters.areaId}
+              onChange={(event) => setFilter('areaId', event.target.value)}
+            >
+              <option value="all">All routes</option>
+              {/* The bucket a collector reconciles once the rounds are done. */}
+              <option value="none">No route assigned</option>
+              {(areas.data ?? []).map((area) => (
+                <option key={area.id} value={area.id}>
+                  {area.name} · {ROUTE_DAY_LABELS[area.routeDay]}
+                </option>
+              ))}
+            </FilterSelect>
+          )}
+
           <FilterSelect
             label="Filter by balance"
             value={filters.balance}
@@ -249,7 +300,7 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
           empty={{
             title: isFiltered ? 'No matching accounts' : 'Nothing outstanding',
             description: isFiltered
-              ? 'Try a different search term or balance filter.'
+              ? 'Try a different search term, route or balance filter.'
               : isCustomer
                 ? 'No customer currently owes anything.'
                 : 'You do not currently owe any supplier.',
@@ -397,25 +448,27 @@ function PaymentLogPanel({ currency }: { currency: string }) {
  * the same rule the reports themselves follow: one derivation, so an exported
  * balance cannot disagree with the balance on screen.
  *
- * The screen's own filters are carried across — search, which side of the
- * balance, and whether inactive parties are included — because an export that
- * silently widens the list hands the user a different document from the one
- * they asked for. Plain links, so the request carries the session cookie and
- * the server decides the disposition; nothing is assembled in the browser.
+ * The screen's own filters are carried across — search, the round, which side
+ * of the balance, and whether inactive parties are included — because an export
+ * that silently widens the list hands the user a different document from the
+ * one they asked for. Plain links, so the request carries the session cookie
+ * and the server decides the disposition; nothing is assembled in the browser.
  */
 function CreditExports({
   partyType,
   search,
   balance,
   status,
+  areaId,
 }: {
   partyType: PartyType;
   search: string;
   balance: OutstandingQuery['balance'];
   status: OutstandingQuery['status'];
+  areaId: string;
 }) {
   const key = partyType === 'CUSTOMER' ? 'credit-customers' : 'credit-suppliers';
-  const query = { search, balance, partyStatus: status };
+  const query = { search, balance, partyStatus: status, areaId };
 
   return (
     <div className="flex -space-x-px">

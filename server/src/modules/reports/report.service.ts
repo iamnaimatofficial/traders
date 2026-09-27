@@ -610,6 +610,8 @@ const BUILDERS: Record<
       const columns: ReportColumn[] = [
         { key: 'customer', header: 'Customer', format: 'text' },
         { key: 'phone', header: 'Phone', format: 'text' },
+        { key: 'address', header: 'Address', format: 'text' },
+        { key: 'route', header: 'Route', format: 'text' },
         { key: 'creditLimit', header: 'Credit limit', format: 'money' },
         { key: 'balance', header: 'Outstanding', format: 'money', total: true },
         { key: 'lastMovementAt', header: 'Last movement', format: 'datetime' },
@@ -617,7 +619,23 @@ const BUILDERS: Record<
 
       const conditions: Prisma.Sql[] = [];
       if (query.customerId !== 'all') conditions.push(Prisma.sql`c.id = ${query.customerId}::uuid`);
-      if (query.search) conditions.push(Prisma.sql`c.name ILIKE ${`%${query.search}%`}`);
+      // Name, phone or address — the same three fields the Credits screen
+      // searches, so one term returns the same rows in both places.
+      if (query.search) {
+        const term = `%${query.search}%`;
+        conditions.push(
+          Prisma.sql`(c.name ILIKE ${term}
+            OR COALESCE(c.phone, '') ILIKE ${term}
+            OR COALESCE(c.address, '') ILIKE ${term})`,
+        );
+      }
+      if (query.areaId !== 'all') {
+        conditions.push(
+          query.areaId === 'none'
+            ? Prisma.sql`c."areaId" IS NULL`
+            : Prisma.sql`c."areaId" = ${query.areaId}::uuid`,
+        );
+      }
       const customerStatus = partyStatusCondition(query.partyStatus, Prisma.sql`c.active`);
       if (customerStatus) conditions.push(customerStatus);
 
@@ -625,13 +643,16 @@ const BUILDERS: Record<
         SELECT
           c.name                          AS "customer",
           c.phone                         AS "phone",
+          c.address                       AS "address",
+          a.name                          AS "route",
           c."creditLimit"::text           AS "creditLimit",
           COALESCE(SUM(t.amount), 0)::text AS "balance",
           MAX(t."createdAt")              AS "lastMovementAt"
         FROM "Customer" c
         LEFT JOIN "CustomerTransaction" t ON t."customerId" = c.id
+        LEFT JOIN "RecoveryArea" a ON a.id = c."areaId"
         WHERE ${and(conditions)}
-        GROUP BY c.id, c.name, c.phone, c."creditLimit"
+        GROUP BY c.id, c.name, c.phone, c.address, a.name, c."creditLimit"
         ${balanceHaving(query.balance, Prisma.sql`COALESCE(SUM(t.amount), 0)`)}
         ORDER BY COALESCE(SUM(t.amount), 0) DESC, c.name ASC
         LIMIT ${query.limit}
@@ -649,13 +670,21 @@ const BUILDERS: Record<
       const columns: ReportColumn[] = [
         { key: 'supplier', header: 'Supplier', format: 'text' },
         { key: 'contact', header: 'Contact', format: 'text' },
+        { key: 'address', header: 'Address', format: 'text' },
         { key: 'balance', header: 'Outstanding', format: 'money', total: true },
         { key: 'lastMovementAt', header: 'Last movement', format: 'datetime' },
       ];
 
       const conditions: Prisma.Sql[] = [];
       if (query.supplierId !== 'all') conditions.push(Prisma.sql`s.id = ${query.supplierId}::uuid`);
-      if (query.search) conditions.push(Prisma.sql`s."companyName" ILIKE ${`%${query.search}%`}`);
+      if (query.search) {
+        const term = `%${query.search}%`;
+        conditions.push(
+          Prisma.sql`(s."companyName" ILIKE ${term}
+            OR COALESCE(s."contactPerson", '') ILIKE ${term}
+            OR COALESCE(s.address, '') ILIKE ${term})`,
+        );
+      }
       const supplierStatus = partyStatusCondition(query.partyStatus, Prisma.sql`s.active`);
       if (supplierStatus) conditions.push(supplierStatus);
 
@@ -663,12 +692,13 @@ const BUILDERS: Record<
         SELECT
           s."companyName"                 AS "supplier",
           s."contactPerson"               AS "contact",
+          s.address                       AS "address",
           COALESCE(SUM(t.amount), 0)::text AS "balance",
           MAX(t."createdAt")              AS "lastMovementAt"
         FROM "Supplier" s
         LEFT JOIN "SupplierTransaction" t ON t."supplierId" = s.id
         WHERE ${and(conditions)}
-        GROUP BY s.id, s."companyName", s."contactPerson"
+        GROUP BY s.id, s."companyName", s."contactPerson", s.address
         ${balanceHaving(query.balance, Prisma.sql`COALESCE(SUM(t.amount), 0)`)}
         ORDER BY COALESCE(SUM(t.amount), 0) DESC, s."companyName" ASC
         LIMIT ${query.limit}

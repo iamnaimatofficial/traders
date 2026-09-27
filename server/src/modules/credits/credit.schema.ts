@@ -13,6 +13,20 @@ export const listOutstandingQuerySchema = z.object({
   search: z.string().trim().max(100).default(''),
   status: z.enum(['active', 'inactive', 'all']).default('active'),
   balance: outstandingFilter,
+  /**
+   * The recovery round the party sits on.
+   *
+   * `none` is its own case rather than a missing value: a walk-in on no round
+   * is exactly who a collector wants to find when they are reconciling what is
+   * left after the rounds are done.
+   *
+   * Customers only. Suppliers have no rounds, and the supplier list ignores
+   * this the same way it reports no credit limit — one schema for both
+   * endpoints, with the columns that do not apply left empty.
+   */
+  areaId: z
+    .union([z.string().uuid('That area route is not valid.'), z.literal('all'), z.literal('none')])
+    .default('all'),
   page: z.coerce.number().int().positive('Page must be 1 or greater.').default(1),
   pageSize: z.coerce.number().int().min(1).max(100, 'Page size may not exceed 100.').default(25),
 });

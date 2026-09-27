@@ -27,10 +27,13 @@ import type {
  *  - The totals row leaves all three blank too, so the collector adds up what
  *    they actually took and signs against their own figure.
  *
- * Eight columns on A4 portrait is what sets the type size: the grid is sized to
+ * Nine columns on A4 portrait is what sets the type size: the grid is sized to
  * the pen, and the print shrinks to fit around it. Type is small throughout —
  * this is a working sheet read at arm's length, and every point of size is a
  * row that no longer fits on the page.
+ *
+ * Contact is printed because a collector who cannot find the shop rings it
+ * rather than walking away, and the office is not there to ask.
  *
  * ## A document is a stack of sheets
  *
@@ -58,16 +61,28 @@ const RIGHT = PAGE.margin + PAGE.width;
  * printed figures in it, and the totals row puts a whole round's outstanding
  * there — six digits and separators. The three write-in columns need room for
  * handwriting rather than for type, which is a different and smaller number.
+ *
+ * Contact was fitted by taking width from Name and Address rather than from the
+ * write-in boxes: a pen needs the room it needs, while both of those wrap, so
+ * what they lose costs a line of height on a long entry instead of a clipped
+ * value.
+ *
+ * Its 58pt holds `0300 1234567` — the format a Pakistani shop actually writes —
+ * on one line at 7pt, with about 5pt to spare. It was set to 52 first, which
+ * measured 44pt of inner width against a 44.8pt number and wrapped every single
+ * phone on the sheet. Anything longer still wraps rather than clipping: a
+ * truncated phone number is worse than a wrapped one, because it looks dialable.
  */
 export const COLUMNS = [
   { key: 'index', label: 'S.No', width: 26, align: 'right' },
-  { key: 'name', label: 'Customer Name', width: 112, align: 'left' },
-  { key: 'address', label: 'Address', width: 93.28, align: 'left' },
+  { key: 'name', label: 'Customer Name', width: 92, align: 'left' },
+  { key: 'address', label: 'Address', width: 67.28, align: 'left' },
+  { key: 'contact', label: 'Contact', width: 58, align: 'left' },
   { key: 'lastPayment', label: 'Last Payment', width: 52, align: 'left' },
   { key: 'balance', label: 'Balance', width: 62, align: 'right' },
-  { key: 'recovery', label: 'Recovery', width: 54, align: 'right' },
-  { key: 'remaining', label: 'Remaining Balance', width: 54, align: 'right' },
-  { key: 'signature', label: 'Customer Signature', width: 58, align: 'center' },
+  { key: 'recovery', label: 'Recovery', width: 50, align: 'right' },
+  { key: 'remaining', label: 'Remaining Balance', width: 50, align: 'right' },
+  { key: 'signature', label: 'Customer Signature', width: 54, align: 'center' },
 ] as const;
 
 type ColumnKey = (typeof COLUMNS)[number]['key'];
@@ -313,8 +328,11 @@ function rows(doc: Pdf, business: RecoveryChallanBusiness, sheet: RecoveryChalla
     // gets three lines, and the row below starts underneath it, not through it.
     const nameHeight = doc.heightOfString(item.name, { width: innerWidth('name') });
     const addressHeight = doc.heightOfString(item.address ?? '', { width: innerWidth('address') });
+    // The phone is measured too: it wraps rather than clips, and a number that
+    // takes two lines has to be given them or it prints over the row below.
+    const contactHeight = doc.heightOfString(item.phone ?? '', { width: innerWidth('contact') });
     const rowHeight = Math.min(
-      Math.max(ROW_HEIGHT, Math.max(nameHeight, addressHeight) + ROW_TEXT_PAD),
+      Math.max(ROW_HEIGHT, Math.max(nameHeight, addressHeight, contactHeight) + ROW_TEXT_PAD),
       maxRowHeight,
     );
 
@@ -327,6 +345,10 @@ function rows(doc: Pdf, business: RecoveryChallanBusiness, sheet: RecoveryChalla
     cell(doc, 'index', String(item.index), textTop + 1);
     cell(doc, 'name', item.name, textTop, true, rowHeight - ROW_TEXT_PAD);
     cell(doc, 'address', item.address ?? '—', textTop, true, rowHeight - ROW_TEXT_PAD);
+    // A dash rather than an empty cell, as with the address: blank reads as
+    // missing data, while a dash says the shop has no number for this customer
+    // — which is the thing the collector needs to know before they set off.
+    cell(doc, 'contact', item.phone ?? '—', textTop, true, rowHeight - ROW_TEXT_PAD);
     cell(doc, 'lastPayment', lastPaymentLabel(item, timezone), textTop + 1);
     doc.font('Helvetica-Bold');
     cell(doc, 'balance', formatMoney(item.balance), textTop + 1);

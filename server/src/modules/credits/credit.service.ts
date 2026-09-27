@@ -31,6 +31,14 @@ export interface OutstandingRow {
   name: string;
   /** Phone for a customer, contact person for a supplier. */
   contact: string | null;
+  /**
+   * Where the party is. Two shops in this trade commonly share a name, and a
+   * collector holding a list of balances needs to know which one is meant
+   * before they set off.
+   */
+  address: string | null;
+  /** The recovery round this customer sits on. Always null for a supplier. */
+  areaName: string | null;
   balance: string;
   creditLimit: string | null;
   active: boolean;
@@ -66,13 +74,32 @@ export async function listOutstanding(
   const nameColumn = isCustomer ? Prisma.sql`p.name` : Prisma.sql`p."companyName"`;
   const contactColumn = isCustomer ? Prisma.sql`p.phone` : Prisma.sql`p."contactPerson"`;
   const creditLimitColumn = isCustomer ? Prisma.sql`p."creditLimit"::text` : Prisma.sql`NULL::text`;
+  // Suppliers have no rounds, so the column is a literal null rather than a
+  // second query shape.
+  const areaNameColumn = isCustomer ? Prisma.sql`a.name` : Prisma.sql`NULL::text`;
+  const areaJoin = isCustomer ? Prisma.sql`LEFT JOIN "RecoveryArea" a ON a.id = p."areaId"` : Prisma.empty;
 
   const conditions: Prisma.Sql[] = [Prisma.sql`TRUE`];
   if (query.search) {
     const term = `%${query.search}%`;
-    conditions.push(Prisma.sql`(${nameColumn} ILIKE ${term} OR COALESCE(${contactColumn}, '') ILIKE ${term})`);
+    // The address is searched as well as shown: once a street name is on the
+    // screen it is the obvious thing to type in the box above it.
+    conditions.push(
+      Prisma.sql`(${nameColumn} ILIKE ${term}
+        OR COALESCE(${contactColumn}, '') ILIKE ${term}
+        OR COALESCE(p.address, '') ILIKE ${term})`,
+    );
   }
   if (query.status !== 'all') conditions.push(Prisma.sql`p.active = ${query.status === 'active'}`);
+  // Filtered on the foreign key rather than the joined name, so the count and
+  // summary queries below do not need the join at all.
+  if (isCustomer && query.areaId !== 'all') {
+    conditions.push(
+      query.areaId === 'none'
+        ? Prisma.sql`p."areaId" IS NULL`
+        : Prisma.sql`p."areaId" = ${query.areaId}::uuid`,
+    );
+  }
   const where = Prisma.join(conditions, ' AND ');
 
   // A single grouped expression reused by the row query, the count and the
@@ -93,14 +120,17 @@ export async function listOutstanding(
       p.id::text            AS "partyId",
       ${nameColumn}         AS "name",
       ${contactColumn}      AS "contact",
+      p.address             AS "address",
+      ${areaNameColumn}     AS "areaName",
       ${balanceExpression}::text AS "balance",
       ${creditLimitColumn}  AS "creditLimit",
       p.active              AS "active",
       MAX(t."createdAt")    AS "lastMovementAt"
     FROM ${table} p
     LEFT JOIN ${ledger} t ON t.${foreignKey} = p.id
+    ${areaJoin}
     WHERE ${where}
-    GROUP BY p.id, ${nameColumn}, ${contactColumn}, p.active${isCustomer ? Prisma.sql`, p."creditLimit"` : Prisma.empty}
+    GROUP BY p.id, ${nameColumn}, ${contactColumn}, p.address, p.active${isCustomer ? Prisma.sql`, p."creditLimit", a.name` : Prisma.empty}
     ${balanceFilter}
     ORDER BY ${balanceExpression} DESC, ${nameColumn} ASC
     LIMIT ${query.pageSize} OFFSET ${(query.page - 1) * query.pageSize}
