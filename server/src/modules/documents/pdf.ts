@@ -12,14 +12,29 @@ import PDFDocument from 'pdfkit';
 
 export type Pdf = InstanceType<typeof PDFDocument>;
 
-/** The palette. Matches the app: near-white ground, deep navy ink. */
+/**
+ * Print-first document styling.
+ *
+ * The recovery challan proved that pure black text/rules and white bands survive
+ * office printers, browser print pipelines and toner-saving modes more reliably
+ * than light gray UI colours. Keep every printable PDF on the same baseline.
+ */
+export const PRINT = {
+  black: '#000000',
+  white: '#FFFFFF',
+  tableRuleWidth: 1,
+  outerRuleWidth: 1.15,
+  footerRuleWidth: 0.8,
+  footerReserve: 24,
+} as const;
+
+/** Semantic PDF palette, intentionally mapped to the print-safe baseline. */
 export const INK = {
-  text: '#131624',
-  muted: '#5A6072',
-  hairline: '#D8DAE2',
-  /** Grid and box rules on the invoice: visible on a photocopy, unlike a hairline. */
-  line: '#AEB2BF',
-  band: '#F1F2F6',
+  text: PRINT.black,
+  muted: PRINT.black,
+  hairline: PRINT.black,
+  line: PRINT.black,
+  band: PRINT.white,
   /** Reserved for the cancelled watermark, the one place colour carries meaning. */
   warning: '#B03434',
 } as const;
@@ -56,47 +71,66 @@ export function toBuffer(doc: Pdf): Promise<Buffer> {
   });
 }
 
-/** A 0.5pt rule. Solid and light: a dotted grid competes with the figures. */
-export function rule(doc: Pdf, y: number, from = PAGE.margin, to = PAGE.margin + PAGE.width): void {
-  doc.save().lineWidth(0.5).strokeColor(INK.hairline).moveTo(from, y).lineTo(to, y).stroke().restore();
+/** A solid print-safe rule that remains visible after photocopying/scanning. */
+export function rule(
+  doc: Pdf,
+  y: number,
+  from = PAGE.margin,
+  to = PAGE.margin + PAGE.width,
+  width: number = PRINT.footerRuleWidth,
+): void {
+  doc.save().lineWidth(width).strokeColor(PRINT.black).moveTo(from, y).lineTo(to, y).stroke().restore();
 }
 
 /**
- * Stamps "Page n of m" on every page.
+ * Stamps a print-safe footer on every buffered page.
  *
- * Called once at the end, when the total is finally known — pdfkit's buffered
- * pages exist precisely so the count does not have to be predicted up front.
- *
- * The footer sits inside the bottom margin, below `page.maxY()`. pdfkit's line
- * wrapper treats any text that *starts* past that line as an overflow and
- * quietly calls `addPage()` — so before this guard existed every footer stamp
- * appended a blank page, and a one-page invoice printed as three. The bottom
- * margin is removed while the footer is written and restored afterwards, so the
- * wrapper sees room for the line and adds nothing.
+ * The footer is deliberately kept INSIDE PDFKit's printable content box. That
+ * is the same rule used by the working recovery challan and avoids the classic
+ * PDFKit failure where footer text written below the bottom limit silently adds
+ * a footer-only page. A black rule and black text also stay crisp in print.
  */
 export function paginate(doc: Pdf, footerNote: string): void {
   const range = doc.bufferedPageRange();
-  for (let index = 0; index < range.count; index += 1) {
+  const totalPages = range.count;
+  const pageNumberWidth = 58;
+  const footerTextHeight = 9;
+
+  for (let index = 0; index < totalPages; index += 1) {
     doc.switchToPage(range.start + index);
-    const y = doc.page.height - PAGE.margin + 8;
-    const half = contentWidth(doc) / 2;
-    withoutBottomMargin(doc, () => {
-      doc.font('Helvetica').fontSize(7.5).fillColor(INK.muted);
-      doc.text(footerNote, PAGE.margin, y, { width: half, lineBreak: false });
-      doc.text(`Page ${index + 1} of ${range.count}`, PAGE.margin + half, y, {
-        width: half,
-        align: 'right',
-        lineBreak: false,
-      });
+
+    const width = contentWidth(doc);
+    const right = PAGE.margin + width;
+    const bottomLimit = doc.page.height - PAGE.margin;
+    const footerRuleY = bottomLimit - 17;
+    const footerTextY = footerRuleY + 4;
+
+    rule(doc, footerRuleY, PAGE.margin, right, PRINT.footerRuleWidth);
+
+    doc.save();
+    doc.font('Helvetica').fontSize(7.5).fillColor(PRINT.black);
+    doc.text(footerNote, PAGE.margin, footerTextY, {
+      width: width - pageNumberWidth - 8,
+      height: footerTextHeight,
+      align: 'left',
+      lineBreak: false,
+      ellipsis: true,
     });
+    doc.text(`Page ${index + 1}/${totalPages}`, right - pageNumberWidth, footerTextY, {
+      width: pageNumberWidth,
+      height: footerTextHeight,
+      align: 'right',
+      lineBreak: false,
+    });
+    doc.restore();
   }
 }
 
 /**
- * Runs `draw` with the page's bottom margin removed.
+ * Legacy guard for callers that intentionally write inside the bottom margin.
  *
- * Any text placed inside the bottom margin must go through here; otherwise
- * pdfkit's overflow check appends a page for it. See `paginate`.
+ * New printable documents should prefer the shared `paginate` layout, which
+ * keeps footer content inside the normal printable box and does not need this.
  */
 export function withoutBottomMargin(doc: Pdf, draw: () => void): void {
   const bottom = doc.page.margins.bottom;
