@@ -74,6 +74,13 @@ export interface StockMovement {
   referenceType: string | null;
   referenceId: string | null;
   notes: string | null;
+  /** Cost per entered unit, when the entry was a purchase. */
+  unitCost: string | null;
+  /** What the entry cost in total — the amount added to the supplier's balance, if one was named. */
+  totalCost: string | null;
+  supplierName: string | null;
+  /** True when the cost is the product's price at migration, not what was paid. */
+  costEstimated: boolean;
   createdByName: string;
   createdAt: string;
 }
@@ -105,7 +112,24 @@ export interface CreateMovementPayload {
    */
   unitId?: string;
   quantity: string;
+  /**
+   * What one unit cost, counted in the unit the quantity is in. Makes a stock
+   * entry a purchase; omitted for a plain entry. The total, the supplier's new
+   * balance and the product's new cost are all worked out by the server.
+   */
+  unitCost?: string;
+  /** Who it was bought from. Needs a cost, so there is an amount to add to what is owed. */
+  supplierId?: string;
   notes: string | null;
+}
+
+/** What a priced entry did to the money, as the server committed it. */
+export interface RecordedPurchase {
+  totalCost: string;
+  supplierName: string | null;
+  /** The product's cost per base unit after the purchase. */
+  costPrice: string;
+  previousCostPrice: string;
 }
 
 export const stockQueryKey = (query?: Partial<StockQuery>) => ['stock', 'levels', query ?? {}] as const;
@@ -125,7 +149,7 @@ export const fetchProductStock = (productId: string, signal?: AbortSignal) =>
   apiRequest<ProductStockDetail>(`/stock/${productId}`, { signal });
 
 export const createMovement = (payload: CreateMovementPayload) =>
-  apiRequest<{ movementId: string; productId: string; resultingStock: string }>('/stock/movements', {
+  apiRequest<{ movementId: string; productId: string; resultingStock: string; purchase?: RecordedPurchase }>('/stock/movements', {
     method: 'POST',
     body: payload,
   });

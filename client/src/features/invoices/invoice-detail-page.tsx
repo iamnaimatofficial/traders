@@ -283,6 +283,9 @@ function PostDraftDialog({
         queryClient.invalidateQueries({ queryKey: ['stock'] }),
         queryClient.invalidateQueries({ queryKey: ['products'] }),
         queryClient.invalidateQueries({ queryKey: ['credits'] }),
+        // Posting writes the payment taken at the counter and the customer's ledger.
+        queryClient.invalidateQueries({ queryKey: ['payments'] }),
+        queryClient.invalidateQueries({ queryKey: ['customers'] }),
       ]);
       onClose();
     },
@@ -529,11 +532,14 @@ function CancelInvoiceDialog({
     mutationFn: () => cancelInvoice(invoiceId, reason.trim() === '' ? null : reason.trim()),
     onSuccess: async (updated) => {
       queryClient.setQueryData(invoiceQueryKey(invoiceId), updated);
-      // Cancelling returns stock and reverses the ledger, so both are refetched.
+      // Cancelling returns stock and reverses the ledger, so both are refetched —
+      // and with them what the customers owe. The payment log is left alone: the
+      // cash really did come in, and cancellation does not remove the Payment row.
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['invoices'] }),
         queryClient.invalidateQueries({ queryKey: ['stock'] }),
         queryClient.invalidateQueries({ queryKey: ['products'] }),
+        queryClient.invalidateQueries({ queryKey: ['customers'] }),
       ]);
       onClose();
     },

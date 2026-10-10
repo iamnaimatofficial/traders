@@ -1,12 +1,25 @@
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
 import { duplicateField, notFound, unprocessable } from '../../utils/app-error.js';
 import { activeFilter, searchFilter, skipFor } from '../../utils/query.js';
-import { decimalToString, optionalDecimalToString, toDecimal, toOptionalDecimal } from '../../utils/numeric.js';
+import {
+  decimalToString,
+  normaliseDecimalString,
+  optionalDecimalToString,
+  toDecimal,
+  toOptionalDecimal,
+} from '../../utils/numeric.js';
 import { IMAGE_TYPES, deleteFile, keyFromUrl, storeFile } from '../storage/storage.service.js';
+import { businessLowStockThreshold } from '../stock/stock.service.js';
 import { findUnitByName } from '../units/unit.service.js';
-import type { CreateProductInput, ListProductsQuery, ProductUnitInput, UpdateProductInput } from './product.schema.js';
+import type {
+  CreateProductInput,
+  ListProductsQuery,
+  ProductStatsQuery,
+  ProductUnitInput,
+  UpdateProductInput,
+} from './product.schema.js';
 
 /**
  * Product catalogue.
@@ -312,6 +325,92 @@ export async function listProducts(query: ListProductsQuery): Promise<{ rows: Pr
   ]);
 
   return { rows: rows.map(toView), total };
+}
+
+export interface ProductStats {
+  products: number;
+  active: number;
+  inactive: number;
+  /** Active products at or below their reorder level but not yet at zero. */
+  lowStock: number;
+  /** Active products with nothing left on the shelf. */
+  outOfStock: number;
+  /** What the stock on hand cost, across the products in scope. */
+  stockValue: string;
+  /** What the same stock would fetch at the selling price. */
+  retailValue: string;
+}
+
+/**
+ * The totals over the product list.
+ *
+ * Raw SQL, because two of the figures compare or multiply columns of the same
+ * row — a product is low when its stock is at or below its own reorder level, and
+ * its value is stock times price — and the database should do that over the whole
+ * catalogue rather than ship every product to Node to add up.
+ *
+ * The filter mirrors `listProducts` condition for condition, including the
+ * unit-level barcode a scanner would find, and a test holds the two to the same
+ * rows. Low and out-of-stock use the stock screen's own definition of "low" — the
+ * product's reorder level, or the shop's default when it has none — so a number
+ * here cannot differ from the same number there.
+ */
+export async function getProductStats(query: ProductStatsQuery): Promise<ProductStats> {
+  const conditions: Prisma.Sql[] = [Prisma.sql`TRUE`];
+
+  if (query.search) {
+    const term = `%${query.search}%`;
+    conditions.push(
+      Prisma.sql`(p.name ILIKE ${term}
+        OR p.sku ILIKE ${term}
+        OR COALESCE(p.barcode, '') ILIKE ${term}
+        OR EXISTS (
+          SELECT 1 FROM "ProductUnit" u
+          WHERE u."productId" = p.id AND u.active AND COALESCE(u.barcode, '') ILIKE ${term}
+        ))`,
+    );
+  }
+  if (query.status !== 'all') conditions.push(Prisma.sql`p.active = ${query.status === 'active'}`);
+  if (query.categoryId !== 'all') conditions.push(Prisma.sql`p."categoryId" = ${query.categoryId}::uuid`);
+
+  const threshold = await businessLowStockThreshold();
+  const effectiveThreshold = Prisma.sql`CASE WHEN p."minimumStock" > 0 THEN p."minimumStock" ELSE ${threshold}::numeric END`;
+
+  const [row] = await prisma.$queryRaw<
+    [
+      {
+        products: number;
+        active: number;
+        lowStock: number;
+        outOfStock: number;
+        stockValue: string;
+        retailValue: string;
+      },
+    ]
+  >`
+    SELECT
+      COUNT(*)::int                                                                         AS "products",
+      COUNT(*) FILTER (WHERE p.active)::int                                                 AS "active",
+      COUNT(*) FILTER (WHERE p.active AND p."currentStock" > 0
+                        AND p."currentStock" <= ${effectiveThreshold})::int                  AS "lowStock",
+      COUNT(*) FILTER (WHERE p.active AND p."currentStock" <= 0)::int                       AS "outOfStock",
+      COALESCE(SUM(p."currentStock" * p."purchasePrice") FILTER (WHERE p."currentStock" > 0), 0)::text AS "stockValue",
+      COALESCE(SUM(p."currentStock" * p."sellingPrice") FILTER (WHERE p."currentStock" > 0), 0)::text  AS "retailValue"
+    FROM "Product" p
+    WHERE ${Prisma.join(conditions, ' AND ')}
+  `;
+
+  return {
+    products: row.products,
+    active: row.active,
+    inactive: row.products - row.active,
+    lowStock: row.lowStock,
+    outOfStock: row.outOfStock,
+    // Raw SQL carries the column scale (100.000); normalised so figures read the
+    // same shape here as everywhere else in the API.
+    stockValue: normaliseDecimalString(row.stockValue),
+    retailValue: normaliseDecimalString(row.retailValue),
+  };
 }
 
 export async function getProduct(id: string): Promise<ProductView> {

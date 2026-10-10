@@ -9,7 +9,7 @@ import { DownloadButton } from '@/components/ui/download-button';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
-import { StatGrid, StatTile } from '@/components/ui/stat-tile';
+import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
 import { cn } from '@/lib/cn';
 import { formatDateNumeric, formatMoney } from '@/lib/format';
 import { ledgerPath } from '@/features/payments/ledger-page';
@@ -375,30 +375,29 @@ export function RecoveryPage() {
         <ErrorState message={challan.error.message} onRetry={() => void challan.refetch()} />
       ) : (
         <>
-          <StatGrid className="lg:grid-cols-3">
-            <StatTile
+          <KpiBand label="Challan totals">
+            <KpiCard
               icon={MapPin}
-              accent="blue"
+              accent="teal"
               label="Rounds to print"
               value={printable.length}
               detail={empty.length > 0 ? `${scopeLabel} · ${empty.length} with nothing to collect` : scopeLabel}
             />
-            <StatTile
+            <KpiCard
               icon={Users}
-              accent="teal"
+              accent="violet"
               label="Customers to visit"
               value={challan.data.customerCount}
               detail="With an outstanding balance"
-              emphasis="secondary"
             />
-            <StatTile
+            <KpiCard
               icon={HandCoins}
-              accent="rose"
+              accent="accent"
               label="Total outstanding"
               value={formatMoney(challan.data.totalOutstanding, currency)}
               detail="Across every round selected"
             />
-          </StatGrid>
+          </KpiBand>
 
           {sheets.length === 0 ? (
             <EmptyState

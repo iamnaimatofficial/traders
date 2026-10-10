@@ -3,8 +3,10 @@ import { prisma } from '../../config/prisma.js';
 import { resolvePaymentMethod } from '../payment-methods/payment-method.service.js';
 import { logger } from '../../config/logger.js';
 import { notFound, unprocessable } from '../../utils/app-error.js';
+import { localDateBounds } from '../../utils/date-range.js';
 import { decimalToString, toDecimal } from '../../utils/numeric.js';
-import type { CreatePaymentInput, ListPaymentsQuery } from './payment.schema.js';
+import { getBusinessTimezone } from '../business/business.service.js';
+import type { CreatePaymentInput, ListPaymentsQuery, PaymentStatsQuery } from './payment.schema.js';
 
 /**
  * Payments.
@@ -49,7 +51,7 @@ const paymentSelect = {
   reference: true,
   notes: true,
   createdAt: true,
-  customer: { select: { id: true, name: true } },
+  customer: { select: { id: true, name: true, area: { select: { name: true } } } },
   supplier: { select: { id: true, companyName: true } },
   createdBy: { select: { name: true } },
 } satisfies Prisma.PaymentSelect;
@@ -62,6 +64,12 @@ export interface PaymentView {
   partyId: string;
   /** Customer name or supplier company name, whichever applies. */
   partyName: string;
+  /**
+   * The route the paying customer is on now. Null for a supplier — they have none —
+   * and for a customer on no round. What makes a route-filtered log legible: without
+   * it the rows would be somebody's payments with no sign why they are the ones shown.
+   */
+  areaName: string | null;
   amount: string;
   date: Date;
   paymentMethod: string;
@@ -80,6 +88,7 @@ function toView(row: PaymentRow): PaymentView {
     partyType: row.partyType,
     partyId: (isCustomer ? row.customerId : row.supplierId) ?? '',
     partyName: (isCustomer ? row.customer?.name : row.supplier?.companyName) ?? 'Unknown',
+    areaName: isCustomer ? (row.customer?.area?.name ?? null) : null,
     amount: decimalToString(row.amount),
     date: row.date,
     paymentMethod: row.paymentMethod,
@@ -278,11 +287,26 @@ export async function getPayment(id: string): Promise<PaymentView> {
   return toView(await findPaymentRow(id));
 }
 
-export async function listPayments(query: ListPaymentsQuery): Promise<{ rows: PaymentView[]; total: number }> {
-  const where: Prisma.PaymentWhereInput = {
-    ...(query.partyType === 'all' ? {} : { partyType: query.partyType }),
+/**
+ * The filters the payment log applies, as one Prisma condition.
+ *
+ * Built once for the list and for the totals band above it, so a figure on a card
+ * is a sum over the very rows the table is paging through. `partyType` is not in
+ * here: the list adds it on top, while the band reports both directions together.
+ */
+function paymentScope(
+  query: Pick<ListPaymentsQuery, 'search' | 'customerId' | 'supplierId' | 'areaId' | 'dateFrom' | 'dateTo'>,
+  timezone: string,
+): Prisma.PaymentWhereInput {
+  const { start, end } = localDateBounds(query.dateFrom, query.dateTo, timezone);
+
+  return {
     ...(query.customerId === 'all' ? {} : { customerId: query.customerId }),
     ...(query.supplierId === 'all' ? {} : { supplierId: query.supplierId }),
+    // A relation filter on an optional relation never matches a row without
+    // one, so choosing a route leaves out supplier payments by construction —
+    // which is right, since a supplier is on no route.
+    ...(query.areaId === 'all' ? {} : { customer: { areaId: query.areaId === 'none' ? null : query.areaId } }),
     ...(query.search
       ? {
           OR: [
@@ -293,14 +317,15 @@ export async function listPayments(query: ListPaymentsQuery): Promise<{ rows: Pa
           ],
         }
       : {}),
-    ...(query.dateFrom || query.dateTo
-      ? {
-          date: {
-            ...(query.dateFrom ? { gte: query.dateFrom } : {}),
-            ...(query.dateTo ? { lte: endOfDay(query.dateTo) } : {}),
-          },
-        }
-      : {}),
+    // Half-open on the instant, resolved in the shop's zone. See localDateBounds.
+    ...(start || end ? { date: { ...(start ? { gte: start } : {}), ...(end ? { lt: end } : {}) } } : {}),
+  };
+}
+
+export async function listPayments(query: ListPaymentsQuery): Promise<{ rows: PaymentView[]; total: number }> {
+  const where: Prisma.PaymentWhereInput = {
+    ...paymentScope(query, await getBusinessTimezone()),
+    ...(query.partyType === 'all' ? {} : { partyType: query.partyType }),
   };
 
   const [rows, total] = await prisma.$transaction([
@@ -317,8 +342,75 @@ export async function listPayments(query: ListPaymentsQuery): Promise<{ rows: Pa
   return { rows: rows.map(toView), total };
 }
 
-function endOfDay(date: Date): Date {
-  const end = new Date(date);
-  end.setHours(23, 59, 59, 999);
-  return end;
+export interface PaymentStats {
+  /** Money received from customers — cash that physically came in. */
+  collected: string;
+  receipts: number;
+  /** `collected ÷ receipts`, to the paisa; null when nothing was received. */
+  averageReceipt: string | null;
+  largestReceipt: string | null;
+  /** Money paid out to suppliers. */
+  paidOut: string;
+  payments: number;
+  /** `collected − paidOut`: what the period added to, or took from, the till. */
+  net: string;
+  /** The method that carried the most of what was collected; null when nothing was. */
+  topMethod: { method: string; total: string; count: number } | null;
+}
+
+/**
+ * The totals over the payment log.
+ *
+ * Summed by the database over the same `where` the list uses. A payment taken at
+ * the counter with an invoice is a payment like any other, and stays counted even
+ * if that invoice is later cancelled: the cash really did come in, and a refund
+ * is a separate outgoing payment — the same rule cancellation itself follows.
+ * Counting only what is still "good" would make this band disagree with the
+ * rows it sits above.
+ */
+export async function getPaymentStats(query: PaymentStatsQuery): Promise<PaymentStats> {
+  const where = paymentScope(query, await getBusinessTimezone());
+
+  const [byDirection, byMethod] = await Promise.all([
+    prisma.payment.groupBy({
+      by: ['partyType'],
+      where,
+      _sum: { amount: true },
+      _count: { _all: true },
+      _max: { amount: true },
+    }),
+    prisma.payment.groupBy({
+      by: ['paymentMethod'],
+      where: { ...where, partyType: PaymentPartyType.CUSTOMER },
+      _sum: { amount: true },
+      _count: { _all: true },
+      orderBy: { _sum: { amount: 'desc' } },
+      take: 1,
+    }),
+  ]);
+
+  const zero = new Prisma.Decimal(0);
+  const customer = byDirection.find((group) => group.partyType === PaymentPartyType.CUSTOMER);
+  const supplier = byDirection.find((group) => group.partyType === PaymentPartyType.SUPPLIER);
+
+  const collected = customer?._sum.amount ?? zero;
+  const paidOut = supplier?._sum.amount ?? zero;
+  const receipts = customer?._count._all ?? 0;
+  const top = byMethod[0];
+
+  return {
+    collected: decimalToString(collected),
+    receipts,
+    averageReceipt:
+      receipts > 0
+        ? decimalToString(collected.div(receipts).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP))
+        : null,
+    largestReceipt: customer?._max.amount ? decimalToString(customer._max.amount) : null,
+    paidOut: decimalToString(paidOut),
+    payments: supplier?._count._all ?? 0,
+    net: decimalToString(collected.sub(paidOut)),
+    topMethod: top
+      ? { method: top.paymentMethod, total: decimalToString(top._sum.amount ?? zero), count: top._count._all }
+      : null,
+  };
 }

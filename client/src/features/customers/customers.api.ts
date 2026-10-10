@@ -50,6 +50,30 @@ export type UpdateCustomerPayload = Partial<Omit<CreateCustomerPayload, 'opening
 
 export const customersQueryKey = (query?: Partial<CustomersQuery>) => ['customers', query ?? {}] as const;
 
+/** The list's filters without its paging — what the totals band over it is asked. */
+export type CustomerScope = Pick<CustomersQuery, 'search' | 'status' | 'typeId' | 'areaId'>;
+
+export interface CustomerStats {
+  customers: number;
+  active: number;
+  inactive: number;
+  /** What the customers in scope owe, summed over those who owe anything. */
+  receivable: string;
+  /** How many of them owe something. */
+  owing: number;
+  /** Held on account for customers who have paid ahead, as a positive figure. */
+  advance: string;
+  inAdvance: number;
+  /** Customers with a credit limit set — the denominator for `overLimit`. */
+  withLimit: number;
+  overLimit: number;
+}
+
+export const customerStatsQueryKey = (scope: CustomerScope) => ['customers', 'stats', scope] as const;
+
+export const fetchCustomerStats = (scope: CustomerScope, signal?: AbortSignal) =>
+  apiRequest<CustomerStats>('/customers/stats', { signal, query: { ...scope } });
+
 export const fetchCustomers = (query: CustomersQuery, signal?: AbortSignal): Promise<Paginated<Customer>> =>
   apiList<Customer>('/customers', { signal, query: { ...query } });
 

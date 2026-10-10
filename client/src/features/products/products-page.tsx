@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { Eye, Pencil, Plus } from 'lucide-react';
+import { Eye, Package, PackageX, Pencil, Plus, Tag, TriangleAlert, Warehouse } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
@@ -12,6 +12,7 @@ import { Switch } from '@/components/ui/switch';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
+import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
 import { useListFilters } from '@/lib/use-list-filters';
 import { formatMoney, formatQuantity } from '@/lib/format';
 import { cn } from '@/lib/cn';
@@ -19,8 +20,8 @@ import { activeCategoriesQueryKey, fetchActiveCategories } from '@/features/cate
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
-import { fetchProducts, productsQueryKey, updateProduct } from './products.api';
-import type { Product, ProductsQuery } from './products.api';
+import { fetchProductStats, fetchProducts, productStatsQueryKey, productsQueryKey, updateProduct } from './products.api';
+import type { Product, ProductScope, ProductsQuery } from './products.api';
 
 const PAGE_SIZE = 15;
 
@@ -36,10 +37,16 @@ export function ProductsPage() {
     categoryId: 'all',
   });
 
-  const query: ProductsQuery = {
+  // The band takes every filter the list has: whether a product is active is who
+  // is in the list, so "120 products" has to mean the 120 rows.
+  const scope: ProductScope = {
     search: debouncedSearch,
     status: filters.status,
     categoryId: filters.categoryId,
+  };
+
+  const query: ProductsQuery = {
+    ...scope,
     page,
     pageSize: PAGE_SIZE,
   };
@@ -47,6 +54,14 @@ export function ProductsPage() {
   const products = useQuery({
     queryKey: productsQueryKey(query),
     queryFn: ({ signal }) => fetchProducts(query, signal),
+    placeholderData: keepPreviousData,
+  });
+
+  const stats = useQuery({
+    queryKey: productStatsQueryKey(scope),
+    queryFn: ({ signal }) => fetchProductStats(scope, signal),
+    // Keep the last answer up while a new filter's is on its way, so the band
+    // dims rather than collapsing to bars on every keystroke in the search box.
     placeholderData: keepPreviousData,
   });
 
@@ -62,6 +77,15 @@ export function ProductsPage() {
     staleTime: 5 * 60_000,
   });
   const currency = business.data?.currency ?? 'PKR';
+
+  const categoryLabel =
+    filters.categoryId === 'all' ? null : (categories.data?.find((c) => c.id === filters.categoryId)?.name ?? null);
+  const scopeLabels = [
+    filters.status === 'all' ? 'All products' : filters.status === 'active' ? 'Active only' : 'Inactive only',
+    categoryLabel,
+    debouncedSearch ? `“${debouncedSearch}”` : null,
+  ].filter((part): part is string => part !== null);
+  const totals = stats.data;
 
   const queryClient = useQueryClient();
   // Which row is saving, so only that switch goes busy rather than the column.
@@ -237,6 +261,53 @@ export function ProductsPage() {
           {statusError}
         </Callout>
       )}
+
+      <KpiBand
+        label="Product totals"
+        scope={scopeLabels}
+        isPending={stats.isPending}
+        isRefreshing={stats.isPlaceholderData}
+        isError={stats.isError}
+        onRetry={() => void stats.refetch()}
+      >
+        <KpiCard
+          label="Products"
+          value={totals?.products}
+          detail={totals ? `${totals.active} active · ${totals.inactive} inactive` : undefined}
+          icon={Package}
+          accent="teal"
+        />
+        <KpiCard
+          label="Stock value"
+          value={totals ? formatMoney(totals.stockValue, currency) : undefined}
+          detail={totals ? 'On hand, at purchase price' : undefined}
+          icon={Warehouse}
+          accent="accent"
+        />
+        <KpiCard
+          label="Low stock"
+          value={totals?.lowStock}
+          detail={totals ? 'At or below the reorder level' : undefined}
+          icon={TriangleAlert}
+          accent="amber"
+          tone={totals && totals.lowStock > 0 ? 'warning' : 'default'}
+        />
+        <KpiCard
+          label="Out of stock"
+          value={totals?.outOfStock}
+          detail={totals ? 'Nothing left on the shelf' : undefined}
+          icon={PackageX}
+          accent="rose"
+          tone={totals && totals.outOfStock > 0 ? 'danger' : 'default'}
+        />
+        <KpiCard
+          label="Retail value"
+          value={totals ? formatMoney(totals.retailValue, currency) : undefined}
+          detail={totals ? 'If all of it sold at the selling price' : undefined}
+          icon={Tag}
+          accent="green"
+        />
+      </KpiBand>
 
       <Card>
         <CardHeader

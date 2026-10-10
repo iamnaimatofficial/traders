@@ -1,6 +1,20 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { BookOpen, FileSpreadsheet, FileText, HandCoins, SlidersHorizontal } from 'lucide-react';
+import {
+  ArrowLeftRight,
+  BookOpen,
+  Calculator,
+  FileSpreadsheet,
+  FileText,
+  HandCoins,
+  Landmark,
+  PiggyBank,
+  SlidersHorizontal,
+  Truck,
+  UserCheck,
+  Users,
+  Wallet,
+} from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
@@ -10,21 +24,34 @@ import { DownloadButton } from '@/components/ui/download-button';
 import { ledgerPath } from './ledger-page';
 
 import { DataTable } from '@/components/ui/data-table';
-import { StatGrid, StatTile } from '@/components/ui/stat-tile';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { useListFilters } from '@/lib/use-list-filters';
-import {
-  ROUTE_DAY_LABELS,
-  activeRecoveryAreasQueryKey,
-  fetchActiveRecoveryAreas,
-} from '@/features/recovery/recovery.api';
-import { formatDate, formatMoney } from '@/lib/format';
+import { RouteFilter } from '@/features/recovery/route-filter';
+import { useRouteLabel } from '@/features/recovery/use-route-label';
+import { QuickRangeBar } from '@/components/ui/quick-range-bar';
+import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
+import { LIST_CHIPS, describeRange } from '@/lib/date-ranges';
+import { formatDate, formatMoney, formatShare } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
-import { fetchOutstanding, fetchPayments, outstandingQueryKey, paymentsQueryKey } from './payments.api';
-import type { OutstandingQuery, OutstandingRow, Payment, PartyType, PaymentsQuery } from './payments.api';
+import {
+  fetchOutstanding,
+  fetchPaymentStats,
+  fetchPayments,
+  outstandingQueryKey,
+  paymentStatsQueryKey,
+  paymentsQueryKey,
+} from './payments.api';
+import type {
+  OutstandingQuery,
+  OutstandingRow,
+  Payment,
+  PartyType,
+  PaymentScope,
+  PaymentsQuery,
+} from './payments.api';
 import { PaymentDialog } from './payment-dialog';
 import { AdjustmentDialog } from './adjustment-dialog';
 
@@ -88,14 +115,6 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
     page,
     pageSize: PAGE_SIZE,
   };
-
-  // Only the customer list offers the round filter, so only it loads the list.
-  const areas = useQuery({
-    queryKey: activeRecoveryAreasQueryKey,
-    queryFn: ({ signal }) => fetchActiveRecoveryAreas(signal),
-    staleTime: 5 * 60_000,
-    enabled: isCustomer,
-  });
 
   const outstanding = useQuery({
     queryKey: outstandingQueryKey(partyType, query),
@@ -196,25 +215,55 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
 
   const summary = outstanding.data?.summary;
 
+  const creditRouteLabel = useRouteLabel(isCustomer ? filters.areaId : 'all');
+  const scopeLabels = [
+    filters.status === 'all' ? 'All accounts' : filters.status === 'active' ? 'Active only' : 'Inactive only',
+    creditRouteLabel,
+    debouncedSearch ? `“${debouncedSearch}”` : null,
+  ].filter((part): part is string => part !== null);
+
   return (
     <>
-      <StatGrid>
-        <StatTile
+      {/* The cards follow the search, the status and (for customers) the route, but
+          not the balance filter: owing and in advance are cards of their own, so
+          narrowing by balance would blank the figures it chooses between. */}
+      <KpiBand
+        label={isCustomer ? 'Customer credit totals' : 'Supplier credit totals'}
+        scope={scopeLabels}
+        isPending={outstanding.isPending}
+        isRefreshing={outstanding.isPlaceholderData}
+        isError={outstanding.isError}
+        onRetry={() => void outstanding.refetch()}
+      >
+        <KpiCard
           label={isCustomer ? 'Total receivable' : 'Total payable'}
           value={summary ? formatMoney(summary.totalOutstanding, currency) : undefined}
+          detail={isCustomer ? 'Across customers who owe' : 'Across suppliers who are owed'}
+          icon={Wallet}
+          accent="accent"
         />
-        <StatTile
+        <KpiCard
           label={isCustomer ? 'Customers owing' : 'Suppliers owed'}
           value={summary ? String(summary.partiesOwing) : undefined}
-          emphasis="secondary"
+          detail={isCustomer ? 'With a balance to collect' : 'With a balance to pay'}
+          icon={Users}
+          accent="violet"
         />
-        <StatTile label="Advances held" value={summary ? formatMoney(summary.totalAdvance, currency) : undefined} />
-        <StatTile
+        <KpiCard
+          label="Advances held"
+          value={summary ? formatMoney(summary.totalAdvance, currency) : undefined}
+          detail={isCustomer ? 'Paid ahead of invoices' : 'Paid ahead of delivery'}
+          icon={PiggyBank}
+          accent="green"
+        />
+        <KpiCard
           label={isCustomer ? 'Customers in advance' : 'Suppliers in advance'}
           value={summary ? String(summary.partiesInAdvance) : undefined}
-          emphasis="secondary"
+          detail={isCustomer ? 'Holding a credit balance' : 'Holding a prepayment'}
+          icon={UserCheck}
+          accent="teal"
         />
-      </StatGrid>
+      </KpiBand>
 
       <Card>
         <CardHeader
@@ -243,22 +292,8 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
             isCustomer ? 'Search by name, phone or address…' : 'Search by company, contact or address…'
           }
         >
-          {isCustomer && (
-            <FilterSelect
-              label="Filter by route"
-              value={filters.areaId}
-              onChange={(event) => setFilter('areaId', event.target.value)}
-            >
-              <option value="all">All routes</option>
-              {/* The bucket a collector reconciles once the rounds are done. */}
-              <option value="none">No route assigned</option>
-              {(areas.data ?? []).map((area) => (
-                <option key={area.id} value={area.id}>
-                  {area.name} · {ROUTE_DAY_LABELS[area.routeDay]}
-                </option>
-              ))}
-            </FilterSelect>
-          )}
+          {/* Only customers sit on a route. */}
+          {isCustomer && <RouteFilter value={filters.areaId} onChange={(next) => setFilter('areaId', next)} />}
 
           <FilterSelect
             label="Filter by balance"
@@ -332,10 +367,24 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
 function PaymentLogPanel({ currency }: { currency: string }) {
   const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({
     partyType: 'all' as PaymentsQuery['partyType'],
+    areaId: 'all',
+    dateFrom: '',
+    dateTo: '',
   });
 
-  const query: PaymentsQuery = {
+  // What the totals band is asked: every filter the log has except which way the
+  // money went, which the band breaks down (collected, paid out) rather than
+  // narrows by. One object feeds both the request and the caption, so what the
+  // cards say they cover and what they were asked are the same thing.
+  const scope: PaymentScope = {
     search: debouncedSearch,
+    areaId: filters.areaId,
+    ...(filters.dateFrom ? { dateFrom: filters.dateFrom } : {}),
+    ...(filters.dateTo ? { dateTo: filters.dateTo } : {}),
+  };
+
+  const query: PaymentsQuery = {
+    ...scope,
     partyType: filters.partyType,
     page,
     pageSize: PAGE_SIZE,
@@ -347,13 +396,40 @@ function PaymentLogPanel({ currency }: { currency: string }) {
     placeholderData: keepPreviousData,
   });
 
+  const stats = useQuery({
+    queryKey: paymentStatsQueryKey(scope),
+    queryFn: ({ signal }) => fetchPaymentStats(scope, signal),
+    // Keep the last answer up while a new filter's is on its way, so the band
+    // dims rather than collapsing to bars on every keystroke in the search box.
+    placeholderData: keepPreviousData,
+  });
+
+  const routeLabel = useRouteLabel(filters.areaId);
+  const scopeLabels = [
+    describeRange(filters.dateFrom, filters.dateTo),
+    routeLabel,
+    debouncedSearch ? `“${debouncedSearch}”` : null,
+  ].filter((part): part is string => part !== null);
+  const totals = stats.data;
+  const netValue = Number(totals?.net ?? 0);
+
   const columns: Column<Payment>[] = [
     {
       key: 'party',
       header: 'Party',
       render: (row) => (
         <>
-          <span className="block font-medium">{row.partyName}</span>
+          <span className="block font-medium">
+            {row.partyName}
+            {/* Which round the customer is on — what makes a route-filtered log
+                legible rather than a list of payments with no sign why they are
+                the ones shown. Same chip the credits list uses. */}
+            {row.areaName && (
+              <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
+                {row.areaName}
+              </span>
+            )}
+          </span>
           <span className="block text-xs text-muted-foreground">
             {row.partyType === 'CUSTOMER' ? 'Received from customer' : 'Paid to supplier'}
           </span>
@@ -364,7 +440,9 @@ function PaymentLogPanel({ currency }: { currency: string }) {
       key: 'amount',
       header: 'Amount',
       align: 'right',
-      className: 'tabular',
+      // Money stays on one line: "Rs" on one row and the figure on the next is not
+      // a number anyone can scan down a column. The table scrolls sideways instead.
+      className: 'tabular whitespace-nowrap',
       render: (row) => <span className="font-semibold">{formatMoney(row.amount, currency)}</span>,
     },
     {
@@ -391,52 +469,130 @@ function PaymentLogPanel({ currency }: { currency: string }) {
   ];
 
   return (
-    <Card>
-      <CardHeader
-        title="Payment log"
-        description="Every payment recorded, including money taken at the counter with an invoice."
-      />
-
-      <ListToolbar
-        search={search}
-        onSearchChange={setSearch}
-        searchLabel="Search payments"
-        placeholder="Search by party, reference or method…"
+    <>
+      <KpiBand
+        label="Payment totals"
+        scope={scopeLabels}
+        isPending={stats.isPending}
+        isRefreshing={stats.isPlaceholderData}
+        isError={stats.isError}
+        onRetry={() => void stats.refetch()}
       >
-        <FilterSelect
-          label="Filter by party kind"
-          value={filters.partyType}
-          onChange={(event) => setFilter('partyType', event.target.value as PaymentsQuery['partyType'])}
-        >
-          <option value="all">Customers and suppliers</option>
-          <option value="CUSTOMER">From customers</option>
-          <option value="SUPPLIER">To suppliers</option>
-        </FilterSelect>
-      </ListToolbar>
+        <KpiCard
+          label="Collected"
+          value={totals ? formatMoney(totals.collected, currency) : undefined}
+          detail={totals ? `${totals.receipts} receipt${totals.receipts === 1 ? '' : 's'} from customers` : undefined}
+          icon={HandCoins}
+          accent="green"
+        />
+        <KpiCard
+          label="Paid to suppliers"
+          value={totals ? formatMoney(totals.paidOut, currency) : undefined}
+          detail={
+            totals
+              ? filters.areaId !== 'all'
+                ? // A route is a customer's. Saying so is better than a bare Rs 0.00
+                  // that reads as "nothing was paid" when the filter ruled it out.
+                  'Suppliers are on no route'
+                : `${totals.payments} payment${totals.payments === 1 ? '' : 's'} out`
+              : undefined
+          }
+          icon={Truck}
+          accent="accent"
+        />
+        <KpiCard
+          label="Net cash flow"
+          value={totals ? formatMoney(totals.net, currency) : undefined}
+          detail={totals ? 'Collected less paid out' : undefined}
+          icon={ArrowLeftRight}
+          accent="teal"
+          tone={totals && netValue < 0 ? 'danger' : 'default'}
+        />
+        <KpiCard
+          label="Average receipt"
+          value={totals ? (totals.averageReceipt ? formatMoney(totals.averageReceipt, currency) : '—') : undefined}
+          detail={
+            totals ? (totals.largestReceipt ? `Largest ${formatMoney(totals.largestReceipt, currency)}` : 'No receipts') : undefined
+          }
+          icon={Calculator}
+          accent="violet"
+        />
+        <KpiCard
+          label="Top method"
+          value={totals ? (totals.topMethod ? totals.topMethod.method : '—') : undefined}
+          detail={
+            totals
+              ? totals.topMethod
+                ? `${formatMoney(totals.topMethod.total, currency)} · ${formatShare(totals.topMethod.total, totals.collected) ?? '—'} of collected`
+                : 'Nothing collected'
+              : undefined
+          }
+          icon={Landmark}
+          accent="amber"
+        />
+      </KpiBand>
 
-      <DataTable
-        columns={columns}
-        rows={payments.data?.data}
-        rowKey={(row) => row.id}
-        isPending={payments.isPending}
-        isError={payments.isError}
-        error={payments.error}
-        onRetry={() => void payments.refetch()}
-        loadingLabel="Loading payments…"
-        skeletonRows={8}
-        stickyHeader
-        scrollLabel="Balances, scrollable"
-        unit="payments"
-        meta={payments.data?.meta}
-        onPageChange={setPage}
-        empty={{
-          title: isFiltered ? 'No matching payments' : 'No payments yet',
-          description: isFiltered
-            ? 'Try a different search term or filter.'
-            : 'Payments appear here as soon as one is received or made.',
-        }}
-      />
-    </Card>
+      <Card>
+        <CardHeader
+          title="Payment log"
+          description="Every payment recorded, including money taken at the counter with an invoice."
+        />
+
+        <ListToolbar
+          search={search}
+          onSearchChange={setSearch}
+          searchLabel="Search payments"
+          placeholder="Search by party, reference or method…"
+        >
+          <FilterSelect
+            label="Filter by party kind"
+            value={filters.partyType}
+            onChange={(event) => setFilter('partyType', event.target.value as PaymentsQuery['partyType'])}
+          >
+            <option value="all">Customers and suppliers</option>
+            <option value="CUSTOMER">From customers</option>
+            <option value="SUPPLIER">To suppliers</option>
+          </FilterSelect>
+
+          <RouteFilter value={filters.areaId} onChange={(next) => setFilter('areaId', next)} />
+
+          <QuickRangeBar
+            chips={LIST_CHIPS}
+            fromLabel="Payments from date"
+            toLabel="Payments to date"
+            from={filters.dateFrom}
+            to={filters.dateTo}
+            onChange={(next) => {
+              setFilter('dateFrom', next.from);
+              setFilter('dateTo', next.to);
+            }}
+          />
+        </ListToolbar>
+
+        <DataTable
+          columns={columns}
+          rows={payments.data?.data}
+          rowKey={(row) => row.id}
+          isPending={payments.isPending}
+          isError={payments.isError}
+          error={payments.error}
+          onRetry={() => void payments.refetch()}
+          loadingLabel="Loading payments…"
+          skeletonRows={8}
+          stickyHeader
+          scrollLabel="Balances, scrollable"
+          unit="payments"
+          meta={payments.data?.meta}
+          onPageChange={setPage}
+          empty={{
+            title: isFiltered ? 'No matching payments' : 'No payments yet',
+            description: isFiltered
+              ? 'Try a different search term or filter.'
+              : 'Payments appear here as soon as one is received or made.',
+          }}
+        />
+      </Card>
+    </>
   );
 }
 

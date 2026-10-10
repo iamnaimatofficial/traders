@@ -1,3 +1,5 @@
+import { formatDate } from './format';
+
 /**
  * The named periods a shop asks for, in one place.
  *
@@ -72,3 +74,35 @@ export function rangePresets(today: Date): RangePreset[] {
     { label: 'This year', from: new Date(today.getFullYear(), 0, 1), to: today },
   ];
 }
+
+/**
+ * A period in words, for a caption that says what a set of figures covers.
+ *
+ * "Today" and "This month" rather than two dates wherever the range is one the
+ * shop asks for by name, so a band reading "Today · Iqbal Town" can be believed
+ * at a glance. The names come from `rangePresets` — the same list the calendar
+ * and the quick-range chips use — so a range is called the same thing everywhere
+ * it appears. Anything else falls back to the dates themselves.
+ */
+export function describeRange(from: string, to: string, today: Date = new Date()): string {
+  if (!from && !to) return 'All time';
+
+  const named = rangePresets(today).find((preset) => toIsoDate(preset.from) === from && toIsoDate(preset.to) === to);
+  if (named) return named.label;
+
+  // The app's own date format, so a caption reads like every other date on screen.
+  const show = (value: string) => formatDate(fromIsoDate(value));
+
+  if (from && to) return from === to ? show(from) : `${show(from)} – ${show(to)}`;
+  return from ? `From ${show(from)}` : `Up to ${show(to)}`;
+}
+
+/** The five a counter reaches for. The rest stay in the calendar's own list. */
+export const DEFAULT_CHIPS = ['Today', 'Yesterday', 'This week', 'This month', 'Last month'];
+
+/**
+ * Four, for a list toolbar. It already carries a search box and two or three
+ * filters, and the fifth chip is what pushed the date inputs onto a line of their
+ * own. "Last month" is still one click away inside the calendar.
+ */
+export const LIST_CHIPS = ['Today', 'Yesterday', 'This week', 'This month'];

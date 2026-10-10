@@ -75,6 +75,28 @@ export type UpdateProductPayload = Partial<CreateProductPayload>;
 
 export const productsQueryKey = (query?: Partial<ProductsQuery>) => ['products', query ?? {}] as const;
 
+/** The list's filters without its paging — what the totals band over it is asked. */
+export type ProductScope = Pick<ProductsQuery, 'search' | 'status' | 'categoryId'>;
+
+export interface ProductStats {
+  products: number;
+  active: number;
+  inactive: number;
+  /** Active products at or below their reorder level but not yet at zero. */
+  lowStock: number;
+  /** Active products with nothing left on the shelf. */
+  outOfStock: number;
+  /** What the stock on hand cost. */
+  stockValue: string;
+  /** What the same stock would fetch at the selling price. */
+  retailValue: string;
+}
+
+export const productStatsQueryKey = (scope: ProductScope) => ['products', 'stats', scope] as const;
+
+export const fetchProductStats = (scope: ProductScope, signal?: AbortSignal) =>
+  apiRequest<ProductStats>('/products/stats', { signal, query: { ...scope } });
+
 /**
  * One product, by id.
  *

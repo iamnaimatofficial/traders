@@ -78,6 +78,21 @@ export async function getBusiness(): Promise<BusinessView> {
   return toView(await requireBusinessRow());
 }
 
+/**
+ * The IANA zone the shop trades in.
+ *
+ * What decides where a day starts: "today's sales" is a question about the hours
+ * the shop was open, not about UTC. Read on its own, not through `getBusiness`,
+ * because a list filter needs one column and should not pay for the phone list.
+ */
+export async function getBusinessTimezone(): Promise<string> {
+  const business = await prisma.business.findFirst({ select: { timezone: true }, orderBy: { createdAt: 'asc' } });
+  if (!business) {
+    throw conflict('Business settings have not been initialised. Complete first-run setup.');
+  }
+  return business.timezone;
+}
+
 export async function updateBusiness(input: UpdateBusinessInput): Promise<BusinessView> {
   return prisma.$transaction(async (tx) => {
     const current = await requireBusinessRow(tx);

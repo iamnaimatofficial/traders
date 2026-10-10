@@ -494,6 +494,7 @@ model Supplier {
   updatedAt      DateTime              @updatedAt
   payments       Payment[]
   transactions   SupplierTransaction[]
+  stockEntries   StockTransaction[]
 
   @@index([companyName])
   @@index([active])
@@ -604,11 +605,27 @@ model StockTransaction {
   notes          String?
   createdById    String   @db.Uuid
   createdAt      DateTime @default(now())
-  product        Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
-  createdBy      User     @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  /// Purchase detail — set only on a stock ENTRY that was a purchase.
+  ///
+  /// `unitCost` is per ENTERED unit (a carton, not a piece), so it reads the way
+  /// the supplier's invoice does. `totalCost` is stored rather than recomputed:
+  /// it is the amount posted to the supplier's ledger, and a report that
+  /// multiplied again could drift from it by a rounding step.
+  unitCost      Decimal? @db.Decimal(14, 2)
+  totalCost     Decimal? @db.Decimal(14, 2)
+  supplierId    String?  @db.Uuid
+  /// True on a purchase made by the migration out of an entry that carried no
+  /// cost: the figure is the product's cost at the time, not what was paid.
+  costEstimated Boolean  @default(false)
+
+  product        Product   @relation(fields: [productId], references: [id], onDelete: Restrict)
+  createdBy      User      @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  supplier       Supplier? @relation(fields: [supplierId], references: [id], onDelete: Restrict)
 
   @@index([productId, createdAt])
   @@index([referenceType, referenceId])
+  @@index([supplierId, createdAt])
   /// Supports the whole-catalogue movement log, which is ordered by time alone.
   @@index([createdAt])
 }

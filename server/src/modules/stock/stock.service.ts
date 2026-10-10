@@ -1,4 +1,4 @@
-import { Prisma, StockDirection, StockMovementType } from '@prisma/client';
+import { LedgerEntryType, Prisma, StockDirection, StockMovementType } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
 import { conflict, notFound, unprocessable } from '../../utils/app-error.js';
@@ -61,6 +61,15 @@ export interface PostStockInput {
    * original sale. Nothing user-initiated sets this.
    */
   allowInactiveProduct?: boolean;
+  /**
+   * What this entry cost and who it was bought from — an ENTRY only.
+   *
+   * Written onto the same row as the movement, in the same statement, so the
+   * quantity and the money behind it can never exist apart. Posting the amount
+   * to the supplier's ledger and moving the product's cost price are the
+   * caller's job (`recordManualMovement`): this primitive only records.
+   */
+  purchase?: { unitCost: Prisma.Decimal; totalCost: Prisma.Decimal; supplierId: string | null };
 }
 
 export interface StockMovementResult {
@@ -155,6 +164,13 @@ export async function postStockTransaction(tx: Tx, input: PostStockInput): Promi
       referenceId: input.referenceId ?? null,
       notes: input.notes ?? null,
       createdById: input.createdById,
+      ...(input.purchase
+        ? {
+            unitCost: input.purchase.unitCost,
+            totalCost: input.purchase.totalCost,
+            supplierId: input.purchase.supplierId,
+          }
+        : {}),
     },
     select: { id: true },
   });
@@ -245,15 +261,77 @@ async function resolveEnteredUnit(
   };
 }
 /**
+ * The product's cost after a purchase, by weighted average.
+ *
+ *     (stock on hand × current cost  +  what this purchase cost)
+ *     ───────────────────────────────────────────────────────────
+ *               stock on hand  +  quantity bought
+ *
+ * so 100 bags at 2,000 plus 50 bags bought for 115,000 (2,300 each) is
+ * (200,000 + 115,000) / 150 = 2,100 — the cost of a bag from the whole shelf,
+ * not just of the last delivery.
+ *
+ * The purchase enters as its *total*, never as a per-unit figure multiplied
+ * back up: the total is the money that was actually paid and is already
+ * rounded to the cent, so using it means the average is not rounded twice.
+ *
+ * Stock on hand is floored at zero. It cannot be negative here — the stock
+ * invariant forbids it — but a corrupted cache must not turn a purchase into a
+ * negative-weight average that makes the cost swing the wrong way.
+ *
+ * Rounded to the cent because `Product.purchasePrice` is stored to the cent,
+ * per base unit. For a product bought in cartons and sold in pieces that is a
+ * rounding of at most half a cent per piece — the column's own resolution, and
+ * not something this function can improve.
+ */
+export function weightedAverageCost(
+  onHand: Prisma.Decimal,
+  currentCost: Prisma.Decimal,
+  quantityBought: Prisma.Decimal,
+  totalCost: Prisma.Decimal,
+): Prisma.Decimal {
+  const held = onHand.gt(0) ? onHand : new Prisma.Decimal(0);
+  return held.mul(currentCost).add(totalCost).div(held.add(quantityBought)).toDecimalPlaces(2);
+}
+
+export interface RecordedPurchase {
+  /** What was paid in total, as posted to the ledger and stored on the movement. */
+  totalCost: string;
+  /** The supplier whose balance went up, or null for a purchase with no supplier. */
+  supplierName: string | null;
+  /** The product's cost per base unit after this purchase. */
+  costPrice: string;
+  /** … and before it, so the change is visible rather than silent. */
+  previousCostPrice: string;
+}
+
+export type RecordMovementResult = StockMovementResult & {
+  movementType: StockMovementType;
+  direction: StockDirection;
+  /** Present only when the entry was a priced purchase. */
+  purchase?: RecordedPurchase;
+};
+
+/**
  * Records a movement entered by a person, in its own transaction.
  *
  * The direction is derived from the movement type rather than taken from the
  * request, except for adjustments where both directions are legitimate.
+ *
+ * ## A priced stock entry is a purchase
+ *
+ * When an ENTRY carries a unit cost, three things happen together or not at all:
+ * the stock goes up and the movement records what it cost; the total is posted
+ * to the supplier's ledger, if one was named; and the product's cost price moves
+ * to the weighted average. They share this transaction, so a purchase can never
+ * leave stock received but unpaid for, or owed but never received.
+ *
+ * An ENTRY with no cost is exactly what it always was.
  */
 export async function recordManualMovement(
   input: CreateMovementInput,
   actorId: string,
-): Promise<StockMovementResult & { movementType: StockMovementType; direction: StockDirection }> {
+): Promise<RecordMovementResult> {
   const fixed = FIXED_DIRECTIONS[input.movementType];
   const direction = fixed ?? input.direction;
   if (!direction) {
@@ -262,7 +340,7 @@ export async function recordManualMovement(
     });
   }
 
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx): Promise<{ posted: StockMovementResult; purchase?: RecordedPurchase }> => {
     // The product is locked before the opening-stock check reads anything, for
     // the same reason the negative-stock guard is: a check that runs outside the
     // transaction is advisory. This one used to run on the global client before
@@ -293,7 +371,52 @@ export async function recordManualMovement(
     // quantity of stock by claiming a carton holds a thousand.
     const entered = await resolveEnteredUnit(tx, input.productId, input.unitId, input.quantity);
 
-    return postStockTransaction(tx, {
+    // A cost makes the entry a purchase. The schema has already refused a cost
+    // on any other movement type, so this is the only place one can arrive.
+    const unitCost = input.unitCost ? toDecimal(input.unitCost) : null;
+    let purchase: PostStockInput['purchase'];
+    let supplier: { id: string; companyName: string } | null = null;
+    let before: { currentStock: Prisma.Decimal; purchasePrice: Prisma.Decimal; name: string } | null = null;
+
+    if (unitCost) {
+      // The cost is per the unit the stock was entered in — a carton — so the
+      // total is the number of cartons times the price of one, rounded to the
+      // cent once. That total is what is stored, posted and averaged.
+      const totalCost = entered.quantity.mul(unitCost).toDecimalPlaces(2);
+      if (totalCost.lte(0)) {
+        throw unprocessable('That quantity and cost come to nothing.', {
+          fieldErrors: { unitCost: ['The total cost rounds to zero. Check the quantity and the cost.'] },
+        });
+      }
+
+      if (input.supplierId) {
+        // Read inside the transaction so a supplier deactivated a moment ago
+        // cannot slip a purchase past the check — the same rule a payment follows.
+        const found = await tx.supplier.findUnique({
+          where: { id: input.supplierId },
+          select: { id: true, companyName: true, active: true },
+        });
+        if (!found) throw notFound('That supplier was not found.');
+        if (!found.active) {
+          throw unprocessable('That supplier is inactive, so a purchase cannot be recorded against them.', {
+            fieldErrors: { supplierId: ['Choose an active supplier.'] },
+          });
+        }
+        supplier = { id: found.id, companyName: found.companyName };
+      }
+
+      // The product is already locked above, so what is read here is what the
+      // movement below will be applied to — not a figure a concurrent sale can
+      // change between the read and the write.
+      before = await tx.product.findUnique({
+        where: { id: input.productId },
+        select: { currentStock: true, purchasePrice: true, name: true },
+      });
+
+      purchase = { unitCost, totalCost, supplierId: supplier?.id ?? null };
+    }
+
+    const posted = await postStockTransaction(tx, {
       productId: input.productId,
       quantity: decimalToString(entered.baseQuantity),
       entered: { unitName: entered.unitName, conversion: entered.conversion, quantity: entered.quantity },
@@ -303,15 +426,63 @@ export async function recordManualMovement(
       referenceId: null,
       notes: input.notes ?? null,
       createdById: actorId,
+      ...(purchase ? { purchase } : {}),
     });
+
+    if (!purchase || !before) return { posted };
+
+    // What the supplier is now owed. A purchase is the supplier's invoice to the
+    // shop, so it is an INVOICE entry that raises the balance — the mirror of a
+    // payment, which lowers it — and it points back at the movement so the
+    // ledger line can always be traced to the stock it bought.
+    if (supplier) {
+      await tx.supplierTransaction.create({
+        data: {
+          supplierId: supplier.id,
+          type: LedgerEntryType.INVOICE,
+          amount: purchase.totalCost,
+          referenceType: 'PURCHASE',
+          referenceId: posted.movementId,
+          notes: `Purchase · ${before.name} · ${decimalToString(entered.quantity)} ${entered.unitName}`,
+          createdById: actorId,
+        },
+      });
+    }
+
+    const newCost = weightedAverageCost(before.currentStock, before.purchasePrice, entered.baseQuantity, purchase.totalCost);
+    // Future sales only. Every past invoice line keeps the cost it was sold at,
+    // so moving this price can never rewrite the profit already reported.
+    await tx.product.update({ where: { id: input.productId }, data: { purchasePrice: newCost } });
+
+    return {
+      posted,
+      purchase: {
+        totalCost: decimalToString(purchase.totalCost),
+        supplierName: supplier?.companyName ?? null,
+        costPrice: decimalToString(newCost),
+        previousCostPrice: decimalToString(before.purchasePrice),
+      } satisfies RecordedPurchase,
+    };
   });
 
   logger.info(
-    { productId: input.productId, movementType: input.movementType, direction, quantity: input.quantity, by: actorId },
+    {
+      productId: input.productId,
+      movementType: input.movementType,
+      direction,
+      quantity: input.quantity,
+      ...(result.purchase ? { purchase: { totalCost: result.purchase.totalCost, supplier: result.purchase.supplierName } } : {}),
+      by: actorId,
+    },
     'Stock movement recorded',
   );
 
-  return { ...result, movementType: input.movementType, direction };
+  return {
+    ...result.posted,
+    movementType: input.movementType,
+    direction,
+    ...(result.purchase ? { purchase: result.purchase } : {}),
+  };
 }
 
 /**
@@ -335,7 +506,7 @@ export function deriveStockStatus(
   return current.lte(threshold) ? 'LOW_STOCK' : 'IN_STOCK';
 }
 
-async function businessLowStockThreshold(): Promise<string> {
+export async function businessLowStockThreshold(): Promise<string> {
   const business = await prisma.business.findFirst({ select: { lowStockThreshold: true } });
   return decimalToString(business?.lowStockThreshold ?? new Prisma.Decimal(0));
 }
@@ -649,6 +820,13 @@ export interface StockMovementView {
   referenceType: string | null;
   referenceId: string | null;
   notes: string | null;
+  /** Cost per entered unit, when the entry was a purchase. */
+  unitCost: string | null;
+  /** What the entry cost in total — the amount posted to the supplier, if one was named. */
+  totalCost: string | null;
+  supplierName: string | null;
+  /** True when the cost is the product's price at migration, not what was paid. */
+  costEstimated: boolean;
   createdByName: string;
   createdAt: Date;
 }
@@ -681,9 +859,13 @@ export async function listMovements(
         referenceType: true,
         referenceId: true,
         notes: true,
+        unitCost: true,
+        totalCost: true,
+        costEstimated: true,
         createdAt: true,
         product: { select: { name: true, sku: true, baseUnit: { select: { name: true } } } },
         createdBy: { select: { name: true } },
+        supplier: { select: { companyName: true } },
       },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip: (query.page - 1) * query.pageSize,
@@ -709,6 +891,10 @@ export async function listMovements(
       referenceType: row.referenceType,
       referenceId: row.referenceId,
       notes: row.notes,
+      unitCost: row.unitCost === null ? null : decimalToString(row.unitCost),
+      totalCost: row.totalCost === null ? null : decimalToString(row.totalCost),
+      supplierName: row.supplier?.companyName ?? null,
+      costEstimated: row.costEstimated,
       createdByName: row.createdBy.name,
       createdAt: row.createdAt,
     })),

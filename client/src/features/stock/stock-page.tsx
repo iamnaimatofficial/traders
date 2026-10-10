@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { History, PackagePlus } from 'lucide-react';
+import { CheckCircle2, History, Package, PackagePlus, PackageX, TriangleAlert } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
@@ -8,17 +8,18 @@ import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 
 import { DataTable } from '@/components/ui/data-table';
-import { StatGrid, StatTile } from '@/components/ui/stat-tile';
+import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { useListFilters } from '@/lib/use-list-filters';
-import { formatQuantity } from '@/lib/format';
+import { formatMoney, formatQuantity, formatShare } from '@/lib/format';
+import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { cn } from '@/lib/cn';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { activeCategoriesQueryKey, fetchActiveCategories } from '@/features/categories/categories.api';
 import { STATUS_LABELS, fetchStockLevels, fetchStockSummary, stockQueryKey, stockSummaryQueryKey } from './stock.api';
-import type { StockLevel, StockQuery, StockStatus, StockUnitBreakdown } from './stock.api';
+import type { RecordedPurchase, StockLevel, StockQuery, StockStatus, StockUnitBreakdown } from './stock.api';
 import { StockMovementDialog } from './stock-movement-dialog';
 import { StockHistoryDialog } from './stock-history-dialog';
 
@@ -80,7 +81,12 @@ export function StockPage() {
   const [movementOpen, setMovementOpen] = useState(false);
   // What the last recorded movement left on the shelf, as the server reported
   // it. Held here rather than in the dialog because the dialog closes on success.
-  const [recorded, setRecorded] = useState<{ productName: string; unit: string; resultingStock: string } | null>(null);
+  const [recorded, setRecorded] = useState<{
+    productName: string;
+    unit: string;
+    resultingStock: string;
+    purchase?: RecordedPurchase;
+  } | null>(null);
   const [movementProductId, setMovementProductId] = useState<string | undefined>(undefined);
   const [historyFor, setHistoryFor] = useState<StockLevel | null>(null);
 
@@ -108,6 +114,13 @@ export function StockPage() {
 
   // Undefined until the counts arrive; StatTile renders its placeholder for that.
   const counts = summary.data;
+
+  const business = useQuery({
+    queryKey: businessQueryKey,
+    queryFn: ({ signal }) => fetchBusiness(signal),
+    staleTime: 5 * 60_000,
+  });
+  const currency = business.data?.currency ?? 'PKR';
 
   const categories = useQuery({
     queryKey: activeCategoriesQueryKey,
@@ -203,17 +216,66 @@ export function StockPage() {
         }
       />
 
-      {/* Undefined while the counts are in flight; StatTile shows its placeholder. */}
-      <StatGrid>
-        <StatTile label="Active products" value={counts?.totalProducts} />
-        <StatTile label="In stock" value={counts?.inStock} tone="success" />
-        <StatTile label="Low stock" value={counts?.lowStock} tone="warning" />
-        <StatTile label="Out of stock" value={counts?.outOfStock} tone="danger" />
-      </StatGrid>
+      {/* These counts describe the whole active catalogue and deliberately ignore the
+          filters below — so the caption says so, rather than leaving a reader to
+          assume the cards follow what the table is showing. */}
+      <KpiBand
+        label="Stock totals"
+        scope={['Whole catalogue', 'Active products']}
+        isPending={summary.isPending}
+        isError={summary.isError}
+        onRetry={() => void summary.refetch()}
+      >
+        <KpiCard
+          label="Active products"
+          value={counts?.totalProducts}
+          detail="Tracked in stock"
+          icon={Package}
+          accent="teal"
+        />
+        <KpiCard
+          label="In stock"
+          value={counts?.inStock}
+          detail={counts ? `${formatShare(counts.inStock, counts.totalProducts) ?? '—'} of products` : undefined}
+          icon={CheckCircle2}
+          accent="green"
+        />
+        <KpiCard
+          label="Low stock"
+          value={counts?.lowStock}
+          detail="At or below the reorder level"
+          icon={TriangleAlert}
+          accent="amber"
+          tone={counts && counts.lowStock > 0 ? 'warning' : 'default'}
+        />
+        <KpiCard
+          label="Out of stock"
+          value={counts?.outOfStock}
+          detail="Nothing left on the shelf"
+          icon={PackageX}
+          accent="rose"
+          tone={counts && counts.outOfStock > 0 ? 'danger' : 'default'}
+        />
+      </KpiBand>
 
       {recorded && (
         <Callout tone="success" role="status" className="mb-4">
           Recorded. {recorded.productName} now has {formatQuantity(recorded.resultingStock)} {recorded.unit} on hand.
+          {recorded.purchase && (
+            // What the purchase did to the money, stated outright: the cost moves on
+            // its own, and a price that changes without being mentioned is the kind
+            // of thing that gets noticed a month later on a profit report.
+            <>
+              {' '}
+              {recorded.purchase.supplierName
+                ? `${formatMoney(recorded.purchase.totalCost, currency)} was added to what you owe ${recorded.purchase.supplierName}. `
+                : `Purchase of ${formatMoney(recorded.purchase.totalCost, currency)} recorded. `}
+              Cost price is now {formatMoney(recorded.purchase.costPrice, currency)} per {recorded.unit}
+              {recorded.purchase.costPrice !== recorded.purchase.previousCostPrice &&
+                ` (was ${formatMoney(recorded.purchase.previousCostPrice, currency)})`}
+              .
+            </>
+          )}
         </Callout>
       )}
 

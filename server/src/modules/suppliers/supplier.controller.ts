@@ -3,13 +3,23 @@ import { validated } from '../../middleware/validate.js';
 import { created, ok, paginationMeta } from '../../utils/http.js';
 import { unauthenticated } from '../../utils/app-error.js';
 import * as service from './supplier.service.js';
-import type { createSupplierSchema, listSuppliersQuerySchema, updateSupplierSchema } from './supplier.schema.js';
+import type {
+  createSupplierSchema,
+  listSuppliersQuerySchema,
+  supplierStatsQuerySchema,
+  updateSupplierSchema,
+} from './supplier.schema.js';
 import type { idParamSchema } from '../../utils/query.js';
 
 export async function list(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof listSuppliersQuerySchema }>(req);
   const { rows, total } = await service.listSuppliers(query);
   ok(res, rows, paginationMeta(total, query.page, query.pageSize));
+}
+
+export async function stats(req: Request, res: Response): Promise<void> {
+  const { query } = validated<{ query: typeof supplierStatsQuerySchema }>(req);
+  ok(res, await service.getSupplierStats(query));
 }
 
 export async function detail(req: Request, res: Response): Promise<void> {

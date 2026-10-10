@@ -6,13 +6,18 @@ import { created, ok, paginationMeta } from '../../utils/http.js';
 import { forbidden, unauthenticated } from '../../utils/app-error.js';
 import { PERMISSIONS } from '../roles/permissions.js';
 import * as service from './payment.service.js';
-import type { createPaymentSchema, listPaymentsQuerySchema } from './payment.schema.js';
+import type { createPaymentSchema, listPaymentsQuerySchema, paymentStatsQuerySchema } from './payment.schema.js';
 import type { idParamSchema } from '../../utils/query.js';
 
 export async function list(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof listPaymentsQuerySchema }>(req);
   const { rows, total } = await service.listPayments(query);
   ok(res, rows, paginationMeta(total, query.page, query.pageSize));
+}
+
+export async function stats(req: Request, res: Response): Promise<void> {
+  const { query } = validated<{ query: typeof paymentStatsQuerySchema }>(req);
+  ok(res, await service.getPaymentStats(query));
 }
 
 export async function detail(req: Request, res: Response): Promise<void> {

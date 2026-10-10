@@ -11,6 +11,15 @@ import { moneyField } from '../../utils/numeric.js';
  */
 export const listSuppliersQuerySchema = listQuerySchema;
 
+/**
+ * The totals band over the supplier list: its filters, none of its paging.
+ * `status` stays — whether a supplier is active is who is in the list, so
+ * "8 suppliers" has to mean the 8 rows.
+ */
+export const supplierStatsQuerySchema = listQuerySchema.omit({ page: true, pageSize: true });
+
+export type SupplierStatsQuery = z.infer<typeof supplierStatsQuerySchema>;
+
 export const createSupplierSchema = z.object({
   companyName: nameField('Company name', { min: 2, max: 150 }),
   contactPerson: optionalText(150, 'Contact person'),

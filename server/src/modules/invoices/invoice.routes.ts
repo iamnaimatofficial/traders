@@ -8,6 +8,7 @@ import {
   cancelInvoiceSchema,
   createInvoiceSchema,
   invoicePdfQuerySchema,
+  invoiceStatsQuerySchema,
   listInvoicesQuerySchema,
   replaceDraftSchema,
   updateInvoiceSchema,
@@ -35,6 +36,15 @@ invoicesRouter.post(
 );
 
 // Declared before `/:id` so the literal path is not captured by the parameter.
+// The totals band is part of reading the list, so it sits behind the same
+// permission: anyone who may see the rows may see what they add up to.
+invoicesRouter.get(
+  '/stats',
+  requirePermission(PERMISSIONS.INVOICES_VIEW),
+  validate({ query: invoiceStatsQuerySchema }),
+  asyncHandler(controller.stats),
+);
+
 invoicesRouter.get(
   '/customer-credit/:id',
   requirePermission(PERMISSIONS.INVOICES_CREATE),

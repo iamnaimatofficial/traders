@@ -1,10 +1,11 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { Ban, Clock, FileText, HandCoins, Plus, TrendingUp } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
-import { DateRangeField } from '@/components/ui/date-range-field';
+import { QuickRangeBar } from '@/components/ui/quick-range-bar';
+import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
 import { Button } from '@/components/ui/button';
 
 import { DataTable } from '@/components/ui/data-table';
@@ -12,11 +13,14 @@ import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { INVOICE_STATUS } from './invoice-status';
 import { useListFilters } from '@/lib/use-list-filters';
-import { formatDate, formatMoney } from '@/lib/format';
+import { LIST_CHIPS, describeRange } from '@/lib/date-ranges';
+import { formatDate, formatMoney, formatShare } from '@/lib/format';
+import { RouteFilter } from '@/features/recovery/route-filter';
+import { useRouteLabel } from '@/features/recovery/use-route-label';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { activeCustomerOptionsQueryKey, fetchActiveCustomerOptions } from './customer-options';
-import { fetchInvoices, invoicesQueryKey } from './invoices.api';
-import type { InvoiceSummary, InvoicesQuery } from './invoices.api';
+import { fetchInvoiceStats, fetchInvoices, invoiceStatsQueryKey, invoicesQueryKey } from './invoices.api';
+import type { InvoiceScope, InvoiceSummary, InvoicesQuery } from './invoices.api';
 
 const PAGE_SIZE = 15;
 
@@ -24,14 +28,26 @@ export function InvoicesPage() {
   const navigate = useNavigate();
   const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({
     customerId: 'all',
+    areaId: 'all',
     invoiceStatus: 'all' as InvoicesQuery['invoiceStatus'],
     dateFrom: '',
     dateTo: '',
   });
 
-  const query: InvoicesQuery = {
+  // What the totals band is asked: every filter the list has except its status,
+  // which the band breaks down rather than narrows by. One object feeds both the
+  // request and the caption, so what the cards say they cover and what they were
+  // asked can never be two different things.
+  const scope: InvoiceScope = {
     search: debouncedSearch,
     customerId: filters.customerId,
+    areaId: filters.areaId,
+    ...(filters.dateFrom ? { dateFrom: filters.dateFrom } : {}),
+    ...(filters.dateTo ? { dateTo: filters.dateTo } : {}),
+  };
+
+  const query: InvoicesQuery = {
+    ...scope,
     invoiceStatus: filters.invoiceStatus,
     ...(filters.dateFrom ? { dateFrom: filters.dateFrom } : {}),
     ...(filters.dateTo ? { dateTo: filters.dateTo } : {}),
@@ -42,6 +58,14 @@ export function InvoicesPage() {
   const invoices = useQuery({
     queryKey: invoicesQueryKey(query),
     queryFn: ({ signal }) => fetchInvoices(query, signal),
+    placeholderData: keepPreviousData,
+  });
+
+  const stats = useQuery({
+    queryKey: invoiceStatsQueryKey(scope),
+    queryFn: ({ signal }) => fetchInvoiceStats(scope, signal),
+    // Keep the last answer on screen while a new filter's is on its way, so the
+    // band dims rather than collapsing to bars on every keystroke in the search box.
     placeholderData: keepPreviousData,
   });
 
@@ -57,6 +81,17 @@ export function InvoicesPage() {
     staleTime: 5 * 60_000,
   });
   const currency = business.data?.currency ?? 'PKR';
+
+  const routeLabel = useRouteLabel(filters.areaId);
+  const customerLabel =
+    filters.customerId === 'all' ? null : (customers.data?.find((c) => c.id === filters.customerId)?.name ?? null);
+  const scopeLabels = [
+    describeRange(filters.dateFrom, filters.dateTo),
+    routeLabel,
+    customerLabel,
+    debouncedSearch ? `“${debouncedSearch}”` : null,
+  ].filter((part): part is string => part !== null);
+  const totals = stats.data;
 
   const columns: Column<InvoiceSummary>[] = [
     {
@@ -87,7 +122,7 @@ export function InvoicesPage() {
       key: 'total',
       header: 'Total',
       align: 'right',
-      className: 'tabular',
+      className: 'tabular whitespace-nowrap',
       render: (row) => formatMoney(row.total, currency),
     },
     {
@@ -95,7 +130,7 @@ export function InvoicesPage() {
       priority: 3,
       header: 'Paid',
       align: 'right',
-      className: 'tabular text-muted-foreground',
+      className: 'tabular whitespace-nowrap text-muted-foreground',
       render: (row) => formatMoney(row.paidAmount, currency),
     },
     {
@@ -103,7 +138,7 @@ export function InvoicesPage() {
       priority: 2,
       header: 'On credit',
       align: 'right',
-      className: 'tabular',
+      className: 'tabular whitespace-nowrap',
       render: (row) =>
         Number(row.creditAmount) > 0 ? (
           <span className="font-medium text-warning">{formatMoney(row.creditAmount, currency)}</span>
@@ -142,6 +177,55 @@ export function InvoicesPage() {
         }
       />
 
+      <KpiBand
+        label="Sales totals"
+        scope={scopeLabels}
+        isPending={stats.isPending}
+        isRefreshing={stats.isPlaceholderData}
+        isError={stats.isError}
+        onRetry={() => void stats.refetch()}
+      >
+        <KpiCard
+          label="Total sales"
+          value={totals ? formatMoney(totals.sales, currency) : undefined}
+          detail={totals ? `${totals.invoices} posted invoice${totals.invoices === 1 ? '' : 's'}` : undefined}
+          icon={TrendingUp}
+          accent="teal"
+        />
+        <KpiCard
+          label="Paid at sale"
+          value={totals ? formatMoney(totals.paidAtSale, currency) : undefined}
+          detail={totals ? `${formatShare(totals.paidAtSale, totals.sales) ?? '—'} of sales` : undefined}
+          icon={HandCoins}
+          accent="green"
+        />
+        <KpiCard
+          label="On credit"
+          value={totals ? formatMoney(totals.onCredit, currency) : undefined}
+          detail={totals ? `${formatShare(totals.onCredit, totals.sales) ?? '—'} of sales` : undefined}
+          icon={Clock}
+          accent="amber"
+        />
+        <KpiCard
+          label="Invoices"
+          value={totals?.invoices}
+          detail={totals ? (totals.average ? `Average ${formatMoney(totals.average, currency)}` : 'Nothing sold yet') : undefined}
+          icon={FileText}
+          accent="violet"
+        />
+        <KpiCard
+          label="Cancelled"
+          value={totals?.cancelled.count}
+          detail={
+            totals
+              ? `${totals.drafts.count} draft${totals.drafts.count === 1 ? '' : 's'} not yet posted`
+              : undefined
+          }
+          icon={Ban}
+          accent="rose"
+        />
+      </KpiBand>
+
       <Card>
         <CardHeader
           title="All invoices"
@@ -167,6 +251,8 @@ export function InvoicesPage() {
             ))}
           </FilterSelect>
 
+          <RouteFilter value={filters.areaId} onChange={(next) => setFilter('areaId', next)} />
+
           <FilterSelect
             label="Filter by status"
             value={filters.invoiceStatus}
@@ -178,7 +264,8 @@ export function InvoicesPage() {
             <option value="CANCELLED">Cancelled</option>
           </FilterSelect>
 
-          <DateRangeField
+          <QuickRangeBar
+            chips={LIST_CHIPS}
             fromLabel="Invoices from date"
             toLabel="Invoices to date"
             from={filters.dateFrom}
@@ -208,7 +295,7 @@ export function InvoicesPage() {
           empty={{
             title: isFiltered ? 'No matching invoices' : 'No invoices yet',
             description: isFiltered
-              ? 'Try a different search term, customer or date range.'
+              ? 'Try a different search term, customer, route or date range.'
               : 'Record your first sale to start building sales history.',
             action: isFiltered ? undefined : (
               <Button size="sm" onClick={() => navigate('/sales-invoices/new')}>

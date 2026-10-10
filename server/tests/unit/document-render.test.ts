@@ -2,7 +2,7 @@ import { loadSheet } from '../helpers/spreadsheet.js';
 import { inflateSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { COLUMNS, renderInvoicePdf } from '../../src/modules/documents/invoice-pdf.js';
-import { renderReportPdf } from '../../src/modules/documents/report-pdf.js';
+import { columnWidths, renderReportPdf } from '../../src/modules/documents/report-pdf.js';
 import {
   COLUMNS as CHALLAN_COLUMNS,
   renderRecoveryChallanPdf,
@@ -529,6 +529,54 @@ describe('renderInvoicePdf', () => {
     const document = invoiceDocument();
     document.business.logo = Buffer.from('RIFF????WEBPVP8 ', 'latin1');
     expectCompletePdf(await renderInvoicePdf(document));
+  });
+});
+
+describe('report column widths', () => {
+  const column = (key: string, format: ReportResult['columns'][number]['format']) => ({ key, header: key, format });
+
+  // The daily sales sheet: a date, a count, and six amounts.
+  const dailySales = [
+    column('date', 'text'),
+    column('invoices', 'number'),
+    column('subtotal', 'money'),
+    column('discount', 'money'),
+    column('total', 'money'),
+    column('paid', 'money'),
+    column('credit', 'money'),
+    column('recovered', 'money'),
+  ];
+
+  it('never asks for more than the page has, however many amounts a report carries', () => {
+    // Fixed allowances for these eight columns come to 632pt on a 511pt page.
+    // Unscaled, the last column prints off the edge of the paper — where nobody
+    // sees it and nothing reports it.
+    const widths = columnWidths(dailySales, PAGE.width);
+
+    expect(widths.reduce((sum, value) => sum + value, 0)).toBeLessThanOrEqual(PAGE.width + 0.001);
+  });
+
+  it('gives a text column no less than it needs to stay readable', () => {
+    const widths = columnWidths(dailySales, PAGE.width);
+
+    expect(widths[0]).toBeGreaterThanOrEqual(60);
+  });
+
+  it('leaves a report that already fits exactly as it was', () => {
+    const modest = [column('product', 'text'), column('quantity', 'quantity'), column('total', 'money')];
+
+    // 68 + 86 allowed for the two figures; the product column takes the rest.
+    expect(columnWidths(modest, PAGE.width)).toEqual([PAGE.width - 154, 68, 86]);
+  });
+
+  it('keeps every amount wide enough for a seven-digit figure', () => {
+    // 8pt Helvetica digits are about 4.45pt, so 9,999,999.99 is about 53pt, plus
+    // the cell's own padding on both sides.
+    const widths = columnWidths(dailySales, PAGE.width);
+
+    for (const [index, entry] of dailySales.entries()) {
+      if (entry.format === 'money') expect(widths[index]).toBeGreaterThanOrEqual(53 + 8);
+    }
   });
 });
 

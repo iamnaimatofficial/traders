@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { BookOpen, Pencil, Plus } from 'lucide-react';
+import { BookOpen, CheckCircle2, PiggyBank, Pencil, Plus, ShieldAlert, Users, Wallet } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
@@ -10,8 +10,9 @@ import { ledgerPath } from '@/features/payments/ledger-page';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
+import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
 import { useListFilters } from '@/lib/use-list-filters';
-import { formatMoney } from '@/lib/format';
+import { formatMoney, formatShare } from '@/lib/format';
 import { activeCustomerTypesQueryKey, fetchActiveCustomerTypes } from '@/features/customer-types/customer-types.api';
 import {
   ROUTE_DAY_LABELS,
@@ -19,8 +20,9 @@ import {
   fetchActiveRecoveryAreas,
 } from '@/features/recovery/recovery.api';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
-import { customersQueryKey, fetchCustomers } from './customers.api';
-import type { Customer, CustomersQuery } from './customers.api';
+import { useRouteLabel } from '@/features/recovery/use-route-label';
+import { customerStatsQueryKey, customersQueryKey, fetchCustomerStats, fetchCustomers } from './customers.api';
+import type { Customer, CustomerScope, CustomersQuery } from './customers.api';
 import { CustomerFormDialog } from './customer-form-dialog';
 
 const PAGE_SIZE = 15;
@@ -36,11 +38,18 @@ export function CustomersPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
 
 
-  const query: CustomersQuery = {
+  // Unlike the sales and payment bands, this one takes every filter the list has:
+  // whether a customer is active is who is in the list, not a breakdown the band
+  // reports side by side, so "12 customers" has to mean the 12 rows.
+  const scope: CustomerScope = {
     search: debouncedSearch,
     status: filters.status,
     typeId: filters.typeId,
     areaId: filters.areaId,
+  };
+
+  const query: CustomersQuery = {
+    ...scope,
     page,
     pageSize: PAGE_SIZE,
   };
@@ -50,6 +59,14 @@ export function CustomersPage() {
     queryFn: ({ signal }) => fetchCustomers(query, signal),
     // Keeps the current page visible while the next one loads, so the table does
     // not collapse to a spinner on every filter change.
+    placeholderData: keepPreviousData,
+  });
+
+  const stats = useQuery({
+    queryKey: customerStatsQueryKey(scope),
+    queryFn: ({ signal }) => fetchCustomerStats(scope, signal),
+    // Keep the last answer up while a new filter's is on its way, so the band
+    // dims rather than collapsing to bars on every keystroke in the search box.
     placeholderData: keepPreviousData,
   });
 
@@ -73,6 +90,19 @@ export function CustomersPage() {
     staleTime: 5 * 60_000,
   });
   const currency = business.data?.currency ?? 'PKR';
+
+  const routeLabel = useRouteLabel(filters.areaId);
+  const typeLabel =
+    filters.typeId === 'all' ? null : (customerTypes.data?.find((type) => type.id === filters.typeId)?.name ?? null);
+  const scopeLabels = [
+    filters.status === 'all' ? 'All customers' : filters.status === 'active' ? 'Active only' : 'Inactive only',
+    routeLabel,
+    typeLabel,
+    debouncedSearch ? `“${debouncedSearch}”` : null,
+  ].filter((part): part is string => part !== null);
+  const totals = stats.data;
+  // Nobody owes them and they owe nobody: the customers a collector can skip.
+  const settled = totals ? totals.customers - totals.owing - totals.inAdvance : undefined;
 
   const openCreate = () => {
     setEditing(null);
@@ -179,6 +209,52 @@ export function CustomersPage() {
           </Button>
         }
       />
+
+      <KpiBand
+        label="Customer totals"
+        scope={scopeLabels}
+        isPending={stats.isPending}
+        isRefreshing={stats.isPlaceholderData}
+        isError={stats.isError}
+        onRetry={() => void stats.refetch()}
+      >
+        <KpiCard
+          label="Customers"
+          value={totals?.customers}
+          detail={totals ? `${totals.active} active · ${totals.inactive} inactive` : undefined}
+          icon={Users}
+          accent="teal"
+        />
+        <KpiCard
+          label="Receivable"
+          value={totals ? formatMoney(totals.receivable, currency) : undefined}
+          detail={totals ? `from ${totals.owing} customer${totals.owing === 1 ? '' : 's'} owing` : undefined}
+          icon={Wallet}
+          accent="accent"
+        />
+        <KpiCard
+          label="Settled"
+          value={settled}
+          detail={totals ? `${formatShare(settled ?? 0, totals.customers) ?? '—'} owe nothing` : undefined}
+          icon={CheckCircle2}
+          accent="green"
+        />
+        <KpiCard
+          label="Over credit limit"
+          value={totals?.overLimit}
+          detail={totals ? `of ${totals.withLimit} with a limit set` : undefined}
+          icon={ShieldAlert}
+          accent="rose"
+          tone={totals && totals.overLimit > 0 ? 'danger' : 'default'}
+        />
+        <KpiCard
+          label="Advance held"
+          value={totals ? formatMoney(totals.advance, currency) : undefined}
+          detail={totals ? `${totals.inAdvance} customer${totals.inAdvance === 1 ? '' : 's'} paid ahead` : undefined}
+          icon={PiggyBank}
+          accent="violet"
+        />
+      </KpiBand>
 
       <Card>
         <CardHeader

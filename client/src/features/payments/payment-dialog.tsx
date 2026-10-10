@@ -90,11 +90,15 @@ export function PaymentDialog({
       }),
     onSuccess: async () => {
       // A payment changes the outstanding list, the party's ledger and the
-      // payment log, so all three are refetched rather than left stale.
+      // payment log, so all three are refetched rather than left stale. It also
+      // moves what a customer owes or a supplier is owed, which the totals bands
+      // on the Customers and Suppliers screens add up.
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['credits'] }),
         queryClient.invalidateQueries({ queryKey: ['payments'] }),
         queryClient.invalidateQueries({ queryKey: ['invoices', 'credit'] }),
+        queryClient.invalidateQueries({ queryKey: ['customers'] }),
+        queryClient.invalidateQueries({ queryKey: ['suppliers'] }),
       ]);
       if (party)
         queryClient.removeQueries({

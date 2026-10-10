@@ -4,7 +4,7 @@ import { PERMISSIONS } from '../roles/permissions.js';
 import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/http.js';
 import { idParamSchema } from '../../utils/query.js';
-import { createPaymentSchema, listPaymentsQuerySchema } from './payment.schema.js';
+import { createPaymentSchema, listPaymentsQuerySchema, paymentStatsQuerySchema } from './payment.schema.js';
 import * as controller from './payment.controller.js';
 
 export const paymentsRouter: Router = Router();
@@ -16,6 +16,15 @@ paymentsRouter.get(
   requirePermission(PERMISSIONS.PAYMENTS_VIEW),
   validate({ query: listPaymentsQuerySchema }),
   asyncHandler(controller.list),
+);
+
+// Declared before `/:id` so the literal path is not captured by the parameter.
+// Part of reading the log, so behind the same permission as the log itself.
+paymentsRouter.get(
+  '/stats',
+  requirePermission(PERMISSIONS.PAYMENTS_VIEW),
+  validate({ query: paymentStatsQuerySchema }),
+  asyncHandler(controller.stats),
 );
 
 // The gate is inside the controller: receiving from a customer and paying a

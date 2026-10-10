@@ -5,7 +5,12 @@ import { PERMISSIONS } from '../roles/permissions.js';
 import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/http.js';
 import { idParamSchema } from '../../utils/query.js';
-import { createProductSchema, listProductsQuerySchema, updateProductSchema } from './product.schema.js';
+import {
+  createProductSchema,
+  listProductsQuerySchema,
+  productStatsQuerySchema,
+  updateProductSchema,
+} from './product.schema.js';
 import * as controller from './product.controller.js';
 
 export const productsRouter: Router = Router();
@@ -35,6 +40,14 @@ productsRouter.get(
   requirePermission(...READ_CATALOGUE),
   validate({ query: listProductsQuerySchema }),
   asyncHandler(controller.list),
+);
+// Declared before `/:id` so the literal path is not captured by the parameter.
+// Same readers as the list: the cost it values stock at is already in every row.
+productsRouter.get(
+  '/stats',
+  requirePermission(...READ_CATALOGUE),
+  validate({ query: productStatsQuerySchema }),
+  asyncHandler(controller.stats),
 );
 productsRouter.get(
   '/:id',

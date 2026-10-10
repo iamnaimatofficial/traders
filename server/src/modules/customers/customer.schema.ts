@@ -1,8 +1,9 @@
 import { z } from 'zod';
-import { hasAnyChange, listQuerySchemaWith, nameField, optionalText } from '../../utils/query.js';
+import { hasAnyChange, listQuerySchema, listQuerySchemaWith, nameField, optionalText } from '../../utils/query.js';
 import { moneyField, optionalMoneyField } from '../../utils/numeric.js';
 
-export const listCustomersQuerySchema = listQuerySchemaWith({
+/** What narrows the customer list; the totals band above it takes the same set. */
+const customerScopeShape = {
   /** Filter by customer type; `all` leaves the list unfiltered. */
   typeId: z.union([z.string().uuid('That customer type is not valid.'), z.literal('all')]).default('all'),
   /**
@@ -13,7 +14,17 @@ export const listCustomersQuerySchema = listQuerySchemaWith({
   areaId: z
     .union([z.string().uuid('That area is not valid.'), z.literal('all'), z.literal('none')])
     .default('all'),
-});
+};
+
+export const listCustomersQuerySchema = listQuerySchemaWith(customerScopeShape);
+
+/**
+ * The totals band over the customer list: every filter the list has, none of its
+ * paging. Unlike the sales and payment bands this one keeps `status` — whether a
+ * customer is active is a question about who is in the list, not a breakdown the
+ * band reports side by side, so "12 customers" has to mean the 12 rows.
+ */
+export const customerStatsQuerySchema = listQuerySchema.omit({ page: true, pageSize: true }).extend(customerScopeShape);
 
 export const createCustomerSchema = z.object({
   name: nameField('Customer name', { min: 2, max: 150 }),
@@ -58,5 +69,6 @@ export const updateCustomerSchema = z
   .refine(hasAnyChange, { message: 'No changes were supplied.' });
 
 export type ListCustomersQuery = z.infer<typeof listCustomersQuerySchema>;
+export type CustomerStatsQuery = z.infer<typeof customerStatsQuerySchema>;
 export type CreateCustomerInput = z.infer<typeof createCustomerSchema>;
 export type UpdateCustomerInput = z.infer<typeof updateCustomerSchema>;

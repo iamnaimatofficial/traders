@@ -1,6 +1,6 @@
 import { PaymentPartyType } from '@prisma/client';
 import { z } from 'zod';
-import { optionalText } from '../../utils/query.js';
+import { localDateField, optionalText, routeFilterField } from '../../utils/query.js';
 import { moneyField } from '../../utils/numeric.js';
 
 /**
@@ -77,16 +77,42 @@ export const createPaymentSchema = z
     message: 'The payment date cannot be in the future.',
   });
 
-export const listPaymentsQuerySchema = z.object({
+/**
+ * What the payment log can be narrowed by, apart from which direction the money
+ * went. Shared with the totals band above it so the two are asked the same
+ * question: a figure on a card is a sum over exactly the rows the filters select.
+ */
+const paymentScopeShape = {
   search: z.string().trim().max(100).default(''),
-  partyType: z.union([z.nativeEnum(PaymentPartyType), z.literal('all')]).default('all'),
   customerId: z.union([z.string().uuid('That customer is not valid.'), z.literal('all')]).default('all'),
   supplierId: z.union([z.string().uuid('That supplier is not valid.'), z.literal('all')]).default('all'),
-  dateFrom: z.coerce.date().optional(),
-  dateTo: z.coerce.date().optional(),
+  /**
+   * The paying customer's recovery route. Only a customer sits on a round, so
+   * choosing one leaves out every payment made to a supplier — they belong to no
+   * route, and showing them under one would be wrong.
+   */
+  areaId: routeFilterField,
+  /** Local calendar dates in the business time zone; see `localDateField`. */
+  dateFrom: localDateField.optional(),
+  dateTo: localDateField.optional(),
+};
+
+export const listPaymentsQuerySchema = z.object({
+  ...paymentScopeShape,
+  partyType: z.union([z.nativeEnum(PaymentPartyType), z.literal('all')]).default('all'),
   page: z.coerce.number().int().positive('Page must be 1 or greater.').default(1),
   pageSize: z.coerce.number().int().min(1).max(100, 'Page size may not exceed 100.').default(25),
 });
 
 export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
+/**
+ * The totals band over the payment log.
+ *
+ * The log's filters but not its `partyType` or its paging. Which way the money
+ * went is what the band breaks down — collected and paid out are cards of their
+ * own — so narrowing by it would blank the figure the filter chooses between.
+ */
+export const paymentStatsQuerySchema = z.object(paymentScopeShape);
+
 export type ListPaymentsQuery = z.infer<typeof listPaymentsQuerySchema>;
+export type PaymentStatsQuery = z.infer<typeof paymentStatsQuerySchema>;

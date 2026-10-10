@@ -5,6 +5,7 @@ import { renderWithProviders } from '@/test/render';
 import { administrator, staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub, StubResponse } from '@/test/api-mock';
+import { toIsoDate } from '@/lib/date-ranges';
 import { PaymentsPage } from './payments-page';
 
 let stub: FetchStub | undefined;
@@ -285,6 +286,40 @@ describe('PaymentsPage — customer credits', () => {
   });
 });
 
+describe('PaymentsPage — credit totals', () => {
+  it('says what the receivable covers, and follows the route chosen', async () => {
+    stub = stubFetch({ ...BASE });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    await screen.findByText('Total receivable');
+    const caption = screen.getByText('Showing').closest('p') as HTMLElement;
+    // The list opens on active customers, so that is what the figures cover.
+    expect(within(caption).getByText('Active only')).toBeInTheDocument();
+
+    await userEvent.selectOptions(screen.getByLabelText(/filter by route/i), AREA_ID);
+    await waitFor(() => expect(within(caption).getByText('Iqbal Town')).toBeInTheDocument());
+  });
+
+  it('does not let the balance filter blank the cards that are the balance', async () => {
+    // Owing and in-advance are cards of their own, so the filter that picks
+    // between them must not narrow what they add up.
+    stub = stubFetch({ ...BASE });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    await screen.findByText('Total receivable');
+    await userEvent.selectOptions(screen.getByLabelText(/filter by balance/i), 'advance');
+
+    await waitFor(() => {
+      const calls = stub?.calls.filter((call) => call.key === 'GET /api/credits/customers') ?? [];
+      expect(calls.at(-1)?.url).toContain('balance=advance');
+    });
+    // The caption names no balance: the band is not scoped by it. (Matched on the
+    // option's own wording, not "owing" — which is inside the word "Showing".)
+    const caption = screen.getByText('Showing').closest('p') as HTMLElement;
+    expect(caption).not.toHaveTextContent(/in advance|outstanding|settled/i);
+  });
+});
+
 describe('PaymentsPage — roles', () => {
   it('lets Staff receive from a customer', async () => {
     stub = stubFetch({ ...BASE, 'GET /api/auth/me': dataResponse(staff) });
@@ -405,5 +440,215 @@ describe('PaymentsPage — payment log', () => {
 
     const supplierRow = screen.getByText('Metro Wholesale').closest('tr') as HTMLElement;
     expect(within(supplierRow).getByText('Paid to supplier')).toBeInTheDocument();
+  });
+});
+
+describe('PaymentsPage — payment log totals', () => {
+  const page = (rows: unknown[]): StubResponse => ({
+    status: 200,
+    body: { data: rows, meta: { total: rows.length, page: 1, pageSize: 15, pageCount: 1 } },
+  });
+
+  const stats = {
+    collected: '3500',
+    receipts: 3,
+    averageReceipt: '1166.67',
+    largestReceipt: '2000',
+    paidOut: '1000',
+    payments: 2,
+    net: '2500',
+    topMethod: { method: 'Cash', total: '3000', count: 2 },
+  };
+
+  const customerRow = {
+    id: 'p1',
+    partyType: 'CUSTOMER',
+    partyId: CUSTOMER_ID,
+    partyName: 'Ali Traders',
+    areaName: 'Iqbal Town',
+    amount: '2500',
+    date: '2026-09-02T10:00:00.000Z',
+    paymentMethod: 'Cash',
+    reference: null,
+    notes: null,
+    createdByName: 'Owner',
+    createdAt: '2026-09-02T10:00:00.000Z',
+  };
+
+  const LOG = {
+    ...BASE,
+    'GET /api/payments': page([customerRow]),
+    'GET /api/payments/stats': dataResponse(stats),
+  };
+
+  const openLog = async () => {
+    renderWithProviders(<PaymentsPage />, { user: admin });
+    await userEvent.click(await screen.findByRole('tab', { name: /payment log/i }));
+    return (await screen.findByText('Collected', { selector: 'p' })).closest('div') as HTMLElement;
+  };
+
+  /** The most recent request to a path, with its query string. */
+  const lastRequest = (path: string) => stub?.calls.filter((call) => call.key === `GET ${path}`).at(-1)?.url ?? '';
+
+  it('shows the collection as one figure, with the receipts behind it', async () => {
+    stub = stubFetch({ ...LOG });
+    const collected = await openLog();
+
+    expect(within(collected).getByText('Rs 3,500.00')).toBeInTheDocument();
+    expect(within(collected).getByText('3 receipts from customers')).toBeInTheDocument();
+  });
+
+  it('splits what came in from what went out, and nets them', async () => {
+    stub = stubFetch({ ...LOG });
+    await openLog();
+
+    const paidOut = screen.getByText('Paid to suppliers', { selector: 'p' }).closest('div') as HTMLElement;
+    expect(within(paidOut).getByText('Rs 1,000.00')).toBeInTheDocument();
+    expect(within(paidOut).getByText('2 payments out')).toBeInTheDocument();
+
+    const net = screen.getByText('Net cash flow', { selector: 'p' }).closest('div') as HTMLElement;
+    expect(within(net).getByText('Rs 2,500.00')).toBeInTheDocument();
+
+    const average = screen.getByText('Average receipt', { selector: 'p' }).closest('div') as HTMLElement;
+    expect(within(average).getByText('Rs 1,166.67')).toBeInTheDocument();
+    expect(within(average).getByText('Largest Rs 2,000.00')).toBeInTheDocument();
+
+    const method = screen.getByText('Top method', { selector: 'p' }).closest('div') as HTMLElement;
+    expect(within(method).getByText('Cash')).toBeInTheDocument();
+    expect(within(method).getByText('Rs 3,000.00 · 86% of collected')).toBeInTheDocument();
+  });
+
+  it('shows a net outflow in a warning colour rather than as a plain figure', async () => {
+    stub = stubFetch({
+      ...LOG,
+      'GET /api/payments/stats': dataResponse({ ...stats, collected: '0', paidOut: '800', net: '-800' }),
+    });
+    await openLog();
+
+    const net = screen.getByText('Net cash flow', { selector: 'p' }).closest('div') as HTMLElement;
+    expect(within(net).getByText(/800\.00/)).toHaveClass('text-danger');
+  });
+
+  it('says there were no receipts instead of showing an average of nothing', async () => {
+    stub = stubFetch({
+      ...LOG,
+      'GET /api/payments/stats': dataResponse({
+        collected: '0',
+        receipts: 0,
+        averageReceipt: null,
+        largestReceipt: null,
+        paidOut: '0',
+        payments: 0,
+        net: '0',
+        topMethod: null,
+      }),
+    });
+    await openLog();
+
+    const average = screen.getByText('Average receipt', { selector: 'p' }).closest('div') as HTMLElement;
+    expect(within(average).getByText('—')).toBeInTheDocument();
+    expect(within(average).getByText('No receipts')).toBeInTheDocument();
+    expect(screen.getByText('Nothing collected')).toBeInTheDocument();
+  });
+
+  it('narrows to one route, and explains that suppliers are left out rather than showing a bare zero', async () => {
+    stub = stubFetch({ ...LOG, 'GET /api/payments/stats': dataResponse({ ...stats, paidOut: '0', payments: 0 }) });
+    await openLog();
+
+    await userEvent.selectOptions(screen.getByLabelText(/filter by route/i), AREA_ID);
+
+    await waitFor(() => expect(lastRequest('/api/payments/stats')).toContain(`areaId=${AREA_ID}`));
+    expect(lastRequest('/api/payments')).toContain(`areaId=${AREA_ID}`);
+
+    // "Rs 0.00 paid to suppliers" would read as "nothing was paid" when the filter
+    // is what ruled them out.
+    const paidOut = screen.getByText('Paid to suppliers', { selector: 'p' }).closest('div') as HTMLElement;
+    await waitFor(() => expect(within(paidOut).getByText('Suppliers are on no route')).toBeInTheDocument());
+  });
+
+  it('answers "today" for the band and the log together — the day collection', async () => {
+    stub = stubFetch({ ...LOG });
+    await openLog();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Today' }));
+
+    const today = toIsoDate(new Date());
+    await waitFor(() => expect(lastRequest('/api/payments/stats')).toContain(`dateFrom=${today}&dateTo=${today}`));
+    expect(lastRequest('/api/payments')).toContain(`dateFrom=${today}&dateTo=${today}`);
+
+    const caption = screen.getByText('Showing').closest('p') as HTMLElement;
+    expect(within(caption).getByText('Today')).toBeInTheDocument();
+  });
+
+  it('reads a day and a route together', async () => {
+    stub = stubFetch({ ...LOG });
+    await openLog();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Today' }));
+    await userEvent.selectOptions(screen.getByLabelText(/filter by route/i), AREA_ID);
+
+    await waitFor(() => {
+      const url = lastRequest('/api/payments/stats');
+      expect(url).toContain('dateFrom=');
+      expect(url).toContain(`areaId=${AREA_ID}`);
+    });
+
+    const caption = screen.getByText('Showing').closest('p') as HTMLElement;
+    await waitFor(() => {
+      expect(within(caption).getByText('Today')).toBeInTheDocument();
+      expect(within(caption).getByText('Iqbal Town')).toBeInTheDocument();
+    });
+  });
+
+  it('keeps the direction filter out of the band, which shows both directions side by side', async () => {
+    stub = stubFetch({ ...LOG });
+    await openLog();
+
+    await userEvent.selectOptions(screen.getByLabelText(/filter by party kind/i), 'SUPPLIER');
+
+    await waitFor(() => expect(lastRequest('/api/payments')).toContain('partyType=SUPPLIER'));
+    // Narrowed to supplier payments the band would read "Collected Rs 0" — correct,
+    // and useless, since collected-versus-paid is what the filter chooses between.
+    expect(lastRequest('/api/payments/stats')).not.toContain('partyType');
+  });
+
+  it('labels each customer payment with the route the customer is on', async () => {
+    stub = stubFetch({ ...LOG });
+    await openLog();
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    expect(within(row).getByText('Iqbal Town')).toBeInTheDocument();
+  });
+
+  it('does not put a route chip on a supplier, who has none', async () => {
+    stub = stubFetch({
+      ...LOG,
+      'GET /api/payments': page([
+        {
+          ...customerRow,
+          id: 'p2',
+          partyType: 'SUPPLIER',
+          partyId: SUPPLIER_ID,
+          partyName: 'Metro Wholesale',
+          areaName: null,
+        },
+      ]),
+    });
+    await openLog();
+
+    const row = (await screen.findByText('Metro Wholesale')).closest('tr') as HTMLElement;
+    expect(within(row).queryByText('Iqbal Town')).not.toBeInTheDocument();
+  });
+
+  it('keeps the log when only the band fails', async () => {
+    stub = stubFetch({
+      ...LOG,
+      'GET /api/payments/stats': errorResponse(500, 'INTERNAL_ERROR', 'Something went wrong. Please try again.'),
+    });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+    await userEvent.click(await screen.findByRole('tab', { name: /payment log/i }));
+
+    expect(await screen.findByText('Ali Traders')).toBeInTheDocument();
+    expect(await screen.findByText('The figures could not be loaded.')).toBeInTheDocument();
   });
 });

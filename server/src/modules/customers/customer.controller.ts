@@ -3,7 +3,12 @@ import { validated } from '../../middleware/validate.js';
 import { created, ok, paginationMeta } from '../../utils/http.js';
 import { unauthenticated } from '../../utils/app-error.js';
 import * as service from './customer.service.js';
-import type { createCustomerSchema, listCustomersQuerySchema, updateCustomerSchema } from './customer.schema.js';
+import type {
+  createCustomerSchema,
+  customerStatsQuerySchema,
+  listCustomersQuerySchema,
+  updateCustomerSchema,
+} from './customer.schema.js';
 import type { idParamSchema } from '../../utils/query.js';
 
 export async function list(req: Request, res: Response): Promise<void> {
@@ -11,6 +16,12 @@ export async function list(req: Request, res: Response): Promise<void> {
   if (!req.user) throw unauthenticated();
   const { rows, total } = await service.listCustomers(query, req.user);
   ok(res, rows, paginationMeta(total, query.page, query.pageSize));
+}
+
+export async function stats(req: Request, res: Response): Promise<void> {
+  const { query } = validated<{ query: typeof customerStatsQuerySchema }>(req);
+  if (!req.user) throw unauthenticated();
+  ok(res, await service.getCustomerStats(query, req.user));
 }
 
 export async function detail(req: Request, res: Response): Promise<void> {

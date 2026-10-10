@@ -98,7 +98,10 @@ export function LedgerPage() {
       render: (row) => (
         <>
           <span className="block font-medium">
-            {LEDGER_ENTRY_LABELS[row.type]}
+            {/* A purchase is the supplier's invoice to the shop and is stored as an
+                INVOICE entry, but "Invoice" on a supplier's page reads as one of the
+                shop's own sales. Said as what it is. */}
+            {row.referenceType === 'PURCHASE' ? 'Purchase' : LEDGER_ENTRY_LABELS[row.type]}
             {row.invoiceNumber && (
               <Link
                 to={`/sales-invoices/${row.referenceId ?? ''}`}

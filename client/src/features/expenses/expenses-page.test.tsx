@@ -5,6 +5,7 @@ import { renderWithProviders } from '@/test/render';
 import { administrator, staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub, StubResponse } from '@/test/api-mock';
+import { describeRange } from '@/lib/date-ranges';
 import { ExpensesPage } from './expenses-page';
 import { currentMonthRange } from './expenses.api';
 
@@ -107,6 +108,20 @@ describe('ExpensesPage', () => {
     const figures = stub.calls.find((call) => call.key === 'GET /api/expenses/summary');
     expect(figures?.url).toContain(`dateFrom=${month.dateFrom}`);
     expect(figures?.url).toContain(`dateTo=${month.dateTo}`);
+  });
+
+  it('says which period the profit figures cover', async () => {
+    stub = stubFetch({ ...BASE });
+    renderWithProviders(<ExpensesPage />, { user: admin });
+
+    await screen.findByText('Net profit', { selector: 'p' });
+    const caption = screen.getByText('Showing').closest('p') as HTMLElement;
+    // The page opens on the whole of the current month — first day to last, not the
+    // "This month" preset that ends today — and the cards follow those dates, so the
+    // caption names them rather than a label that would mean something slightly
+    // different.
+    const month = currentMonthRange();
+    expect(within(caption).getByText(describeRange(month.dateFrom, month.dateTo))).toBeInTheDocument();
   });
 
   it('lists an expense with its heading, amount and reference', async () => {

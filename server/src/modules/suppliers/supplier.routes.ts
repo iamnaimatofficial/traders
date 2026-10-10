@@ -4,7 +4,12 @@ import { PERMISSIONS } from '../../modules/roles/permissions.js';
 import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/http.js';
 import { idParamSchema } from '../../utils/query.js';
-import { createSupplierSchema, listSuppliersQuerySchema, updateSupplierSchema } from './supplier.schema.js';
+import {
+  createSupplierSchema,
+  listSuppliersQuerySchema,
+  supplierStatsQuerySchema,
+  updateSupplierSchema,
+} from './supplier.schema.js';
 import * as controller from './supplier.controller.js';
 
 export const suppliersRouter: Router = Router();
@@ -18,6 +23,14 @@ suppliersRouter.get(
   requirePermission(PERMISSIONS.SUPPLIERS_VIEW, PERMISSIONS.SUPPLIERS_MANAGE),
   validate({ query: listSuppliersQuerySchema }),
   asyncHandler(controller.list),
+);
+// Declared before `/:id` so the literal path is not captured by the parameter.
+// Reading what the suppliers add up to is part of reading the list.
+suppliersRouter.get(
+  '/stats',
+  requirePermission(PERMISSIONS.SUPPLIERS_VIEW, PERMISSIONS.SUPPLIERS_MANAGE),
+  validate({ query: supplierStatsQuerySchema }),
+  asyncHandler(controller.stats),
 );
 suppliersRouter.get(
   '/:id',

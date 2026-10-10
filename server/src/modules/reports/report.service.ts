@@ -245,7 +245,8 @@ const BUILDERS: Record<
 > = {
   'sales-daily': {
     title: 'Daily sales',
-    description: 'Posted invoices grouped by the day they were raised, in the business time zone.',
+    description:
+      'Posted invoices grouped by the day they were raised, in the business time zone, with the earlier credit customers paid back that day shown beside them.',
     filters: ['dateRange'],
     build: async (query, context, range) => {
       const columns: ReportColumn[] = [
@@ -256,20 +257,57 @@ const BUILDERS: Record<
         { key: 'total', header: 'Total', format: 'money', total: true },
         { key: 'paid', header: 'Paid', format: 'money', total: true },
         { key: 'credit', header: 'On credit', format: 'money', total: true },
+        { key: 'recovered', header: 'Recovered', format: 'money', total: true },
       ];
 
+      /*
+       * Sales and recovery are two different facts about a day, so they are
+       * counted separately and joined on the day — never added into one figure.
+       *
+       * `Total` is what was invoiced. `Recovered` is money collected today
+       * against credit given on some earlier day, which was already counted as a
+       * sale when it was invoiced; adding it to `Total` would count the same
+       * rupee twice. It sits beside the sale columns so the day reads in full:
+       * what was sold, how it was settled, and what old debt came back.
+       *
+       * FULL OUTER JOIN because either side can exist alone. A day with a
+       * collector's receipts and no invoices — a Sunday round, a shop closed to
+       * customers — is exactly the day this column is for, and a join that began
+       * from the invoices would silently drop it.
+       */
       const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
+        WITH sales AS (
+          SELECT
+            to_char((i.date AT TIME ZONE 'UTC' AT TIME ZONE ${context.timezone})::date, 'YYYY-MM-DD') AS "day",
+            COUNT(*)::int              AS "invoices",
+            SUM(i.subtotal)            AS "subtotal",
+            SUM(i.discount)            AS "discount",
+            SUM(i.total)               AS "total",
+            SUM(i."paidAmount")        AS "paid",
+            SUM(i."creditAmount")      AS "credit"
+          FROM "Invoice" i
+          WHERE ${and([POSTED, ...dateConditions(Prisma.sql`i.date`, range)])}
+          GROUP BY 1
+        ),
+        recovery AS (
+          SELECT
+            to_char((p.date AT TIME ZONE 'UTC' AT TIME ZONE ${context.timezone})::date, 'YYYY-MM-DD') AS "day",
+            SUM(p.amount)              AS "recovered"
+          FROM "Payment" p
+          WHERE ${and([RECOVERY_ONLY, ...dateConditions(Prisma.sql`p.date`, range)])}
+          GROUP BY 1
+        )
         SELECT
-          to_char((i.date AT TIME ZONE 'UTC' AT TIME ZONE ${context.timezone})::date, 'YYYY-MM-DD') AS "date",
-          COUNT(*)::int              AS "invoices",
-          SUM(i.subtotal)::text      AS "subtotal",
-          SUM(i.discount)::text      AS "discount",
-          SUM(i.total)::text         AS "total",
-          SUM(i."paidAmount")::text  AS "paid",
-          SUM(i."creditAmount")::text AS "credit"
-        FROM "Invoice" i
-        WHERE ${and([POSTED, ...dateConditions(Prisma.sql`i.date`, range)])}
-        GROUP BY 1
+          COALESCE(s."day", r."day")                  AS "date",
+          COALESCE(s."invoices", 0)                   AS "invoices",
+          COALESCE(s."subtotal", 0)::text             AS "subtotal",
+          COALESCE(s."discount", 0)::text             AS "discount",
+          COALESCE(s."total", 0)::text                AS "total",
+          COALESCE(s."paid", 0)::text                 AS "paid",
+          COALESCE(s."credit", 0)::text               AS "credit",
+          COALESCE(r."recovered", 0)::text            AS "recovered"
+        FROM sales s
+        FULL OUTER JOIN recovery r ON r."day" = s."day"
         ORDER BY 1 DESC
         LIMIT ${query.limit}
       `;
@@ -280,7 +318,8 @@ const BUILDERS: Record<
 
   'sales-monthly': {
     title: 'Monthly sales',
-    description: 'Posted invoices grouped by calendar month, in the business time zone.',
+    description:
+      'Posted invoices grouped by calendar month, in the business time zone, with the earlier credit customers paid back that month shown beside them.',
     filters: ['dateRange'],
     build: async (query, context, range) => {
       const columns: ReportColumn[] = [
@@ -289,18 +328,40 @@ const BUILDERS: Record<
         { key: 'total', header: 'Total', format: 'money', total: true },
         { key: 'paid', header: 'Paid', format: 'money', total: true },
         { key: 'credit', header: 'On credit', format: 'money', total: true },
+        { key: 'recovered', header: 'Recovered', format: 'money', total: true },
       ];
 
+      // Counted beside the sales and never added into them — see `sales-daily`
+      // for why, and for why the join has to keep a month that only has recovery.
       const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
+        WITH sales AS (
+          SELECT
+            to_char(date_trunc('month', (i.date AT TIME ZONE 'UTC' AT TIME ZONE ${context.timezone})), 'YYYY-MM') AS "month",
+            COUNT(*)::int              AS "invoices",
+            SUM(i.total)               AS "total",
+            SUM(i."paidAmount")        AS "paid",
+            SUM(i."creditAmount")      AS "credit"
+          FROM "Invoice" i
+          WHERE ${and([POSTED, ...dateConditions(Prisma.sql`i.date`, range)])}
+          GROUP BY 1
+        ),
+        recovery AS (
+          SELECT
+            to_char(date_trunc('month', (p.date AT TIME ZONE 'UTC' AT TIME ZONE ${context.timezone})), 'YYYY-MM') AS "month",
+            SUM(p.amount)              AS "recovered"
+          FROM "Payment" p
+          WHERE ${and([RECOVERY_ONLY, ...dateConditions(Prisma.sql`p.date`, range)])}
+          GROUP BY 1
+        )
         SELECT
-          to_char(date_trunc('month', (i.date AT TIME ZONE 'UTC' AT TIME ZONE ${context.timezone})), 'YYYY-MM') AS "month",
-          COUNT(*)::int              AS "invoices",
-          SUM(i.total)::text         AS "total",
-          SUM(i."paidAmount")::text  AS "paid",
-          SUM(i."creditAmount")::text AS "credit"
-        FROM "Invoice" i
-        WHERE ${and([POSTED, ...dateConditions(Prisma.sql`i.date`, range)])}
-        GROUP BY 1
+          COALESCE(s."month", r."month")              AS "month",
+          COALESCE(s."invoices", 0)                   AS "invoices",
+          COALESCE(s."total", 0)::text                AS "total",
+          COALESCE(s."paid", 0)::text                 AS "paid",
+          COALESCE(s."credit", 0)::text               AS "credit",
+          COALESCE(r."recovered", 0)::text            AS "recovered"
+        FROM sales s
+        FULL OUTER JOIN recovery r ON r."month" = s."month"
         ORDER BY 1 DESC
         LIMIT ${query.limit}
       `;
@@ -311,7 +372,8 @@ const BUILDERS: Record<
 
   'sales-by-customer': {
     title: 'Sales by customer',
-    description: 'What each customer bought in the period, and how much of it is still owed.',
+    description:
+      'What each customer bought in the period, how much of it is still owed, and how much of their earlier credit they paid back.',
     filters: ['dateRange', 'search', 'customer'],
     build: async (query, _context, range) => {
       const columns: ReportColumn[] = [
@@ -321,25 +383,52 @@ const BUILDERS: Record<
         { key: 'total', header: 'Total', format: 'money', total: true },
         { key: 'paid', header: 'Paid', format: 'money', total: true },
         { key: 'credit', header: 'On credit', format: 'money', total: true },
+        { key: 'recovered', header: 'Recovered', format: 'money', total: true },
       ];
 
-      const conditions = [POSTED, ...dateConditions(Prisma.sql`i.date`, range)];
-      if (query.customerId !== 'all') conditions.push(Prisma.sql`c.id = ${query.customerId}::uuid`);
-      if (query.search) conditions.push(Prisma.sql`c.name ILIKE ${`%${query.search}%`}`);
+      // The customer filter and the search belong to the customer, so they sit
+      // on the final select and narrow both sides at once.
+      const customerConditions: Prisma.Sql[] = [];
+      if (query.customerId !== 'all') customerConditions.push(Prisma.sql`c.id = ${query.customerId}::uuid`);
+      if (query.search) customerConditions.push(Prisma.sql`c.name ILIKE ${`%${query.search}%`}`);
 
+      // A customer who paid off old credit this period but bought nothing is
+      // still a customer who paid, so the join keeps them — see `sales-daily`.
+      // Recovered is shown beside the sale columns and never added into Total:
+      // that money was counted as a sale when it was invoiced.
       const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
+        WITH sales AS (
+          SELECT
+            i."customerId"             AS "customerId",
+            COUNT(*)::int              AS "invoices",
+            SUM(i.total)               AS "total",
+            SUM(i."paidAmount")        AS "paid",
+            SUM(i."creditAmount")      AS "credit"
+          FROM "Invoice" i
+          WHERE ${and([POSTED, ...dateConditions(Prisma.sql`i.date`, range)])}
+          GROUP BY 1
+        ),
+        recovery AS (
+          SELECT
+            p."customerId"             AS "customerId",
+            SUM(p.amount)              AS "recovered"
+          FROM "Payment" p
+          WHERE ${and([RECOVERY_ONLY, ...dateConditions(Prisma.sql`p.date`, range)])}
+          GROUP BY 1
+        )
         SELECT
-          c.name                     AS "customer",
-          c.phone                    AS "phone",
-          COUNT(*)::int              AS "invoices",
-          SUM(i.total)::text         AS "total",
-          SUM(i."paidAmount")::text  AS "paid",
-          SUM(i."creditAmount")::text AS "credit"
-        FROM "Invoice" i
-        JOIN "Customer" c ON c.id = i."customerId"
-        WHERE ${and(conditions)}
-        GROUP BY c.id, c.name, c.phone
-        ORDER BY SUM(i.total) DESC, c.name ASC
+          c.name                                      AS "customer",
+          c.phone                                     AS "phone",
+          COALESCE(s."invoices", 0)                   AS "invoices",
+          COALESCE(s."total", 0)::text                AS "total",
+          COALESCE(s."paid", 0)::text                 AS "paid",
+          COALESCE(s."credit", 0)::text               AS "credit",
+          COALESCE(r."recovered", 0)::text            AS "recovered"
+        FROM sales s
+        FULL OUTER JOIN recovery r ON r."customerId" = s."customerId"
+        JOIN "Customer" c ON c.id = COALESCE(s."customerId", r."customerId")
+        WHERE ${and(customerConditions)}
+        ORDER BY COALESCE(s."total", 0) DESC, COALESCE(r."recovered", 0) DESC, c.name ASC
         LIMIT ${query.limit}
       `;
 
@@ -593,6 +682,74 @@ const BUILDERS: Record<
         FROM "StockTransaction" t
         JOIN "Product" p ON p.id = t."productId"
         JOIN "User" u ON u.id = t."createdById"
+        WHERE ${and(conditions)}
+        ORDER BY t."createdAt" DESC, t.id DESC
+        LIMIT ${query.limit}
+      `;
+
+      return { columns, rows };
+    },
+  },
+
+  /**
+   * Every delivery of stock: what came in, from whom, and what it cost.
+   *
+   * Built from stock entries, so it cannot disagree with the stock screen —
+   * there is one record of goods received, and this is a view of it.
+   *
+   * Opening stock is not here. It is where the shelf started, not something
+   * bought in a period, and listing it would swell every purchases total by
+   * the whole opening position.
+   *
+   * An entry with no cost is listed anyway, with its cost blank. A purchases
+   * report that quietly left out stock because nobody priced it would understate
+   * what came in — better to show the gap than to hide it.
+   */
+  purchases: {
+    title: 'Purchases',
+    description:
+      'Every delivery of stock in the period, who it was bought from and what it cost. Rows marked Estimated were recorded before costs were kept: their cost is the product’s price at the time, not what was paid.',
+    filters: ['dateRange', 'search', 'supplier', 'product', 'category'],
+    build: async (query, _context, range) => {
+      const columns: ReportColumn[] = [
+        { key: 'date', header: 'Date', format: 'date' },
+        { key: 'product', header: 'Product', format: 'text' },
+        { key: 'supplier', header: 'Supplier', format: 'text' },
+        { key: 'quantity', header: 'Quantity', format: 'quantity' },
+        { key: 'unit', header: 'Unit', format: 'text' },
+        { key: 'unitCost', header: 'Cost per unit', format: 'money' },
+        { key: 'total', header: 'Total cost', format: 'money', total: true },
+        { key: 'basis', header: 'Cost basis', format: 'text' },
+      ];
+
+      const conditions = [Prisma.sql`t."movementType" = 'ENTRY'::"StockMovementType"`, ...dateConditions(Prisma.sql`t."createdAt"`, range)];
+      if (query.supplierId !== 'all') conditions.push(Prisma.sql`t."supplierId" = ${query.supplierId}::uuid`);
+      if (query.productId !== 'all') conditions.push(Prisma.sql`p.id = ${query.productId}::uuid`);
+      if (query.categoryId !== 'all') conditions.push(Prisma.sql`p."categoryId" = ${query.categoryId}::uuid`);
+      if (query.search) {
+        const term = `%${query.search}%`;
+        conditions.push(Prisma.sql`(p.name ILIKE ${term} OR p.sku ILIKE ${term} OR s."companyName" ILIKE ${term})`);
+      }
+
+      const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
+        SELECT
+          t."createdAt"                     AS "date",
+          p.name                            AS "product",
+          s."companyName"                   AS "supplier",
+          -- What was entered, in the unit it was entered in: 50 cartons, not the
+          -- 1,200 pieces they came to, which is what the invoice said.
+          t."enteredQuantity"::text         AS "quantity",
+          t."unitName"                      AS "unit",
+          t."unitCost"::text                AS "unitCost",
+          t."totalCost"::text               AS "total",
+          CASE
+            WHEN t."totalCost" IS NULL THEN 'No cost recorded'
+            WHEN t."costEstimated"     THEN 'Estimated'
+            ELSE 'Recorded'
+          END                               AS "basis"
+        FROM "StockTransaction" t
+        JOIN "Product" p ON p.id = t."productId"
+        LEFT JOIN "Supplier" s ON s.id = t."supplierId"
         WHERE ${and(conditions)}
         ORDER BY t."createdAt" DESC, t.id DESC
         LIMIT ${query.limit}
@@ -1019,6 +1176,7 @@ export function listReports(): { key: ReportKey; title: string; description: str
     'stock-current': 'Stock',
     'stock-low': 'Stock',
     'stock-movement': 'Stock',
+    purchases: 'Stock',
     'credit-customers': 'Credit',
     'credit-suppliers': 'Credit',
     profit: 'Profit',

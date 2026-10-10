@@ -279,3 +279,123 @@ describe('CustomersPage', () => {
     expect(screen.getByRole('button', { name: /create customer/i })).toBeDisabled();
   });
 });
+
+describe('CustomersPage — totals band', () => {
+  const stats = {
+    customers: 10,
+    active: 9,
+    inactive: 1,
+    receivable: '15700',
+    owing: 4,
+    advance: '500',
+    inAdvance: 1,
+    withLimit: 6,
+    overLimit: 2,
+  };
+
+  const WITH_STATS = {
+    ...BASE,
+    'GET /api/customers': page([ali]),
+    'GET /api/customers/stats': dataResponse(stats),
+  };
+
+  /** The most recent request to a path, with its query string. */
+  const lastRequest = (path: string) => stub?.calls.filter((call) => call.key === `GET ${path}`).at(-1)?.url ?? '';
+
+  it('adds up who owes what, and who is over their limit', async () => {
+    stub = stubFetch({ ...WITH_STATS });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    const customers = (await screen.findByText('Customers', { selector: 'p' })).closest('div') as HTMLElement;
+    expect(within(customers).getByText('10')).toBeInTheDocument();
+    expect(within(customers).getByText('9 active · 1 inactive')).toBeInTheDocument();
+
+    const receivable = screen.getByText('Receivable', { selector: 'p' }).closest('div') as HTMLElement;
+    expect(within(receivable).getByText('Rs 15,700.00')).toBeInTheDocument();
+    expect(within(receivable).getByText('from 4 customers owing')).toBeInTheDocument();
+
+    const limit = screen.getByText('Over credit limit', { selector: 'p' }).closest('div') as HTMLElement;
+    expect(within(limit).getByText('2')).toBeInTheDocument();
+    expect(within(limit).getByText('of 6 with a limit set')).toBeInTheDocument();
+
+    const advance = screen.getByText('Advance held', { selector: 'p' }).closest('div') as HTMLElement;
+    expect(within(advance).getByText('Rs 500.00')).toBeInTheDocument();
+    expect(within(advance).getByText('1 customer paid ahead')).toBeInTheDocument();
+  });
+
+  it('counts as settled whoever owes nothing and holds nothing — the customers a collector can skip', async () => {
+    stub = stubFetch({ ...WITH_STATS });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    // 10 customers, 4 owing, 1 in advance: five owe nothing and are owed nothing.
+    const settled = (await screen.findByText('Settled', { selector: 'p' })).closest('div') as HTMLElement;
+    expect(within(settled).getByText('5')).toBeInTheDocument();
+    expect(within(settled).getByText('50% owe nothing')).toBeInTheDocument();
+  });
+
+  it('colours the over-limit figure only when there is someone over', async () => {
+    stub = stubFetch({ ...WITH_STATS });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    const over = (await screen.findByText('Over credit limit', { selector: 'p' })).closest('div') as HTMLElement;
+    expect(within(over).getByText('2')).toHaveClass('text-danger');
+  });
+
+  it('leaves the over-limit figure plain when nobody is over', async () => {
+    stub = stubFetch({ ...WITH_STATS, 'GET /api/customers/stats': dataResponse({ ...stats, overLimit: 0 }) });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    const over = (await screen.findByText('Over credit limit', { selector: 'p' })).closest('div') as HTMLElement;
+    expect(within(over).getByText('0')).not.toHaveClass('text-danger');
+  });
+
+  it('starts over every customer, and says so', async () => {
+    stub = stubFetch({ ...WITH_STATS });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    await screen.findByText('Receivable', { selector: 'p' });
+    const caption = screen.getByText('Showing').closest('p') as HTMLElement;
+    expect(within(caption).getByText('All customers')).toBeInTheDocument();
+  });
+
+  it('narrows the band and the list to one route together', async () => {
+    stub = stubFetch({ ...WITH_STATS });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    await screen.findByText('Receivable', { selector: 'p' });
+    await userEvent.selectOptions(screen.getByLabelText(/filter by recovery area/i), iqbalTown.id);
+
+    await waitFor(() => expect(lastRequest('/api/customers/stats')).toContain(`areaId=${iqbalTown.id}`));
+    expect(lastRequest('/api/customers')).toContain(`areaId=${iqbalTown.id}`);
+
+    const caption = screen.getByText('Showing').closest('p') as HTMLElement;
+    await waitFor(() => expect(within(caption).getByText('Iqbal Town')).toBeInTheDocument());
+  });
+
+  it('applies the status filter to the band too, because it decides who is in the list', async () => {
+    // Unlike the sales and payment bands, where the status is itself a card. Here
+    // "10 customers" has to mean the ten rows the table is paging through.
+    stub = stubFetch({ ...WITH_STATS });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    await screen.findByText('Receivable', { selector: 'p' });
+    await userEvent.selectOptions(screen.getByLabelText(/filter by status/i), 'active');
+
+    await waitFor(() => expect(lastRequest('/api/customers/stats')).toContain('status=active'));
+    expect(lastRequest('/api/customers')).toContain('status=active');
+
+    const caption = screen.getByText('Showing').closest('p') as HTMLElement;
+    await waitFor(() => expect(within(caption).getByText('Active only')).toBeInTheDocument());
+  });
+
+  it('keeps the list when only the band fails', async () => {
+    stub = stubFetch({
+      ...WITH_STATS,
+      'GET /api/customers/stats': errorResponse(500, 'INTERNAL_ERROR', 'Something went wrong. Please try again.'),
+    });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    expect(await screen.findByText('Ali Traders')).toBeInTheDocument();
+    expect(await screen.findByText('The figures could not be loaded.')).toBeInTheDocument();
+  });
+});

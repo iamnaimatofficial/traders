@@ -21,6 +21,8 @@ export interface Payment {
   partyType: PartyType;
   partyId: string;
   partyName: string;
+  /** The route the paying customer is on now; null for a supplier or a customer on no round. */
+  areaName: string | null;
   amount: string;
   date: string;
   paymentMethod: string;
@@ -91,8 +93,38 @@ export interface OutstandingQuery {
 export interface PaymentsQuery {
   search: string;
   partyType: PartyType | 'all';
+  /**
+   * A route id, `all`, or `none`. A route is a customer's, so choosing one leaves
+   * out every payment made to a supplier — they belong to no route.
+   */
+  areaId: string;
+  /** Local calendar dates, `yyyy-mm-dd`, read in the business time zone. */
+  dateFrom?: string;
+  dateTo?: string;
   page: number;
   pageSize: number;
+}
+
+/**
+ * What the totals band over the payment log is asked: the log's filters, without
+ * its direction or its paging. Collected and paid out are cards of their own, so
+ * narrowing by direction would blank the figure the filter chooses between.
+ */
+export type PaymentScope = Pick<PaymentsQuery, 'search' | 'areaId' | 'dateFrom' | 'dateTo'>;
+
+export interface PaymentStats {
+  /** Money received from customers — cash that physically came in. */
+  collected: string;
+  receipts: number;
+  averageReceipt: string | null;
+  largestReceipt: string | null;
+  /** Money paid out to suppliers. */
+  paidOut: string;
+  payments: number;
+  /** `collected − paidOut`. */
+  net: string;
+  /** The method that carried the most of what was collected. */
+  topMethod: { method: string; total: string; count: number } | null;
 }
 
 export interface RecordPaymentPayload {
@@ -128,6 +160,8 @@ export const outstandingQueryKey = (type: PartyType, query?: Partial<Outstanding
 export const ledgerQueryKey = (type: PartyType, partyId: string, page: number) =>
   ['credits', party(type), partyId, 'ledger', page] as const;
 export const paymentsQueryKey = (query?: Partial<PaymentsQuery>) => ['payments', query ?? {}] as const;
+/** Under the `payments` prefix, so recording a payment refreshes the band with the log. */
+export const paymentStatsQueryKey = (scope: PaymentScope) => ['payments', 'stats', scope] as const;
 
 /** The outstanding list carries a book-wide summary alongside its page. */
 export async function fetchOutstanding(
@@ -148,6 +182,9 @@ export const fetchLedger = (type: PartyType, partyId: string, page: number, sign
 
 export const fetchPayments = (query: PaymentsQuery, signal?: AbortSignal): Promise<Paginated<Payment>> =>
   apiList<Payment>('/payments', { signal, query: { ...query } });
+
+export const fetchPaymentStats = (scope: PaymentScope, signal?: AbortSignal) =>
+  apiRequest<PaymentStats>('/payments/stats', { signal, query: { ...scope } });
 
 export const recordPayment = (payload: RecordPaymentPayload) =>
   apiRequest<RecordPaymentResult>('/payments', { method: 'POST', body: payload });

@@ -138,3 +138,37 @@ export function enumerateDateKeys(range: DateRange, timeZone: string): string[] 
 
   return keys;
 }
+
+/**
+ * The UTC instants that bound a requested span of local calendar dates.
+ *
+ * Both ends are `yyyy-mm-dd` strings read in `timeZone`, which is what a list
+ * filter and a report both receive from the date picker. The result is half-open:
+ * `end` is the start of the day *after* `dateTo`, so a sale at 23:59 on the closing
+ * day is inside the range. An inclusive end implemented as `<= dateTo` — or as
+ * `setHours(23, 59, 59, 999)` in whatever zone the server process happens to run
+ * in — silently moves the day boundary by the server's own UTC offset, which is
+ * how a screen can disagree with the dashboard about what "today" contains.
+ *
+ * Either end may be omitted for an open-ended range. The shape is validated by
+ * the request schemas before it gets here, so a value that does not parse is
+ * simply ignored rather than reported a second time.
+ */
+export function localDateBounds(
+  dateFrom: string | undefined,
+  dateTo: string | undefined,
+  timeZone: string,
+): { start?: Date; end?: Date } {
+  const parse = (value: string | undefined): [number, number, number] | undefined => {
+    const match = value ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(value) : null;
+    return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : undefined;
+  };
+
+  const from = parse(dateFrom);
+  const to = parse(dateTo);
+
+  return {
+    ...(from ? { start: startOfDayUtc(from[0], from[1], from[2], timeZone) } : {}),
+    ...(to ? { end: startOfDayUtc(to[0], to[1], to[2] + 1, timeZone) } : {}),
+  };
+}

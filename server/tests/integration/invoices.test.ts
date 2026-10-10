@@ -20,6 +20,7 @@ import {
   createProductRecord,
   customerCodeFixture,
 } from '../helpers/master-data.js';
+import { localDateKey } from '../../src/utils/date-range.js';
 import { getCurrentStock } from '../../src/modules/stock/stock.service.js';
 import { getCustomerBalance } from '../../src/modules/invoices/invoice.service.js';
 import { buildInvoiceDocument } from '../../src/modules/documents/invoice-document.service.js';
@@ -666,7 +667,11 @@ suite('/api/invoices', () => {
       const yesterday = new Date(Date.now() - 86_400_000);
       await prisma.invoice.updateMany({ where: { invoiceNumber: 'NT-000001' }, data: { date: yesterday } });
 
-      const today = new Date().toISOString().slice(0, 10);
+      // "Today" is the shop's today. The date picker sends a calendar date, and the
+      // server reads it in the business time zone (Asia/Karachi here) — the UTC date
+      // is a different day for five hours of every evening, which is exactly when a
+      // test written the other way would start failing.
+      const today = localDateKey(new Date(), 'Asia/Karachi');
       const todayOnly = await request(app)
         .get(`/api/invoices?dateFrom=${today}&dateTo=${today}`)
         .set('Cookie', staffCookies)

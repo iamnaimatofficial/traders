@@ -109,6 +109,44 @@ describe('LedgerPage', () => {
     expect(screen.getByText('Reconciled')).toBeInTheDocument();
   });
 
+  it('calls a purchase a purchase on a supplier’s ledger, not an invoice', async () => {
+    // Stored as an INVOICE entry — it is the supplier's invoice to the shop — but
+    // "Invoice" on a supplier's page reads as one of the shop's own sales.
+    const SUPPLIER_ID = '99999999-9999-4999-8999-999999999999';
+    renderLedger(
+      base(
+        {
+          ...ledgerBody,
+          partyId: SUPPLIER_ID,
+          name: 'Punjab Mills',
+          balance: '115000',
+          entryCount: 1,
+          entries: [
+            {
+              id: 'e9',
+              type: 'INVOICE',
+              amount: '115000',
+              runningBalance: '115000',
+              referenceType: 'PURCHASE',
+              referenceId: 'm1',
+              invoiceNumber: null,
+              notes: 'Purchase · Basmati Rice 5kg · 50 bag',
+              createdByName: 'Owner',
+              createdAt: '2026-09-03T10:00:00.000Z',
+            },
+          ],
+        },
+        SUPPLIER_ID,
+        'suppliers',
+      ),
+      { partyType: 'supplier', partyId: SUPPLIER_ID },
+    );
+
+    const row = (await screen.findByText(/Purchase · Basmati Rice/)).closest('tr') as HTMLElement;
+    expect(within(row).getByText('Purchase', { exact: true })).toBeInTheDocument();
+    expect(within(row).queryByText('Invoice')).not.toBeInTheDocument();
+  });
+
   it('names the party it belongs to', async () => {
     renderLedger(base(ledgerBody));
     expect(await screen.findByRole('heading', { name: 'Ali Traders' })).toBeInTheDocument();

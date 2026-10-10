@@ -4,6 +4,7 @@ import {
   assertValidTimeZone,
   dayRange,
   enumerateDateKeys,
+  localDateBounds,
   localDateKey,
   monthRange,
   startOfDayUtc,
@@ -182,5 +183,73 @@ describe('assertValidTimeZone', () => {
       expect((error as AppError).status).toBe(422);
       expect((error as AppError).details).toMatchObject({ fieldErrors: { timezone: expect.anything() } });
     }
+  });
+});
+
+describe('localDateBounds', () => {
+  it('turns one local day into the UTC instants that bound it', () => {
+    const { start, end } = localDateBounds('2026-09-02', '2026-09-02', KARACHI);
+
+    // Midnight in Karachi is 19:00 UTC the previous day, so "2 September" in the
+    // shop is 1 September 19:00 to 2 September 19:00 in UTC.
+    expect(start && iso(start)).toBe('2026-09-01T19:00:00.000Z');
+    expect(end && iso(end)).toBe('2026-09-02T19:00:00.000Z');
+  });
+
+  it('is half-open, so the last minute of the closing day is inside and the next midnight is not', () => {
+    const { start, end } = localDateBounds('2026-09-02', '2026-09-02', KARACHI);
+    const inRange = (instant: string) => {
+      const at = new Date(instant);
+      return at >= start! && at < end!;
+    };
+
+    // 23:59 Karachi on the 2nd.
+    expect(inRange('2026-09-02T18:59:00.000Z')).toBe(true);
+    // 00:00 Karachi on the 3rd — the next day, and the exact instant `end` names.
+    expect(inRange('2026-09-02T19:00:00.000Z')).toBe(false);
+    // 00:00 Karachi on the 2nd — the first instant of the day.
+    expect(inRange('2026-09-01T19:00:00.000Z')).toBe(true);
+    expect(inRange('2026-09-01T18:59:59.999Z')).toBe(false);
+  });
+
+  it('spans several days from the start of the first to the end of the last', () => {
+    const { start, end } = localDateBounds('2026-09-01', '2026-09-03', KARACHI);
+
+    expect(start && iso(start)).toBe('2026-08-31T19:00:00.000Z');
+    expect(end && iso(end)).toBe('2026-09-03T19:00:00.000Z');
+  });
+
+  it('leaves an omitted end open', () => {
+    expect(localDateBounds('2026-09-02', undefined, KARACHI)).toEqual({
+      start: new Date('2026-09-01T19:00:00.000Z'),
+    });
+    expect(localDateBounds(undefined, '2026-09-02', KARACHI)).toEqual({
+      end: new Date('2026-09-02T19:00:00.000Z'),
+    });
+    expect(localDateBounds(undefined, undefined, KARACHI)).toEqual({});
+  });
+
+  it('ignores a value that is not a calendar date', () => {
+    expect(localDateBounds('yesterday', '2026-09-02T10:00:00Z', KARACHI)).toEqual({});
+  });
+
+  it('measures a short day on the day a zone springs forward', () => {
+    // 29 March 2026 is 23 hours long in London: 01:00 GMT becomes 02:00 BST.
+    const { start, end } = localDateBounds('2026-03-29', '2026-03-29', LONDON);
+
+    expect(start && iso(start)).toBe('2026-03-29T00:00:00.000Z');
+    expect(end && iso(end)).toBe('2026-03-29T23:00:00.000Z');
+  });
+
+  it('agrees with dayRange, which the dashboard uses for the same question', () => {
+    // The whole point of sharing the arithmetic: a list filtered to "today" and
+    // the dashboard's "today" tile must be asking about the same hours.
+    const instant = new Date('2026-09-02T10:00:00.000Z');
+    const key = localDateKey(instant, KARACHI);
+    const bounds = localDateBounds(key, key, KARACHI);
+    const day = dayRange(instant, KARACHI);
+
+    expect(bounds.start).toEqual(day.start);
+    expect(bounds.end).toEqual(day.end);
   });
 });

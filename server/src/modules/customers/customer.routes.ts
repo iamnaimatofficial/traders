@@ -4,7 +4,12 @@ import { PERMISSIONS } from '../roles/permissions.js';
 import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/http.js';
 import { idParamSchema } from '../../utils/query.js';
-import { createCustomerSchema, listCustomersQuerySchema, updateCustomerSchema } from './customer.schema.js';
+import {
+  createCustomerSchema,
+  customerStatsQuerySchema,
+  listCustomersQuerySchema,
+  updateCustomerSchema,
+} from './customer.schema.js';
 import * as controller from './customer.controller.js';
 
 export const customersRouter: Router = Router();
@@ -15,6 +20,8 @@ export const customersRouter: Router = Router();
 customersRouter.use(authenticate, requirePermission(PERMISSIONS.CUSTOMERS_MANAGE));
 
 customersRouter.get('/', validate({ query: listCustomersQuerySchema }), asyncHandler(controller.list));
+// Declared before `/:id` so the literal path is not captured by the parameter.
+customersRouter.get('/stats', validate({ query: customerStatsQuerySchema }), asyncHandler(controller.stats));
 customersRouter.get('/:id', validate({ params: idParamSchema }), asyncHandler(controller.detail));
 customersRouter.post('/', validate({ body: createCustomerSchema }), asyncHandler(controller.create));
 customersRouter.patch(

@@ -66,7 +66,13 @@ export function AdjustmentDialog({
         notes: blankToNull(values.notes),
       }),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['credits'] });
+      // An adjustment moves a balance, and the Customers and Suppliers screens add
+      // those balances up.
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['credits'] }),
+        queryClient.invalidateQueries({ queryKey: ['customers'] }),
+        queryClient.invalidateQueries({ queryKey: ['suppliers'] }),
+      ]);
       onClose();
     },
     onError: (error) => setFormError(applyServerErrors(error)),

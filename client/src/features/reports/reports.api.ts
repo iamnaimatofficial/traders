@@ -27,6 +27,7 @@ export const REPORT_KEYS = [
   'stock-current',
   'stock-low',
   'stock-movement',
+  'purchases',
   'credit-customers',
   'credit-suppliers',
   'profit',

@@ -1,6 +1,13 @@
 import { InvoiceStatus, LineDiscountType } from '@prisma/client';
 import { z } from 'zod';
-import { documentEncodingSchema, hasAnyChange, listQuerySchemaWith, optionalText } from '../../utils/query.js';
+import {
+  documentEncodingSchema,
+  hasAnyChange,
+  listQuerySchemaWith,
+  localDateField,
+  optionalText,
+  routeFilterField,
+} from '../../utils/query.js';
 import { moneyField, quantityField } from '../../utils/numeric.js';
 
 /**
@@ -169,12 +176,45 @@ export const invoicePdfQuerySchema = documentEncodingSchema.extend({
     .transform((value) => value === 'true'),
 });
 
-export const listInvoicesQuerySchema = listQuerySchemaWith({
+/**
+ * What a sales screen can be narrowed by, apart from the lifecycle status.
+ *
+ * Shared between the list and the figures above it, so the two cannot be asked
+ * different questions: the band of totals describes exactly the rows the filters
+ * select, and a filter added here reaches both or neither.
+ */
+const invoiceScopeShape = {
   customerId: z.union([z.string().uuid('That customer is not valid.'), z.literal('all')]).default('all'),
+  /**
+   * The customer's recovery route. An invoice has no route of its own — a sale is
+   * booked against a customer, and the customer is what sits on a round — so this
+   * is the route the customer is on now.
+   */
+  areaId: routeFilterField,
+  /**
+   * Inclusive date range over the invoice date, not the creation timestamp. Both
+   * ends are local calendar dates in the business time zone; see `localDateField`.
+   */
+  dateFrom: localDateField.optional(),
+  dateTo: localDateField.optional(),
+};
+
+export const listInvoicesQuerySchema = listQuerySchemaWith({
+  ...invoiceScopeShape,
   invoiceStatus: z.union([z.nativeEnum(InvoiceStatus), z.literal('all')]).default('all'),
-  /** Inclusive date range over the invoice date, not the creation timestamp. */
-  dateFrom: z.coerce.date().optional(),
-  dateTo: z.coerce.date().optional(),
+});
+
+/**
+ * The totals band over a sales list.
+ *
+ * Takes the list's filters but not its `invoiceStatus` or its paging. The status
+ * is what the band breaks down — posted sales, cancelled and draft counts are
+ * cards of their own — so narrowing by it would blank the very figures the
+ * filter is a way of choosing between.
+ */
+export const invoiceStatsQuerySchema = z.object({
+  search: z.string().trim().max(100, 'Search term is too long.').default(''),
+  ...invoiceScopeShape,
 });
 
 export type InvoiceItemInput = z.infer<typeof invoiceItemSchema>;
@@ -184,3 +224,4 @@ export type UpdateInvoiceInput = z.infer<typeof updateInvoiceSchema>;
 export type CancelInvoiceInput = z.infer<typeof cancelInvoiceSchema>;
 export type InvoicePdfQuery = z.infer<typeof invoicePdfQuerySchema>;
 export type ListInvoicesQuery = z.infer<typeof listInvoicesQuerySchema>;
+export type InvoiceStatsQuery = z.infer<typeof invoiceStatsQuerySchema>;

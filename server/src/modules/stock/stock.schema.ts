@@ -1,7 +1,7 @@
 import { StockDirection, StockMovementType } from '@prisma/client';
 import { z } from 'zod';
 import { listQuerySchemaWith, optionalText } from '../../utils/query.js';
-import { quantityField } from '../../utils/numeric.js';
+import { optionalMoneyField, quantityField } from '../../utils/numeric.js';
 
 /**
  * Stock request shapes.
@@ -51,6 +51,20 @@ export const createMovementSchema = z
      */
     unitId: z.string().uuid('Choose a valid unit.').optional(),
     quantity: quantityField('Quantity'),
+    /**
+     * What one unit of this entry cost, counted in the unit the quantity is in —
+     * a price per carton when cartons were received. Makes the entry a purchase.
+     *
+     * Optional: an entry with no cost is a plain stock entry, exactly as before.
+     * Blank and null both mean "not given", so a form that sends an empty box
+     * is not an error.
+     */
+    unitCost: optionalMoneyField('Cost'),
+    /**
+     * Who it was bought from. Naming a supplier posts the total to what the shop
+     * owes them, so it needs a cost to post — see the refinement below.
+     */
+    supplierId: z.string().uuid('Choose a valid supplier.').optional(),
     notes: optionalText(500, 'Notes'),
   })
   .refine(
@@ -60,6 +74,22 @@ export const createMovementSchema = z
   .refine((value) => Number(value.quantity) > 0, {
     path: ['quantity'],
     message: 'Quantity must be greater than zero.',
+  })
+  // A cost or a supplier belongs to goods *bought*. On an adjustment, a return or
+  // an opening balance it would put a price on stock that was never purchased,
+  // and move the product's cost price on the strength of it.
+  .refine(
+    (value) => value.movementType === StockMovementType.ENTRY || (!value.unitCost && !value.supplierId),
+    { path: ['unitCost'], message: 'A cost or supplier can only be recorded on a stock entry.' },
+  )
+  .refine((value) => !value.unitCost || Number(value.unitCost) > 0, {
+    path: ['unitCost'],
+    message: 'Cost must be greater than zero. Leave it blank if you do not want to record one.',
+  })
+  // A supplier with no cost would have nothing to post to their balance.
+  .refine((value) => !value.supplierId || Boolean(value.unitCost), {
+    path: ['unitCost'],
+    message: 'Enter what it cost, so the amount can be added to what you owe this supplier.',
   });
 
 export const listStockQuerySchema = listQuerySchemaWith({

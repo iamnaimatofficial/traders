@@ -210,3 +210,97 @@ describe('ProductsPage', () => {
     expect(screen.queryByRole('button', { name: /add product/i })).not.toBeInTheDocument();
   });
 });
+
+describe('ProductsPage — totals band', () => {
+  const stats = {
+    products: 5,
+    active: 4,
+    inactive: 1,
+    lowStock: 2,
+    outOfStock: 1,
+    stockValue: '5800',
+    retailValue: '8110',
+  };
+
+  const WITH_STATS = {
+    ...BASE,
+    'GET /api/products': page([rice]),
+    'GET /api/products/stats': dataResponse(stats),
+  };
+
+  /** The most recent request to a path, with its query string. */
+  const lastRequest = (path: string) => stub?.calls.filter((call) => call.key === `GET ${path}`).at(-1)?.url ?? '';
+
+  it('counts the catalogue and values the stock on hand', async () => {
+    stub = stubFetch({ ...WITH_STATS });
+    renderWithProviders(<ProductsPage />, { user: currentUser });
+
+    const products = (await screen.findByText('Products', { selector: 'p' })).closest('div') as HTMLElement;
+    expect(within(products).getByText('5')).toBeInTheDocument();
+    expect(within(products).getByText('4 active · 1 inactive')).toBeInTheDocument();
+
+    const value = screen.getByText('Stock value', { selector: 'p' }).closest('div') as HTMLElement;
+    expect(within(value).getByText('Rs 5,800.00')).toBeInTheDocument();
+    expect(within(value).getByText('On hand, at purchase price')).toBeInTheDocument();
+
+    const retail = screen.getByText('Retail value', { selector: 'p' }).closest('div') as HTMLElement;
+    expect(within(retail).getByText('Rs 8,110.00')).toBeInTheDocument();
+  });
+
+  it('flags low and out-of-stock counts when there are any', async () => {
+    stub = stubFetch({ ...WITH_STATS });
+    renderWithProviders(<ProductsPage />, { user: currentUser });
+
+    const low = (await screen.findByText('Low stock', { selector: 'p' })).closest('div') as HTMLElement;
+    expect(within(low).getByText('2')).toHaveClass('text-warning');
+
+    const out = screen.getByText('Out of stock', { selector: 'p' }).closest('div') as HTMLElement;
+    expect(within(out).getByText('1')).toHaveClass('text-danger');
+  });
+
+  it('leaves them plain when the shelves are healthy', async () => {
+    stub = stubFetch({ ...WITH_STATS, 'GET /api/products/stats': dataResponse({ ...stats, lowStock: 0, outOfStock: 0 }) });
+    renderWithProviders(<ProductsPage />, { user: currentUser });
+
+    const low = (await screen.findByText('Low stock', { selector: 'p' })).closest('div') as HTMLElement;
+    expect(within(low).getByText('0')).not.toHaveClass('text-warning');
+    const out = screen.getByText('Out of stock', { selector: 'p' }).closest('div') as HTMLElement;
+    expect(within(out).getByText('0')).not.toHaveClass('text-danger');
+  });
+
+  it('narrows the band and the list to one category together', async () => {
+    stub = stubFetch({ ...WITH_STATS });
+    renderWithProviders(<ProductsPage />, { user: currentUser });
+
+    await screen.findByText('Stock value', { selector: 'p' });
+    await userEvent.selectOptions(screen.getByLabelText(/filter by category/i), grains.id);
+
+    await waitFor(() => expect(lastRequest('/api/products/stats')).toContain(`categoryId=${grains.id}`));
+    expect(lastRequest('/api/products')).toContain(`categoryId=${grains.id}`);
+
+    const caption = screen.getByText('Showing').closest('p') as HTMLElement;
+    await waitFor(() => expect(within(caption).getByText('Grains')).toBeInTheDocument());
+  });
+
+  it('applies the status filter to the band too, because it decides who is in the list', async () => {
+    stub = stubFetch({ ...WITH_STATS });
+    renderWithProviders(<ProductsPage />, { user: currentUser });
+
+    await screen.findByText('Stock value', { selector: 'p' });
+    await userEvent.selectOptions(screen.getByLabelText(/filter by status/i), 'active');
+
+    await waitFor(() => expect(lastRequest('/api/products/stats')).toContain('status=active'));
+    expect(lastRequest('/api/products')).toContain('status=active');
+  });
+
+  it('keeps the list when only the band fails', async () => {
+    stub = stubFetch({
+      ...WITH_STATS,
+      'GET /api/products/stats': errorResponse(500, 'INTERNAL_ERROR', 'Something went wrong. Please try again.'),
+    });
+    renderWithProviders(<ProductsPage />, { user: currentUser });
+
+    expect(await screen.findByText('Basmati Rice 5kg')).toBeInTheDocument();
+    expect(await screen.findByText('The figures could not be loaded.')).toBeInTheDocument();
+  });
+});

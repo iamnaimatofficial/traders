@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { hasAnyChange, listQuerySchemaWith, nameField, optionalText } from '../../utils/query.js';
+import { hasAnyChange, listQuerySchema, listQuerySchemaWith, nameField, optionalText } from '../../utils/query.js';
 import { moneyField, optionalMoneyField, quantityField } from '../../utils/numeric.js';
 
 /**
@@ -63,9 +63,18 @@ const unitsField = z
     message: 'Conversion must be greater than zero.',
   });
 
-export const listProductsQuerySchema = listQuerySchemaWith({
+const productScopeShape = {
   categoryId: z.union([z.string().uuid('That category is not valid.'), z.literal('all')]).default('all'),
-});
+};
+
+export const listProductsQuerySchema = listQuerySchemaWith(productScopeShape);
+
+/**
+ * The totals band over the product list: every filter the list has, none of its
+ * paging. `status` stays — whether a product is active is who is in the list, so
+ * "120 products" has to mean the 120 rows.
+ */
+export const productStatsQuerySchema = listQuerySchema.omit({ page: true, pageSize: true }).extend(productScopeShape);
 
 export const createProductSchema = z.object({
   name: nameField('Product name', { min: 2, max: 150 }),
@@ -111,6 +120,7 @@ export const updateProductSchema = z
   .refine(hasAnyChange, { message: 'No changes were supplied.' });
 
 export type ListProductsQuery = z.infer<typeof listProductsQuerySchema>;
+export type ProductStatsQuery = z.infer<typeof productStatsQuerySchema>;
 export type ProductUnitInput = z.infer<typeof productUnitSchema>;
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;

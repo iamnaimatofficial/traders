@@ -9,9 +9,10 @@ import type { Column } from '@/components/ui/data-table';
 import { Dialog } from '@/components/ui/dialog';
 import { FormAlert } from '@/components/ui/field';
 import { ListToolbar } from '@/components/ui/list-toolbar';
-import { StatGrid, StatTile } from '@/components/ui/stat-tile';
+import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
 import { FilterDate, FilterSelect } from '@/components/ui/toolbar';
 import { useListFilters } from '@/lib/use-list-filters';
+import { describeRange } from '@/lib/date-ranges';
 import { formatDate, formatMoney } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
@@ -182,36 +183,45 @@ export function ExpensesPage() {
 
       {/* The answer to "what did we make", in the order it is reasoned about:
           sales, then what the goods cost, then what the shop cost. */}
-      <StatGrid>
-        <StatTile
+      {/* The cards follow the dates but not the category: profit is a question
+          about the whole shop over a period, not about one kind of spending. */}
+      <KpiBand
+        label="Profit and expenses"
+        scope={[describeRange(filters.dateFrom, filters.dateTo)]}
+        isPending={summary.isPending}
+        isError={summary.isError}
+        onRetry={() => void summary.refetch()}
+      >
+        <KpiCard
           label="Sales"
           value={summary.data && formatMoney(summary.data.revenue, currency)}
-          detail={summary.data?.rangeLabel}
+          detail="Posted invoices"
           icon={Coins}
-          accent="blue"
+          accent="teal"
         />
-        <StatTile
+        <KpiCard
           label="Gross profit"
           value={summary.data && formatMoney(summary.data.grossProfit, currency)}
           detail={summary.data && `Goods cost ${formatMoney(summary.data.costOfGoodsSold, currency)}`}
           icon={TrendingUp}
-          accent="teal"
+          accent="green"
         />
-        <StatTile
+        <KpiCard
           label="Expenses"
           value={summary.data && formatMoney(summary.data.expenses, currency)}
           detail={summary.data && `${summary.data.expenseCount} recorded`}
           icon={Receipt}
           accent="amber"
         />
-        <StatTile
+        <KpiCard
           label="Net profit"
           value={summary.data && formatMoney(summary.data.netProfit, currency)}
           detail="Gross profit less expenses"
           icon={Wallet}
+          accent="violet"
           tone={netProfit < 0 ? 'danger' : 'success'}
         />
-      </StatGrid>
+      </KpiBand>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:items-start">
         <Card>

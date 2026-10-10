@@ -9,6 +9,7 @@ import type {
   cancelInvoiceSchema,
   createInvoiceSchema,
   invoicePdfQuerySchema,
+  invoiceStatsQuerySchema,
   listInvoicesQuerySchema,
   replaceDraftSchema,
   updateInvoiceSchema,
@@ -19,6 +20,11 @@ export async function list(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof listInvoicesQuerySchema }>(req);
   const { rows, total } = await service.listInvoices(query);
   ok(res, rows, paginationMeta(total, query.page, query.pageSize));
+}
+
+export async function stats(req: Request, res: Response): Promise<void> {
+  const { query } = validated<{ query: typeof invoiceStatsQuerySchema }>(req);
+  ok(res, await service.getInvoiceStats(query));
 }
 
 export async function detail(req: Request, res: Response): Promise<void> {

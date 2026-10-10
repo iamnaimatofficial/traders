@@ -196,7 +196,11 @@ export const REPORT_NOTES: Partial<Record<ReportKey, string>> = {
   'cash-book':
     'One line per movement through the till, in order, with the balance after each. Opening and closing balances bracket the list. Money settled by any method you have not marked as cash is left out.',
   'sales-daily':
-    'Invoiced sales, whether the customer paid or took credit. This is not the same as cash received — for that, see the daily cash summary.',
+    'Total is what was invoiced that day, paid or on credit. Recovered is old credit customers paid back that day — it was already counted as a sale when it was invoiced, so it sits beside the day’s sales rather than being added to them. For every rupee that reached the till, see the daily cash summary.',
+  'sales-monthly':
+    'Total is what was invoiced that month. Recovered is earlier credit customers paid back that month; it was counted as a sale when it was invoiced, so it is shown beside the sales and not added to them.',
+  'sales-by-customer':
+    'Total is what the customer bought in the period. Recovered is what they paid back of credit from before it; that money was already counted as a sale when it was invoiced, so it is not part of Total.',
   profit:
     'Gross profit only: sales less what the goods cost, using the purchase price recorded on each line at the time of sale. Running costs are not deducted here — the profit and loss report does that.',
 };

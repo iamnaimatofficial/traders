@@ -34,6 +34,29 @@ export function nameField(label: string, { min = 2, max = 150 }: { min?: number;
     .max(max, `${label} must be ${max} characters or fewer.`);
 }
 
+/**
+ * A calendar date as the date picker sends it: `yyyy-mm-dd`.
+ *
+ * Deliberately a string rather than `z.coerce.date()`. A coerced date is a UTC
+ * instant, and a list filtered by "2 September" has to mean 2 September in the
+ * shop — a day that starts hours before UTC midnight in Karachi. The string is
+ * carried to the query, where `localDateBounds` resolves it in the business time
+ * zone, which is the rule the dashboard and the reports already follow.
+ */
+export const localDateField = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date in YYYY-MM-DD form.');
+
+/**
+ * Narrow a list to one recovery route.
+ *
+ * `all` leaves it unfiltered and `none` finds what no route covers — the bucket a
+ * collector reconciles once the rounds are done. Anything else must be a route id.
+ */
+export const routeFilterField = z
+  .union([z.string().uuid('That route is not valid.'), z.literal('all'), z.literal('none')])
+  .default('all');
+
 const baseListShape = {
   search: z.string().trim().max(100, 'Search term is too long.').default(''),
   /** `all` is the default so a screen decides its own filtering, not the API. */

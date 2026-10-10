@@ -19,6 +19,7 @@ const staff = staffUser({ id: 'u2', name: 'Sara', email: 'sara@naimat.test' });
 
 const PRODUCT_ID = '55555555-5555-4555-8555-555555555555';
 const CATEGORY_ID = '44444444-4444-4444-8444-444444444444';
+const SUPPLIER_ID = '88888888-8888-4888-8888-888888888888';
 
 const page = (rows: unknown[], total = rows.length): StubResponse => ({
   status: 200,
@@ -86,6 +87,9 @@ const BASE = {
   'GET /api/stock/summary': dataResponse(summary),
   'GET /api/categories': page([{ id: CATEGORY_ID, name: 'Grains', description: null, active: true, productCount: 3 }]),
   'GET /api/products': productOptions,
+  // Read by the stock entry form (the supplier list) and by the page (the currency).
+  'GET /api/suppliers': page([{ id: SUPPLIER_ID, companyName: 'Punjab Mills', contactPerson: null }]),
+  'GET /api/business': dataResponse({ id: 'b1', currency: 'PKR', name: 'Naimat Traders' }),
 };
 
 describe('StockPage', () => {
@@ -204,6 +208,142 @@ describe('StockPage', () => {
         quantity: '10',
         notes: null,
       });
+    });
+  });
+
+  describe('recording a purchase', () => {
+    const open = async () => {
+      await userEvent.click(await screen.findByRole('button', { name: /record movement/i }));
+      await userEvent.selectOptions(await screen.findByLabelText(/^product$/i), PRODUCT_ID);
+    };
+    const submit = () =>
+      userEvent.click(screen.getAllByRole('button', { name: /record movement/i }).at(-1) as HTMLElement);
+    const posted = () => stub?.calls.find((call) => call.key === 'POST /api/stock/movements')?.body;
+    const ok = (extra: Record<string, unknown> = {}) =>
+      dataResponse({ movementId: 'm1', productId: PRODUCT_ID, resultingStock: '92.5', ...extra });
+
+    it('offers purchase details for a stock entry and for nothing else', async () => {
+      stub = stubFetch({ ...BASE, 'GET /api/stock': page([rice]) });
+      renderWithProviders(<StockPage />, { user: admin });
+      await open();
+
+      expect(await screen.findByText(/purchase details/i)).toBeInTheDocument();
+
+      // A price on stock that was never bought would move the product's cost.
+      await userEvent.selectOptions(screen.getByLabelText(/movement type/i), 'ADJUSTMENT');
+      expect(screen.queryByText(/purchase details/i)).not.toBeInTheDocument();
+    });
+
+    it('sends the cost and the supplier, and leaves every total to the server', async () => {
+      stub = stubFetch({ ...BASE, 'GET /api/stock': page([rice]), 'POST /api/stock/movements': ok() });
+      renderWithProviders(<StockPage />, { user: admin });
+      await open();
+
+      await userEvent.type(screen.getByLabelText(/^quantity$/i), '40');
+      await userEvent.type(screen.getByLabelText(/^cost per bag$/i), '2300');
+      await userEvent.selectOptions(await screen.findByLabelText(/^supplier$/i), SUPPLIER_ID);
+
+      // Shown before it is committed, so nobody saves a figure they cannot see:
+      // 40 × 2,300 = 92,000, and who it will be owed to.
+      expect(screen.getByText(/92,000\.00 will be added to what you owe Punjab Mills/i)).toBeInTheDocument();
+
+      await submit();
+
+      await waitFor(() => {
+        // Never a total: the server multiplies, rounds, posts and averages.
+        expect(posted()).toEqual({
+          productId: PRODUCT_ID,
+          movementType: 'ENTRY',
+          quantity: '40',
+          unitCost: '2300',
+          supplierId: SUPPLIER_ID,
+          notes: null,
+        });
+      });
+    });
+
+    it('prices a delivery in the unit it arrives in', async () => {
+      stub = stubFetch({ ...BASE, 'GET /api/stock': page([rice]), 'POST /api/stock/movements': ok() });
+      renderWithProviders(<StockPage />, { user: admin });
+      await open();
+
+      await userEvent.selectOptions(screen.getByLabelText(/^unit$/i), 'ctn-unit');
+
+      // A carton price is entered as a carton price, not divided by hand into bags.
+      expect(screen.getByLabelText(/^cost per ctn$/i)).toBeInTheDocument();
+
+      await userEvent.type(screen.getByLabelText(/^quantity$/i), '2');
+      await userEvent.type(screen.getByLabelText(/^cost per ctn$/i), '4800');
+      await submit();
+
+      await waitFor(() => expect(posted()).toMatchObject({ unitId: 'ctn-unit', unitCost: '4800' }));
+    });
+
+    it('records a priced entry with no supplier, sending no supplier', async () => {
+      stub = stubFetch({ ...BASE, 'GET /api/stock': page([rice]), 'POST /api/stock/movements': ok() });
+      renderWithProviders(<StockPage />, { user: admin });
+      await open();
+
+      await userEvent.type(screen.getByLabelText(/^quantity$/i), '10');
+      await userEvent.type(screen.getByLabelText(/^cost per bag$/i), '2300');
+      await submit();
+
+      await waitFor(() => expect(posted()).toMatchObject({ unitCost: '2300' }));
+      expect(posted()).not.toHaveProperty('supplierId');
+    });
+
+    it('refuses a supplier with no cost before anything is sent', async () => {
+      stub = stubFetch({ ...BASE, 'GET /api/stock': page([rice]), 'POST /api/stock/movements': ok() });
+      renderWithProviders(<StockPage />, { user: admin });
+      await open();
+
+      await userEvent.type(screen.getByLabelText(/^quantity$/i), '10');
+      await userEvent.selectOptions(await screen.findByLabelText(/^supplier$/i), SUPPLIER_ID);
+      await submit();
+
+      // There would be nothing to add to what is owed.
+      expect(await screen.findByText(/enter what it cost/i)).toBeInTheDocument();
+      expect(posted()).toBeUndefined();
+    });
+
+    it('does not send a cost typed and then abandoned by changing the movement type', async () => {
+      stub = stubFetch({ ...BASE, 'GET /api/stock': page([rice]), 'POST /api/stock/movements': ok() });
+      renderWithProviders(<StockPage />, { user: admin });
+      await open();
+
+      await userEvent.type(screen.getByLabelText(/^cost per bag$/i), '2300');
+      await userEvent.selectOptions(screen.getByLabelText(/movement type/i), 'ADJUSTMENT');
+      await userEvent.selectOptions(screen.getByLabelText(/^direction$/i), 'IN');
+      await userEvent.type(screen.getByLabelText(/^quantity$/i), '3');
+      await submit();
+
+      // The field is hidden, so the value in it must not travel: the server would
+      // refuse it, and it would be a price put on stock nobody bought.
+      await waitFor(() => expect(posted()).toBeDefined());
+      expect(posted()).not.toHaveProperty('unitCost');
+    });
+
+    it('says what the purchase did to the supplier and to the cost price', async () => {
+      stub = stubFetch({
+        ...BASE,
+        'GET /api/stock': page([rice]),
+        'POST /api/stock/movements': ok({
+          purchase: { totalCost: '92000', supplierName: 'Punjab Mills', costPrice: '2150', previousCostPrice: '2000' },
+        }),
+      });
+      renderWithProviders(<StockPage />, { user: admin });
+      await open();
+
+      await userEvent.type(screen.getByLabelText(/^quantity$/i), '40');
+      await userEvent.type(screen.getByLabelText(/^cost per bag$/i), '2300');
+      await userEvent.selectOptions(await screen.findByLabelText(/^supplier$/i), SUPPLIER_ID);
+      await submit();
+
+      // The cost price moves on its own, so it is stated outright rather than left
+      // to be discovered on a profit report a month later.
+      const confirmation = await screen.findByRole('status');
+      expect(confirmation).toHaveTextContent(/92,000\.00 was added to what you owe Punjab Mills/i);
+      expect(confirmation).toHaveTextContent(/Cost price is now .*2,150\.00 per bag \(was .*2,000\.00\)/i);
     });
   });
 
@@ -479,6 +619,70 @@ describe('StockPage history', () => {
 
     await screen.findByText('No movements yet');
     expect(screen.queryByRole('region', { name: /on hand, in each unit/i })).not.toBeInTheDocument();
+  });
+
+  it('shows what a purchase cost and who it came from, and says when the price is only an estimate', async () => {
+    const entry = (id: string, extra: Record<string, unknown>) => ({
+      id,
+      productId: PRODUCT_ID,
+      productName: 'Basmati Rice 5kg',
+      sku: 'RICE-5KG',
+      unit: 'bag',
+      movementType: 'ENTRY',
+      direction: 'IN',
+      quantity: '50',
+      enteredUnit: 'bag',
+      conversion: '1',
+      enteredQuantity: '50',
+      resultingStock: '92.5',
+      referenceType: 'MANUAL',
+      referenceId: null,
+      notes: null,
+      unitCost: null,
+      totalCost: null,
+      supplierName: null,
+      costEstimated: false,
+      createdByName: 'Owner',
+      createdAt: '2026-09-03T10:00:00.000Z',
+      ...extra,
+    });
+
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/stock': page([rice]),
+      [`GET /api/stock/${PRODUCT_ID}`]: dataResponse(detail),
+      'GET /api/stock/movements': page([
+        entry('m3', { unitCost: '2300', totalCost: '115000', supplierName: 'Punjab Mills' }),
+        entry('m4', { unitCost: '2000', totalCost: '100000', costEstimated: true }),
+      ]),
+    });
+    renderWithProviders(<StockPage />, { user: admin });
+
+    const row = (await screen.findByText('Basmati Rice 5kg')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: /history/i }));
+
+    expect(await screen.findByText(/2,300\.00 \/ bag · Punjab Mills/)).toBeInTheDocument();
+    // A price the migration filled in is not a price anyone paid, so it says so.
+    expect(screen.getByText(/2,000\.00 \/ bag · estimated/)).toBeInTheDocument();
+  });
+
+  it('prints no cost line for an entry from before purchases were tracked', async () => {
+    // The fixtures above carry none of the new fields at all, which is also what a
+    // server build from before this feature sends. `undefined` is not a price.
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/stock': page([rice]),
+      [`GET /api/stock/${PRODUCT_ID}`]: dataResponse(detail),
+      'GET /api/stock/movements': movements,
+    });
+    renderWithProviders(<StockPage />, { user: admin });
+
+    const row = (await screen.findByText('Basmati Rice 5kg')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: /history/i }));
+    await screen.findByText('Damaged in storage');
+
+    expect(screen.queryByText(/undefined/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/· estimated/)).not.toBeInTheDocument();
   });
 
   it('confirms the cached quantity reconciles with its movement history', async () => {

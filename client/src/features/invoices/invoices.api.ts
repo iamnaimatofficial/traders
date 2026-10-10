@@ -84,11 +84,34 @@ export interface CreditEvaluation {
 export interface InvoicesQuery {
   search: string;
   customerId: string;
+  /** A route id, `all`, or `none` for customers on no route. */
+  areaId: string;
   invoiceStatus: InvoiceStatus | 'all';
   dateFrom?: string;
   dateTo?: string;
   page: number;
   pageSize: number;
+}
+
+/**
+ * What the totals band over the list is asked: the list's filters, without its
+ * status or its paging. The band reports posted, cancelled and draft side by side,
+ * so the status filter would blank the very figures it chooses between.
+ */
+export type InvoiceScope = Pick<InvoicesQuery, 'search' | 'customerId' | 'areaId' | 'dateFrom' | 'dateTo'>;
+
+export interface InvoiceStats {
+  /** Posted sales only: a cancelled sale did not happen and a draft has not yet. */
+  sales: string;
+  invoices: number;
+  /** Taken at the counter with the sale. */
+  paidAtSale: string;
+  /** Left owing by the posted invoices. */
+  onCredit: string;
+  /** `sales ÷ invoices`; null when there are no posted invoices to average. */
+  average: string | null;
+  cancelled: { count: number; value: string };
+  drafts: { count: number; value: string };
 }
 
 export interface CreateInvoicePayload {
@@ -131,11 +154,16 @@ export interface CreateInvoiceResult {
 }
 
 export const invoicesQueryKey = (query?: Partial<InvoicesQuery>) => ['invoices', 'list', query ?? {}] as const;
+/** Under the `invoices` prefix, so every mutation that refreshes the list refreshes the band. */
+export const invoiceStatsQueryKey = (scope: InvoiceScope) => ['invoices', 'stats', scope] as const;
 export const invoiceQueryKey = (id: string) => ['invoices', 'detail', id] as const;
 export const customerCreditQueryKey = (customerId: string) => ['invoices', 'credit', customerId] as const;
 
 export const fetchInvoices = (query: InvoicesQuery, signal?: AbortSignal): Promise<Paginated<InvoiceSummary>> =>
   apiList<InvoiceSummary>('/invoices', { signal, query: { ...query } });
+
+export const fetchInvoiceStats = (scope: InvoiceScope, signal?: AbortSignal) =>
+  apiRequest<InvoiceStats>('/invoices/stats', { signal, query: { ...scope } });
 
 export const fetchInvoice = (id: string, signal?: AbortSignal) =>
   apiRequest<InvoiceDetail>(`/invoices/${id}`, { signal });

@@ -705,6 +705,27 @@
     position: relative;
   }
 
+  /* KPI cards size their figure against the card, not the viewport.
+     A band's cards are 140px wide or 300px wide depending on how many share the
+     row and how wide the screen is, and a rupee figure with its paisa — "Rs
+     1,234,567.00" — is about fifteen characters. A fixed size either wastes the
+     wide card or overflows the narrow one; a viewport-relative size is wrong the
+     moment the sidebar opens. Making the card a size container lets the figure be
+     a fraction of *its own* width, clamped so it never gets silly at either end.
+     The floor is what keeps it legible; a figure that still does not fit at the
+     floor is a number longer than any this app stores. */
+  .kpi-card {
+    container-type: inline-size;
+  }
+
+  .kpi-value {
+    font-size: clamp(1.0625rem, 8.5cqw, 1.5rem);
+  }
+
+  .kpi-value-hero {
+    font-size: clamp(1.25rem, 8.5cqw, 1.875rem);
+  }
+
   /* Skip link. Transform rather than `sr-only`/`not-sr-only`, which would
      reflow the header the instant it is focused. */
   .skip-link {

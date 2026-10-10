@@ -101,7 +101,10 @@ function PaletteContent({ onClose, canSee }: { onClose: () => void; canSee: (ite
   const invoices = useQuery({
     queryKey: ['command-palette', 'invoices', debounced],
     queryFn: ({ signal }) =>
-      fetchInvoices({ search: debounced, customerId: 'all', invoiceStatus: 'all', page: 1, pageSize: 6 }, signal),
+      fetchInvoices(
+        { search: debounced, customerId: 'all', areaId: 'all', invoiceStatus: 'all', page: 1, pageSize: 6 },
+        signal,
+      ),
     enabled: searchable,
   });
 

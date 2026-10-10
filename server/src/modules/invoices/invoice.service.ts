@@ -11,12 +11,15 @@ import { prisma } from '../../config/prisma.js';
 import { resolvePaymentMethod } from '../payment-methods/payment-method.service.js';
 import { logger } from '../../config/logger.js';
 import { conflict, notFound, unprocessable } from '../../utils/app-error.js';
+import { localDateBounds } from '../../utils/date-range.js';
 import { decimalToString, optionalDecimalToString } from '../../utils/numeric.js';
+import { getBusinessTimezone } from '../business/business.service.js';
 import { PERMISSIONS } from '../roles/permissions.js';
 import { lockProducts, postStockTransaction } from '../stock/stock.service.js';
 import { calculateInvoiceTotals, formatDraftNumber, formatInvoiceNumber } from './invoice-totals.js';
 import type {
   CreateInvoiceInput,
+  InvoiceStatsQuery,
   ListInvoicesQuery,
   ReplaceDraftInput,
   UpdateInvoiceInput,
@@ -707,8 +710,25 @@ export async function getInvoice(id: string): Promise<InvoiceDetailView> {
   return toDetail(row);
 }
 
-export async function listInvoices(query: ListInvoicesQuery): Promise<{ rows: InvoiceSummaryView[]; total: number }> {
-  const where: Prisma.InvoiceWhereInput = {
+/**
+ * The filters a sales screen applies, as one Prisma condition.
+ *
+ * The list and the totals band above it both build their `where` here, which is
+ * what keeps the two honest: a figure on a card is a sum over the same rows the
+ * table is paging through, and there is no second copy of "what does Iqbal Town
+ * on Tuesday mean" to drift out of step with the first.
+ *
+ * Status is not part of it. The list adds its own `invoiceStatus` on top; the
+ * band deliberately does not, because it reports posted, cancelled and draft
+ * side by side.
+ */
+function invoiceScope(
+  query: Pick<ListInvoicesQuery, 'search' | 'customerId' | 'areaId' | 'dateFrom' | 'dateTo'>,
+  timezone: string,
+): Prisma.InvoiceWhereInput {
+  const { start, end } = localDateBounds(query.dateFrom, query.dateTo, timezone);
+
+  return {
     ...(query.search
       ? {
           OR: [
@@ -718,17 +738,20 @@ export async function listInvoices(query: ListInvoicesQuery): Promise<{ rows: In
         }
       : {}),
     ...(query.customerId === 'all' ? {} : { customerId: query.customerId }),
+    // `none` is its own case: a walk-in on no round is the customer a collector
+    // is looking for when they ask what the rounds did not cover.
+    ...(query.areaId === 'all' ? {} : { customer: { areaId: query.areaId === 'none' ? null : query.areaId } }),
+    // Half-open on the instant, resolved in the shop's zone: the upper bound is
+    // the start of the day *after* `dateTo`, so the last minute of the closing
+    // day is inside and the next midnight is not.
+    ...(start || end ? { date: { ...(start ? { gte: start } : {}), ...(end ? { lt: end } : {}) } } : {}),
+  };
+}
+
+export async function listInvoices(query: ListInvoicesQuery): Promise<{ rows: InvoiceSummaryView[]; total: number }> {
+  const where: Prisma.InvoiceWhereInput = {
+    ...invoiceScope(query, await getBusinessTimezone()),
     ...(query.invoiceStatus === 'all' ? {} : { status: query.invoiceStatus }),
-    ...(query.dateFrom || query.dateTo
-      ? {
-          date: {
-            ...(query.dateFrom ? { gte: query.dateFrom } : {}),
-            // The range is inclusive of the end date, so it is widened to the
-            // end of that day rather than midnight at its start.
-            ...(query.dateTo ? { lte: endOfDay(query.dateTo) } : {}),
-          },
-        }
-      : {}),
   };
 
   const [rows, total] = await prisma.$transaction([
@@ -745,10 +768,57 @@ export async function listInvoices(query: ListInvoicesQuery): Promise<{ rows: In
   return { rows: rows.map(toSummary), total };
 }
 
-function endOfDay(date: Date): Date {
-  const end = new Date(date);
-  end.setHours(23, 59, 59, 999);
-  return end;
+export interface InvoiceStats {
+  /** Posted sales only: a cancelled sale did not happen, and a draft has not yet. */
+  sales: string;
+  invoices: number;
+  /** Taken at the counter with the sale — what the posted invoices were paid in full or part. */
+  paidAtSale: string;
+  /** Goods let go on account: what the posted invoices left owing. */
+  onCredit: string;
+  /** `sales ÷ invoices`, to the paisa; null when there is nothing to average. */
+  average: string | null;
+  cancelled: { count: number; value: string };
+  drafts: { count: number; value: string };
+}
+
+/**
+ * The totals over a sales list.
+ *
+ * Summed by the database over the same `where` the list uses, split by status in
+ * one grouped query. Only POSTED invoices count as sales: their stock has left
+ * the shelf and their ledger entry exists. Cancelled and draft ones are reported
+ * beside it as counts, because "how much did we sell" and "how much did we
+ * void" are different questions and a shop wants both answers on one screen.
+ */
+export async function getInvoiceStats(query: InvoiceStatsQuery): Promise<InvoiceStats> {
+  const groups = await prisma.invoice.groupBy({
+    by: ['status'],
+    where: invoiceScope(query, await getBusinessTimezone()),
+    _sum: { total: true, paidAmount: true, creditAmount: true },
+    _count: { _all: true },
+  });
+
+  const zero = new Prisma.Decimal(0);
+  const byStatus = new Map(groups.map((group) => [group.status, group]));
+  const posted = byStatus.get(InvoiceStatus.POSTED);
+  const cancelled = byStatus.get(InvoiceStatus.CANCELLED);
+  const draft = byStatus.get(InvoiceStatus.DRAFT);
+
+  const sales = posted?._sum.total ?? zero;
+  const invoices = posted?._count._all ?? 0;
+
+  return {
+    sales: decimalToString(sales),
+    invoices,
+    paidAtSale: decimalToString(posted?._sum.paidAmount ?? zero),
+    onCredit: decimalToString(posted?._sum.creditAmount ?? zero),
+    // toDecimalPlaces rather than Math.round: this is money, and a float has no
+    // place in it. Half-up matches how the paisa is rounded everywhere else.
+    average: invoices > 0 ? decimalToString(sales.div(invoices).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)) : null,
+    cancelled: { count: cancelled?._count._all ?? 0, value: decimalToString(cancelled?._sum.total ?? zero) },
+    drafts: { count: draft?._count._all ?? 0, value: decimalToString(draft?._sum.total ?? zero) },
+  };
 }
 
 /** Notes only. Anything with a financial or stock effect requires a cancellation. */

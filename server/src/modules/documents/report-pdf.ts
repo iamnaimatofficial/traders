@@ -24,19 +24,39 @@ function describe(result: ReportResult): string[] {
   return lines;
 }
 
+/** The least a text column is given. Below this a name wraps to a column of single words. */
+const MIN_TEXT_WIDTH = 60;
+
 /**
  * Column widths.
  *
- * Numbers get a fixed, generous allowance because they must not wrap; the text
- * columns share whatever is left, which is where a long product name belongs.
+ * Numbers get a generous allowance because they must not wrap; the text columns
+ * share whatever is left, which is where a long product name belongs.
+ *
+ * The allowance is a ceiling, not a promise. A report with enough numeric
+ * columns would otherwise ask for more than the page has: the daily sales sheet
+ * wanted 546pt on a 511pt page before it gained a recovery column, and 632pt
+ * after — which prints the last column off the edge of the paper, where nobody
+ * sees it and nothing reports it. So when the request does not fit, every
+ * numeric column is scaled down by the same factor until it does. The widest
+ * allowance (86pt) is about 35pt more than a seven-digit amount needs at this
+ * size, so there is room to give back.
+ *
+ * A report that already fits is left exactly as it was: the factor is 1.
  */
-function layout(columns: ReportColumn[], width: number): number[] {
+export function columnWidths(columns: ReportColumn[], width: number): number[] {
   const NUMERIC_WIDTH: Record<string, number> = { money: 86, quantity: 68, number: 56, date: 74, datetime: 106 };
-  const fixed = columns.map((column) => NUMERIC_WIDTH[column.format] ?? 0);
-  const used = fixed.reduce((sum, value) => sum + value, 0);
-  const flexible = fixed.filter((value) => value === 0).length;
-  const share = flexible > 0 ? Math.max((width - used) / flexible, 60) : 0;
-  return fixed.map((value) => (value === 0 ? share : value));
+  const wanted = columns.map((column) => NUMERIC_WIDTH[column.format] ?? 0);
+  const flexible = wanted.filter((value) => value === 0).length;
+  const used = wanted.reduce((sum, value) => sum + value, 0);
+
+  const available = width - flexible * MIN_TEXT_WIDTH;
+  const scale = used > available && used > 0 ? Math.max(available, 0) / used : 1;
+  const numeric = wanted.map((value) => value * scale);
+
+  const left = width - numeric.reduce((sum, value) => sum + value, 0);
+  const share = flexible > 0 ? Math.max(left / flexible, MIN_TEXT_WIDTH) : 0;
+  return numeric.map((value, index) => (wanted[index] === 0 ? share : value));
 }
 
 function alignOf(column: ReportColumn): 'left' | 'right' {
@@ -81,7 +101,7 @@ function title(doc: Pdf, result: ReportResult, y: number): number {
 export async function renderReportPdf(result: ReportResult): Promise<Buffer> {
   const doc = createPdf(result.title, 'Naimat Traders', 'landscape');
   const width = contentWidth(doc);
-  const widths = layout(result.columns, width);
+  const widths = columnWidths(result.columns, width);
 
   let y = title(doc, result, PAGE.margin);
   y = head(doc, result.columns, widths, y);

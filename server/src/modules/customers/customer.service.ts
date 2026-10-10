@@ -1,5 +1,5 @@
-import { LedgerEntryType } from '@prisma/client';
-import type { Prisma, RouteDay } from '@prisma/client';
+import { LedgerEntryType, Prisma } from '@prisma/client';
+import type { RouteDay } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
 import { notFound, unprocessable } from '../../utils/app-error.js';
@@ -7,7 +7,12 @@ import { activeFilter, searchFilter, skipFor } from '../../utils/query.js';
 import { isPositive, optionalDecimalToString, decimalToString, toDecimal, toOptionalDecimal } from '../../utils/numeric.js';
 import { routeScopeFor } from '../roles/route-scope.js';
 import { formatCustomerCode } from './customer.code.js';
-import type { CreateCustomerInput, ListCustomersQuery, UpdateCustomerInput } from './customer.schema.js';
+import type {
+  CreateCustomerInput,
+  CustomerStatsQuery,
+  ListCustomersQuery,
+  UpdateCustomerInput,
+} from './customer.schema.js';
 
 /**
  * Customer master data.
@@ -125,11 +130,18 @@ async function confineToRoutes(
   return scope ? { AND: [where, { areaId: { in: scope } }] } : where;
 }
 
-export async function listCustomers(
-  query: ListCustomersQuery,
+/**
+ * The filters the customer list applies, with the actor's route confinement.
+ *
+ * One builder for the list and for the totals band over it, so a figure on a card
+ * is a sum over the customers the table is paging through — and a booker's band
+ * cannot count a customer on somebody else's round that their list hides.
+ */
+async function customerScope(
+  query: Pick<ListCustomersQuery, 'search' | 'status' | 'typeId' | 'areaId'>,
   actor: Actor,
-): Promise<{ rows: CustomerView[]; total: number }> {
-  const where = await confineToRoutes(
+): Promise<Prisma.CustomerWhereInput> {
+  return confineToRoutes(
     {
       // `code` is searchable because it is the handle printed on the invoice:
       // a customer ringing up quotes it, and the only useful thing to do with
@@ -141,6 +153,86 @@ export async function listCustomers(
     },
     actor,
   );
+}
+
+export interface CustomerStats {
+  customers: number;
+  active: number;
+  inactive: number;
+  /** What the customers in scope owe, summed over those who owe anything. */
+  receivable: string;
+  /** How many of them owe something. */
+  owing: number;
+  /** Money held on account for customers who have paid ahead, as a positive figure. */
+  advance: string;
+  inAdvance: number;
+  /** Customers with a credit limit set. The denominator for `overLimit`. */
+  withLimit: number;
+  /** Customers whose balance is above the limit they were given. */
+  overLimit: number;
+}
+
+/**
+ * The totals over the customer list.
+ *
+ * Balances are never stored; they are the sum of each customer's ledger, so this
+ * groups the ledger by customer over the same scope the list uses and reads the
+ * sign off each total. A customer with no ledger entries owes nothing and simply
+ * has no row, which is why `overLimit` starts every limited customer at zero.
+ */
+export async function getCustomerStats(query: CustomerStatsQuery, actor: Actor): Promise<CustomerStats> {
+  const where = await customerScope(query, actor);
+
+  const [byActive, balances, limited] = await Promise.all([
+    prisma.customer.groupBy({ by: ['active'], where, _count: { _all: true } }),
+    prisma.customerTransaction.groupBy({ by: ['customerId'], where: { customer: where }, _sum: { amount: true } }),
+    prisma.customer.findMany({
+      where: { AND: [where, { creditLimit: { not: null } }] },
+      select: { id: true, creditLimit: true },
+    }),
+  ]);
+
+  const zero = new Prisma.Decimal(0);
+  const count = (active: boolean) => byActive.find((group) => group.active === active)?._count._all ?? 0;
+
+  let receivable = zero;
+  let owing = 0;
+  let advance = zero;
+  let inAdvance = 0;
+  const balanceOf = new Map<string, Prisma.Decimal>();
+
+  for (const group of balances) {
+    const balance = group._sum.amount ?? zero;
+    balanceOf.set(group.customerId, balance);
+    if (balance.gt(0)) {
+      receivable = receivable.add(balance);
+      owing += 1;
+    } else if (balance.lt(0)) {
+      advance = advance.add(balance.neg());
+      inAdvance += 1;
+    }
+  }
+
+  const overLimit = limited.filter((customer) => (balanceOf.get(customer.id) ?? zero).gt(customer.creditLimit ?? zero)).length;
+
+  return {
+    customers: count(true) + count(false),
+    active: count(true),
+    inactive: count(false),
+    receivable: decimalToString(receivable),
+    owing,
+    advance: decimalToString(advance),
+    inAdvance,
+    withLimit: limited.length,
+    overLimit,
+  };
+}
+
+export async function listCustomers(
+  query: ListCustomersQuery,
+  actor: Actor,
+): Promise<{ rows: CustomerView[]; total: number }> {
+  const where = await customerScope(query, actor);
 
   const [rows, total] = await prisma.$transaction([
     prisma.customer.findMany({

@@ -413,6 +413,10 @@ export function InvoiceFormPage() {
         queryClient.invalidateQueries({ queryKey: ['invoices'] }),
         queryClient.invalidateQueries({ queryKey: ['stock'] }),
         queryClient.invalidateQueries({ queryKey: ['products'] }),
+        // Counter cash is a payment, and the sale moves the customer's balance:
+        // the payment log's collection and the customers' receivable both change.
+        queryClient.invalidateQueries({ queryKey: ['payments'] }),
+        queryClient.invalidateQueries({ queryKey: ['customers'] }),
       ]);
       navigate(`/sales-invoices/${result.invoice.id}`, { replace: true });
     },

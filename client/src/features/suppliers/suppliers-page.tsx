@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { BookOpen, Pencil, Plus } from 'lucide-react';
+import { BookOpen, Building2, HandCoins, PiggyBank, Pencil, Plus, Wallet } from 'lucide-react';
 import { z } from 'zod';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
@@ -14,6 +14,7 @@ import { ledgerPath } from '@/features/payments/ledger-page';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
+import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
 import { ActiveToggle, FormDialog } from '@/components/ui/form-dialog';
 import { useListFilters } from '@/lib/use-list-filters';
 import { formatMoney } from '@/lib/format';
@@ -22,8 +23,15 @@ import { useServerErrors } from '@/lib/use-server-errors';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
-import { createSupplier, fetchSuppliers, suppliersQueryKey, updateSupplier } from './suppliers.api';
-import type { Supplier, SuppliersQuery } from './suppliers.api';
+import {
+  createSupplier,
+  fetchSupplierStats,
+  fetchSuppliers,
+  supplierStatsQueryKey,
+  suppliersQueryKey,
+  updateSupplier,
+} from './suppliers.api';
+import type { Supplier, SupplierScope, SuppliersQuery } from './suppliers.api';
 
 const PAGE_SIZE = 15;
 
@@ -38,9 +46,12 @@ export function SuppliersPage() {
   const [dialogOpen, setDialogOpen] = useState(false);
 
 
+  // The band takes every filter the list has: whether a supplier is active is who
+  // is in the list, so "8 suppliers" has to mean the 8 rows.
+  const scope: SupplierScope = { search: debouncedSearch, status: filters.status };
+
   const query: SuppliersQuery = {
-    search: debouncedSearch,
-    status: filters.status,
+    ...scope,
     page,
     pageSize: PAGE_SIZE,
   };
@@ -51,12 +62,26 @@ export function SuppliersPage() {
     placeholderData: keepPreviousData,
   });
 
+  const stats = useQuery({
+    queryKey: supplierStatsQueryKey(scope),
+    queryFn: ({ signal }) => fetchSupplierStats(scope, signal),
+    // Keep the last answer up while a new filter's is on its way, so the band
+    // dims rather than collapsing to bars on every keystroke in the search box.
+    placeholderData: keepPreviousData,
+  });
+
   const business = useQuery({
     queryKey: businessQueryKey,
     queryFn: ({ signal }) => fetchBusiness(signal),
     staleTime: 5 * 60_000,
   });
   const currency = business.data?.currency ?? 'PKR';
+
+  const scopeLabels = [
+    filters.status === 'all' ? 'All suppliers' : filters.status === 'active' ? 'Active only' : 'Inactive only',
+    debouncedSearch ? `“${debouncedSearch}”` : null,
+  ].filter((part): part is string => part !== null);
+  const totals = stats.data;
 
   const openCreate = () => {
     setEditing(null);
@@ -142,6 +167,44 @@ export function SuppliersPage() {
           ) : undefined
         }
       />
+
+      <KpiBand
+        label="Supplier totals"
+        scope={scopeLabels}
+        isPending={stats.isPending}
+        isRefreshing={stats.isPlaceholderData}
+        isError={stats.isError}
+        onRetry={() => void stats.refetch()}
+      >
+        <KpiCard
+          label="Suppliers"
+          value={totals?.suppliers}
+          detail={totals ? `${totals.active} active · ${totals.inactive} inactive` : undefined}
+          icon={Building2}
+          accent="teal"
+        />
+        <KpiCard
+          label="Payable"
+          value={totals ? formatMoney(totals.payable, currency) : undefined}
+          detail={totals ? `owed to ${totals.owed} supplier${totals.owed === 1 ? '' : 's'}` : undefined}
+          icon={Wallet}
+          accent="accent"
+        />
+        <KpiCard
+          label="Suppliers owed"
+          value={totals?.owed}
+          detail={totals ? `of ${totals.suppliers} in this list` : undefined}
+          icon={HandCoins}
+          accent="violet"
+        />
+        <KpiCard
+          label="Paid ahead"
+          value={totals ? formatMoney(totals.advance, currency) : undefined}
+          detail={totals ? `${totals.inAdvance} supplier${totals.inAdvance === 1 ? '' : 's'} in advance` : undefined}
+          icon={PiggyBank}
+          accent="green"
+        />
+      </KpiBand>
 
       <Card>
         <CardHeader

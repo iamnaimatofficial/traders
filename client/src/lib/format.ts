@@ -77,3 +77,25 @@ export function initials(name: string): string {
     .map((part) => part.charAt(0).toUpperCase())
     .join('');
 }
+
+/**
+ * `part` as a share of `whole`, for a caption such as "62% of sales".
+ *
+ * Null when there is no whole to be a share of — a card should say nothing then
+ * rather than "NaN%" or "0%" of nothing. Two edges are handled so the figure never
+ * overstates: a nonzero share under one percent reads "<1%" instead of rounding
+ * to a "0%" that looks like none, and a share that falls short of the whole never
+ * rounds *up* to "100%", which would read as fully settled when it is not.
+ */
+export function formatShare(part: string | number, whole: string | number): string | null {
+  const total = Number(whole);
+  const portion = Number(part);
+  if (!Number.isFinite(total) || !Number.isFinite(portion) || total <= 0) return null;
+
+  const percent = (portion / total) * 100;
+  if (percent <= 0) return '0%';
+  if (percent < 1) return '<1%';
+
+  const rounded = Math.round(percent);
+  return `${rounded === 100 && portion < total ? 99 : rounded}%`;
+}

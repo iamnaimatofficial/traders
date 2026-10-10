@@ -5,12 +5,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { FormDialog } from '@/components/ui/form-dialog';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
-import { blankToNull, optionalTextInput, quantityInput, requiredSelect } from '@/lib/form-schema';
+import { blankToNull, moneyInput, optionalTextInput, quantityInput, requiredSelect } from '@/lib/form-schema';
 import { useServerErrors } from '@/lib/use-server-errors';
-import { formatQuantity } from '@/lib/format';
+import { formatMoney, formatQuantity } from '@/lib/format';
+import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
+import { activeSupplierOptionsQueryKey, fetchActiveSupplierOptions } from '@/features/suppliers/supplier-options';
 import { activeProductOptionsQueryKey, fetchActiveProductOptions, sellingUnitsOf } from './product-options';
 import { createMovement } from './stock.api';
-import type { ManualMovementType } from './stock.api';
+import type { ManualMovementType, RecordedPurchase } from './stock.api';
 
 /**
  * Records a stock movement.
@@ -55,6 +57,10 @@ const movementFormSchema = z
     /** Empty means the product's base unit. */
     unitId: z.string(),
     quantity: quantityInput('Quantity').refine((value) => value.trim() !== '', 'Quantity is required.'),
+    /** What one unit cost, in the unit the quantity is counted in. Blank for a plain entry. */
+    unitCost: moneyInput('Cost'),
+    /** Empty means no supplier. */
+    supplierId: z.string(),
     notes: optionalTextInput('Notes', 500),
   })
   .refine((value) => value.movementType !== 'ADJUSTMENT' || value.direction !== '', {
@@ -64,11 +70,21 @@ const movementFormSchema = z
   .refine((value) => value.quantity.trim() === '' || Number(value.quantity) > 0, {
     path: ['quantity'],
     message: 'Quantity must be greater than zero.',
+  })
+  // Only an entry is ever a purchase; the fields are hidden for the other types,
+  // so a value left behind in them must not block the save.
+  .refine((value) => value.movementType !== 'ENTRY' || value.unitCost.trim() === '' || Number(value.unitCost) > 0, {
+    path: ['unitCost'],
+    message: 'Cost must be greater than zero. Leave it blank if you do not want to record one.',
+  })
+  .refine((value) => value.movementType !== 'ENTRY' || value.supplierId === '' || value.unitCost.trim() !== '', {
+    path: ['unitCost'],
+    message: 'Enter what it cost, so the amount can be added to what you owe this supplier.',
   });
 
 type MovementFormValues = z.infer<typeof movementFormSchema>;
 
-const FIELDS = ['productId', 'movementType', 'direction', 'unitId', 'quantity', 'notes'] as const;
+const FIELDS = ['productId', 'movementType', 'direction', 'unitId', 'quantity', 'unitCost', 'supplierId', 'notes'] as const;
 
 const emptyValues: MovementFormValues = {
   productId: '',
@@ -76,6 +92,8 @@ const emptyValues: MovementFormValues = {
   direction: '',
   unitId: '',
   quantity: '',
+  unitCost: '',
+  supplierId: '',
   notes: '',
 };
 
@@ -97,7 +115,7 @@ export function StockMovementDialog({
    * was thrown away and they had to go and look. It is handed up rather than
    * shown here because the dialog closes on success.
    */
-  onRecorded?: (result: { productName: string; unit: string; resultingStock: string }) => void;
+  onRecorded?: (result: { productName: string; unit: string; resultingStock: string; purchase?: RecordedPurchase }) => void;
 }) {
   const queryClient = useQueryClient();
   const [formError, setFormError] = useState<string | null>(null);
@@ -113,6 +131,25 @@ export function StockMovementDialog({
     resolver: zodResolver(movementFormSchema),
     defaultValues: emptyValues,
   });
+
+  const movementKind = form.watch('movementType');
+
+  // Only fetched once an entry is chosen: the supplier list is for purchases, and
+  // a person recording an adjustment should not wait on it or need access to it.
+  const suppliers = useQuery({
+    queryKey: activeSupplierOptionsQueryKey,
+    queryFn: ({ signal }) => fetchActiveSupplierOptions(signal),
+    staleTime: 5 * 60_000,
+    enabled: open && movementKind === 'ENTRY',
+  });
+
+  const business = useQuery({
+    queryKey: businessQueryKey,
+    queryFn: ({ signal }) => fetchBusiness(signal),
+    staleTime: 5 * 60_000,
+    enabled: open && movementKind === 'ENTRY',
+  });
+  const currency = business.data?.currency ?? 'PKR';
 
   const { reset } = form;
   useEffect(() => {
@@ -134,6 +171,15 @@ export function StockMovementDialog({
         // travels: the server reads the conversion from the product.
         ...(values.unitId === '' ? {} : { unitId: values.unitId }),
         quantity: values.quantity.trim(),
+        // A cost is what makes an entry a purchase, so it travels only with an
+        // entry and only when one was typed. A supplier is sent only with a cost:
+        // the server needs an amount to add to what is owed.
+        ...(values.movementType === 'ENTRY' && values.unitCost.trim() !== ''
+          ? {
+              unitCost: values.unitCost.trim(),
+              ...(values.supplierId === '' ? {} : { supplierId: values.supplierId }),
+            }
+          : {}),
         notes: blankToNull(values.notes),
       }),
     onSuccess: async (result, values) => {
@@ -144,6 +190,7 @@ export function StockMovementDialog({
         productName: product?.name ?? 'The product',
         unit: product?.unit ?? '',
         resultingStock: result.resultingStock,
+        ...(result.purchase ? { purchase: result.purchase } : {}),
       });
 
       // Stock touches several views at once: levels, the summary counts, the
@@ -177,6 +224,18 @@ export function StockMovementDialog({
   const basePreview =
     selected && enteredUnit && !enteredUnit.isBase && Number.isFinite(enteredQuantity) && enteredQuantity > 0
       ? formatQuantity(String(enteredQuantity * Number(enteredUnit.conversion)))
+      : null;
+
+  // The purchase section's figures. Shown, never sent: the server multiplies,
+  // rounds, posts to the supplier and averages the cost. This exists so what is
+  // about to be committed is visible before it is.
+  const unitCostValue = Number(form.watch('unitCost'));
+  const chosenSupplierId = form.watch('supplierId');
+  const chosenSupplier = (suppliers.data ?? []).find((candidate) => candidate.id === chosenSupplierId);
+  const unitLabel = enteredUnit?.unitName ?? selected?.unit ?? 'unit';
+  const previewTotal =
+    Number.isFinite(enteredQuantity) && enteredQuantity > 0 && Number.isFinite(unitCostValue) && unitCostValue > 0
+      ? Math.round(enteredQuantity * unitCostValue * 100) / 100
       : null;
 
   return (
@@ -268,6 +327,52 @@ export function StockMovementDialog({
           </Select>
         )}
       </Field>
+
+      {movementType === 'ENTRY' && (
+        <fieldset className="grid grid-cols-1 gap-5 rounded-md border border-line p-4 md:col-span-2 md:grid-cols-2">
+          <legend className="px-1 text-caption font-medium text-ink-muted">Purchase details (optional)</legend>
+          <p className="text-caption text-ink-muted md:col-span-2">
+            Fill these in when the stock was bought. Leave them blank for stock that simply turned up.
+          </p>
+
+          <Field
+            label={`Cost per ${unitLabel}`}
+            description={
+              previewTotal === null
+                ? 'What one unit cost you, in the unit above.'
+                : `Total ${formatMoney(String(previewTotal), currency)}. Product cost becomes the average of this and the stock already held.`
+            }
+            error={form.formState.errors.unitCost?.message}
+          >
+            {(controlProps) => (
+              <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('unitCost')} />
+            )}
+          </Field>
+
+          <Field
+            label="Supplier"
+            description={
+              suppliers.isError
+                ? 'You do not have access to the supplier list, so this will be recorded without one.'
+                : chosenSupplier && previewTotal !== null
+                  ? `${formatMoney(String(previewTotal), currency)} will be added to what you owe ${chosenSupplier.companyName}.`
+                  : 'Optional. Choosing one adds the total to what you owe them.'
+            }
+            error={form.formState.errors.supplierId?.message}
+          >
+            {(controlProps) => (
+              <Select {...controlProps} disabled={suppliers.isPending || suppliers.isError} {...form.register('supplierId')}>
+                <option value="">{suppliers.isPending ? 'Loading…' : 'No supplier'}</option>
+                {(suppliers.data ?? []).map((supplier) => (
+                  <option key={supplier.id} value={supplier.id}>
+                    {supplier.companyName}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        </fieldset>
+      )}
 
       <Field
         label="Notes"

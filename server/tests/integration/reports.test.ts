@@ -168,6 +168,7 @@ suite('/api/reports', () => {
         'stock-current',
         'stock-low',
         'stock-movement',
+        'purchases',
         'credit-customers',
         'credit-suppliers',
         'profit',
@@ -314,6 +315,122 @@ suite('/api/reports', () => {
     it('searches by customer name', async () => {
       expect((await report('sales-by-customer', 'search=Ali')).rows).toHaveLength(1);
       expect((await report('sales-by-customer', 'search=Nobody')).rows).toEqual([]);
+    });
+
+    describe('recovery', () => {
+      // The fixture above sells 16,500 to Ali: 5,000 paid at the counter and
+      // 11,500 left on credit. A recovery is money handed over later against
+      // that credit — a standalone receipt, not part of any sale.
+      const recover = (amount: string) =>
+        request(app)
+          .post('/api/payments')
+          .set('Cookie', adminCookies)
+          .send({ partyType: 'CUSTOMER', customerId, amount, paymentMethod: 'Cash' })
+          .expect(201);
+
+      /** Moves the most recent payment to another day, as a collector's round would have. */
+      const backdate = async (when: string) => {
+        const payment = await prisma.payment.findFirstOrThrow({ orderBy: { createdAt: 'desc' } });
+        await prisma.payment.update({ where: { id: payment.id }, data: { date: new Date(when) } });
+      };
+
+      it('shows the credit collected beside the day’s sales, without adding it to them', async () => {
+        const before = await report('sales-daily');
+        await recover('3000');
+        const after = await report('sales-daily');
+
+        expect(after.totals.recovered).toBe('3000');
+        // That money was counted as a sale when it was invoiced. Folding it into
+        // Total would count the same rupee twice, and a shop selling on credit
+        // would see its sales rise every time a customer paid an old bill.
+        expect(after.totals.total).toBe(before.totals.total);
+        expect(after.totals.paid).toBe(before.totals.paid);
+        expect(after.totals.credit).toBe(before.totals.credit);
+      });
+
+      it('does not count money taken at the counter with a sale as recovery', async () => {
+        // The 5,000 paid with the first invoice writes a Payment row of its own.
+        // It is already in `Paid`, so counting it here would count the till twice.
+        const body = await report('sales-daily');
+
+        expect(Number(body.totals.paid)).toBe(5_000);
+        expect(body.totals.recovered).toBe('0');
+      });
+
+      it('keeps a day that had recovery and no sales', async () => {
+        // A collector's Sunday round, a shop closed to customers: exactly the day
+        // this column exists for, and one a join starting from the invoices
+        // would silently drop.
+        await recover('3000');
+        await backdate('2026-05-05T09:00:00Z');
+
+        const body = await report('sales-daily', 'dateFrom=2026-05-05&dateTo=2026-05-05');
+
+        expect(body.rows).toHaveLength(1);
+        expect(body.rows[0]).toMatchObject({ date: '2026-05-05', invoices: 0, total: '0', recovered: '3000' });
+      });
+
+      it('files recovery under the local day, as it does for sales', async () => {
+        // 19:30 UTC is half past midnight the next morning in Karachi.
+        await recover('1000');
+        await backdate('2026-06-10T19:30:00Z');
+
+        const body = await report('sales-daily', 'dateFrom=2026-06-11&dateTo=2026-06-11');
+        expect(body.rows[0]).toMatchObject({ date: '2026-06-11', recovered: '1000' });
+
+        const previous = await report('sales-daily', 'dateFrom=2026-06-10&dateTo=2026-06-10');
+        expect(previous.rows).toEqual([]);
+      });
+
+      it('totals recovery by month, including a month with no sales', async () => {
+        await recover('3000');
+        await backdate('2026-05-05T09:00:00Z');
+
+        const body = await report('sales-monthly', 'dateFrom=2026-05-01&dateTo=2026-05-31');
+
+        expect(body.rows).toHaveLength(1);
+        expect(body.rows[0]).toMatchObject({ month: '2026-05', total: '0', recovered: '3000' });
+      });
+
+      it('shows what each customer paid back of their earlier credit', async () => {
+        await recover('3000');
+
+        const body = await report('sales-by-customer');
+
+        expect(body.rows[0]).toMatchObject({ customer: 'Ali Traders', recovered: '3000' });
+        expect(body.totals.recovered).toBe('3000');
+      });
+
+      it('lists a customer who paid back credit this period and bought nothing in it', async () => {
+        await recover('3000');
+        await backdate('2026-05-05T09:00:00Z');
+
+        const body = await report('sales-by-customer', 'dateFrom=2026-05-05&dateTo=2026-05-05');
+
+        expect(body.rows).toHaveLength(1);
+        expect(body.rows[0]).toMatchObject({ customer: 'Ali Traders', invoices: 0, total: '0', recovered: '3000' });
+      });
+
+      it('applies the customer filter and the search to recovery as well as to sales', async () => {
+        await recover('3000');
+
+        expect((await report('sales-by-customer', `customerId=${otherCustomerId}`)).rows).toEqual([]);
+        expect((await report('sales-by-customer', 'search=Nobody')).rows).toEqual([]);
+        expect((await report('sales-by-customer', 'search=Ali')).rows).toHaveLength(1);
+      });
+
+      it('agrees with the order booker report, which counts the same money', async () => {
+        // Two reports, one definition of recovery. If they ever disagree, one of
+        // them has started counting something the other does not.
+        await recover('3000');
+        await recover('500');
+
+        const daily = await report('sales-daily');
+        const bookers = await report('order-booker-performance');
+
+        expect(daily.totals.recovered).toBe('3500');
+        expect(bookers.totals.recovered).toBe(daily.totals.recovered);
+      });
     });
 
     it('reconciles sales by product with the stock that left the shelf', async () => {

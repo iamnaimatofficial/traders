@@ -8,7 +8,8 @@ import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { LoadingState } from '@/components/ui/states';
 import { cn } from '@/lib/cn';
-import { formatDateTime, formatQuantity } from '@/lib/format';
+import { formatDateTime, formatMoney, formatQuantity } from '@/lib/format';
+import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import {
   MOVEMENT_LABELS,
   fetchMovements,
@@ -93,6 +94,14 @@ export function StockHistoryDialog({
 }) {
   const [page, setPage] = useState(1);
 
+  const business = useQuery({
+    queryKey: businessQueryKey,
+    queryFn: ({ signal }) => fetchBusiness(signal),
+    staleTime: 5 * 60_000,
+    enabled: open,
+  });
+  const currency = business.data?.currency ?? 'PKR';
+
   const detail = useQuery({
     queryKey: productStockQueryKey(productId ?? ''),
     queryFn: ({ signal }) => fetchProductStock(productId as string, signal),
@@ -137,10 +146,23 @@ export function StockHistoryDialog({
       align: 'right',
       className: 'tabular',
       render: (row) => (
-        <span className={cn('font-medium', row.direction === 'IN' ? 'text-success' : 'text-destructive')}>
-          {row.direction === 'IN' ? '+' : '−'}
-          {formatQuantity(row.quantity)}
-        </span>
+        <>
+          <span className={cn('font-medium', row.direction === 'IN' ? 'text-success' : 'text-destructive')}>
+            {row.direction === 'IN' ? '+' : '−'}
+            {formatQuantity(row.quantity)}
+          </span>
+          {/* What a purchase cost and who from, under the quantity it brought in. An
+              estimate says so: a price the migration filled in is not a price paid. */}
+          {/* `typeof`, not `!== null`: a server build from before purchases existed
+              sends no cost field at all, and `undefined` is not a price. */}
+          {typeof row.unitCost === 'string' && (
+            <span className="block text-xs font-normal text-muted-foreground">
+              {formatMoney(row.unitCost, currency)} / {row.enteredUnit}
+              {row.supplierName ? ` · ${row.supplierName}` : ''}
+              {row.costEstimated ? ' · estimated' : ''}
+            </span>
+          )}
+        </>
       ),
     },
     {
