@@ -1,4 +1,4 @@
-import { ICON, INK, PAGE, createPdf, drawIcon, paginate, toBuffer, tryImage, watermark, type Pdf } from './pdf.js';
+import { ICON, INK, PAGE, PRINT, createPdf, drawIcon, paginate, toBuffer, tryImage, watermark, type Pdf } from './pdf.js';
 import { formatDate, formatDateTime, formatMoney, formatQuantity } from './format.js';
 import type { InvoiceDocument } from './invoice-document.service.js';
 
@@ -17,10 +17,9 @@ import type { InvoiceDocument } from './invoice-document.service.js';
  * note beside a balance box (this invoice, previous balance, total, cash
  * received, balance due), the amount in words, and two signature lines.
  *
- * Every piece of text is placed with an explicit `y` inside the page's margins.
- * pdfkit appends a page whenever text *starts* below the bottom margin, so the
- * only text allowed in the margin — the footer — goes through `paginate`, which
- * guards against exactly that.
+ * Every piece of text is placed with an explicit `y` inside the printable page.
+ * The shared `paginate` helper uses the same footer reservation as the Recovery
+ * Challan, so page numbering never needs to write below PDFKit's bottom limit.
  */
 
 const LEFT = PAGE.margin;
@@ -78,16 +77,24 @@ const SUMMARY_ROW = 16;
 const SUMMARY_GAP = 8;
 
 
-function line(doc: Pdf, x1: number, y1: number, x2: number, y2: number): void {
-  doc.save().lineWidth(0.6).strokeColor(INK.line).moveTo(x1, y1).lineTo(x2, y2).stroke().restore();
+function line(
+  doc: Pdf,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  width: number = PRINT.tableRuleWidth,
+): void {
+  doc.save().lineWidth(width).strokeColor(PRINT.black).moveTo(x1, y1).lineTo(x2, y2).stroke().restore();
 }
 
 function box(doc: Pdf, x: number, y: number, width: number, height: number): void {
-  doc.save().lineWidth(0.6).strokeColor(INK.line).rect(x, y, width, height).stroke().restore();
+  doc.save().lineWidth(PRINT.outerRuleWidth).strokeColor(PRINT.black).rect(x, y, width, height).stroke().restore();
 }
 
+/** White bands keep small invoice text crisp on low-cost office printers. */
 function band(doc: Pdf, x: number, y: number, width: number, height: number): void {
-  doc.save().fillColor(INK.band).rect(x, y, width, height).fill().restore();
+  doc.save().fillColor(PRINT.white).rect(x, y, width, height).fill().restore();
 }
 
 /** Text width available inside a column, once its padding is removed. */
@@ -162,7 +169,7 @@ function header(doc: Pdf, document: InvoiceDocument): number {
   const height = bottom - top;
 
   box(doc, LEFT, top, PAGE.width, height);
-  line(doc, titleX, top, titleX, bottom);
+  line(doc, titleX, top, titleX, bottom, PRINT.outerRuleWidth);
 
   // The document's own name sits in its own cell, as it does on the paper form.
   doc.font('Helvetica-Bold').fontSize(13).fillColor(INK.text);
@@ -227,10 +234,10 @@ function parties(doc: Pdf, document: InvoiceDocument, y: number): number {
 
 function tableHead(doc: Pdf, y: number): number {
   band(doc, LEFT, y, PAGE.width, HEAD_HEIGHT);
-  line(doc, LEFT, y, RIGHT, y);
+  line(doc, LEFT, y, RIGHT, y, PRINT.outerRuleWidth);
   doc.font('Helvetica-Bold').fontSize(7.5).fillColor(INK.text);
   for (const column of COLUMNS) cell(doc, column.key, column.label, y + 6);
-  line(doc, LEFT, y + HEAD_HEIGHT, RIGHT, y + HEAD_HEIGHT);
+  line(doc, LEFT, y + HEAD_HEIGHT, RIGHT, y + HEAD_HEIGHT, PRINT.outerRuleWidth);
   return y + HEAD_HEIGHT;
 }
 
@@ -286,7 +293,7 @@ function discountCell(amount: string): string {
 }
 
 function items(doc: Pdf, document: InvoiceDocument, startY: number): number {
-  const limit = doc.page.height - PAGE.margin - 24;
+  const limit = doc.page.height - PAGE.margin - PRINT.footerReserve;
   let top = startY;
   let y = tableHead(doc, top);
 
@@ -464,13 +471,19 @@ function closing(doc: Pdf, document: InvoiceDocument, startY: number): number {
 }
 /** Two signature rules, pinned to the foot of the last page. */
 function signatures(doc: Pdf, y: number): void {
-  const bottomLimit = doc.page.height - PAGE.margin;
   const height = 34;
+  let bottomLimit = doc.page.height - PAGE.margin;
+  let baseY = y;
 
+  // Match the recovery challan's proven new-page behaviour. Carrying the old
+  // page's y-coordinate onto a fresh page can push the signature/footer into
+  // the bottom margin and make PDFKit append an extra page.
   if (y + height + 14 > bottomLimit) {
     doc.addPage();
+    baseY = PAGE.margin;
+    bottomLimit = doc.page.height - PAGE.margin;
   }
-  const ruleY = Math.max(y + height, bottomLimit - height);
+  const ruleY = Math.max(baseY + height, bottomLimit - height);
 
   const width = 150;
   const slots: [number, string][] = [

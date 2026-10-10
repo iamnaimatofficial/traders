@@ -1,4 +1,4 @@
-import { INK, PAGE, contentWidth, createPdf, paginate, rule, toBuffer, type Pdf } from './pdf.js';
+import { INK, PAGE, PRINT, contentWidth, createPdf, paginate, rule, toBuffer, type Pdf } from './pdf.js';
 import { formatByType, formatDateTime } from './format.js';
 import type { ReportColumn, ReportResult } from '../reports/report.service.js';
 
@@ -46,17 +46,25 @@ const MIN_TEXT_WIDTH = 60;
  */
 export function columnWidths(columns: ReportColumn[], width: number): number[] {
   const NUMERIC_WIDTH: Record<string, number> = { money: 86, quantity: 68, number: 56, date: 74, datetime: 106 };
-  const wanted = columns.map((column) => NUMERIC_WIDTH[column.format] ?? 0);
-  const flexible = wanted.filter((value) => value === 0).length;
-  const used = wanted.reduce((sum, value) => sum + value, 0);
+  const MIN_TEXT_WIDTH = 60;
+  const preferred = columns.map((column) => NUMERIC_WIDTH[column.format] ?? MIN_TEXT_WIDTH);
+  const preferredTotal = preferred.reduce((sum, value) => sum + value, 0);
 
-  const available = width - flexible * MIN_TEXT_WIDTH;
-  const scale = used > available && used > 0 ? Math.max(available, 0) / used : 1;
-  const numeric = wanted.map((value) => value * scale);
+  // A report can declare more columns than landscape A4 can hold at the ideal
+  // widths. Scale the whole grid as one unit instead of letting the final
+  // columns run past the physical page and disappear when printed.
+  if (preferredTotal > width) {
+    const scale = width / preferredTotal;
+    return preferred.map((value) => value * scale);
+  }
 
-  const left = width - numeric.reduce((sum, value) => sum + value, 0);
-  const share = flexible > 0 ? Math.max(left / flexible, MIN_TEXT_WIDTH) : 0;
-  return numeric.map((value, index) => (wanted[index] === 0 ? share : value));
+  const numericUsed = columns.reduce((sum, column, index) =>
+    column.format === 'text' ? sum : sum + (preferred[index] ?? 0), 0);
+  const textCount = columns.filter((column) => column.format === 'text').length;
+  if (textCount === 0) return preferred;
+
+  const textShare = (width - numericUsed) / textCount;
+  return columns.map((column, index) => column.format === 'text' ? textShare : (preferred[index] ?? 0));
 }
 
 function alignOf(column: ReportColumn): 'left' | 'right' {
@@ -65,14 +73,15 @@ function alignOf(column: ReportColumn): 'left' | 'right' {
 
 function head(doc: Pdf, columns: ReportColumn[], widths: number[], y: number): number {
   const width = contentWidth(doc);
-  doc.save().fillColor(INK.band).rect(PAGE.margin, y, width, 18).fill().restore();
+  doc.save().fillColor(PRINT.white).rect(PAGE.margin, y, width, 18).fill().restore();
+  rule(doc, y, PAGE.margin, PAGE.margin + width, PRINT.tableRuleWidth);
 
-  doc.font('Helvetica-Bold').fontSize(7.5).fillColor(INK.muted);
+  doc.font('Helvetica-Bold').fontSize(7.5).fillColor(PRINT.black);
   let x = PAGE.margin;
   columns.forEach((column, index) => {
     const columnWidth = widths[index] ?? 60;
     doc.text(column.header.toUpperCase(), x + 4, y + 5.5, {
-      width: columnWidth - 8,
+      width: Math.max(columnWidth - 8, 4),
       align: alignOf(column),
       lineBreak: false,
       ellipsis: true,
@@ -80,6 +89,7 @@ function head(doc: Pdf, columns: ReportColumn[], widths: number[], y: number): n
     x += columnWidth;
   });
 
+  rule(doc, y + 18, PAGE.margin, PAGE.margin + width, PRINT.tableRuleWidth);
   return y + 18;
 }
 
@@ -106,7 +116,7 @@ export async function renderReportPdf(result: ReportResult): Promise<Buffer> {
   let y = title(doc, result, PAGE.margin);
   y = head(doc, result.columns, widths, y);
 
-  const limit = doc.page.height - PAGE.margin - 40;
+  const limit = doc.page.height - PAGE.margin - PRINT.footerReserve - 16;
   const ROW = 16;
 
   if (result.rows.length === 0) {
@@ -126,7 +136,7 @@ export async function renderReportPdf(result: ReportResult): Promise<Buffer> {
     result.columns.forEach((column, index) => {
       const columnWidth = widths[index] ?? 60;
       doc.text(formatByType(row[column.key], column.format, result.timezone), x + 4, y + 4.5, {
-        width: columnWidth - 8,
+        width: Math.max(columnWidth - 8, 4),
         align: alignOf(column),
         lineBreak: false,
         ellipsis: true,
@@ -145,19 +155,26 @@ export async function renderReportPdf(result: ReportResult): Promise<Buffer> {
       y = head(doc, result.columns, widths, PAGE.margin);
     }
 
-    doc.save().fillColor(INK.band).rect(PAGE.margin, y, width, 20).fill().restore();
-    doc.font('Helvetica-Bold').fontSize(8.5).fillColor(INK.text);
+    rule(doc, y, PAGE.margin, PAGE.margin + width, PRINT.tableRuleWidth);
+    doc.save().fillColor(PRINT.white).rect(PAGE.margin, y, width, 20).fill().restore();
+    doc.font('Helvetica-Bold').fontSize(8.5).fillColor(PRINT.black);
 
     let x = PAGE.margin;
     result.columns.forEach((column, index) => {
       const columnWidth = widths[index] ?? 60;
       const total = result.totals[column.key];
       const text = total === undefined ? (index === 0 ? 'Total' : '') : formatByType(total, column.format, result.timezone);
-      doc.text(text, x + 4, y + 6, { width: columnWidth - 8, align: alignOf(column), lineBreak: false });
+      doc.text(text, x + 4, y + 6, {
+        width: Math.max(columnWidth - 8, 4),
+        align: alignOf(column),
+        lineBreak: false,
+        ellipsis: true,
+      });
       x += columnWidth;
     });
 
     y += 20;
+    rule(doc, y, PAGE.margin, PAGE.margin + width, PRINT.tableRuleWidth);
   }
 
   paginate(doc, `Naimat Traders · ${result.title} · Generated ${formatDateTime(result.generatedAt, result.timezone)}`);

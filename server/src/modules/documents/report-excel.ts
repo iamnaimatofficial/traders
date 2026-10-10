@@ -76,7 +76,19 @@ export async function renderReportExcel(result: ReportResult): Promise<Buffer> {
   const sheetName = result.title.replace(/[[\]*?/\\:]/g, ' ').slice(0, 31);
   const sheet = workbook.addWorksheet(sheetName, {
     views: [{ state: 'frozen', ySplit: 4 }],
-    pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 },
+    pageSetup: {
+      // Keep spreadsheet printouts on the same A4/fit-to-page baseline as the
+      // PDF documents. ExcelJS page margins are inches; 0.58in is ~42pt.
+      paperSize: 9,
+      orientation: 'landscape',
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 0,
+      horizontalCentered: true,
+      blackAndWhite: true,
+      printTitlesRow: '1:4',
+      margins: { left: 0.58, right: 0.58, top: 0.58, bottom: 0.58, header: 0.25, footer: 0.25 },
+    },
   });
 
   const lastColumn = result.columns.length;
