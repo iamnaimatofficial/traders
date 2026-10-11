@@ -152,7 +152,7 @@ export function currencyWords(currency: string): { name: string; fraction: strin
   return CURRENCY_WORDS[currency.toUpperCase()] ?? { name: currency, fraction: '' };
 }
 
-async function loadBusiness(): Promise<InvoiceDocumentBusiness> {
+export async function loadBusiness(): Promise<InvoiceDocumentBusiness> {
   const business = await prisma.business.findFirst({
     select: {
       name: true,

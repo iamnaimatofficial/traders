@@ -868,7 +868,7 @@ const BUILDERS: Record<
   profit: {
     title: 'Gross profit',
     description:
-      'Revenue against cost of goods sold, using the purchase price captured on each invoice line at the time of sale.',
+      'Revenue against cost of goods sold, using the purchase price captured on each invoice line at the time of sale. Discounts given on a whole invoice are shown as their own line, so the total matches the profit and loss statement.',
     filters: ['dateRange', 'search', 'product', 'category'],
     build: async (query, _context, range) => {
       const columns: ReportColumn[] = [
@@ -917,6 +917,54 @@ const BUILDERS: Record<
         ORDER BY (SUM(item."lineTotal") - SUM(item.quantity * item."purchasePrice")) DESC, p.name ASC
         LIMIT ${query.limit}
       `;
+
+      /*
+       * Discounts given on a whole invoice, shown as a line of their own.
+       *
+       * The rows above add up invoice *lines*, which come before any discount
+       * taken off the invoice as a whole. The profit and loss statement adds up
+       * invoice *totals*, which come after it. Left alone, the two reports gave
+       * different gross profit for the same period by exactly the invoice
+       * discounts — 10,700 on one shop's books — with nothing on either screen
+       * to say why.
+       *
+       * The gap is not split across products: no basis was recorded for doing so,
+       * and a split would move every product's profit by an amount nobody
+       * entered. It is shown as what it is, so the total below it is the same
+       * figure the statement shows and no product's own row has changed.
+       *
+       * Worked out as invoice totals less line totals, for the same invoices the
+       * rows came from, so it reconciles by construction rather than by trusting
+       * that the discount column was filled in.
+       *
+       * Left out when the report is narrowed to a product, a category or a
+       * search: a discount belongs to an invoice, not to one of its products, so
+       * there is no honest share of it to put under a subset. And left out when
+       * the rows have hit the ceiling, because the totals then cover only the
+       * rows shown and a whole-period line would not belong with them.
+       */
+      const wholeReport = query.productId === 'all' && query.categoryId === 'all' && !query.search;
+      if (wholeReport && rows.length + 1 < query.limit) {
+        const [{ gap }] = await prisma.$queryRaw<[{ gap: string }]>`
+          SELECT (COALESCE(SUM(i.total), 0) - COALESCE(SUM(l."lines"), 0))::text AS "gap"
+          FROM "Invoice" i
+          LEFT JOIN (
+            SELECT "invoiceId", SUM("lineTotal") AS "lines" FROM "InvoiceItem" GROUP BY "invoiceId"
+          ) l ON l."invoiceId" = i.id
+          WHERE ${and([POSTED, ...dateConditions(Prisma.sql`i.date`, range)])}
+        `;
+
+        if (!new Prisma.Decimal(gap).isZero()) {
+          rows.push({
+            product: 'Invoice discounts (not assigned to a product)',
+            sku: null,
+            quantity: null,
+            revenue: gap,
+            cost: '0',
+            grossProfit: gap,
+          });
+        }
+      }
 
       return { columns, rows };
     },

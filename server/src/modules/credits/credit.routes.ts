@@ -4,7 +4,12 @@ import { PERMISSIONS } from '../../modules/roles/permissions.js';
 import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/http.js';
 import { idParamSchema } from '../../utils/query.js';
-import { createAdjustmentSchema, listLedgerQuerySchema, listOutstandingQuerySchema } from './credit.schema.js';
+import {
+  createAdjustmentSchema,
+  ledgerExportQuerySchema,
+  listLedgerQuerySchema,
+  listOutstandingQuerySchema,
+} from './credit.schema.js';
 import { customers, suppliers } from './credit.controller.js';
 
 export const creditsRouter: Router = Router();
@@ -26,6 +31,12 @@ creditsRouter.get(
   validate({ params: idParamSchema, query: listLedgerQuerySchema }),
   asyncHandler(customers.ledger),
 );
+creditsRouter.get(
+  '/customers/:id/ledger/export',
+  requirePermission(PERMISSIONS.CREDITS_VIEW),
+  validate({ params: idParamSchema, query: ledgerExportQuerySchema }),
+  asyncHandler(customers.exportStatement),
+);
 creditsRouter.post(
   '/customers/:id/adjustments',
   requirePermission(PERMISSIONS.CREDITS_ADJUST),
@@ -44,6 +55,12 @@ creditsRouter.get(
   requirePermission(PERMISSIONS.CREDITS_VIEW),
   validate({ params: idParamSchema, query: listLedgerQuerySchema }),
   asyncHandler(suppliers.ledger),
+);
+creditsRouter.get(
+  '/suppliers/:id/ledger/export',
+  requirePermission(PERMISSIONS.CREDITS_VIEW),
+  validate({ params: idParamSchema, query: ledgerExportQuerySchema }),
+  asyncHandler(suppliers.exportStatement),
 );
 creditsRouter.post(
   '/suppliers/:id/adjustments',

@@ -652,3 +652,61 @@ describe('PaymentsPage — payment log totals', () => {
     expect(await screen.findByText('The figures could not be loaded.')).toBeInTheDocument();
   });
 });
+
+describe('PaymentsPage — payment log export', () => {
+  const LOG = {
+    ...BASE,
+    'GET /api/payments': {
+      status: 200,
+      body: { data: [], meta: { total: 0, page: 1, pageSize: 15, pageCount: 1 } },
+    },
+    'GET /api/payments/stats': dataResponse({
+      collected: '0',
+      receipts: 0,
+      averageReceipt: null,
+      largestReceipt: null,
+      paidOut: '0',
+      payments: 0,
+      net: '0',
+      topMethod: null,
+    }),
+  };
+
+  const open = async () => {
+    stub = stubFetch({ ...LOG });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+    await userEvent.click(await screen.findByRole('tab', { name: /payment log/i }));
+    await screen.findByText('Collected', { selector: 'p' });
+    return () => screen.getByRole('link', { name: /print/i }).getAttribute('href') ?? '';
+  };
+
+  it('offers Print, PDF and Excel on the log', async () => {
+    const href = await open();
+
+    expect(href()).toContain('/payments/export');
+    expect(href()).toContain('format=pdf');
+    expect(href()).toContain('inline=true');
+    expect(screen.getByRole('button', { name: /^pdf$/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^excel$/i })).toBeInTheDocument();
+  });
+
+  it('exports the list that is on the screen — the day and the route chosen', async () => {
+    const href = await open();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Today' }));
+    await userEvent.selectOptions(screen.getByLabelText(/filter by route/i), AREA_ID);
+
+    await waitFor(() => {
+      expect(href()).toContain(`areaId=${AREA_ID}`);
+      expect(href()).toContain(`dateFrom=${toIsoDate(new Date())}`);
+    });
+  });
+
+  it('carries the direction filter too, since the log shows it', async () => {
+    const href = await open();
+
+    await userEvent.selectOptions(screen.getByLabelText(/filter by party kind/i), 'SUPPLIER');
+
+    await waitFor(() => expect(href()).toContain('partyType=SUPPLIER'));
+  });
+});

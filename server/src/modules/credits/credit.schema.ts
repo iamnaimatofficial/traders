@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { optionalText } from '../../utils/query.js';
+import { documentEncodingSchema, localDateField, optionalText } from '../../utils/query.js';
 import { moneyField } from '../../utils/numeric.js';
 
 /**
@@ -30,6 +30,29 @@ export const listOutstandingQuerySchema = z.object({
   page: z.coerce.number().int().positive('Page must be 1 or greater.').default(1),
   pageSize: z.coerce.number().int().min(1).max(100, 'Page size may not exceed 100.').default(25),
 });
+
+/**
+ * A printable or downloadable statement of one account.
+ *
+ * `inline` asks for a preview the browser can send to a printer; leaving it off
+ * saves a file. Dates are local calendar dates in the business time zone, and
+ * both optional: no dates means the whole history.
+ */
+export const ledgerExportQuerySchema = z
+  .object({
+    format: z.enum(['pdf', 'xlsx'], { errorMap: () => ({ message: 'Choose pdf or xlsx.' }) }),
+    inline: z
+      .enum(['true', 'false', '1', '0'])
+      .default('false')
+      .transform((value) => value === 'true' || value === '1'),
+    dateFrom: localDateField.optional(),
+    dateTo: localDateField.optional(),
+  })
+  .merge(documentEncodingSchema)
+  .refine((value) => !value.dateFrom || !value.dateTo || value.dateFrom <= value.dateTo, {
+    path: ['dateTo'],
+    message: 'The end date cannot be before the start date.',
+  });
 
 export const listLedgerQuerySchema = z.object({
   page: z.coerce.number().int().positive('Page must be 1 or greater.').default(1),

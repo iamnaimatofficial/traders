@@ -535,6 +535,10 @@ describe('renderInvoicePdf', () => {
 describe('report column widths', () => {
   const column = (key: string, format: ReportResult['columns'][number]['format']) => ({ key, header: key, format });
 
+  /** Reports print in landscape A4: 841.89pt across, less the margins. */
+  const LANDSCAPE = 841.89 - PAGE.margin * 2;
+  const total = (widths: number[]) => widths.reduce((sum, value) => sum + value, 0);
+
   // The daily sales sheet: a date, a count, and six amounts.
   const dailySales = [
     column('date', 'text'),
@@ -547,36 +551,38 @@ describe('report column widths', () => {
     column('recovered', 'money'),
   ];
 
-  it('never asks for more than the page has, however many amounts a report carries', () => {
-    // Fixed allowances for these eight columns come to 632pt on a 511pt page.
-    // Unscaled, the last column prints off the edge of the paper — where nobody
-    // sees it and nothing reports it.
-    const widths = columnWidths(dailySales, PAGE.width);
+  it('gives a sheet that fits its ideal widths, and the date column everything left over', () => {
+    const widths = columnWidths(dailySales, LANDSCAPE);
 
-    expect(widths.reduce((sum, value) => sum + value, 0)).toBeLessThanOrEqual(PAGE.width + 0.001);
-  });
-
-  it('gives a text column no less than it needs to stay readable', () => {
-    const widths = columnWidths(dailySales, PAGE.width);
-
-    expect(widths[0]).toBeGreaterThanOrEqual(60);
+    // 86 for each amount, 56 for the count: nothing is squeezed to make room.
+    expect(widths.slice(1)).toEqual([56, 86, 86, 86, 86, 86, 86]);
+    expect(widths[0]).toBeCloseTo(LANDSCAPE - 572, 5);
+    expect(total(widths)).toBeCloseTo(LANDSCAPE, 5);
   });
 
   it('leaves a report that already fits exactly as it was', () => {
     const modest = [column('product', 'text'), column('quantity', 'quantity'), column('total', 'money')];
 
     // 68 + 86 allowed for the two figures; the product column takes the rest.
-    expect(columnWidths(modest, PAGE.width)).toEqual([PAGE.width - 154, 68, 86]);
+    expect(columnWidths(modest, LANDSCAPE)).toEqual([LANDSCAPE - 154, 68, 86]);
   });
 
-  it('keeps every amount wide enough for a seven-digit figure', () => {
-    // 8pt Helvetica digits are about 4.45pt, so 9,999,999.99 is about 53pt, plus
-    // the cell's own padding on both sides.
+  it('never asks for more than the page has, however many amounts a report carries', () => {
+    // Fourteen amounts want 1,204pt. Unscaled, the last ones would print off the
+    // edge of the paper, where nobody sees them and nothing reports it.
+    const wide = [column('name', 'text'), ...Array.from({ length: 14 }, (_, index) => column(`amount${index}`, 'money'))];
+
+    expect(total(columnWidths(wide, LANDSCAPE))).toBeLessThanOrEqual(LANDSCAPE + 0.001);
+    // The same sheet on a narrower page, too — the rule is about the width given.
+    expect(total(columnWidths(dailySales, PAGE.width))).toBeLessThanOrEqual(PAGE.width + 0.001);
+  });
+
+  it('scales a sheet that does not fit as one unit, so no column is singled out', () => {
     const widths = columnWidths(dailySales, PAGE.width);
 
-    for (const [index, entry] of dailySales.entries()) {
-      if (entry.format === 'money') expect(widths[index]).toBeGreaterThanOrEqual(53 + 8);
-    }
+    // Amounts and the count keep the proportion they were asked for in.
+    expect(widths[2]! / widths[1]!).toBeCloseTo(86 / 56, 5);
+    expect(widths[2]).toBeLessThan(86);
   });
 });
 

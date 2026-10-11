@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { Route, Routes } from 'react-router-dom';
 import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@/test/render';
 import { administrator, staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
@@ -224,5 +225,57 @@ describe('LedgerPage', () => {
     await screen.findByRole('heading', { name: 'Metro Wholesale' });
     expect(screen.queryByRole('button', { name: /^pay$/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /adjust/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('LedgerPage — account statement', () => {
+  const printLink = () => screen.getByRole('link', { name: /print/i }) as HTMLAnchorElement;
+
+  it('offers to print or save the statement of a customer', async () => {
+    renderLedger(base(ledgerBody));
+
+    await screen.findByText('Account statement');
+    // Print opens the inline PDF — the browser's own print preview.
+    const href = printLink().getAttribute('href') ?? '';
+    expect(href).toContain(`/credits/customers/${CUSTOMER_ID}/ledger/export`);
+    expect(href).toContain('format=pdf');
+    expect(href).toContain('inline=true');
+    expect(screen.getByRole('button', { name: /pdf/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /excel/i })).toBeInTheDocument();
+  });
+
+  it('covers the whole history until dates are chosen, and says so', async () => {
+    renderLedger(base(ledgerBody));
+
+    await screen.findByText('Account statement');
+    expect(screen.getByText(/whole history/i)).toBeInTheDocument();
+    expect(printLink().getAttribute('href')).not.toContain('dateFrom');
+  });
+
+  it('carries the chosen period into the document', async () => {
+    renderLedger(base(ledgerBody));
+
+    await screen.findByText('Account statement');
+    await userEvent.click(screen.getByRole('button', { name: 'This month' }));
+
+    const href = printLink().getAttribute('href') ?? '';
+    expect(href).toContain('dateFrom=');
+    expect(href).toContain('dateTo=');
+    expect(screen.getByText(/only the dates chosen/i)).toBeInTheDocument();
+  });
+
+  it('points a supplier’s statement at the supplier endpoint', async () => {
+    renderLedger(
+      base(
+        { ...ledgerBody, partyId: SUPPLIER_ID, name: 'Metro Wholesale', creditLimit: null },
+        SUPPLIER_ID,
+        'suppliers',
+      ),
+      { partyType: 'supplier', partyId: SUPPLIER_ID },
+    );
+
+    await screen.findByText('Account statement');
+    expect(printLink().getAttribute('href')).toContain(`/credits/suppliers/${SUPPLIER_ID}/ledger/export`);
+    expect(screen.getByText(/this supplier’s account/i)).toBeInTheDocument();
   });
 });

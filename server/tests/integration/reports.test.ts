@@ -655,6 +655,113 @@ suite('/api/reports', () => {
       expect(after.totals.grossProfit).toBe(before.totals.grossProfit);
     });
 
+    it('costs a sale made after the rate is edited at the new rate, and leaves the earlier sale alone', async () => {
+      // Edited through the endpoint the product screen uses, not written to the
+      // table: the question is what an owner who changes a rate actually sees.
+      await request(app)
+        .patch(`/api/products/${riceId}`)
+        .set('Cookie', adminCookies)
+        .send({ purchasePrice: '2400' })
+        .expect(200);
+
+      await sell([[riceId, '2', '2500']]);
+
+      const profit = await report('profit');
+      const rice = profit.rows.find((row) => row.sku === 'RICE-5KG');
+
+      // Earlier sale: 3 bags that cost 2,000. Later sale: 2 bags that cost 2,400.
+      expect(Number(rice?.cost)).toBe(3 * 2_000 + 2 * 2_400);
+      expect(Number(rice?.grossProfit)).toBe(3 * (2_500 - 2_000) + 2 * (2_500 - 2_400));
+
+      // And the profit and loss statement, built a different way, agrees.
+      const statement = await report('profit-summary');
+      const line = (name: string) => Number(statement.rows.find((row) => row.line === name)?.amount);
+      expect(line('Cost of goods sold')).toBe(-(3 * 2_000 + 2 * 2_400));
+    });
+
+    describe('a discount given on a whole invoice', () => {
+      // The fixture sells 3 bags (7,500). This adds 2 more (5,000) with 300 off
+      // the invoice as a whole, so its total is 4,700 while its line is 5,000.
+      const sellDiscounted = () => sell([[riceId, '2', '2500']], { discount: '300' });
+      const statementGrossProfit = async (query = '') =>
+        Number((await report('profit-summary', query)).rows.find((row) => row.line === 'Gross profit')?.amount);
+
+      it('shows the profit report and the statement the same gross profit', async () => {
+        await sellDiscounted();
+
+        const profit = await report('profit');
+
+        // Lines: 12,500 sold for 10,000 of cost. Invoices: 12,200 after the 300.
+        // The two reports used to differ by exactly that 300 — on one shop's real
+        // books, by 10,700 — with nothing on either screen to say why.
+        expect(Number(profit.totals.grossProfit)).toBe(2_200);
+        expect(Number(profit.totals.grossProfit)).toBe(await statementGrossProfit());
+        expect(Number(profit.totals.revenue)).toBe(12_200);
+      });
+
+      it('shows the discount as a line of its own, last, and leaves every product exactly as it was', async () => {
+        await sellDiscounted();
+
+        const profit = await report('profit');
+        const rice = profit.rows.find((row) => row.sku === 'RICE-5KG');
+        const discounts = profit.rows.at(-1);
+
+        // The product's own figures are the lines — nothing has been apportioned.
+        expect(Number(rice?.revenue)).toBe(12_500);
+        expect(Number(rice?.grossProfit)).toBe(2_500);
+
+        expect(discounts).toMatchObject({ product: 'Invoice discounts (not assigned to a product)', sku: null });
+        expect(Number(discounts?.revenue)).toBe(-300);
+        expect(Number(discounts?.grossProfit)).toBe(-300);
+      });
+
+      it('adds no line when nothing was discounted', async () => {
+        const profit = await report('profit');
+
+        expect(profit.rows.some((row) => String(row.product).startsWith('Invoice discounts'))).toBe(false);
+        expect(Number(profit.totals.grossProfit)).toBe(await statementGrossProfit());
+      });
+
+      it('leaves the line out when the report is narrowed, because a discount belongs to an invoice and not to one product', async () => {
+        await sellDiscounted();
+
+        for (const narrowing of [`productId=${riceId}`, `categoryId=${categoryId}`, 'search=Rice']) {
+          const profit = await report('profit', narrowing);
+          expect(profit.rows.some((row) => String(row.product).startsWith('Invoice discounts'))).toBe(false);
+        }
+      });
+
+      it('does not count the discount on a sale that was cancelled', async () => {
+        const discounted = await sellDiscounted();
+        await request(app)
+          .post(`/api/invoices/${discounted.body.data.invoice.id}/cancel`)
+          .set('Cookie', adminCookies)
+          .send({ reason: 'Returned' })
+          .expect(200);
+
+        const profit = await report('profit');
+
+        expect(profit.rows.some((row) => String(row.product).startsWith('Invoice discounts'))).toBe(false);
+        expect(Number(profit.totals.grossProfit)).toBe(await statementGrossProfit());
+      });
+
+      it('respects the date range, for the discount as for everything else', async () => {
+        const discounted = await sellDiscounted();
+        await prisma.invoice.update({
+          where: { id: discounted.body.data.invoice.id },
+          data: { date: new Date('2026-05-05T09:00:00Z') },
+        });
+
+        const inRange = await report('profit', 'dateFrom=2026-05-05&dateTo=2026-05-05');
+        expect(Number(inRange.rows.at(-1)?.revenue)).toBe(-300);
+        expect(Number(inRange.totals.grossProfit)).toBe(await statementGrossProfit('dateFrom=2026-05-05&dateTo=2026-05-05'));
+
+        // A day with no sales has no discounts to show.
+        const outside = await report('profit', 'dateFrom=2026-05-06&dateTo=2026-05-06');
+        expect(outside.rows.some((row) => String(row.product).startsWith('Invoice discounts'))).toBe(false);
+      });
+    });
+
     it('agrees with the sales-by-product report on revenue', async () => {
       const profit = await report('profit');
       const byProduct = await report('sales-by-product');

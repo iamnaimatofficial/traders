@@ -2,17 +2,45 @@ import type { Request, Response } from 'express';
 import { PaymentPartyType } from '@prisma/client';
 import { validated } from '../../middleware/validate.js';
 import { hasPermission } from '../../middleware/authenticate.js';
-import { created, ok, paginationMeta } from '../../utils/http.js';
+import { CONTENT_TYPES, created, ok, paginationMeta, sendDocument } from '../../utils/http.js';
 import { forbidden, unauthenticated } from '../../utils/app-error.js';
 import { PERMISSIONS } from '../roles/permissions.js';
 import * as service from './payment.service.js';
-import type { createPaymentSchema, listPaymentsQuerySchema, paymentStatsQuerySchema } from './payment.schema.js';
+import { renderReportExcel } from '../documents/report-excel.js';
+import { renderReportPdf } from '../documents/report-pdf.js';
+import type {
+  createPaymentSchema,
+  listPaymentsQuerySchema,
+  paymentExportQuerySchema,
+  paymentStatsQuerySchema,
+} from './payment.schema.js';
 import type { idParamSchema } from '../../utils/query.js';
 
 export async function list(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof listPaymentsQuerySchema }>(req);
   const { rows, total } = await service.listPayments(query);
   ok(res, rows, paginationMeta(total, query.page, query.pageSize));
+}
+
+export async function exportLog(req: Request, res: Response): Promise<void> {
+  const { query } = validated<{ query: typeof paymentExportQuerySchema }>(req);
+  const result = await service.getPaymentLogExport(query);
+  const base = `payment-log-${result.generatedAt.toISOString().slice(0, 10)}`;
+
+  if (query.format === 'pdf') {
+    sendDocument(res, await renderReportPdf(result), {
+      filename: `${base}.pdf`,
+      contentType: CONTENT_TYPES.pdf,
+      inline: query.inline,
+      base64: query.encoding === 'base64',
+    });
+    return;
+  }
+  sendDocument(res, await renderReportExcel(result), {
+    filename: `${base}.xlsx`,
+    contentType: CONTENT_TYPES.xlsx,
+    base64: query.encoding === 'base64',
+  });
 }
 
 export async function stats(req: Request, res: Response): Promise<void> {

@@ -24,25 +24,19 @@ function describe(result: ReportResult): string[] {
   return lines;
 }
 
-/** The least a text column is given. Below this a name wraps to a column of single words. */
-const MIN_TEXT_WIDTH = 60;
-
 /**
  * Column widths.
  *
  * Numbers get a generous allowance because they must not wrap; the text columns
  * share whatever is left, which is where a long product name belongs.
  *
- * The allowance is a ceiling, not a promise. A report with enough numeric
- * columns would otherwise ask for more than the page has: the daily sales sheet
- * wanted 546pt on a 511pt page before it gained a recovery column, and 632pt
- * after — which prints the last column off the edge of the paper, where nobody
- * sees it and nothing reports it. So when the request does not fit, every
- * numeric column is scaled down by the same factor until it does. The widest
- * allowance (86pt) is about 35pt more than a seven-digit amount needs at this
- * size, so there is room to give back.
+ * Reports print in landscape, so a sheet has about 758pt to spread. A report
+ * whose ideal widths come to more than that is scaled as one unit, text columns
+ * included, so the last columns are never pushed past the edge of the paper —
+ * where nobody sees them and nothing reports it. A report that fits is left at
+ * its ideal widths exactly.
  *
- * A report that already fits is left exactly as it was: the factor is 1.
+ * Exported so the rule can be tested directly rather than through a rendered PDF.
  */
 export function columnWidths(columns: ReportColumn[], width: number): number[] {
   const NUMERIC_WIDTH: Record<string, number> = { money: 86, quantity: 68, number: 56, date: 74, datetime: 106 };

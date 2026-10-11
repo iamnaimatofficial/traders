@@ -1,6 +1,6 @@
 import { PaymentPartyType } from '@prisma/client';
 import { z } from 'zod';
-import { localDateField, optionalText, routeFilterField } from '../../utils/query.js';
+import { documentEncodingSchema, localDateField, optionalText, routeFilterField } from '../../utils/query.js';
 import { moneyField } from '../../utils/numeric.js';
 
 /**
@@ -114,5 +114,23 @@ export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
  */
 export const paymentStatsQuerySchema = z.object(paymentScopeShape);
 
+/**
+ * Exporting the payment log: every filter the log has, plus the format. Built from
+ * the log's own shape so an export can never be run against a different set of
+ * filters than the table the user is looking at.
+ */
+export const paymentExportQuerySchema = z
+  .object({
+    ...paymentScopeShape,
+    partyType: z.union([z.nativeEnum(PaymentPartyType), z.literal('all')]).default('all'),
+    format: z.enum(['pdf', 'xlsx'], { errorMap: () => ({ message: 'Choose pdf or xlsx.' }) }),
+    inline: z
+      .enum(['true', 'false', '1', '0'])
+      .default('false')
+      .transform((value) => value === 'true' || value === '1'),
+  })
+  .merge(documentEncodingSchema);
+
+export type PaymentExportQuery = z.infer<typeof paymentExportQuerySchema>;
 export type ListPaymentsQuery = z.infer<typeof listPaymentsQuerySchema>;
 export type PaymentStatsQuery = z.infer<typeof paymentStatsQuerySchema>;

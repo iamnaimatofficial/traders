@@ -562,6 +562,12 @@ model InvoiceItem {
   unitPrice     Decimal          @db.Decimal(14, 2)
   /// Cost per sold unit at the time of sale, for the profit report.
   purchasePrice Decimal          @db.Decimal(14, 2)
+  /// Set only when this line's cost was restated after the sale, and then holds
+  /// what it was before. Nothing in the application sets it: it is the record
+  /// the one-off restatement migration leaves, so the change can be inspected
+  /// line by line and, if it was wrong, put back.
+  costRestatedFrom Decimal?        @db.Decimal(14, 2)
+  costRestatedAt   DateTime?
   /// `quantity × unitPrice`, before the line discount.
   lineSubtotal  Decimal          @db.Decimal(14, 2)
   discountType  LineDiscountType @default(AMOUNT)

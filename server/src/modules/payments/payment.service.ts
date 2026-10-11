@@ -6,7 +6,13 @@ import { notFound, unprocessable } from '../../utils/app-error.js';
 import { localDateBounds } from '../../utils/date-range.js';
 import { decimalToString, toDecimal } from '../../utils/numeric.js';
 import { getBusinessTimezone } from '../business/business.service.js';
-import type { CreatePaymentInput, ListPaymentsQuery, PaymentStatsQuery } from './payment.schema.js';
+import type { ReportResult } from '../reports/report.service.js';
+import type {
+  CreatePaymentInput,
+  ListPaymentsQuery,
+  PaymentExportQuery,
+  PaymentStatsQuery,
+} from './payment.schema.js';
 
 /**
  * Payments.
@@ -340,6 +346,94 @@ export async function listPayments(query: ListPaymentsQuery): Promise<{ rows: Pa
   ]);
 
   return { rows: rows.map(toView), total };
+}
+
+/** Past this a payment log is a data dump; the caller is asked to narrow it. */
+const EXPORT_LIMIT = 5000;
+
+/** The period in words, for the document header. */
+function rangeWords(dateFrom?: string, dateTo?: string): string {
+  if (!dateFrom && !dateTo) return 'All time';
+  if (dateFrom && dateTo) return dateFrom === dateTo ? dateFrom : `${dateFrom} to ${dateTo}`;
+  return dateFrom ? `From ${dateFrom}` : `Up to ${dateTo}`;
+}
+
+/**
+ * The payment log as a report, for the PDF and spreadsheet renderers.
+ *
+ * Same scope as the screen — one `paymentScope` — so what is exported is what was
+ * on the screen, with money in and money out in separate columns and a total for
+ * each. Newest first, like the log.
+ */
+export async function getPaymentLogExport(query: PaymentExportQuery): Promise<ReportResult> {
+  const business = await prisma.business.findFirst({
+    select: { currency: true, timezone: true },
+    orderBy: { createdAt: 'asc' },
+  });
+  if (!business) throw unprocessable('Business settings have not been initialised. Complete first-run setup.');
+
+  const where: Prisma.PaymentWhereInput = {
+    ...paymentScope(query, business.timezone),
+    ...(query.partyType === 'all' ? {} : { partyType: query.partyType }),
+  };
+
+  const rows = await prisma.payment.findMany({
+    where,
+    select: paymentSelect,
+    orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+    take: EXPORT_LIMIT + 1,
+  });
+  const truncated = rows.length > EXPORT_LIMIT;
+  const shown = rows.slice(0, EXPORT_LIMIT).map(toView);
+
+  let received = new Prisma.Decimal(0);
+  let paidOut = new Prisma.Decimal(0);
+  const data = shown.map((payment) => {
+    const isCustomer = payment.partyType === PaymentPartyType.CUSTOMER;
+    if (isCustomer) received = received.add(payment.amount);
+    else paidOut = paidOut.add(payment.amount);
+    return {
+      date: payment.date.toISOString(),
+      party: payment.partyName,
+      kind: isCustomer ? 'Received from customer' : 'Paid to supplier',
+      route: payment.areaName,
+      method: payment.paymentMethod,
+      reference: payment.reference,
+      received: isCustomer ? payment.amount : null,
+      paidOut: isCustomer ? null : payment.amount,
+    };
+  });
+
+  const scope = [
+    query.areaId === 'all' ? null : query.areaId === 'none' ? 'No route assigned' : 'One route',
+    query.partyType === 'CUSTOMER' ? 'Customers only' : query.partyType === 'SUPPLIER' ? 'Suppliers only' : null,
+    query.search ? `Search: "${query.search}"` : null,
+  ].filter((part): part is string => part !== null);
+
+  return {
+    key: 'payment-log' as unknown as ReportResult['key'],
+    title: 'Payment log',
+    description: 'Every payment recorded, including money taken at the counter with an invoice.',
+    filters: ['dateRange', 'search'],
+    columns: [
+      { key: 'date', header: 'Date', format: 'datetime' },
+      { key: 'party', header: 'Party', format: 'text' },
+      { key: 'kind', header: 'Type', format: 'text' },
+      { key: 'route', header: 'Route', format: 'text' },
+      { key: 'method', header: 'Method', format: 'text' },
+      { key: 'reference', header: 'Reference', format: 'text' },
+      { key: 'received', header: 'Received', format: 'money', total: true, direction: 'in' },
+      { key: 'paidOut', header: 'Paid out', format: 'money', total: true, direction: 'out' },
+    ],
+    rows: data,
+    totals: { received: decimalToString(received), paidOut: decimalToString(paidOut) },
+    ordered: true,
+    rangeLabel: [rangeWords(query.dateFrom, query.dateTo), ...scope].join(' · '),
+    currency: business.currency,
+    timezone: business.timezone,
+    generatedAt: new Date(),
+    truncated,
+  };
 }
 
 export interface PaymentStats {

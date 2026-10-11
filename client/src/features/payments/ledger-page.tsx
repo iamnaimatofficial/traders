@@ -6,6 +6,8 @@ import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
+import { ExportButtons } from '@/components/ui/export-buttons';
+import { QuickRangeBar } from '@/components/ui/quick-range-bar';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { StatGrid, StatTile } from '@/components/ui/stat-tile';
@@ -52,6 +54,8 @@ export function LedgerPage() {
   const [page, setPage] = useState(1);
   const [payOpen, setPayOpen] = useState(false);
   const [adjustOpen, setAdjustOpen] = useState(false);
+  // The period a printed or downloaded statement covers. Empty means everything.
+  const [period, setPeriod] = useState({ from: '', to: '' });
 
   const business = useQuery({
     queryKey: businessQueryKey,
@@ -216,6 +220,39 @@ export function LedgerPage() {
           </Callout>
         </div>
       )}
+
+      {/* A statement is the document a shop hands over or files, so it gets a place
+          of its own: choose what period it covers, then print or save it. The page
+          below always shows the whole history; only the document follows the dates. */}
+      <Card className="mb-6">
+        <CardHeader
+          title="Account statement"
+          description={
+            isCustomer
+              ? 'A printable statement of this customer’s account: opening balance, every charge and payment, and what is owed now.'
+              : 'A printable statement of this supplier’s account: opening balance, every charge and payment, and what is owed now.'
+          }
+          actions={
+            <ExportButtons
+              path={`/credits/${isCustomer ? 'customers' : 'suppliers'}/${partyId}/ledger/export`}
+              query={{ dateFrom: period.from, dateTo: period.to }}
+              filename={`statement-${data.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`}
+            />
+          }
+        />
+        <div className="px-5 py-4">
+          <QuickRangeBar
+            from={period.from}
+            to={period.to}
+            onChange={setPeriod}
+            fromLabel="Statement from date"
+            toLabel="Statement to date"
+          />
+          <p className="mt-2 text-caption text-ink-muted">
+            {period.from || period.to ? 'The statement covers only the dates chosen.' : 'With no dates, the statement covers the whole history.'}
+          </p>
+        </div>
+      </Card>
 
       <Card>
         <CardHeader

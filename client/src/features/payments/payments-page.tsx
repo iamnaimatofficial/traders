@@ -31,6 +31,7 @@ import { RouteFilter } from '@/features/recovery/route-filter';
 import { useRouteLabel } from '@/features/recovery/use-route-label';
 import { QuickRangeBar } from '@/components/ui/quick-range-bar';
 import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
+import { ExportButtons } from '@/components/ui/export-buttons';
 import { LIST_CHIPS, describeRange } from '@/lib/date-ranges';
 import { formatDate, formatMoney, formatShare } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
@@ -536,6 +537,8 @@ function PaymentLogPanel({ currency }: { currency: string }) {
         <CardHeader
           title="Payment log"
           description="Every payment recorded, including money taken at the counter with an invoice."
+          // The export carries the filters on screen, so the file is the list the user is looking at.
+          actions={<ExportButtons path="/payments/export" query={{ ...scope, partyType: filters.partyType }} filename="payment-log" />}
         />
 
         <ListToolbar

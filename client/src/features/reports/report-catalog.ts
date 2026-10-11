@@ -202,5 +202,5 @@ export const REPORT_NOTES: Partial<Record<ReportKey, string>> = {
   'sales-by-customer':
     'Total is what the customer bought in the period. Recovered is what they paid back of credit from before it; that money was already counted as a sale when it was invoiced, so it is not part of Total.',
   profit:
-    'Gross profit only: sales less what the goods cost, using the purchase price recorded on each line at the time of sale. Running costs are not deducted here — the profit and loss report does that.',
+    'Gross profit only: sales less what the goods cost. Each sale keeps the product’s purchase rate from the day it was made, so changing a rate affects sales made afterwards and leaves earlier ones as they were. A discount given on a whole invoice cannot belong to one product, so it appears as its own line — which is what makes this total the same as the profit and loss report. Running costs are not deducted here; the profit and loss report does that.',
 };

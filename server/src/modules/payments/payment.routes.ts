@@ -4,7 +4,12 @@ import { PERMISSIONS } from '../roles/permissions.js';
 import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/http.js';
 import { idParamSchema } from '../../utils/query.js';
-import { createPaymentSchema, listPaymentsQuerySchema, paymentStatsQuerySchema } from './payment.schema.js';
+import {
+  createPaymentSchema,
+  listPaymentsQuerySchema,
+  paymentExportQuerySchema,
+  paymentStatsQuerySchema,
+} from './payment.schema.js';
 import * as controller from './payment.controller.js';
 
 export const paymentsRouter: Router = Router();
@@ -20,6 +25,12 @@ paymentsRouter.get(
 
 // Declared before `/:id` so the literal path is not captured by the parameter.
 // Part of reading the log, so behind the same permission as the log itself.
+paymentsRouter.get(
+  '/export',
+  requirePermission(PERMISSIONS.PAYMENTS_VIEW),
+  validate({ query: paymentExportQuerySchema }),
+  asyncHandler(controller.exportLog),
+);
 paymentsRouter.get(
   '/stats',
   requirePermission(PERMISSIONS.PAYMENTS_VIEW),

@@ -517,17 +517,24 @@ const RIGHT = PAGE.margin + PAGE.width;
  * what they lose costs a line of height on a long entry instead of a clipped
  * value.
  *
- * Its 58pt holds `0300 1234567` — the format a Pakistani shop actually writes —
- * on one line at 7pt, with about 5pt to spare. It was set to 52 first, which
- * measured 44pt of inner width against a 44.8pt number and wrapped every single
- * phone on the sheet. Anything longer still wraps rather than clipping: a
- * truncated phone number is worse than a wrapped one, because it looks dialable.
+ * Its 62.5pt holds `0300 1234567` — the format a Pakistani shop actually writes —
+ * on one line at the 8pt the rows are set in: the number measures 51.15pt (and
+ * 51.59pt with a hyphen) against 53.5pt of room once the cell's 4.5pt padding is
+ * taken off each side. It has been too narrow twice, both times by reasoning
+ * about the type size instead of measuring it: 52pt when the rows were 7pt, and
+ * 58pt after they became 8pt. A phone number that wraps is two lines per row for
+ * every customer on the sheet, so this is worth re-measuring whenever the row
+ * font or padding changes — the test below fails if it is wrong.
+ *
+ * Anything longer, such as `+92 300 1234567` at 62.5pt, still wraps rather than
+ * clipping: a truncated phone number is worse than a wrapped one, because it
+ * looks dialable.
  */
 export const COLUMNS = [
   { key: 'index', label: 'S.No', width: 26, align: 'right' },
-  { key: 'name', label: 'Customer Name', width: 92, align: 'left' },
-  { key: 'address', label: 'Address', width: 67.28, align: 'left' },
-  { key: 'contact', label: 'Contact', width: 58, align: 'left' },
+  { key: 'name', label: 'Customer Name', width: 84.28, align: 'left' },
+  { key: 'address', label: 'Address', width: 70.5, align: 'left' },
+  { key: 'contact', label: 'Contact', width: 62.5, align: 'left' },
   { key: 'lastPayment', label: 'Last Payment', width: 52, align: 'left' },
   { key: 'balance', label: 'Balance', width: 62, align: 'right' },
   { key: 'recovery', label: 'Recovery', width: 50, align: 'right' },
