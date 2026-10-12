@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { WhatsAppShareButton } from './whatsapp-share-button';
 import { sharePdf, whatsAppTextUrl } from '@/lib/share-pdf';
+import * as api from '@/lib/api';
 
 const blob = new Blob(['%PDF-1.4'], { type: 'application/pdf' });
 
@@ -47,47 +48,79 @@ describe('sharePdf', () => {
 });
 
 describe('WhatsAppShareButton', () => {
-  it('stays disabled until the PDF exists', () => {
-    render(<WhatsAppShareButton blob={undefined} filename="a.pdf" title="T" text="X" onNotice={vi.fn()} />);
-    expect(screen.getByRole('button', { name: /share on whatsapp/i })).toBeDisabled();
+  const renderButton = (text = 'Invoice 7') =>
+    render(<WhatsAppShareButton path="/invoices/1/pdf" filename="a.pdf" title="T" text={text} />);
+
+  it('is a green Share button', () => {
+    renderButton();
+    const button = screen.getByRole('button', { name: /^share$/i });
+    expect(button.className).toContain('bg-[#1a9e4f]');
+  });
+
+  it('fetches the PDF and hands it to the share sheet', async () => {
+    const share = vi.fn().mockResolvedValue(undefined);
+    setShare(share, () => true);
+    const apiFile = vi.spyOn(api, 'apiFile').mockResolvedValue({ blob, filename: 'a.pdf' });
+    renderButton();
+
+    await userEvent.click(screen.getByRole('button', { name: /^share$/i }));
+
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(1));
+    expect(apiFile).toHaveBeenCalledWith('/invoices/1/pdf', {});
+    expect((share.mock.calls[0]![0] as { files: File[] }).files[0]!.name).toBe('a.pdf');
   });
 
   it('says nothing when the user closes the share sheet', async () => {
     setShare(vi.fn().mockRejectedValue(new DOMException('dismissed', 'AbortError')), () => true);
-    const onNotice = vi.fn();
-    render(<WhatsAppShareButton blob={blob} filename="a.pdf" title="T" text="X" onNotice={onNotice} />);
+    vi.spyOn(api, 'apiFile').mockResolvedValue({ blob, filename: 'a.pdf' });
+    renderButton();
 
-    await userEvent.click(screen.getByRole('button', { name: /share on whatsapp/i }));
+    await userEvent.click(screen.getByRole('button', { name: /^share$/i }));
 
-    await waitFor(() => expect(screen.getByRole('button', { name: /share on whatsapp/i })).toBeEnabled());
-    expect(onNotice).toHaveBeenCalledTimes(1);
-    expect(onNotice).toHaveBeenCalledWith(null);
+    await waitFor(() => expect(screen.getByRole('button', { name: /^share$/i })).toBeEnabled());
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('opens a text-only WhatsApp message and admits the file is not attached', async () => {
     setShare(vi.fn(), () => false);
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    const onNotice = vi.fn();
-    render(<WhatsAppShareButton blob={blob} filename="a.pdf" title="T" text="Invoice 7" onNotice={onNotice} />);
+    const apiFile = vi.spyOn(api, 'apiFile');
+    renderButton();
 
-    await userEvent.click(screen.getByRole('button', { name: /share on whatsapp/i }));
+    await userEvent.click(screen.getByRole('button', { name: /^share$/i }));
 
     expect(open).toHaveBeenCalledTimes(1);
     const url = String(open.mock.calls[0]![0]);
     expect(url).toBe(whatsAppTextUrl('Invoice 7 (PDF: a.pdf)'));
     expect(url).not.toContain('blob');
-    expect(onNotice).toHaveBeenLastCalledWith(expect.objectContaining({ tone: 'warning', text: expect.stringMatching(/message only/i) }));
+    expect(apiFile).not.toHaveBeenCalled();
+    expect(screen.getByRole('status')).toHaveTextContent(/message only/i);
   });
 
-  it('reports a share that failed without opening anything', async () => {
-    setShare(vi.fn().mockRejectedValue(new Error('boom')), () => true);
-    const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    const onNotice = vi.fn();
-    render(<WhatsAppShareButton blob={blob} filename="a.pdf" title="T" text="X" onNotice={onNotice} />);
+  it('keeps the fetched file when the browser refuses, so a second press shares at once', async () => {
+    const share = vi
+      .fn()
+      .mockRejectedValueOnce(new DOMException('no gesture', 'NotAllowedError'))
+      .mockResolvedValueOnce(undefined);
+    setShare(share, () => true);
+    const apiFile = vi.spyOn(api, 'apiFile').mockResolvedValue({ blob, filename: 'a.pdf' });
+    renderButton();
 
-    await userEvent.click(screen.getByRole('button', { name: /share on whatsapp/i }));
+    await userEvent.click(screen.getByRole('button', { name: /^share$/i }));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/press share again/i));
 
-    await waitFor(() => expect(onNotice).toHaveBeenLastCalledWith(expect.objectContaining({ tone: 'warning' })));
-    expect(open).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: /^share$/i }));
+    await waitFor(() => expect(share).toHaveBeenCalledTimes(2));
+    expect(apiFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the error when the PDF cannot be fetched', async () => {
+    setShare(vi.fn(), () => true);
+    vi.spyOn(api, 'apiFile').mockRejectedValue(new Error('Invoice not found'));
+    renderButton();
+
+    await userEvent.click(screen.getByRole('button', { name: /^share$/i }));
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Invoice not found'));
   });
 });

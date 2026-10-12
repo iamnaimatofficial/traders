@@ -6,6 +6,7 @@ import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DownloadButton } from '@/components/ui/download-button';
+import { WhatsAppShareButton } from '@/components/ui/whatsapp-share-button';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { Dialog } from '@/components/ui/dialog';
@@ -99,6 +100,12 @@ export function InvoiceDetailPage() {
               <Download aria-hidden className="h-4 w-4" />
               Download PDF
             </DownloadButton>
+            <WhatsAppShareButton
+              path={`/invoices/${data.id}/pdf`}
+              filename={`invoice-${data.invoiceNumber}.pdf`}
+              title={`Invoice ${data.invoiceNumber}`}
+              text={`Invoice ${data.invoiceNumber} — ${data.customerName}`}
+            />
             {/* A draft is the only state with its own actions, and they replace
                 cancelling rather than sit beside it: nothing has been committed,
                 so there is nothing to reverse. */}

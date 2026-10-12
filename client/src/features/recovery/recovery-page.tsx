@@ -6,6 +6,7 @@ import { PageHeading } from '@/components/app-shell';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DownloadButton } from '@/components/ui/download-button';
+import { WhatsAppShareButton } from '@/components/ui/whatsapp-share-button';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
@@ -297,6 +298,13 @@ export function RecoveryPage() {
                 <Download aria-hidden className="h-4 w-4" />
                 Download PDF
               </DownloadButton>
+              <WhatsAppShareButton
+                path="/recovery/challan/pdf"
+                query={challanParams(selection)}
+                filename={challan.data?.filename ?? 'recovery-challan.pdf'}
+                title="Recovery challan"
+                text={`Recovery challan — ${scopeLabel}`}
+              />
               <Button size="sm" onClick={() => setPrintOpen(true)}>
                 <Printer aria-hidden className="h-4 w-4" />
                 View &amp; print

@@ -6,7 +6,6 @@ import { Callout } from '@/components/ui/callout';
 import type { CalloutTone } from '@/components/ui/callout';
 import { Dialog } from '@/components/ui/dialog';
 import { ErrorState, LoadingState } from '@/components/ui/states';
-import { WhatsAppShareButton } from '@/components/ui/whatsapp-share-button';
 import { fetchRecoveryChallanPdf, recoveryChallanPdfQueryKey } from './recovery.api';
 import type { RecoveryChallanSelection } from './recovery.api';
 
@@ -113,14 +112,6 @@ export function RecoveryChallanDialog({ open, onClose, selection, scopeLabel }: 
               <Download aria-hidden className="h-4 w-4" />
               Download PDF
             </Button>
-            <WhatsAppShareButton
-              blob={blob}
-              filename={filename}
-              title="Recovery challan"
-              text={`Recovery challan — ${scopeLabel}`}
-              disabled={!ready}
-              onNotice={setNotice}
-            />
             {objectUrl && (
               <ButtonLink href={objectUrl} target="_blank" rel="noreferrer">
                 <ExternalLink aria-hidden className="h-4 w-4" />

@@ -6,7 +6,6 @@ import { Callout } from '@/components/ui/callout';
 import type { CalloutTone } from '@/components/ui/callout';
 import { Dialog } from '@/components/ui/dialog';
 import { ErrorState, LoadingState } from '@/components/ui/states';
-import { WhatsAppShareButton } from '@/components/ui/whatsapp-share-button';
 import { fetchInvoicePdf, invoicePdfQueryKey } from './invoices.api';
 
 /**
@@ -108,14 +107,6 @@ export function InvoicePrintDialog({ open, onClose, invoiceId, invoiceNumber }: 
               <Download aria-hidden className="h-4 w-4" />
               Download PDF
             </Button>
-            <WhatsAppShareButton
-              blob={blob}
-              filename={filename}
-              title={`Invoice ${invoiceNumber}`}
-              text={`Invoice ${invoiceNumber}`}
-              disabled={!ready}
-              onNotice={setNotice}
-            />
             {objectUrl && (
               <ButtonLink href={objectUrl} target="_blank" rel="noreferrer">
                 <ExternalLink aria-hidden className="h-4 w-4" />
