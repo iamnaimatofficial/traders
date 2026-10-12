@@ -5,7 +5,7 @@ import { Callout } from './callout';
 import type { CalloutTone } from './callout';
 import { apiFile } from '@/lib/api';
 import type { RequestOptions } from '@/lib/api';
-import { canShareFile, pdfFile, sharePdf, whatsAppTextUrl } from '@/lib/share-pdf';
+import { canShareFile, downloadBlob, isMobileDevice, pdfFile, sharePdf, whatsAppTextUrl } from '@/lib/share-pdf';
 
 /** The WhatsApp mark. lucide has no brand icons and the app takes no icon pack for one. */
 function WhatsAppIcon(props: SVGProps<SVGSVGElement>) {
@@ -15,6 +15,9 @@ function WhatsAppIcon(props: SVGProps<SVGSVGElement>) {
     </svg>
   );
 }
+
+const DESKTOP =
+  'WhatsApp has opened and the PDF has been downloaded. Attach the downloaded file in the chat (paperclip → Document).';
 
 const NO_FILE_SHARING =
   'This browser cannot attach a file. WhatsApp was opened with a message only — download the PDF and attach it there.';
@@ -33,9 +36,9 @@ const TRY_AGAIN = 'The PDF is ready. Press Share again to choose WhatsApp.';
  * stricter than the time a fetch takes. The fetched file is therefore kept, and
  * if the browser refuses, a second press shares it instantly with no wait.
  *
- * Where the browser cannot share files at all (most desktops), it opens WhatsApp
- * with a text-only message and says so. It never claims the PDF is attached, and
- * never puts a `blob:` URL in the message.
+ * On a desktop, or any browser that cannot share files, it opens WhatsApp with a
+ * text-only message and downloads the PDF to attach, and says so. It never
+ * claims the PDF is attached, and never puts a `blob:` URL in the message.
  *
  * It reports its own outcome: this sits in page headers with no room for a
  * message beside it, and a button that does nothing visible reads as broken.
@@ -72,40 +75,60 @@ export function WhatsAppShareButton({
     return () => clearTimeout(timer);
   }, [notice]);
 
+  const load = async (): Promise<Blob> => {
+    if (blob) return blob;
+    if (fetched.current) return fetched.current;
+    if (!path) throw new Error('Nothing to share.');
+    const bytes = (await apiFile(path, query ? { query } : {})).blob;
+    fetched.current = bytes;
+    return bytes;
+  };
+
   const share = async () => {
     if (busy) return;
     setNotice(null);
+    const direct = isMobileDevice() && canShareFile(pdfFile(new Blob([]), filename));
 
-    // Decided before any await, so the fallback window still counts as the click.
-    if (!canShareFile(pdfFile(new Blob([]), filename))) {
+    // Opened before any await so it still counts as the click and is not blocked.
+    // WhatsApp cannot take a file from a link, so desktops get the chat plus a
+    // downloaded copy to attach; the message says so and never claims otherwise.
+    if (!direct) {
       window.open(whatsAppTextUrl(`${text} (PDF: ${filename})`), '_blank', 'noopener,noreferrer');
-      setNotice({ tone: 'warning', text: NO_FILE_SHARING });
+      setBusy(true);
+      try {
+        downloadBlob(await load(), filename);
+        setNotice({ tone: 'info', text: DESKTOP });
+      } catch (caught) {
+        const reason = caught instanceof Error ? `${caught.message} ` : '';
+        setNotice({ tone: 'warning', text: `${reason}${NO_FILE_SHARING}` });
+      } finally {
+        setBusy(false);
+      }
       return;
     }
 
+    // The spinner covers only the fetch. The share sheet is the system's, and a
+    // button spinning behind it with no message reads as hung.
+    const fresh = !blob && !fetched.current;
     setBusy(true);
+    let bytes: Blob;
     try {
-      let bytes = blob ?? fetched.current;
-      const fresh = bytes === null || bytes === undefined;
-      if (!bytes) {
-        if (!path) throw new Error('Nothing to share.');
-        bytes = (await apiFile(path, query ? { query } : {})).blob;
-        fetched.current = bytes;
-      }
-
-      const outcome = await sharePdf({ blob: bytes, filename, title, text });
-      if (outcome === 'failed') {
-        // Refused straight after a slow fetch: the file is kept for a second press.
-        setNotice({ tone: 'warning', text: fresh ? TRY_AGAIN : FAILED });
-      } else if (outcome === 'unsupported') {
-        setNotice({ tone: 'warning', text: FAILED });
-      }
-      // 'cancelled' is the user closing the sheet: nothing to report.
+      bytes = await load();
     } catch (caught) {
       setNotice({ tone: 'danger', text: caught instanceof Error ? caught.message : FAILED });
+      return;
     } finally {
       setBusy(false);
     }
+
+    const outcome = await sharePdf({ blob: bytes, filename, title, text });
+    if (outcome === 'failed') {
+      // Refused straight after a slow fetch: the file is kept for a second press.
+      setNotice({ tone: 'warning', text: fresh ? TRY_AGAIN : FAILED });
+    } else if (outcome === 'unsupported') {
+      setNotice({ tone: 'warning', text: FAILED });
+    }
+    // 'cancelled' is the user closing the sheet: nothing to report.
   };
 
   return (

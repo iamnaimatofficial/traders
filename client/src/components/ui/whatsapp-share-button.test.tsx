@@ -12,7 +12,15 @@ function setShare(share: unknown, canShare: unknown) {
   Object.defineProperty(navigator, 'canShare', { value: canShare, configurable: true, writable: true });
 }
 
+function setMobile(mobile: boolean | undefined) {
+  Object.defineProperty(navigator, 'userAgentData', {
+    value: mobile === undefined ? undefined : { mobile },
+    configurable: true,
+  });
+}
+
 afterEach(() => {
+  setMobile(undefined);
   setShare(undefined, undefined);
   vi.restoreAllMocks();
 });
@@ -48,8 +56,10 @@ describe('sharePdf', () => {
 });
 
 describe('WhatsAppShareButton', () => {
-  const renderButton = (text = 'Invoice 7') =>
-    render(<WhatsAppShareButton path="/invoices/1/pdf" filename="a.pdf" title="T" text={text} />);
+  const renderButton = (text = 'Invoice 7', mobile = true) => {
+    setMobile(mobile);
+    return render(<WhatsAppShareButton path="/invoices/1/pdf" filename="a.pdf" title="T" text={text} />);
+  };
 
   it('is a green Share button', () => {
     renderButton();
@@ -81,11 +91,15 @@ describe('WhatsAppShareButton', () => {
     expect(screen.queryByRole('status')).toBeNull();
   });
 
-  it('opens a text-only WhatsApp message and admits the file is not attached', async () => {
-    setShare(vi.fn(), () => false);
+  it('on a desktop opens WhatsApp, downloads the PDF and never claims it is attached', async () => {
+    // Desktop Chrome reports file sharing, then hangs behind an OS panel.
+    setShare(vi.fn().mockReturnValue(new Promise(() => {})), () => true);
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
-    const apiFile = vi.spyOn(api, 'apiFile');
-    renderButton();
+    vi.spyOn(api, 'apiFile').mockResolvedValue({ blob, filename: 'a.pdf' });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    renderButton('Invoice 7', false);
 
     await userEvent.click(screen.getByRole('button', { name: /^share$/i }));
 
@@ -93,8 +107,19 @@ describe('WhatsAppShareButton', () => {
     const url = String(open.mock.calls[0]![0]);
     expect(url).toBe(whatsAppTextUrl('Invoice 7 (PDF: a.pdf)'));
     expect(url).not.toContain('blob');
-    expect(apiFile).not.toHaveBeenCalled();
-    expect(screen.getByRole('status')).toHaveTextContent(/message only/i);
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/attach the downloaded file/i));
+    expect(screen.getByRole('button', { name: /^share$/i })).toBeEnabled();
+  });
+
+  it('stops spinning once the share sheet is open, even if it never answers', async () => {
+    setShare(vi.fn().mockReturnValue(new Promise(() => {})), () => true);
+    vi.spyOn(api, 'apiFile').mockResolvedValue({ blob, filename: 'a.pdf' });
+    renderButton();
+
+    await userEvent.click(screen.getByRole('button', { name: /^share$/i }));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: /^share$/i })).toBeEnabled());
   });
 
   it('keeps the fetched file when the browser refuses, so a second press shares at once', async () => {

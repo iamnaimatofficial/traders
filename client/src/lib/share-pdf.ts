@@ -25,6 +25,33 @@ export function pdfFile(blob: Blob, filename: string): File {
   return new File([blob], filename, { type: 'application/pdf' });
 }
 
+/**
+ * Phones and tablets, where the share sheet lists chat apps.
+ *
+ * Desktop browsers may report file sharing too, but hand off to an operating-
+ * system panel that rarely lists WhatsApp and can leave the promise pending
+ * with nothing on screen. Desktops take the download-and-attach route instead.
+ */
+export function isMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const hinted = (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData?.mobile;
+  if (typeof hinted === 'boolean') return hinted;
+  return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+}
+
+/** Saves the bytes under `filename`, as the app's other downloads do. */
+export function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.rel = 'noreferrer';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
 /** True when this browser can share `file` as a file, not merely as text. */
 export function canShareFile(file: File): boolean {
   if (typeof navigator === 'undefined') return false;
