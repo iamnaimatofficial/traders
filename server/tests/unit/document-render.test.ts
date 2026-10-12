@@ -693,22 +693,28 @@ function challanSheet(overrides: Partial<RecoveryChallanSheet> = {}): RecoveryCh
       {
         index: 1,
         customerId: 'c1',
+        code: 'C-000001',
         name: 'Ali Traders',
         address: 'Shop 4, Iqbal Town Main Road',
         phone: '0300 1234567',
         balance: '25000.00',
         lastPaymentAt: new Date('2026-08-14T09:00:00Z'),
+        lastPaymentAmount: '5000.00',
         lastSaleAt: new Date('2026-09-03T09:00:00Z'),
+        lastSaleAmount: '18600.50',
       },
       {
         index: 2,
         customerId: 'c2',
+        code: 'C-000002',
         name: 'Bilal General Store',
         address: null,
         phone: null,
         balance: '12500.00',
         lastPaymentAt: null,
+        lastPaymentAmount: null,
         lastSaleAt: null,
+        lastSaleAmount: null,
       },
     ],
     totalOutstanding: '37500.00',
@@ -743,7 +749,7 @@ function recoveryChallan(overrides: Partial<RecoveryChallan> = {}): RecoveryChal
 
 describe('recovery challan renderer', () => {
   it('keeps the grid inside the page width', async () => {
-    // Nine columns on A4 portrait, three of them empty boxes for a pen. A
+    // Eleven columns on A4 portrait, two of them empty boxes for a pen. A
     // column widened without taking the width from another pushes the grid
     // past the right margin, where it is clipped rather than reported.
     const sum = CHALLAN_COLUMNS.reduce((total, column) => total + column.width, 0);
@@ -751,10 +757,10 @@ describe('recovery challan renderer', () => {
   });
 
   it('heads a column for each thing written in by hand, and prints nothing in them', async () => {
-    // Recovery, Remaining Balance and the signature are filled in at the door,
-    // so the renderer must rule them and then leave them alone. Counted as a
-    // delta between rounds of different lengths: the per-row cells a line emits
-    // are the ones with printed values, which is every column but those three.
+    // Recovery and the signature are filled in at the door, so the renderer
+    // must rule them and then leave them alone. Counted as a delta between
+    // rounds of different lengths: the per-row cells a line emits are the ones
+    // with printed values, which is every column but those two.
     // Short enough that neither name nor address wraps: a wrapped cell emits a
     // run per line, which would be counted as a column that is not there.
     const line = { ...challanSheet().lines[0]!, name: 'Ali Traders', address: 'Shop 4' };
@@ -771,7 +777,7 @@ describe('recovery challan renderer', () => {
     const two = await renderRecoveryChallanPdf(withRows(2));
     const three = await renderRecoveryChallanPdf(withRows(3));
 
-    expect(textRuns(three) - textRuns(two)).toBe(CHALLAN_COLUMNS.length - 3);
+    expect(textRuns(three) - textRuns(two)).toBe(CHALLAN_COLUMNS.length - 2);
   });
 
   it('prints when each customer last bought, and a dash rather than "Never" when no sale is on record', async () => {
@@ -787,7 +793,32 @@ describe('recovery challan renderer', () => {
     // recorded, because a balance carried in from older books is owed by someone
     // who may well have bought before this system existed.
     expect(text).toContain('Never');
-    expect(text.split('\u0097').length - 1).toBeGreaterThanOrEqual(3); // address, contact, last sale
+    // address, contact, the sale's amount and date, the payment's amount
+    expect(text.split('\u0097').length - 1).toBeGreaterThanOrEqual(5);
+  });
+
+  it('groups the last sale and last payment into two-column headings, and drops Remaining', async () => {
+    const text = printedText(await renderRecoveryChallanPdf(recoveryChallan()));
+
+    expect(text).toContain('Last Sale');
+    expect(text).toContain('Last Payment');
+    expect(text).toContain('Invoice');
+    expect(text).toContain('Received');
+    expect(text).not.toContain('Remaining');
+    expect(text).not.toContain('S.No');
+    // Each group is two columns wide: the four between Contact and Balance, in pairs.
+    const grouped = CHALLAN_COLUMNS.filter((column) => 'group' in column);
+    expect(grouped.map((column) => column.group)).toEqual(['Last Sale', 'Last Sale', 'Last Payment', 'Last Payment']);
+  });
+
+  it('opens with the customer code, and prints what the last sale and payment came to', async () => {
+    const text = printedText(await renderRecoveryChallanPdf(recoveryChallan()));
+
+    expect(CHALLAN_COLUMNS[0]).toMatchObject({ key: 'code', label: 'Code' });
+    expect(text).toContain('C-000001');
+    expect(text).toContain('C-000002');
+    expect(text).toContain('18,600.50');
+    expect(text).toContain('5,000.00');
   });
 
   it('sets a round in less paper than before, so a short round fits on fewer pages', async () => {

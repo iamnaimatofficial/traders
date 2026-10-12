@@ -447,14 +447,17 @@ import type {
  * Print-safe styling.
  *
  * Critical content is intentionally pure black with opaque vector strokes.
- * Do not use muted/grayscale theme tokens for this working document: many
- * office printers, browser print pipelines and toner-saving modes make thin
- * gray rules/text look broken or blurred.
+ * Do not use muted/grayscale theme tokens for text or rules on this working
+ * document: many office printers, browser print pipelines and toner-saving
+ * modes make thin gray rules/text look broken or blurred. The one gray is the
+ * table head's background, a light fill behind black type that only sets the
+ * head apart; if a printer drops it, nothing becomes unreadable.
  */
 const PRINT_BLACK = '#000000';
-const PRINT_WHITE = '#FFFFFF';
+const HEAD_FILL = '#E6E6E6';
+/** One width for every rule, so no line (the totals row's top included) looks thinner. */
 const TABLE_RULE_WIDTH = 1;
-const OUTER_RULE_WIDTH = 1.15;
+const OUTER_RULE_WIDTH = TABLE_RULE_WIDTH;
 
 
 /**
@@ -463,21 +466,18 @@ const OUTER_RULE_WIDTH = 1.15;
  * A collector's working sheet, not a statement: it is carried, written on, and
  * signed. Everything about the layout follows from that.
  *
- *  - Three columns are empty ruled boxes rather than printed values: Recovery,
- *    Remaining Balance, and the customer's signature. They are filled in on the
- *    doorstep with a pen in one hand and the sheet against a wall.
- *  - Remaining is left to the collector rather than printed, because the only
- *    honest figure would be one that assumed the customer paid in full — and
- *    the whole point of the column is what happens when they do not. It is
- *    `Balance − Recovery`, and both of those are in front of them.
+ *  - Two columns are empty ruled boxes rather than printed values: Recovery and
+ *    the customer's signature. They are filled in on the doorstep with a pen in
+ *    one hand and the sheet against a wall. There is no Remaining column: it was
+ *    `Balance − Recovery`, both of which are in front of the collector.
  *  - The signature is the sheet's receipt. A customer who hands over cash has
  *    nothing else to show for it until the office posts the payment, so the
  *    box sits on their own row, not at the foot of the page.
  *  - Rows are taller than the invoice's for the same reason.
- *  - The totals row leaves all three blank too, so the collector adds up what
+ *  - The totals row leaves both blank too, so the collector adds up what
  *    they actually took and signs against their own figure.
  *
- * Nine columns on A4 portrait is what sets the type size: the grid is sized to
+ * Eleven columns on A4 portrait is what sets the type size: the grid is sized to
  * the pen, and the print shrinks to fit around it. Type is small throughout —
  * this is a working sheet read at arm's length, and every point of size is a
  * row that no longer fits on the page.
@@ -507,44 +507,56 @@ const RIGHT = PAGE.margin + PAGE.width;
 /**
  * Widths sum to the usable A4 portrait width (511.28pt).
  *
- * Balance keeps the widest of the money columns because it is the only one with
- * printed figures in it, and the totals row puts a whole round's outstanding
- * there — six digits and separators. The three write-in columns need room for
- * handwriting rather than for type, which is a different and smaller number.
+ * Every figure column is sized from a measurement, not an estimate, at the 6.5pt
+ * the rows are set in and with the cell's 3.5pt padding taken off each side:
  *
- * Every figure column is sized from a measurement, not an estimate, at the 7pt
- * the rows are set in and with the cell's 4pt padding taken off each side:
+ *   `C-9999999`      32.2pt                           → Code 40
+ *   `0300 1234567`   41.6pt  (41.9pt with a hyphen)   → Contact 49
+ *   `11-09-2026`     33.2pt                           → each Date 41
+ *   `1,234,567.89`   38.0pt                           → each amount 46
+ *   `12,345,678.00`  43.2pt, bold, in the totals row  → Balance 51
  *
- *   `0300 1234567`  44.8pt  (45.1pt with a hyphen)  → Contact 55
- *   `11-09-2026`    35.8pt                          → each date column 45.5
- *   `12,345,678.00` 46.4pt, bold, in the totals row → Balance 56
+ * each with a little to spare. Contact has been too narrow before, by reasoning
+ * about the type size instead of measuring it, and a phone number that wraps is
+ * two lines per row for every customer on the sheet. Re-measure whenever the row
+ * font or padding changes — the tests fail if it is wrong. Anything longer, such
+ * as `+92 300 1234567`, still wraps rather than clipping: a truncated phone
+ * number is worse than a wrapped one, because it looks dialable.
  *
- * each with about 1.5pt to spare. Contact has been too narrow twice, both times
- * by reasoning about the type size instead of measuring it, and a phone number
- * that wraps is two lines per row for every customer on the sheet. Re-measure
- * whenever the row font or padding changes — the tests below fail if it is wrong.
- * Anything longer, such as `+92 300 1234567`, still wraps rather than clipping: a
- * truncated phone number is worse than a wrapped one, because it looks dialable.
+ * What is left goes to Name and Address, mostly to Address: names are short and
+ * addresses are not, so it is the column that wraps. The two write-in columns are
+ * the smallest they can be while still leaving room for a pen.
  *
- * What is left once those are fixed goes to Name and Address, and mostly to
- * Address: names are short and addresses are not, so it is the column that wraps.
- * The three write-in columns are the smallest they can be while still leaving room
- * for a pen — that is a different number from the one type needs.
+ * `group` joins sub-columns under one heading in the head: Last Sale (what the
+ * last invoice came to, and when) and Last Payment (what was received, and when).
  */
 export const COLUMNS = [
-  { key: 'index', label: 'S.No', width: 26, align: 'right' },
-  { key: 'name', label: 'Customer Name', width: 68, align: 'left' },
-  { key: 'address', label: 'Address', width: 77.28, align: 'left' },
-  { key: 'contact', label: 'Contact', width: 55, align: 'left' },
-  { key: 'lastSale', label: 'Last Sale Date', width: 45.5, align: 'left' },
-  { key: 'lastPayment', label: 'Last Payment', width: 45.5, align: 'left' },
-  { key: 'balance', label: 'Balance', width: 56, align: 'right' },
-  { key: 'recovery', label: 'Recovery', width: 44, align: 'right' },
-  { key: 'remaining', label: 'Remaining Balance', width: 44, align: 'right' },
-  { key: 'signature', label: 'Customer Signature', width: 50, align: 'center' },
-] as const;
+  { key: 'code', label: 'Code', width: 40, align: 'left' },
+  { key: 'name', label: 'Customer Name', width: 50, align: 'left' },
+  { key: 'address', label: 'Address', width: 65.28, align: 'left' },
+  { key: 'contact', label: 'Contact', width: 49, align: 'left' },
+  { key: 'saleInvoice', label: 'Invoice', width: 46, align: 'right', group: 'Last Sale' },
+  { key: 'saleDate', label: 'Date', width: 41, align: 'left', group: 'Last Sale' },
+  { key: 'paymentReceived', label: 'Received', width: 46, align: 'right', group: 'Last Payment' },
+  { key: 'paymentDate', label: 'Date', width: 41, align: 'left', group: 'Last Payment' },
+  { key: 'balance', label: 'Balance', width: 51, align: 'right' },
+  { key: 'recovery', label: 'Recovery', width: 38, align: 'right' },
+  { key: 'signature', label: 'Customer Signature', width: 44, align: 'center' },
+] as const satisfies readonly {
+  key: string;
+  label: string;
+  width: number;
+  align: 'left' | 'right' | 'center';
+  group?: string;
+}[];
 
 type ColumnKey = (typeof COLUMNS)[number]['key'];
+
+/** A column's heading group, if it has one. */
+function groupOf(index: number): string | undefined {
+  const column = COLUMNS[index] as { group?: string } | undefined;
+  return column?.group;
+}
 
 /** Left edge of each column, then the right edge of the table. */
 const COLUMN_X: number[] = COLUMNS.reduce<number[]>((edges, column) => {
@@ -570,14 +582,15 @@ const FONT = {
   documentTitle: 10.5,
   fact: 7.5,
   factStrong: 8.5,
-  tableHead: 6.5,
-  body: 7,
-  total: 7.25,
+  tableHead: 6,
+  body: 6.5,
+  total: 6.75,
   signature: 7.5,
   note: 8,
 } as const;
 
-const HEAD_HEIGHT = 22;
+/** Two heading rows: group titles above, column labels below. */
+const HEAD_HEIGHT = 26;
 /**
  * Shorter than it was, but still taller than the type needs, and deliberately
  * not reduced in step with it: three of these cells are written in by hand, and a
@@ -585,7 +598,7 @@ const HEAD_HEIGHT = 22;
  * is roughly twice the height of a handwritten line of figures.
  */
 const ROW_HEIGHT = 24;
-const CELL_PAD = 4;
+const CELL_PAD = 3.5;
 
 /** Vertical padding a row keeps around wrapped text, top and bottom together. */
 const ROW_TEXT_PAD = 8;
@@ -632,12 +645,12 @@ function box(doc: Pdf, x: number, y: number, width: number, height: number): voi
 }
 
 /**
- * Keep table bands white. Black/gray fills are intentionally avoided because
- * they can cause toner spread and make small text look soft on inexpensive
- * printers. Emphasis comes from bold type and heavier rules instead.
+ * The table head's background. Drawn before any rule or label so the black
+ * strokes sit on top of it; the rows and the totals row have no fill at all,
+ * which also means nothing paints over the separator above them.
  */
-function band(doc: Pdf, x: number, y: number, width: number, height: number): void {
-  doc.save().fillColor(PRINT_WHITE).rect(x, y, width, height).fill().restore();
+function headFill(doc: Pdf, x: number, y: number, width: number, height: number): void {
+  doc.save().fillColor(HEAD_FILL).rect(x, y, width, height).fill().restore();
 }
 
 function innerWidth(key: ColumnKey): number {
@@ -788,22 +801,58 @@ function sheetFacts(
 }
 
 function tableHead(doc: Pdf, y: number): number {
-  band(doc, LEFT, y, PAGE.width, HEAD_HEIGHT);
-  line(doc, LEFT, y, RIGHT, y, OUTER_RULE_WIDTH);
+  const half = HEAD_HEIGHT / 2;
+  headFill(doc, LEFT, y, PAGE.width, HEAD_HEIGHT);
+  line(doc, LEFT, y, RIGHT, y);
   doc.font('Helvetica-Bold').fontSize(FONT.tableHead).fillColor(PRINT_BLACK);
-  // Wrapped and top-aligned: three of these labels need two lines on a column
-  // this narrow, and clipping a heading to "Remaining" would leave the
-  // collector guessing which figure belongs in the box. No height cap — the
-  // labels are fixed strings that fit the band, and a cap tight enough to be
-  // worth having is tight enough to swallow a second line.
-  for (const column of COLUMNS) cell(doc, column.key, column.label, y + 4, true, HEAD_HEIGHT - 6);
-  line(doc, LEFT, y + HEAD_HEIGHT, RIGHT, y + HEAD_HEIGHT, OUTER_RULE_WIDTH);
+
+  for (let index = 0; index < COLUMNS.length; index += 1) {
+    const column = COLUMNS[index];
+    if (!column) continue;
+    if (groupOf(index)) {
+      // Sub-columns sit in the lower row, under their group's title.
+      cell(doc, column.key, column.label, y + half + (half - FONT.tableHead) / 2 - 0.5, false);
+    } else {
+      // A lone heading is centred over the full head. It wraps: "Customer
+      // Signature" needs two lines on a column this narrow, and clipping a
+      // heading would leave the collector guessing which box is which.
+      const height = doc.heightOfString(column.label, { width: column.width - CELL_PAD * 2 });
+      cell(doc, column.key, column.label, y + (HEAD_HEIGHT - height) / 2, true);
+    }
+  }
+
+  // Each group's title is centred across its whole span, over a rule that marks
+  // where the span ends.
+  for (let index = 0; index < COLUMNS.length; index += 1) {
+    const group = groupOf(index);
+    if (!group || groupOf(index - 1) === group) continue;
+    let last = index;
+    while (groupOf(last + 1) === group) last += 1;
+    const x1 = COLUMN_X[index] ?? LEFT;
+    const x2 = COLUMN_X[last + 1] ?? RIGHT;
+    line(doc, x1, y + half, x2, y + half);
+    doc.text(group, x1, y + (half - FONT.tableHead) / 2 - 0.5, {
+      width: x2 - x1,
+      align: 'center',
+      lineBreak: false,
+    });
+  }
+
+  line(doc, LEFT, y + HEAD_HEIGHT, RIGHT, y + HEAD_HEIGHT);
   return y + HEAD_HEIGHT;
 }
 
-/** Closes the grid on a page: the column rules from the head down to `bottom`. */
+/**
+ * Closes the grid on a page: the column rules from the head down to `bottom`.
+ *
+ * The rule between two sub-columns of one group starts at the head's midline, so
+ * the group's title is not split in two.
+ */
 function columnRules(doc: Pdf, top: number, bottom: number): void {
-  for (const x of COLUMN_X) line(doc, x, top, x, bottom);
+  COLUMN_X.forEach((x, index) => {
+    const inside = index > 0 && groupOf(index) !== undefined && groupOf(index) === groupOf(index - 1);
+    line(doc, x, inside ? top + HEAD_HEIGHT / 2 : top, x, bottom);
+  });
 }
 
 /**
@@ -820,6 +869,18 @@ function columnRules(doc: Pdf, top: number, bottom: number): void {
  */
 function lastSaleLabel(line_: RecoveryChallanLine, timezone: string): string {
   return line_.lastSaleAt ? formatDateNumeric(line_.lastSaleAt, timezone) : '—';
+}
+
+/** What that last sale came to; a dash when no sale is on record. */
+function lastSaleAmountLabel(line_: RecoveryChallanLine): string {
+  return line_.lastSaleAmount === null || line_.lastSaleAmount === undefined ? '—' : formatMoney(line_.lastSaleAmount);
+}
+
+/** What the last payment was; a dash when the customer has never paid. */
+function lastPaymentAmountLabel(line_: RecoveryChallanLine): string {
+  return line_.lastPaymentAmount === null || line_.lastPaymentAmount === undefined
+    ? '—'
+    : formatMoney(line_.lastPaymentAmount);
 }
 
 function lastPaymentLabel(line_: RecoveryChallanLine, timezone: string): string {
@@ -868,19 +929,21 @@ function rows(doc: Pdf, business: RecoveryChallanBusiness, sheet: RecoveryChalla
     }
 
     const textTop = y + ROW_TEXT_PAD / 2;
-    cell(doc, 'index', String(item.index), textTop + 1);
+    cell(doc, 'code', item.code, textTop + 1);
     cell(doc, 'name', item.name, textTop, true, rowHeight - ROW_TEXT_PAD);
     cell(doc, 'address', item.address ?? '—', textTop, true, rowHeight - ROW_TEXT_PAD);
     // A dash rather than an empty cell, as with the address: blank reads as
     // missing data, while a dash says the shop has no number for this customer
     // — which is the thing the collector needs to know before they set off.
     cell(doc, 'contact', item.phone ?? '—', textTop, true, rowHeight - ROW_TEXT_PAD);
-    cell(doc, 'lastSale', lastSaleLabel(item, timezone), textTop + 1);
-    cell(doc, 'lastPayment', lastPaymentLabel(item, timezone), textTop + 1);
+    cell(doc, 'saleInvoice', lastSaleAmountLabel(item), textTop + 1);
+    cell(doc, 'saleDate', lastSaleLabel(item, timezone), textTop + 1);
+    cell(doc, 'paymentReceived', lastPaymentAmountLabel(item), textTop + 1);
+    cell(doc, 'paymentDate', lastPaymentLabel(item, timezone), textTop + 1);
     doc.font('Helvetica-Bold');
     cell(doc, 'balance', formatMoney(item.balance), textTop + 1);
     doc.font('Helvetica');
-    // Recovery, Remaining and Signature are deliberately empty: these are the
+    // Recovery and Signature are deliberately empty: these are the
     // boxes that get written in at the door.
 
     y += rowHeight;
@@ -890,13 +953,12 @@ function rows(doc: Pdf, business: RecoveryChallanBusiness, sheet: RecoveryChalla
   // The totals row belongs to the grid, so it is never stranded on a fresh page
   // without the head above it.
   if (y + ROW_HEIGHT > limit) breakPage();
-  band(doc, LEFT, y, PAGE.width, ROW_HEIGHT);
   doc.font('Helvetica-Bold').fontSize(FONT.total).fillColor(PRINT_BLACK);
   // Under Customer Name rather than Address: Address is the narrower of the
   // two, and a three-figure round would run the label past its edge.
   cell(doc, 'name', `Total - ${sheet.customerCount} customer${sheet.customerCount === 1 ? '' : 's'}`, y + 7);
   cell(doc, 'balance', formatMoney(sheet.totalOutstanding), y + 7);
-  // Recovery, Remaining and the signature are left blank on purpose: the
+  // Recovery and the signature are left blank on purpose: the
   // collector adds up what was actually taken and signs against their own
   // figure, which is the only one that can be reconciled against the cash.
   y += ROW_HEIGHT;

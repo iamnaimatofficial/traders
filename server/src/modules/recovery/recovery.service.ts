@@ -31,6 +31,8 @@ import type { RecoveryChallanQuery } from './recovery.schema.js';
 export interface RecoveryChallanLine {
   index: number;
   customerId: string;
+  /** The customer's code, as printed on the challan's first column. */
+  code: string;
   name: string;
   address: string | null;
   phone: string | null;
@@ -38,6 +40,8 @@ export interface RecoveryChallanLine {
   balance: string;
   /** When this customer last paid anything, or null if they never have. */
   lastPaymentAt: Date | null;
+  /** The amount of that last payment, null when there is none. Same row as the date. */
+  lastPaymentAmount: string | null;
   /**
    * When this customer was last sold to, or null if no sale is on record.
    *
@@ -47,6 +51,8 @@ export interface RecoveryChallanLine {
    * carried in from older books — only that this system holds no sale.
    */
   lastSaleAt: Date | null;
+  /** The total of that last sale, null when there is none. Same row as the date. */
+  lastSaleAmount: string | null;
 }
 
 export interface RecoveryChallanBusiness {
@@ -141,12 +147,15 @@ async function loadBusiness(): Promise<RecoveryChallanBusiness> {
 interface ChallanRow {
   areaId: string;
   customerId: string;
+  code: string;
   name: string;
   address: string | null;
   phone: string | null;
   balance: string;
   lastPaymentAt: Date | null;
+  lastPaymentAmount: string | null;
   lastSaleAt: Date | null;
+  lastSaleAmount: string | null;
 }
 
 /** Strips anything a filesystem or a Content-Disposition header would object to. */
@@ -281,26 +290,48 @@ export async function buildRecoveryChallan(query: RecoveryChallanQuery, actor: A
           SELECT
             c."areaId"::text                 AS "areaId",
             c.id::text                       AS "customerId",
+            c.code                           AS "code",
             c.name                           AS "name",
             c.address                        AS "address",
             c.phone                          AS "phone",
             COALESCE(SUM(t.amount), 0)::text AS "balance",
+            -- Date and amount come from one row each, so the figure printed
+            -- beside a date is the figure from that day, not a maximum of its own.
             (
-              SELECT MAX(p.date)
+              SELECT p.date
               FROM "Payment" p
               WHERE p."customerId" = c.id
+              ORDER BY p.date DESC, p.id DESC
+              LIMIT 1
             )                                AS "lastPaymentAt",
             (
-              SELECT MAX(i.date)
+              SELECT p.amount::text
+              FROM "Payment" p
+              WHERE p."customerId" = c.id
+              ORDER BY p.date DESC, p.id DESC
+              LIMIT 1
+            )                                AS "lastPaymentAmount",
+            (
+              SELECT i.date
               FROM "Invoice" i
               WHERE i."customerId" = c.id
                 AND i.status = 'POSTED'::"InvoiceStatus"
-            )                                AS "lastSaleAt"
+              ORDER BY i.date DESC, i.id DESC
+              LIMIT 1
+            )                                AS "lastSaleAt",
+            (
+              SELECT i.total::text
+              FROM "Invoice" i
+              WHERE i."customerId" = c.id
+                AND i.status = 'POSTED'::"InvoiceStatus"
+              ORDER BY i.date DESC, i.id DESC
+              LIMIT 1
+            )                                AS "lastSaleAmount"
           FROM "Customer" c
           LEFT JOIN "CustomerTransaction" t ON t."customerId" = c.id
           WHERE c."areaId" = ANY(${areaIds}::uuid[])
             AND c.active = true
-          GROUP BY c.id, c."areaId", c.name, c.address, c.phone
+          GROUP BY c.id, c."areaId", c.code, c.name, c.address, c.phone
           -- Only the customers worth calling on. A settled account on the sheet
           -- is a wasted call, and one in advance is money owed the other way.
           HAVING COALESCE(SUM(t.amount), 0) > 0
@@ -320,6 +351,7 @@ export async function buildRecoveryChallan(query: RecoveryChallanQuery, actor: A
     const lines = (byArea.get(area.id) ?? []).map((row, index) => ({
       index: index + 1,
       customerId: row.customerId,
+      code: row.code,
       name: row.name,
       address: row.address,
       phone: row.phone,
@@ -327,7 +359,9 @@ export async function buildRecoveryChallan(query: RecoveryChallanQuery, actor: A
       // same shape here as everywhere else in the API.
       balance: normaliseDecimalString(row.balance),
       lastPaymentAt: row.lastPaymentAt,
+      lastPaymentAmount: row.lastPaymentAmount === null ? null : normaliseDecimalString(row.lastPaymentAmount),
       lastSaleAt: row.lastSaleAt,
+      lastSaleAmount: row.lastSaleAmount === null ? null : normaliseDecimalString(row.lastSaleAmount),
     }));
 
     const total = lines.reduce((sum, line) => sum.add(new Prisma.Decimal(line.balance)), new Prisma.Decimal(0));

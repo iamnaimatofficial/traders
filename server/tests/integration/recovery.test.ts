@@ -81,8 +81,11 @@ suite('recovery areas and challan', () => {
         name: string;
         customerId: string;
         balance: string;
+        code: string;
         lastPaymentAt: string | null;
+        lastPaymentAmount: string | null;
         lastSaleAt: string | null;
+        lastSaleAmount: string | null;
       }[];
       customerCount: number;
       totalOutstanding: string;
@@ -334,6 +337,10 @@ suite('recovery areas and challan', () => {
       // The latest of the two, not the first or the sum.
       expect(String(first!.lastPaymentAt)).toContain('2026-09-01');
       expect(second!.lastPaymentAt).toBeNull();
+      // The amount is the one paid on that day (500), not the larger earlier one
+      // and not a total of the two.
+      expect(first!.lastPaymentAmount).toBe('500');
+      expect(second!.lastPaymentAmount).toBeNull();
     });
 
     it('counts money taken at the counter with a sale as a payment', async () => {
@@ -403,6 +410,10 @@ suite('recovery areas and challan', () => {
         // same query must not multiply the ledger sum; this is the balance as it
         // was before the column existed.
         expect(line!.balance).toBe('22000');
+        // The amount belongs to that same sale (10 × 1,200), not the cancelled
+        // 900 one or the largest.
+        expect(line!.lastSaleAmount).toBe('12000');
+        expect(line!.code).toMatch(/^C-\d+$/);
       });
 
       it('is null for a customer with a balance and no sale on record', async () => {
@@ -412,7 +423,7 @@ suite('recovery areas and challan', () => {
 
         const [line] = only(await challan(area.id).expect(200)).lines;
 
-        expect(line).toMatchObject({ balance: '2000', lastSaleAt: null });
+        expect(line).toMatchObject({ balance: '2000', lastSaleAt: null, lastSaleAmount: null });
       });
     });
 
