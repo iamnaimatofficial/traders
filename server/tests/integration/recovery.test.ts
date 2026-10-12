@@ -76,7 +76,14 @@ suite('recovery areas and challan', () => {
     response.body.data.sheets[0] as {
       area: { id: string; name: string; routeDay: string };
       orderBookerNames: string[];
-      lines: { index: number; name: string; customerId: string; balance: string; lastPaymentAt: string | null }[];
+      lines: {
+        index: number;
+        name: string;
+        customerId: string;
+        balance: string;
+        lastPaymentAt: string | null;
+        lastSaleAt: string | null;
+      }[];
       customerCount: number;
       totalOutstanding: string;
     };
@@ -352,6 +359,61 @@ suite('recovery areas and challan', () => {
       // 4,000 sold, 1,500 taken at the counter.
       expect(only(response).lines[0]).toMatchObject({ balance: '2500' });
       expect(only(response).lines[0]!.lastPaymentAt).not.toBeNull();
+    });
+
+    describe('the last sale', () => {
+      const sale = (customerId: string, unitPrice: string) =>
+        request(app)
+          .post('/api/invoices')
+          .set('Cookie', adminCookies)
+          .send({ customerId, items: [{ productId: riceId, quantity: '10', unitPrice }] })
+          .expect(201);
+
+      const dated = (invoice: { body: { data: { invoice: { id: string } } } }, when: string) =>
+        prisma.invoice.update({ where: { id: invoice.body.data.invoice.id }, data: { date: new Date(when) } });
+
+      const withStock = () =>
+        request(app)
+          .post('/api/stock/movements')
+          .set('Cookie', adminCookies)
+          .send({ productId: riceId, movementType: 'OPENING', quantity: '100' })
+          .expect(201);
+
+      it('is the date of the latest sale that stands, not the latest one raised', async () => {
+        const area = (await createArea({ name: 'Iqbal Town', routeDay: 'MONDAY' }).expect(201)).body.data;
+        const customer = (await createCustomer({ name: 'Ali Traders', typeId, areaId: area.id }).expect(201)).body.data;
+        await withStock();
+
+        await dated(await sale(customer.id, '1000'), '2026-08-10T09:00:00Z');
+        await dated(await sale(customer.id, '1200'), '2026-09-05T09:00:00Z');
+        const cancelled = await sale(customer.id, '900');
+        await dated(cancelled, '2026-09-20T09:00:00Z');
+        await request(app)
+          .post(`/api/invoices/${cancelled.body.data.invoice.id}/cancel`)
+          .set('Cookie', adminCookies)
+          .send({ reason: 'Customer changed their mind' })
+          .expect(200);
+
+        const [line] = only(await challan(area.id).expect(200)).lines;
+
+        // 20 September was cancelled, so the collector must not be told the
+        // customer bought on the 20th: that sale did not happen.
+        expect(String(line!.lastSaleAt)).toContain('2026-09-05');
+        // Two standing sales, 10,000 and 12,000. A second correlated value on the
+        // same query must not multiply the ledger sum; this is the balance as it
+        // was before the column existed.
+        expect(line!.balance).toBe('22000');
+      });
+
+      it('is null for a customer with a balance and no sale on record', async () => {
+        const area = (await createArea({ name: 'Iqbal Town', routeDay: 'MONDAY' }).expect(201)).body.data;
+        // A balance carried in from older books: owed, but never sold to here.
+        await createCustomer({ name: 'Old Books', typeId, areaId: area.id, openingBalance: '2000' }).expect(201);
+
+        const [line] = only(await challan(area.id).expect(200)).lines;
+
+        expect(line).toMatchObject({ balance: '2000', lastSaleAt: null });
+      });
     });
 
     it('rejects an unknown or malformed area', async () => {

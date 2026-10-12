@@ -70,6 +70,13 @@ export interface RecoveryChallanLine {
   balance: string;
   /** ISO timestamp, or null when this customer has never paid. */
   lastPaymentAt: string | null;
+  /**
+   * ISO timestamp of the last posted sale, or null when none is on record.
+   *
+   * Optional on the wire: an API build from before this field existed omits it,
+   * and the screen should read that as "nothing recorded" rather than crash.
+   */
+  lastSaleAt?: string | null;
 }
 
 /** One round: what a single collector is handed. */

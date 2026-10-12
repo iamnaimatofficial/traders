@@ -38,6 +38,15 @@ export interface RecoveryChallanLine {
   balance: string;
   /** When this customer last paid anything, or null if they never have. */
   lastPaymentAt: Date | null;
+  /**
+   * When this customer was last sold to, or null if no sale is on record.
+   *
+   * Posted invoices only: a cancelled sale did not happen, and a collector told
+   * "last bought on the 3rd" about a sale that was reversed would be told
+   * something false. Null does not mean they never bought — a balance can be
+   * carried in from older books — only that this system holds no sale.
+   */
+  lastSaleAt: Date | null;
 }
 
 export interface RecoveryChallanBusiness {
@@ -137,6 +146,7 @@ interface ChallanRow {
   phone: string | null;
   balance: string;
   lastPaymentAt: Date | null;
+  lastSaleAt: Date | null;
 }
 
 /** Strips anything a filesystem or a Content-Disposition header would object to. */
@@ -279,7 +289,13 @@ export async function buildRecoveryChallan(query: RecoveryChallanQuery, actor: A
               SELECT MAX(p.date)
               FROM "Payment" p
               WHERE p."customerId" = c.id
-            )                                AS "lastPaymentAt"
+            )                                AS "lastPaymentAt",
+            (
+              SELECT MAX(i.date)
+              FROM "Invoice" i
+              WHERE i."customerId" = c.id
+                AND i.status = 'POSTED'::"InvoiceStatus"
+            )                                AS "lastSaleAt"
           FROM "Customer" c
           LEFT JOIN "CustomerTransaction" t ON t."customerId" = c.id
           WHERE c."areaId" = ANY(${areaIds}::uuid[])
@@ -311,6 +327,7 @@ export async function buildRecoveryChallan(query: RecoveryChallanQuery, actor: A
       // same shape here as everywhere else in the API.
       balance: normaliseDecimalString(row.balance),
       lastPaymentAt: row.lastPaymentAt,
+      lastSaleAt: row.lastSaleAt,
     }));
 
     const total = lines.reduce((sum, line) => sum.add(new Prisma.Decimal(line.balance)), new Prisma.Decimal(0));

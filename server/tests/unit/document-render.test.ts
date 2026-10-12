@@ -698,6 +698,7 @@ function challanSheet(overrides: Partial<RecoveryChallanSheet> = {}): RecoveryCh
         phone: '0300 1234567',
         balance: '25000.00',
         lastPaymentAt: new Date('2026-08-14T09:00:00Z'),
+        lastSaleAt: new Date('2026-09-03T09:00:00Z'),
       },
       {
         index: 2,
@@ -707,6 +708,7 @@ function challanSheet(overrides: Partial<RecoveryChallanSheet> = {}): RecoveryCh
         phone: null,
         balance: '12500.00',
         lastPaymentAt: null,
+        lastSaleAt: null,
       },
     ],
     totalOutstanding: '37500.00',
@@ -770,6 +772,37 @@ describe('recovery challan renderer', () => {
     const three = await renderRecoveryChallanPdf(withRows(3));
 
     expect(textRuns(three) - textRuns(two)).toBe(CHALLAN_COLUMNS.length - 3);
+  });
+
+  it('prints when each customer last bought, and a dash rather than "Never" when no sale is on record', async () => {
+    const text = printedText(await renderRecoveryChallanPdf(recoveryChallan()));
+
+    expect(text).toContain('Last Sale');
+    // Both dates in the day-first form the shop writes, and not the same day: the
+    // sale and the payment are different facts and must not be run together.
+    expect(text).toContain('03-09-2026');
+    expect(text).toContain('14-08-2026');
+    // Bilal has neither a sale nor a payment. The payment column says "Never" —
+    // that is useful and true — while the sale column says only that nothing is
+    // recorded, because a balance carried in from older books is owed by someone
+    // who may well have bought before this system existed.
+    expect(text).toContain('Never');
+    expect(text.split('\u0097').length - 1).toBeGreaterThanOrEqual(3); // address, contact, last sale
+  });
+
+  it('sets a round in less paper than before, so a short round fits on fewer pages', async () => {
+    // Single-line rows, so the count depends on the type and row height alone and
+    // not on how an address happens to wrap. 50 of them need 24pt each: the first
+    // page holds about 25 below the letterhead and the second about 29. At the
+    // previous 28pt rows the same round ran onto a third page.
+    const line = { ...challanSheet().lines[0]!, name: 'Ali Traders', address: 'Shop 4', phone: '0300 1234567' };
+    const fifty = Array.from({ length: 50 }, (_, index) => ({ ...line, index: index + 1, customerId: `c${index}` }));
+
+    const bytes = await renderRecoveryChallanPdf(
+      recoveryChallan({ sheets: [challanSheet({ lines: fifty, customerCount: fifty.length, totalOutstanding: '1250000.00' })] }),
+    );
+
+    expect(countPages(bytes)).toBe(2);
   });
 
   it('carries a number to ring for each customer, and says plainly when there is none', async () => {

@@ -53,6 +53,7 @@ const iqbalSheet: RecoveryChallanSheet = {
       phone: '03001234567',
       balance: '18500',
       lastPaymentAt: '2026-08-22T09:00:00.000Z',
+      lastSaleAt: '2026-09-03T09:00:00.000Z',
     },
     {
       index: 2,
@@ -62,6 +63,7 @@ const iqbalSheet: RecoveryChallanSheet = {
       phone: null,
       balance: '37550',
       lastPaymentAt: null,
+      lastSaleAt: null,
     },
   ],
   totalOutstanding: '56050',
@@ -183,6 +185,23 @@ describe('RecoveryPage', () => {
     const row = (await screen.findByText('Hassan Mart')).closest('tr') as HTMLElement;
     // "Never" rather than a blank: it is the most useful thing on the row.
     expect(within(row).getByText('Never')).toBeInTheDocument();
+  });
+
+  it('shows when each customer last bought, and a dash rather than "Never" when no sale is on record', async () => {
+    stub = stubFetch({ ...BASE });
+    renderRecovery();
+
+    const bought = (await screen.findByText('Naimat Store')).closest('tr') as HTMLElement;
+    expect(within(bought).getByText('03-09-2026')).toBeInTheDocument();
+
+    // Hassan owes money and has no sale here. "Never" would claim he has never
+    // bought, which the data cannot say: a balance can be carried in from older
+    // books. The payment column still says Never — that one is a fact.
+    // Cells in order: S.No, Customer, Address, Last sale, Last payment, Outstanding.
+    const unsold = within(screen.getByText('Hassan Mart').closest('tr') as HTMLElement).getAllByRole('cell');
+    expect(unsold[3]).toHaveTextContent('—');
+    expect(unsold[3]).not.toHaveTextContent('Never');
+    expect(unsold[4]).toHaveTextContent('Never');
   });
 
   it('narrows to the days chosen, and offers only the rounds walked on them', async () => {

@@ -512,34 +512,36 @@ const RIGHT = PAGE.margin + PAGE.width;
  * there — six digits and separators. The three write-in columns need room for
  * handwriting rather than for type, which is a different and smaller number.
  *
- * Contact was fitted by taking width from Name and Address rather than from the
- * write-in boxes: a pen needs the room it needs, while both of those wrap, so
- * what they lose costs a line of height on a long entry instead of a clipped
- * value.
+ * Every figure column is sized from a measurement, not an estimate, at the 7pt
+ * the rows are set in and with the cell's 4pt padding taken off each side:
  *
- * Its 62.5pt holds `0300 1234567` — the format a Pakistani shop actually writes —
- * on one line at the 8pt the rows are set in: the number measures 51.15pt (and
- * 51.59pt with a hyphen) against 53.5pt of room once the cell's 4.5pt padding is
- * taken off each side. It has been too narrow twice, both times by reasoning
- * about the type size instead of measuring it: 52pt when the rows were 7pt, and
- * 58pt after they became 8pt. A phone number that wraps is two lines per row for
- * every customer on the sheet, so this is worth re-measuring whenever the row
- * font or padding changes — the test below fails if it is wrong.
+ *   `0300 1234567`  44.8pt  (45.1pt with a hyphen)  → Contact 55
+ *   `11-09-2026`    35.8pt                          → each date column 45.5
+ *   `12,345,678.00` 46.4pt, bold, in the totals row → Balance 56
  *
- * Anything longer, such as `+92 300 1234567` at 62.5pt, still wraps rather than
- * clipping: a truncated phone number is worse than a wrapped one, because it
- * looks dialable.
+ * each with about 1.5pt to spare. Contact has been too narrow twice, both times
+ * by reasoning about the type size instead of measuring it, and a phone number
+ * that wraps is two lines per row for every customer on the sheet. Re-measure
+ * whenever the row font or padding changes — the tests below fail if it is wrong.
+ * Anything longer, such as `+92 300 1234567`, still wraps rather than clipping: a
+ * truncated phone number is worse than a wrapped one, because it looks dialable.
+ *
+ * What is left once those are fixed goes to Name and Address, and mostly to
+ * Address: names are short and addresses are not, so it is the column that wraps.
+ * The three write-in columns are the smallest they can be while still leaving room
+ * for a pen — that is a different number from the one type needs.
  */
 export const COLUMNS = [
   { key: 'index', label: 'S.No', width: 26, align: 'right' },
-  { key: 'name', label: 'Customer Name', width: 84.28, align: 'left' },
-  { key: 'address', label: 'Address', width: 70.5, align: 'left' },
-  { key: 'contact', label: 'Contact', width: 62.5, align: 'left' },
-  { key: 'lastPayment', label: 'Last Payment', width: 52, align: 'left' },
-  { key: 'balance', label: 'Balance', width: 62, align: 'right' },
-  { key: 'recovery', label: 'Recovery', width: 50, align: 'right' },
-  { key: 'remaining', label: 'Remaining Balance', width: 50, align: 'right' },
-  { key: 'signature', label: 'Customer Signature', width: 54, align: 'center' },
+  { key: 'name', label: 'Customer Name', width: 68, align: 'left' },
+  { key: 'address', label: 'Address', width: 77.28, align: 'left' },
+  { key: 'contact', label: 'Contact', width: 55, align: 'left' },
+  { key: 'lastSale', label: 'Last Sale Date', width: 45.5, align: 'left' },
+  { key: 'lastPayment', label: 'Last Payment', width: 45.5, align: 'left' },
+  { key: 'balance', label: 'Balance', width: 56, align: 'right' },
+  { key: 'recovery', label: 'Recovery', width: 44, align: 'right' },
+  { key: 'remaining', label: 'Remaining Balance', width: 44, align: 'right' },
+  { key: 'signature', label: 'Customer Signature', width: 50, align: 'center' },
 ] as const;
 
 type ColumnKey = (typeof COLUMNS)[number]['key'];
@@ -550,17 +552,43 @@ const COLUMN_X: number[] = COLUMNS.reduce<number[]>((edges, column) => {
   return [...edges, last + column.width];
 }, [LEFT]);
 
-const HEAD_HEIGHT = 26;
 /**
- * Taller than the invoice's rows, and deliberately not reduced along with the
- * type: three of these cells are written in by hand, and a signature needs the
- * height whatever size the printed columns are set in.
+ * The type for this sheet, in one place.
+ *
+ * Set smaller than the other documents' on purpose: this is a working sheet read
+ * at arm's length with a pen in the other hand, and every point of size is a row
+ * that no longer fits on the page. A long round that took six pages now takes
+ * fewer. Only this renderer reads these, so the invoice, the reports and the
+ * ledger are unaffected.
+ *
+ * Changing any of the body sizes changes how wide a phone number or a date is,
+ * and the column widths above are measured against these — see the note there.
  */
-const ROW_HEIGHT = 28;
-const CELL_PAD = 4.5;
+const FONT = {
+  letterheadName: 12,
+  letterhead: 7.5,
+  documentTitle: 10.5,
+  fact: 7.5,
+  factStrong: 8.5,
+  tableHead: 6.5,
+  body: 7,
+  total: 7.25,
+  signature: 7.5,
+  note: 8,
+} as const;
+
+const HEAD_HEIGHT = 22;
+/**
+ * Shorter than it was, but still taller than the type needs, and deliberately
+ * not reduced in step with it: three of these cells are written in by hand, and a
+ * signature needs the height whatever size the printed columns are set in. 24pt
+ * is roughly twice the height of a handwritten line of figures.
+ */
+const ROW_HEIGHT = 24;
+const CELL_PAD = 4;
 
 /** Vertical padding a row keeps around wrapped text, top and bottom together. */
-const ROW_TEXT_PAD = 10;
+const ROW_TEXT_PAD = 8;
 
 const CONTACT_ICON = 7;
 const CONTACT_ICON_GAP = 4;
@@ -651,10 +679,10 @@ function header(doc: Pdf, business: RecoveryChallanBusiness, title: string): num
   }
 
   const textWidth = titleX - textLeft - pad;
-  doc.fillColor(PRINT_BLACK).font('Helvetica-Bold').fontSize(13.5);
+  doc.fillColor(PRINT_BLACK).font('Helvetica-Bold').fontSize(FONT.letterheadName);
   doc.text(business.name, textLeft, top + pad, { width: textWidth });
 
-  doc.font('Helvetica').fontSize(8).fillColor(PRINT_BLACK);
+  doc.font('Helvetica').fontSize(FONT.letterhead).fillColor(PRINT_BLACK);
   const contact: { icon: string; text: string }[] = [];
   if (business.address) contact.push({ icon: ICON.pin, text: business.address });
   if (business.phones.length > 0) {
@@ -676,7 +704,7 @@ function header(doc: Pdf, business: RecoveryChallanBusiness, title: string): num
   box(doc, LEFT, top, PAGE.width, height);
   line(doc, titleX, top, titleX, bottom, OUTER_RULE_WIDTH);
 
-  doc.font('Helvetica-Bold').fontSize(11.5).fillColor(PRINT_BLACK);
+  doc.font('Helvetica-Bold').fontSize(FONT.documentTitle).fillColor(PRINT_BLACK);
   doc.text(title, titleX, top + height / 2 - 6, {
     width: titleWidth,
     align: 'center',
@@ -702,13 +730,13 @@ interface Fact {
 function facts(doc: Pdf, rows: Fact[], x: number, y: number, width: number, labelWidth: number): number {
   let cursor = y;
   for (const row of rows) {
-    doc.font('Helvetica').fontSize(8).fillColor(PRINT_BLACK);
+    doc.font('Helvetica').fontSize(FONT.fact).fillColor(PRINT_BLACK);
     doc.text(row.label, x, cursor + (row.strong ? 1 : 0), { width: labelWidth, lineBreak: false });
 
-    doc.font(row.strong ? 'Helvetica-Bold' : 'Helvetica').fontSize(row.strong ? 9.5 : 8.5).fillColor(PRINT_BLACK);
+    doc.font(row.strong ? 'Helvetica-Bold' : 'Helvetica').fontSize(row.strong ? FONT.factStrong : FONT.fact).fillColor(PRINT_BLACK);
     doc.text(row.value, x + labelWidth, cursor, { width: width - labelWidth });
 
-    cursor = Math.max(doc.y + 1, cursor + 12);
+    cursor = Math.max(doc.y + 1, cursor + 10.5);
   }
   return cursor;
 }
@@ -762,13 +790,13 @@ function sheetFacts(
 function tableHead(doc: Pdf, y: number): number {
   band(doc, LEFT, y, PAGE.width, HEAD_HEIGHT);
   line(doc, LEFT, y, RIGHT, y, OUTER_RULE_WIDTH);
-  doc.font('Helvetica-Bold').fontSize(7.25).fillColor(PRINT_BLACK);
+  doc.font('Helvetica-Bold').fontSize(FONT.tableHead).fillColor(PRINT_BLACK);
   // Wrapped and top-aligned: three of these labels need two lines on a column
   // this narrow, and clipping a heading to "Remaining" would leave the
   // collector guessing which figure belongs in the box. No height cap — the
   // labels are fixed strings that fit the band, and a cap tight enough to be
   // worth having is tight enough to swallow a second line.
-  for (const column of COLUMNS) cell(doc, column.key, column.label, y + 5, true, HEAD_HEIGHT - 8);
+  for (const column of COLUMNS) cell(doc, column.key, column.label, y + 4, true, HEAD_HEIGHT - 6);
   line(doc, LEFT, y + HEAD_HEIGHT, RIGHT, y + HEAD_HEIGHT, OUTER_RULE_WIDTH);
   return y + HEAD_HEIGHT;
 }
@@ -776,6 +804,22 @@ function tableHead(doc: Pdf, y: number): number {
 /** Closes the grid on a page: the column rules from the head down to `bottom`. */
 function columnRules(doc: Pdf, top: number, bottom: number): void {
   for (const x of COLUMN_X) line(doc, x, top, x, bottom);
+}
+
+/**
+ * When this customer last bought something.
+ *
+ * A dash when there is no sale on record, not "Never". A customer can owe money
+ * and have no sale in this system at all — a balance carried over from the old
+ * books — and "Never" would assert that they have never bought, which is not
+ * something the data can say. The dash says only what is true: nothing recorded.
+ *
+ * Read next to the last payment it tells the collector how long the account has
+ * been quiet from both sides: still buying and not paying is a different
+ * conversation from not having bought in months.
+ */
+function lastSaleLabel(line_: RecoveryChallanLine, timezone: string): string {
+  return line_.lastSaleAt ? formatDateNumeric(line_.lastSaleAt, timezone) : '—';
 }
 
 function lastPaymentLabel(line_: RecoveryChallanLine, timezone: string): string {
@@ -802,7 +846,7 @@ function rows(doc: Pdf, business: RecoveryChallanBusiness, sheet: RecoveryChalla
   const maxRowHeight = limit - PAGE.margin - HEAD_HEIGHT - ROW_HEIGHT;
 
   for (const item of sheet.lines) {
-    doc.font('Helvetica').fontSize(8).fillColor(PRINT_BLACK);
+    doc.font('Helvetica').fontSize(FONT.body).fillColor(PRINT_BLACK);
 
     // Measured with the row's own font already selected — `heightOfString`
     // answers for whatever font is current, not the one used later. The row is
@@ -820,7 +864,7 @@ function rows(doc: Pdf, business: RecoveryChallanBusiness, sheet: RecoveryChalla
 
     if (y + rowHeight > limit) {
       breakPage();
-      doc.font('Helvetica').fontSize(8).fillColor(PRINT_BLACK);
+      doc.font('Helvetica').fontSize(FONT.body).fillColor(PRINT_BLACK);
     }
 
     const textTop = y + ROW_TEXT_PAD / 2;
@@ -831,6 +875,7 @@ function rows(doc: Pdf, business: RecoveryChallanBusiness, sheet: RecoveryChalla
     // missing data, while a dash says the shop has no number for this customer
     // — which is the thing the collector needs to know before they set off.
     cell(doc, 'contact', item.phone ?? '—', textTop, true, rowHeight - ROW_TEXT_PAD);
+    cell(doc, 'lastSale', lastSaleLabel(item, timezone), textTop + 1);
     cell(doc, 'lastPayment', lastPaymentLabel(item, timezone), textTop + 1);
     doc.font('Helvetica-Bold');
     cell(doc, 'balance', formatMoney(item.balance), textTop + 1);
@@ -846,11 +891,11 @@ function rows(doc: Pdf, business: RecoveryChallanBusiness, sheet: RecoveryChalla
   // without the head above it.
   if (y + ROW_HEIGHT > limit) breakPage();
   band(doc, LEFT, y, PAGE.width, ROW_HEIGHT);
-  doc.font('Helvetica-Bold').fontSize(8.25).fillColor(PRINT_BLACK);
+  doc.font('Helvetica-Bold').fontSize(FONT.total).fillColor(PRINT_BLACK);
   // Under Customer Name rather than Address: Address is the narrower of the
   // two, and a three-figure round would run the label past its edge.
-  cell(doc, 'name', `Total - ${sheet.customerCount} customer${sheet.customerCount === 1 ? '' : 's'}`, y + 8);
-  cell(doc, 'balance', formatMoney(sheet.totalOutstanding), y + 8);
+  cell(doc, 'name', `Total - ${sheet.customerCount} customer${sheet.customerCount === 1 ? '' : 's'}`, y + 7);
+  cell(doc, 'balance', formatMoney(sheet.totalOutstanding), y + 7);
   // Recovery, Remaining and the signature are left blank on purpose: the
   // collector adds up what was actually taken and signs against their own
   // figure, which is the only one that can be reconciled against the cash.
@@ -879,7 +924,7 @@ function signatures(doc: Pdf, y: number): void {
     [LEFT, 'Recovered by (signature)'],
     [RIGHT - width, 'Received in office'],
   ];
-  doc.font('Helvetica').fontSize(8).fillColor(PRINT_BLACK);
+  doc.font('Helvetica').fontSize(FONT.signature).fillColor(PRINT_BLACK);
   for (const [x, label] of slots) {
     line(doc, x, ruleY, x + width, ruleY);
     doc.text(label, x, ruleY + 3, { width, align: 'center', lineBreak: false });
@@ -968,7 +1013,7 @@ export async function renderRecoveryChallanPdf(challan: RecoveryChallan): Promis
     // a valid document — printing the explanation is better than an error for
     // something a filter can produce.
     const y = header(doc, challan.business, 'Recovery Challan');
-    doc.font('Helvetica-Oblique').fontSize(8.5).fillColor(PRINT_BLACK);
+    doc.font('Helvetica-Oblique').fontSize(FONT.note).fillColor(PRINT_BLACK);
     doc.text(
       challan.sheets.length === 0
         ? 'No active round matches this selection.'

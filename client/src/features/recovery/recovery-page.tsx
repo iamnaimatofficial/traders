@@ -126,6 +126,16 @@ function SheetCard({ sheet, currency, generatedAt }: { sheet: RecoveryChallanShe
       render: (line) => line.address ?? <span className="text-ink-muted">—</span>,
     },
     {
+      key: 'lastSale',
+      header: 'Last sale',
+      priority: 2,
+      className: 'whitespace-nowrap tabular',
+      // A dash, not "Never": a customer can owe a balance carried in from older
+      // books and have no sale here, and "Never" would claim they never bought.
+      render: (line) =>
+        line.lastSaleAt ? formatDateNumeric(line.lastSaleAt) : <span className="text-ink-muted">—</span>,
+    },
+    {
       key: 'lastPayment',
       header: 'Last payment',
       priority: 2,
