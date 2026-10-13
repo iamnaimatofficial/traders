@@ -521,11 +521,11 @@ function PhoneList({ form }: { form: UseFormReturn<BusinessFormValues> }) {
 
           return (
             <li key={field.id} className="grid grid-cols-1 gap-1">
-              <div className="flex items-start gap-2">
+              <div className="flex flex-wrap items-start gap-2 sm:flex-nowrap">
                 <Input
                   aria-label={`Phone ${index + 1} name`}
                   placeholder="Name (optional)"
-                  className="h-10 w-40 sm:h-9"
+                  className="h-10 w-full sm:h-9 sm:w-40"
                   {...form.register(`phones.${index}.label`)}
                 />
                 <Input
@@ -533,7 +533,7 @@ function PhoneList({ form }: { form: UseFormReturn<BusinessFormValues> }) {
                   type="tel"
                   placeholder="+92 300 1234567"
                   aria-invalid={numberError ? true : undefined}
-                  className="h-10 flex-1 sm:h-9"
+                  className="h-10 min-w-0 flex-1 sm:h-9"
                   {...form.register(`phones.${index}.number`)}
                 />
                 <Button

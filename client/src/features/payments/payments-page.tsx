@@ -133,7 +133,7 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
       // A floor, not a fixed width: the cell holds a name above a contact and
       // an address, and without one the address wraps a word at a time and the
       // row grows to three lines.
-      className: 'min-w-[15rem]',
+      className: 'min-w-[10rem] xl:min-w-[15rem]',
       render: (row) => (
         <>
           <span className="block font-medium">

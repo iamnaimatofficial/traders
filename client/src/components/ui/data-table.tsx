@@ -146,7 +146,7 @@ export function DataTable<T>({
         previously not focusable anywhere in the app.
       */}
       <div
-        className={cn('overflow-x-auto', maxHeight && 'overflow-y-auto')}
+        className={cn('scroll-x-shadow overflow-x-auto', maxHeight && 'overflow-y-auto')}
         style={maxHeight ? { maxHeight } : undefined}
         tabIndex={0}
         role="region"

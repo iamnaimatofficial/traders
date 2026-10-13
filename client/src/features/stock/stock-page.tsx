@@ -188,12 +188,13 @@ export function StockPage() {
         <div className="flex justify-end gap-1">
           <Button size="sm" variant="ghost" onClick={() => setHistoryFor(row)}>
             <History aria-hidden className="h-3.5 w-3.5" />
-            History
+            {/* Icon only on a phone, where two labelled buttons push the row off screen. */}
+            <span className="max-sm:sr-only">History</span>
           </Button>
           {canRecord && (
             <Button size="sm" variant="ghost" onClick={() => openMovement(row.productId)}>
               <PackagePlus aria-hidden className="h-3.5 w-3.5" />
-              Record
+              <span className="max-sm:sr-only">Record</span>
             </Button>
           )}
         </div>

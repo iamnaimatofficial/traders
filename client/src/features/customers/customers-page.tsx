@@ -119,7 +119,8 @@ export function CustomersPage() {
           {/* The code is here because it is what a customer quotes off their
               invoice, and this box searches it. */}
           <span className="block text-xs text-muted-foreground">
-            {row.code} &middot; {row.phone ?? 'No phone number'}
+            {/* Non-breaking spaces keep "0300 1234567" on one line without splitting the text. */}
+            {row.code} &middot; {row.phone ? row.phone.replace(/ /g, ' ') : 'No phone number'}
           </span>
         </>
       ),

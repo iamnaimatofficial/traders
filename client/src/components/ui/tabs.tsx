@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/cn';
@@ -48,6 +48,15 @@ export function Tabs<T extends string>({
 }: TabsProps<T>) {
   const listRef = useRef<HTMLDivElement>(null);
 
+  // On a phone the strip scrolls sideways, so the chosen tab is brought into view
+  // rather than left off the edge. Guarded: not every environment has the method.
+  useEffect(() => {
+    const selected = listRef.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    if (typeof selected?.scrollIntoView === 'function') {
+      selected.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
+  }, [value]);
+
   const move = (delta: number) => {
     const index = tabs.findIndex((tab) => tab.id === value);
     if (index === -1 || tabs.length === 0) return;
@@ -89,6 +98,9 @@ export function Tabs<T extends string>({
     }
   };
 
+  // The divider is an inset shadow, not a border with tabs pulled over it by a
+  // negative margin: that overlap spilled 1px past the strip and made it scroll
+  // vertically as well as sideways.
   return (
     <div className={className}>
       <div
@@ -96,7 +108,7 @@ export function Tabs<T extends string>({
         role="tablist"
         aria-label={label}
         onKeyDown={onKeyDown}
-        className="mb-6 flex gap-1 overflow-x-auto border-b border-line"
+        className="mb-6 flex gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden shadow-[inset_0_-1px_0_hsl(var(--line))]"
       >
         {tabs.map((tab) => {
           const selected = tab.id === value;
@@ -112,7 +124,7 @@ export function Tabs<T extends string>({
               tabIndex={selected ? 0 : -1}
               onClick={() => onChange(tab.id)}
               className={cn(
-                '-mb-px flex shrink-0 items-center gap-2 border-b-2 px-4 py-2.5 text-body font-medium transition',
+                'flex shrink-0 items-center gap-2 border-b-2 px-3 py-2.5 text-body sm:px-4 font-medium transition',
                 selected
                   ? 'border-brand text-ink'
                   : 'border-transparent text-ink-muted hover:border-line-strong hover:text-ink',

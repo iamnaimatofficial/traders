@@ -634,6 +634,33 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* A figure never breaks across lines: "Rs" stranded above "950.00" reads as
+     two values. The column takes the width it needs and the table scrolls. */
+  :where(.data-table) td.is-numeric {
+    white-space: nowrap;
+  }
+
+  /* Phones: tighter cells so more of a row is visible before the table scrolls. */
+  @media (max-width: 639px) {
+    :where(.data-table) th,
+    :where(.data-table) td {
+      padding-inline: 0.75rem;
+    }
+  }
+
+  /*
+   * A soft shadow on whichever edge has more table behind it, so a table that
+   * scrolls sideways says so. The two white covers use \`local\` attachment and
+   * travel with the content, hiding each shadow once that edge is reached.
+   */
+  .scroll-x-shadow {
+    background:
+      linear-gradient(to right, hsl(var(--surface)) 30%, transparent) 0 0 / 2.5rem 100% no-repeat local,
+      linear-gradient(to left, hsl(var(--surface)) 30%, transparent) 100% 0 / 2.5rem 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, hsl(0 0% 0% / 0.16), transparent) 0 0 / 0.75rem 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, hsl(0 0% 0% / 0.16), transparent) 100% 0 / 0.75rem 100% no-repeat scroll;
+  }
+
   /* The repeated label treatment: uppercase, tracked, subdued. Retires the
      ad-hoc `text-[10px]` and `text-[11px]` call sites. */
   .overline {

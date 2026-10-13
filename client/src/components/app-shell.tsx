@@ -425,7 +425,9 @@ export function PageHeading({
         <h1 className="text-h1 text-balance">{title}</h1>
         {description && <p className="mt-1 max-w-2xl text-body text-ink-muted">{description}</p>}
       </div>
-      {actions && <div className="shrink-0">{actions}</div>}
+      {/* `max-w-full`, not `shrink-0`: a row of buttons wider than a phone must
+          be allowed to wrap inside its own box instead of pushing the page sideways. */}
+      {actions && <div className="max-w-full">{actions}</div>}
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Keyboard, Minus, Plus, Trash2 } from 'lucide-react';
 import { z } from 'zod';
 import { PageHeading } from '@/components/app-shell';
-import { Button } from '@/components/ui/button';
+import { Button, ButtonLink } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Field, FormAlert, Input, Select, Textarea } from '@/components/ui/field';
@@ -595,8 +595,11 @@ export function InvoiceFormPage() {
             />
             <CardBody className="grid grid-cols-1 gap-4">
               <div ref={itemsRef} className="overflow-x-auto">
-                <table className="w-full min-w-[46rem] border-separate border-spacing-0 text-body-sm">
-                  <thead>
+                {/* Below `2xl` each line is a stacked card, not a row of eight cramped cells: the
+                    table is restyled with display utilities only, so its markup, labels and
+                    tab order are the same one the desktop uses. */}
+                <table className="block w-full border-separate border-spacing-0 text-body-sm 2xl:table 2xl:min-w-[46rem]">
+                  <thead className="max-2xl:sr-only">
                     <tr className="text-left text-caption text-ink-muted">
                       <th className="pb-2 pr-2 font-medium">Product</th>
                       <th className="pb-2 pr-2 font-medium">Unit</th>
@@ -610,7 +613,7 @@ export function InvoiceFormPage() {
                       </th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="block 2xl:table-row-group">
                     {fields.map((field, index) => {
                       const values = watchedItems?.[index];
                       const product = productById.get(values?.productId ?? '');
@@ -623,11 +626,14 @@ export function InvoiceFormPage() {
                         product && unit && Number.isFinite(quantity) && quantity * Number(unit.conversion) > Number(product.currentStock);
 
                       return (
-                        <tr key={field.id} className="align-top">
-                          <td className="border-t border-line py-2 pr-2">
+                        <tr
+                          key={field.id}
+                          className="mb-3 grid grid-cols-2 gap-x-3 gap-y-1 xl:grid-cols-4 sm:max-lg:grid-cols-4 rounded-lg border border-line p-3 align-top 2xl:mb-0 2xl:table-row 2xl:rounded-none 2xl:border-0 2xl:p-0"
+                        >
+                          <td data-label="Product" className="col-span-2 block py-1 before:mb-1 before:block before:text-caption before:text-ink-muted before:content-[attr(data-label)] 2xl:table-cell 2xl:border-t 2xl:border-line 2xl:py-2 2xl:pr-2 2xl:before:hidden">
                             <Select
                               aria-label={`Line ${index + 1} product`}
-                              className={cn(cellInput, 'min-w-48')}
+                              className={cn(cellInput, 'w-full 2xl:min-w-48')}
                               {...form.register(`items.${index}.productId`, {
                                 onChange: (event) => handleProductChange(index, event.target.value),
                               })}
@@ -647,14 +653,14 @@ export function InvoiceFormPage() {
                             )}
                           </td>
 
-                          <td className="border-t border-line py-2 pr-2">
+                          <td data-label="Unit" className="block py-1 before:mb-1 before:block before:text-caption before:text-ink-muted before:content-[attr(data-label)] 2xl:table-cell 2xl:border-t 2xl:border-line 2xl:py-2 2xl:pr-2 2xl:before:hidden">
                             {/* Keyed by product so the select remounts once the
                                 product's units are its options, and the unit set
                                 by a scan or the picker is applied to the DOM. */}
                             <Select
                               key={product?.id ?? 'none'}
                               aria-label={`Line ${index + 1} unit`}
-                              className={cn(cellInput, 'min-w-24')}
+                              className={cn(cellInput, 'w-full 2xl:min-w-24')}
                               disabled={!product}
                               {...form.register(`items.${index}.unitId`, {
                                 onChange: (event) => handleUnitChange(index, event.target.value),
@@ -676,7 +682,7 @@ export function InvoiceFormPage() {
                             )}
                           </td>
 
-                          <td className="border-t border-line py-2 pr-2">
+                          <td data-label="Qty" className="block py-1 before:mb-1 before:block before:text-caption before:text-ink-muted before:content-[attr(data-label)] 2xl:table-cell 2xl:border-t 2xl:border-line 2xl:py-2 2xl:pr-2 2xl:before:hidden">
                             <div className="flex items-center gap-1">
                               <Button
                                 size="sm"
@@ -714,12 +720,12 @@ export function InvoiceFormPage() {
                             )}
                           </td>
 
-                          <td className="border-t border-line py-2 pr-2">
+                          <td data-label="Price" className="block py-1 before:mb-1 before:block before:text-caption before:text-ink-muted before:content-[attr(data-label)] 2xl:table-cell 2xl:border-t 2xl:border-line 2xl:py-2 2xl:pr-2 2xl:before:hidden">
                             <Input
                               aria-label="Price"
                               inputMode="decimal"
                               placeholder="0.00"
-                              className={cn(cellInput, 'w-20 text-right')}
+                              className={cn(cellInput, 'w-full text-right 2xl:w-20')}
                               {...form.register(`items.${index}.unitPrice`)}
                             />
                             {errors?.unitPrice?.message && (
@@ -727,17 +733,17 @@ export function InvoiceFormPage() {
                             )}
                           </td>
 
-                          <td className="tabular border-t border-line py-2 pr-2 pt-4 text-right text-ink-muted">
+                          <td data-label="Subtotal" className="tabular text-ink-muted 2xl:pt-4 2xl:text-right block py-1 before:mb-1 before:block before:text-caption before:text-ink-muted before:content-[attr(data-label)] 2xl:table-cell 2xl:border-t 2xl:border-line 2xl:py-2 2xl:pr-2 2xl:before:hidden">
                             <span aria-label={`Line ${index + 1} subtotal`}>{formatMoney(line?.subtotal ?? '0', currency)}</span>
                           </td>
 
-                          <td className="border-t border-line py-2 pr-2">
+                          <td data-label="Discount" className="col-span-2 block py-1 before:mb-1 before:block before:text-caption before:text-ink-muted before:content-[attr(data-label)] 2xl:table-cell 2xl:border-t 2xl:border-line 2xl:py-2 2xl:pr-2 2xl:before:hidden">
                             <div className="flex items-center gap-1">
                               <Input
                                 aria-label={`Line ${index + 1} discount`}
                                 inputMode="decimal"
                                 placeholder="0"
-                                className={cn(cellInput, 'w-20 text-right')}
+                                className={cn(cellInput, 'w-full text-right 2xl:w-20')}
                                 {...form.register(`items.${index}.discountValue`)}
                               />
                               <Select
@@ -754,11 +760,11 @@ export function InvoiceFormPage() {
                             )}
                           </td>
 
-                          <td className="tabular border-t border-line py-2 pr-2 pt-4 text-right font-semibold">
+                          <td data-label="Total" className="sm:max-lg:col-span-3 xl:col-span-3 tabular font-semibold 2xl:pt-4 2xl:text-right block py-1 before:mb-1 before:block before:text-caption before:text-ink-muted before:content-[attr(data-label)] 2xl:table-cell 2xl:border-t 2xl:border-line 2xl:py-2 2xl:pr-2 2xl:before:hidden">
                             <span aria-label={`Line ${index + 1} total`}>{formatMoney(line?.total ?? '0', currency)}</span>
                           </td>
 
-                          <td className="border-t border-line py-2">
+                          <td className="col-start-2 sm:max-lg:col-start-4 xl:col-start-4 flex items-end justify-end py-1 2xl:table-cell 2xl:border-t 2xl:border-line 2xl:py-2">
                             <Button
                               size="sm"
                               variant="ghost"
@@ -778,9 +784,9 @@ export function InvoiceFormPage() {
                   {/* The control sits where the next line will appear rather
                       than in the card header: filling a list downwards, the
                       button stays under the cursor and under the eye. */}
-                  <tfoot>
-                    <tr>
-                      <td colSpan={8} className="border-t border-line pt-3">
+                  <tfoot className="block 2xl:table-footer-group">
+                    <tr className="block 2xl:table-row">
+                      <td colSpan={8} className="block 2xl:table-cell 2xl:border-t 2xl:border-line 2xl:pt-3">
                         <Button
                           size="sm"
                           variant="secondary"
@@ -815,12 +821,13 @@ export function InvoiceFormPage() {
         </div>
 
         {/*
-          Below `lg` the panel follows the items instead of sitting beside them,
-          so it is pinned to the bottom of the viewport rather than left at the
-          end of a long scroll. Repositioned, never duplicated: there is exactly
-          one Create invoice button on the page.
+          Below `lg` the panel follows the items instead of sitting beside them.
+          It is not pinned there: it is taller than a phone screen, and a pinned
+          card that size covers the whole form. A short bar (below the form)
+          keeps the total in view and jumps here instead. Repositioned, never
+          duplicated: there is exactly one Create invoice button on the page.
         */}
-        <Card className="lg:sticky lg:top-20 max-lg:sticky max-lg:bottom-0 max-lg:z-sticky">
+        <Card id="invoice-summary" className="scroll-mt-20 lg:sticky lg:top-20">
           <CardHeader title="Invoice summary" description="Recalculated by the server on save." />
           <CardBody className="grid grid-cols-1 gap-4">
             <dl className="grid grid-cols-1 gap-2 text-sm">
@@ -962,6 +969,16 @@ export function InvoiceFormPage() {
             </Button>
           </CardBody>
         </Card>
+
+        <div className="sticky bottom-0 z-sticky -mx-4 flex items-center justify-between gap-3 border-t border-line bg-canvas/95 px-4 py-3 backdrop-blur md:-mx-8 md:px-8 lg:hidden">
+          <div className="min-w-0">
+            <span className="block text-caption text-ink-muted">Total</span>
+            <span className="tabular block truncate text-body font-semibold">{formatMoney(totals.total, currency)}</span>
+          </div>
+          <ButtonLink href="#invoice-summary" variant="primary" size="sm">
+            Review &amp; pay
+          </ButtonLink>
+        </div>
       </form>
 
       <InvoiceProductPicker

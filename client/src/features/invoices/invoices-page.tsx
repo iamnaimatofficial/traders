@@ -99,10 +99,14 @@ export function InvoicesPage() {
       header: 'Invoice',
       render: (row) => (
         <>
-          <Link to={`/sales-invoices/${row.id}`} className="font-mono font-medium underline-offset-2 hover:underline">
+          {/* Unbreakable: "NT-" over "000009" reads as two different things. */}
+          <Link
+            to={`/sales-invoices/${row.id}`}
+            className="whitespace-nowrap font-mono font-medium underline-offset-2 hover:underline"
+          >
             {row.invoiceNumber}
           </Link>
-          <span className="block text-xs text-muted-foreground">{formatDate(row.date)}</span>
+          <span className="block whitespace-nowrap text-xs text-muted-foreground">{formatDate(row.date)}</span>
         </>
       ),
     },
