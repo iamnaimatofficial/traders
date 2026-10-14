@@ -8,7 +8,8 @@
     "api/index.js": {
       "maxDuration": 30,
       "memory": 1024,
-      "includeFiles": "assets/**"
+      "includeFiles": "assets/**",
+      "excludeFiles": "node_modules/{@whiskeysockets,libsignal,whatsapp-rust-bridge,sharp,@img}/**"
     }
   },
   "rewrites": [{ "source": "/(.*)", "destination": "/api" }]

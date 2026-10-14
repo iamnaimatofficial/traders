@@ -55,6 +55,15 @@ export const PERMISSIONS = {
   DASHBOARD_VIEW: 'dashboard.view',
   REPORTS_VIEW: 'reports.view',
 
+  // --- WhatsApp -----------------------------------------------------------
+  /**
+   * Link or unlink the shop's WhatsApp account and change how it sends. Whoever
+   * holds this controls a login that can message every customer as the shop.
+   */
+  WHATSAPP_MANAGE: 'whatsapp.manage',
+  /** Send an invoice, a statement or a message to a customer, and read the send log. */
+  WHATSAPP_SEND: 'whatsapp.send',
+
   // --- Administration -----------------------------------------------------
   USERS_MANAGE: 'users.manage',
   ROLES_MANAGE: 'roles.manage',
@@ -131,6 +140,21 @@ export const PERMISSION_CATALOGUE: PermissionGroup[] = [
     permissions: [
       { key: PERMISSIONS.DASHBOARD_VIEW, label: 'View the dashboard', description: 'The landing page: takings, profit, stock health.' },
       { key: PERMISSIONS.REPORTS_VIEW, label: 'View reports', description: 'Run and export any of the reports.' },
+    ],
+  },
+  {
+    group: 'WhatsApp',
+    permissions: [
+      {
+        key: PERMISSIONS.WHATSAPP_MANAGE,
+        label: 'Manage WhatsApp',
+        description: 'Link or disconnect the shop’s WhatsApp number and choose what is sent automatically. This controls a login that can message every customer.',
+      },
+      {
+        key: PERMISSIONS.WHATSAPP_SEND,
+        label: 'Send on WhatsApp',
+        description: 'Send an invoice, a statement or a message to a customer, and see what has been sent.',
+      },
     ],
   },
   {

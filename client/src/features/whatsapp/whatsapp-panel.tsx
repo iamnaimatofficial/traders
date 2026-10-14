@@ -1,0 +1,211 @@
+import { useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link2, LoaderCircle, MessageCircle, Smartphone, Unlink } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Badge, Card, CardBody, CardHeader } from '@/components/ui/card';
+import { Callout } from '@/components/ui/callout';
+import { Dialog } from '@/components/ui/dialog';
+import { FormAlert } from '@/components/ui/field';
+import { ErrorState, LoadingState } from '@/components/ui/states';
+import { formatDateTime } from '@/lib/format';
+import { useWhatsAppStatus } from './use-whatsapp-status';
+import { disconnectWhatsApp, startWhatsAppLink, whatsAppStatusQueryKey } from './whatsapp.api';
+import type { WhatsAppState, WhatsAppStatus } from './whatsapp.api';
+
+type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'accent';
+
+const LABELS: Record<WhatsAppState, { label: string; tone: Tone }> = {
+  DISABLED: { label: 'Off', tone: 'neutral' },
+  STANDBY: { label: 'Waiting', tone: 'warning' },
+  NOT_LINKED: { label: 'Not linked', tone: 'neutral' },
+  WAITING_FOR_SCAN: { label: 'Waiting for scan', tone: 'accent' },
+  CONNECTING: { label: 'Connecting', tone: 'accent' },
+  CONNECTED: { label: 'Connected', tone: 'success' },
+  RECONNECTING: { label: 'Reconnecting', tone: 'warning' },
+  LOGGED_OUT: { label: 'Unlinked', tone: 'danger' },
+  REPLACED: { label: 'Taken over', tone: 'danger' },
+  REJECTED: { label: 'Refused', tone: 'danger' },
+  ERROR: { label: 'Problem', tone: 'danger' },
+};
+
+/** States from which pressing Link starts a fresh pairing. */
+const CAN_LINK: ReadonlySet<WhatsAppState> = new Set(['NOT_LINKED', 'LOGGED_OUT', 'ERROR']);
+
+/**
+ * Settings → WhatsApp: link the shop's number, see whether it is connected.
+ *
+ * One account, linked once by scanning a QR code from the phone that holds it
+ * (WhatsApp → Linked devices → Link a device). Everything else — whether the
+ * connection is up, why it dropped, when it will retry — is the server's to
+ * report and this page's only to show.
+ */
+export function WhatsAppPanel() {
+  const status = useWhatsAppStatus();
+
+  if (status.isPending) return <LoadingState label="Checking WhatsApp…" />;
+  if (status.isError) {
+    return (
+      <ErrorState
+        title="Could not check WhatsApp"
+        message={status.error.message}
+        onRetry={() => void status.refetch()}
+      />
+    );
+  }
+
+  return <Connection status={status.data} />;
+}
+
+function Connection({ status }: { status: WhatsAppStatus }) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const badge = LABELS[status.state];
+
+  const link = useMutation({
+    mutationFn: startWhatsAppLink,
+    onMutate: () => setError(null),
+    onSuccess: (next) => queryClient.setQueryData(whatsAppStatusQueryKey, next),
+    onError: (failure: Error) => setError(failure.message),
+  });
+
+  return (
+    <>
+      <Card className="max-w-2xl">
+        <CardHeader
+          title="WhatsApp"
+          description="Messages to customers are sent from one linked WhatsApp number. This server only sends — it never reads or stores chats."
+          actions={<Badge tone={badge.tone}>{badge.label}</Badge>}
+        />
+        <CardBody className="grid grid-cols-1 gap-5">
+          {status.state === 'CONNECTED' && (
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <span className="grid h-10 w-10 place-items-center rounded-full bg-success-surface text-success">
+                  <MessageCircle aria-hidden className="h-5 w-5" />
+                </span>
+                <div>
+                  <p className="font-semibold tabular-nums">{status.phone ?? 'Linked number'}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {status.connectedAt ? `Connected since ${formatDateTime(status.connectedAt)}` : 'Connected'}
+                  </p>
+                </div>
+              </div>
+              <Button variant="secondary" onClick={() => setConfirming(true)}>
+                <Unlink aria-hidden className="h-4 w-4" /> Disconnect
+              </Button>
+            </div>
+          )}
+
+          {status.state === 'WAITING_FOR_SCAN' && <ScanInstructions qr={status.qr} />}
+
+          {(status.state === 'CONNECTING' || status.state === 'RECONNECTING' || status.state === 'STANDBY') && (
+            <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+              <LoaderCircle aria-hidden className="h-4 w-4 animate-spin" />
+              {status.state === 'STANDBY'
+                ? 'Waiting for the other copy to let go of the connection…'
+                : status.retryInSeconds
+                  ? `Trying again in ${status.retryInSeconds} seconds…`
+                  : 'Connecting to WhatsApp…'}
+            </p>
+          )}
+
+          {status.message && status.state !== 'WAITING_FOR_SCAN' && (
+            <Callout
+              tone={status.state === 'CONNECTED' || status.state === 'NOT_LINKED' ? 'info' : 'warning'}
+              size="md"
+              role="status"
+            >
+              {status.message}
+            </Callout>
+          )}
+
+          {status.state === 'NOT_LINKED' && !status.message && (
+            <p className="text-sm text-muted-foreground">
+              No WhatsApp number is linked yet. Linking takes about a minute and needs the phone that holds the number.
+            </p>
+          )}
+
+          {error && <FormAlert>{error}</FormAlert>}
+
+          {CAN_LINK.has(status.state) && (
+            <div>
+              <Button loading={link.isPending} onClick={() => link.mutate()}>
+                <Link2 aria-hidden className="h-4 w-4" />
+                {link.isPending ? 'Starting…' : status.state === 'NOT_LINKED' ? 'Link WhatsApp' : 'Link again'}
+              </Button>
+            </div>
+          )}
+        </CardBody>
+      </Card>
+
+      <DisconnectDialog open={confirming} onClose={() => setConfirming(false)} />
+    </>
+  );
+}
+
+function ScanInstructions({ qr }: { qr: string | null }) {
+  return (
+    <div className="grid grid-cols-1 items-center gap-6 sm:grid-cols-[auto_1fr]">
+      <div className="mx-auto grid h-72 w-72 max-w-full place-items-center rounded-lg border border-border bg-white p-1">
+        {qr ? (
+          <img src={qr} alt="WhatsApp QR code to scan" className="h-full w-full" />
+        ) : (
+          <p role="status" className="flex items-center gap-2 text-sm text-slate-600">
+            <LoaderCircle aria-hidden className="h-4 w-4 animate-spin" /> Getting a code…
+          </p>
+        )}
+      </div>
+      <div>
+        <p className="flex items-center gap-2 font-semibold">
+          <Smartphone aria-hidden className="h-4 w-4" /> Scan this with the shop’s phone
+        </p>
+        <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-muted-foreground">
+          <li>Open WhatsApp on the phone.</li>
+          <li>Go to Settings, then Linked devices.</li>
+          <li>Tap Link a device and point the camera at this code.</li>
+        </ol>
+        <p className="mt-3 text-sm text-muted-foreground">The code refreshes by itself every few seconds.</p>
+      </div>
+    </div>
+  );
+}
+
+function DisconnectDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+
+  const mutation = useMutation({
+    mutationFn: disconnectWhatsApp,
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: whatsAppStatusQueryKey });
+      onClose();
+    },
+    onError: (failure: Error) => setError(failure.message),
+  });
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      size="sm"
+      title="Disconnect WhatsApp?"
+      description="The number is unlinked from this system and no messages can be sent until it is linked again."
+    >
+      <div className="grid grid-cols-1 gap-4 p-5">
+        <p className="text-sm text-muted-foreground">
+          Customers keep every message already sent. You can link the same number, or a different one, whenever you like.
+        </p>
+        {error && <FormAlert>{error}</FormAlert>}
+      </div>
+      <div className="flex justify-end gap-3 border-t border-border bg-card px-5 py-4">
+        <Button variant="secondary" onClick={onClose} disabled={mutation.isPending}>
+          Stay connected
+        </Button>
+        <Button variant="destructive" loading={mutation.isPending} onClick={() => mutation.mutate()}>
+          {mutation.isPending ? 'Disconnecting…' : 'Disconnect'}
+        </Button>
+      </div>
+    </Dialog>
+  );
+}

@@ -20,12 +20,14 @@ import { UnitsPanel } from '@/features/units/units-panel';
 import { ExpenseCategoriesPanel } from '@/features/expenses/expense-categories-panel';
 import { PaymentMethodsPanel } from '@/features/payment-methods/payment-methods-panel';
 import { RecoveryAreasPanel } from '@/features/recovery/recovery-areas-panel';
+import { WhatsAppPanel } from '@/features/whatsapp/whatsapp-panel';
+import { useWhatsAppStatus } from '@/features/whatsapp/use-whatsapp-status';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import type { Permission } from '@/features/auth/permissions';
 import { BusinessSettingsForm } from './business-settings-form';
 
-type Tab = 'business' | 'reference' | 'users' | 'roles' | 'security';
+type Tab = 'business' | 'reference' | 'users' | 'roles' | 'whatsapp' | 'security';
 
 /**
  * Which permission each section needs.
@@ -41,13 +43,19 @@ const TABS: { id: Tab; label: string; needs?: Permission }[] = [
   { id: 'reference', label: 'Reference data', needs: PERMISSIONS.REFERENCE_MANAGE },
   { id: 'users', label: 'Users', needs: PERMISSIONS.USERS_MANAGE },
   { id: 'roles', label: 'Roles', needs: PERMISSIONS.ROLES_MANAGE },
+  { id: 'whatsapp', label: 'WhatsApp', needs: PERMISSIONS.WHATSAPP_MANAGE },
   { id: 'security', label: 'Your account' },
 ];
 
 /** Settings: business identity, reference data, access administration and own password. */
 export function SettingsPage() {
   const { can } = useSession();
-  const tabs = TABS.filter((entry) => !entry.needs || can(entry.needs));
+  // WhatsApp is off unless the server it runs on switches it on, so its tab is
+  // shown only once the server has said so. Asked only of someone who could use it.
+  const canManageWhatsApp = can(PERMISSIONS.WHATSAPP_MANAGE);
+  const whatsapp = useWhatsAppStatus({ enabled: canManageWhatsApp });
+  const whatsappOn = canManageWhatsApp && whatsapp.data?.enabled === true;
+  const tabs = TABS.filter((entry) => (entry.id === 'whatsapp' ? whatsappOn : !entry.needs || can(entry.needs)));
   const [tab, setTab] = useState<Tab>(() => tabs[0]?.id ?? 'security');
 
   return (
@@ -71,6 +79,7 @@ export function SettingsPage() {
         )}
         {tab === 'users' && <UsersPanel />}
         {tab === 'roles' && <RolesPanel />}
+        {tab === 'whatsapp' && <WhatsAppPanel />}
         {tab === 'security' && <ChangePasswordCard />}
       </Tabs>
     </>

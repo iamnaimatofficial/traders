@@ -66,6 +66,31 @@ const envSchema = z.object({
    * address the request log shows is the browser's, not a data-centre's.
    */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(1),
+  /**
+   * Whether this process may hold the shop's WhatsApp connection.
+   *
+   * Off unless set, and it is meant to be on in exactly one place: the machine
+   * that stays switched on. WhatsApp links an account to a *live* connection, and
+   * a serverless function is the opposite of one — so the setting is refused
+   * outright on such a platform, below, rather than quietly failing to connect.
+   *
+   * With it off, no WhatsApp code is loaded, no connection is attempted and the
+   * screens that mention WhatsApp are not shown. The existing Share button, which
+   * hands a PDF to the device's own share sheet, is unaffected either way.
+   */
+  WHATSAPP_ENABLED: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  /**
+   * Encrypts the stored WhatsApp login.
+   *
+   * What is stored is, in effect, the shop's WhatsApp session: whoever can read
+   * it can send as the shop. It lives in the database rather than in files, and
+   * this key is what stops a leaked database dump or backup from being a leaked
+   * login. Required when WhatsApp is enabled; losing it means linking again.
+   */
+  WHATSAPP_AUTH_KEY: z.string().min(32, 'WHATSAPP_AUTH_KEY must be at least 32 characters').optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -78,6 +103,22 @@ if (!parsed.success) {
 }
 
 const data = parsed.data;
+
+if (data.WHATSAPP_ENABLED) {
+  const problems: string[] = [];
+  if (!data.WHATSAPP_AUTH_KEY) {
+    problems.push('WHATSAPP_AUTH_KEY is required when WHATSAPP_ENABLED=true (at least 32 characters).');
+  }
+  // `VERCEL` is set by the platform at build and run time. A function there lives
+  // for one request, so a WhatsApp login could not survive it — and two instances
+  // linking at once would knock each other off the account.
+  if (process.env.VERCEL) {
+    problems.push('WHATSAPP_ENABLED=true cannot run on Vercel: WhatsApp needs a process that stays running. Set it to false here and enable it on the always-on machine.');
+  }
+  if (problems.length > 0) {
+    throw new Error(`Invalid WhatsApp configuration:\n${problems.map((problem) => `  - ${problem}`).join('\n')}`);
+  }
+}
 
 export const env = {
   ...data,

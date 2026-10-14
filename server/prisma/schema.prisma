@@ -824,3 +824,48 @@ model RateLimit {
 
   @@index([expiresAt])
 }
+
+/// The shop's WhatsApp login, stored encrypted.
+///
+/// WhatsApp links an account to a device by a set of keys, and a library that
+/// talks to it normally keeps those in a folder of files. A folder is exactly what
+/// this deployment is not allowed to depend on — and these are the keys to send as
+/// the shop — so they live here instead, one row per key, each value encrypted
+/// with WHATSAPP_AUTH_KEY before it is written.
+///
+/// Rows are the library's own bookkeeping: the identity of the linked device and
+/// the session keys it needs to send. No message, no chat and no contact is ever
+/// stored here.
+model WhatsAppAuth {
+  /// "creds" for the device identity, or "type:id" for a session key.
+  key String @id
+
+  /// Encrypted JSON: iv, auth tag and ciphertext, base64, dot-separated.
+  value String
+
+  updatedAt DateTime @updatedAt
+}
+
+/// Which process holds the WhatsApp connection right now. One row, id 1.
+///
+/// WhatsApp lets one device session be live in one place. Two processes using the
+/// same login do not share it: the second knocks the first off, and the pair then
+/// fight for it for as long as both run. This row is how a process asks "may I?".
+///
+/// A lease rather than a database advisory lock, deliberately. An advisory lock
+/// belongs to a connection, and a pooled database (Neon's pooler, PgBouncer) hands
+/// the next statement a different one — the lock would appear held and mean
+/// nothing. A row with an expiry means the same thing on any database, and a
+/// process that dies without releasing it simply stops renewing, so the next one
+/// is let in a minute later.
+model WhatsAppLease {
+  id Int @id @default(1)
+
+  /// Random per process start, so a restarted process is not mistaken for the old one.
+  holder String
+
+  /// `timestamptz` for the reason RateLimit.expiresAt is: it is compared against
+  /// the database's own clock, and a zoneless value would be misread on a host not
+  /// set to UTC.
+  expiresAt DateTime @db.Timestamptz(3)
+}

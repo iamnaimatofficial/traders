@@ -46,6 +46,9 @@ export const PERMISSIONS = {
   USERS_MANAGE: 'users.manage',
   ROLES_MANAGE: 'roles.manage',
   BUSINESS_MANAGE: 'business.manage',
+
+  WHATSAPP_MANAGE: 'whatsapp.manage',
+  WHATSAPP_SEND: 'whatsapp.send',
 } as const;
 
 export type Permission = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
