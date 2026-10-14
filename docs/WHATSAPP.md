@@ -4,9 +4,9 @@ The system can send WhatsApp messages to customers from one linked number. It is
 **off by default** and is meant to run on **one always-on machine** — the shop's
 own server — not on Vercel.
 
-This page covers what exists today (the connection) and how to run it safely.
-Sending itself — invoices, reminders, the outbox and delivery log — is built on
-top of this in later steps and is described here as each one lands.
+This page covers the connection, the send queue and the delivery log. Invoices,
+reminders and the other automatic sends are built on the queue in later steps and
+are described here as each one lands.
 
 ## What it is, and what it is not
 
@@ -86,12 +86,54 @@ A normal stop (PM2 restart, Ctrl+C) releases the lease and closes the connection
 The QR code is only ever sent to people with the `whatsapp.manage` permission.
 People with `whatsapp.send` can see the status but not the code.
 
+## The send queue
+
+Nothing sends from a button press. Everything that wants a message sent adds a row
+to the **outbox** (`WhatsAppMessage`), and one **worker** inside the API takes rows
+from it, one at a time. That is what makes the safety limits enforceable: there is
+exactly one place a message leaves from. The same table is the **delivery log**.
+
+The worker only sends when all of these hold:
+
+- WhatsApp is **Connected**.
+- It is inside the **sending hours**, 9 am to 8 pm in the shop's time zone
+  (`Business.timezone`, Karachi by default).
+- Fewer than **200** messages have been sent today (the shop's day).
+- At least **4 to 10 seconds** (random) have passed since the last one.
+
+Outside the hours, over the cap or offline, messages simply wait; nothing is lost
+and nothing is dropped. These numbers live in `server/src/modules/whatsapp/policy.ts`.
+
+For each message the worker:
+
+1. Normalises the number (`phone.ts`). A Pakistani mobile in any common spelling
+   becomes `923001234567`; a foreign number is accepted only with a `+` or `00`;
+   landlines and anything it would have to guess are refused. A bad number is
+   refused when the message is queued, while the person is still looking at it.
+2. Checks the number is on WhatsApp, and remembers the answer (a "yes" for 30 days,
+   a "no" for 7). Not on WhatsApp means the message is **Skipped**, not Failed.
+3. Sends. On an error it tries again after 1 minute, then 5 minutes, then marks the
+   message **Failed** after the third try. The log shows a plain-language reason;
+   the technical error is only in the server log.
+
+A message found stuck in *Sending* after the process died is marked **Failed**
+("may or may not have reached the customer") rather than sent again, because
+sending twice is worse than a person pressing **Try again**.
+
+Settings → WhatsApp shows **Send a message** (to any number) and the **Delivery
+log**: today's count against the cap, what is waiting and failed, whether the
+sending hours are open, and **Try again** / **Cancel** on a message. Sending
+messages needs `whatsapp.send`.
+
+Free text is the only thing stored (a person typed it). Documents added in later
+steps are generated at the moment of sending and are never kept.
+
 ## Permissions
 
 | Permission | Allows |
 | --- | --- |
 | `whatsapp.manage` | Link and unlink the number; see the QR code |
-| `whatsapp.send` | See the connection status (and, as sending steps land, send messages) |
+| `whatsapp.send` | See the connection status, send messages, see the delivery log, retry and cancel |
 
 Both were added to the Administrator role by a migration. Staff and Order Booker
 roles do not get them; grant them in **Settings → Roles**.

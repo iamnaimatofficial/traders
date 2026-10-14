@@ -5,6 +5,7 @@ import { logger } from './config/logger.js';
 import { connectDatabase, disconnectDatabase } from './config/prisma.js';
 import { ensureStorageReady } from './modules/storage/storage.service.js';
 import { whatsapp } from './modules/whatsapp/connection.js';
+import { outboxWorker, startOutboxWorker } from './modules/whatsapp/worker.js';
 
 /**
  * Process entry point.
@@ -31,6 +32,8 @@ async function start(): Promise<void> {
   // WhatsApp is. A no-op unless WHATSAPP_ENABLED=true, and it never throws — a
   // problem with the connection shows up in its status, not as a failed start.
   void whatsapp.start();
+  // The sender. Idle until the connection is up; a no-op when WhatsApp is off.
+  startOutboxWorker();
 
   // Socket hygiene behind Nginx. The keep-alive timeout is longer than the
   // proxy's own (60s) so Nginx never reuses a connection Node has just closed,
@@ -58,6 +61,9 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
     if (server) await new Promise<void>((resolve) => server?.close(() => resolve()));
     // Closes the socket but does not log out, so the phone stays linked and the next
     // start reconnects by itself. Before the database goes: it releases the lease there.
+    // The worker first, so a send under way finishes writing its result before the
+    // connection and the database go.
+    await outboxWorker.stop();
     await whatsapp.stop();
     await disconnectDatabase();
   } catch (error) {

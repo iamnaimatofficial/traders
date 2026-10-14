@@ -339,6 +339,7 @@ model Customer {
   invoices       Invoice[]
   payments       Payment[]
   transactions   CustomerTransaction[]
+  whatsappMessages WhatsAppMessage[]
 
   @@index([name])
   @@index([typeId, active])
@@ -868,4 +869,92 @@ model WhatsAppLease {
   /// the database's own clock, and a zoneless value would be misread on a host not
   /// set to UTC.
   expiresAt DateTime @db.Timestamptz(3)
+}
+
+enum WhatsAppMessageKind {
+  /// Free text. The body is stored, because somebody typed it.
+  TEXT
+}
+
+enum WhatsAppMessageStatus {
+  /// Waiting its turn: for the connection, the sending window, the daily cap or a retry.
+  QUEUED
+  /// Claimed by the worker. Only ever briefly; a row stuck here means the process died mid-send.
+  SENDING
+  SENT
+  /// Tried and gave up, or interrupted with the outcome unknown. `reason` says which.
+  FAILED
+  /// Deliberately not sent: a number that is not a mobile, or not on WhatsApp.
+  SKIPPED
+  /// Withdrawn by a person before it was sent.
+  CANCELLED
+}
+
+/// One message the shop means to send on WhatsApp, and what became of it.
+///
+/// The queue and the delivery log are the same table: a row is created when
+/// somebody (or, in later steps, something) wants a message sent, and it is kept —
+/// as SENT, FAILED or SKIPPED — as the record of what happened. Nothing is deleted
+/// by the sending code.
+///
+/// A row holds references and a phone number, never a file. A document — an
+/// invoice, a statement — is rendered from its record at the moment of sending and
+/// handed straight to WhatsApp; only free text is kept, because a person wrote it
+/// and it cannot be regenerated.
+model WhatsAppMessage {
+  id     String                @id @default(uuid()) @db.Uuid
+  kind   WhatsAppMessageKind   @default(TEXT)
+  status WhatsAppMessageStatus @default(QUEUED)
+
+  /// The number as it was given: typed, or copied from the customer at the time.
+  /// Normalised only when sending, so the log shows what the person entered.
+  toPhone       String
+  /// Who it is for, as it read when queued, so the log still makes sense after a rename.
+  recipientName String?
+  customerId    String? @db.Uuid
+  customer      Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  body String?
+
+  /// Makes "queue this" idempotent for work that is queued by a rule rather than a
+  /// click — one invoice, one reminder per period. Null for a hand-typed message.
+  dedupeKey String? @unique
+
+  /// Sends attempted so far. Counted when claimed, so a crash cannot grant a free retry.
+  attempts      Int      @default(0)
+  /// Not before. `timestamptz` because it is compared with the clock.
+  nextAttemptAt DateTime @default(now()) @db.Timestamptz(3)
+  lockedAt      DateTime? @db.Timestamptz(3)
+  sentAt        DateTime? @db.Timestamptz(3)
+  /// WhatsApp's own ID for the message once sent.
+  waMessageId   String?
+  /// Plain-language explanation of a FAILED or SKIPPED row, shown in the log.
+  reason        String?
+
+  /// Who queued it, and their name at the time. A snapshot rather than a foreign
+  /// key: the log should keep reading correctly if the user is later renamed or
+  /// removed, and nothing here needs to join to them.
+  createdById   String? @db.Uuid
+  createdByName String?
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([status, nextAttemptAt])
+  @@index([createdAt])
+  @@index([customerId])
+  @@index([sentAt])
+}
+
+/// Whether a phone number has WhatsApp, remembered so the same customer is not
+/// asked about on every message. Asking WhatsApp about many numbers in a burst is
+/// itself something it notices, and the answer rarely changes.
+///
+/// A "yes" is trusted for a month and a "no" for a week (a customer may install it).
+model WhatsAppNumber {
+  /// International digits, no plus: 923001234567.
+  phone      String   @id
+  registered Boolean
+  /// The address WhatsApp answered with, which is what a message must be sent to.
+  jid        String?
+  checkedAt  DateTime @default(now()) @db.Timestamptz(3)
 }

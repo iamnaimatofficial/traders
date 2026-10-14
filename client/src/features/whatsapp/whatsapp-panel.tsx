@@ -8,6 +8,10 @@ import { Dialog } from '@/components/ui/dialog';
 import { FormAlert } from '@/components/ui/field';
 import { ErrorState, LoadingState } from '@/components/ui/states';
 import { formatDateTime } from '@/lib/format';
+import { useSession } from '@/features/auth/session';
+import { PERMISSIONS } from '@/features/auth/permissions';
+import { MessageLog } from './message-log';
+import { SendMessageCard } from './send-message-card';
 import { useWhatsAppStatus } from './use-whatsapp-status';
 import { disconnectWhatsApp, startWhatsAppLink, whatsAppStatusQueryKey } from './whatsapp.api';
 import type { WhatsAppState, WhatsAppStatus } from './whatsapp.api';
@@ -41,6 +45,9 @@ const CAN_LINK: ReadonlySet<WhatsAppState> = new Set(['NOT_LINKED', 'LOGGED_OUT'
  */
 export function WhatsAppPanel() {
   const status = useWhatsAppStatus();
+  const { can } = useSession();
+  // Linking the number and messaging with it are separate permissions.
+  const canSend = can(PERMISSIONS.WHATSAPP_SEND);
 
   if (status.isPending) return <LoadingState label="Checking WhatsApp…" />;
   if (status.isError) {
@@ -53,7 +60,13 @@ export function WhatsAppPanel() {
     );
   }
 
-  return <Connection status={status.data} />;
+  return (
+    <div className="grid grid-cols-1 gap-6">
+      <Connection status={status.data} />
+      {canSend && <SendMessageCard />}
+      {canSend && <MessageLog />}
+    </div>
+  );
 }
 
 function Connection({ status }: { status: WhatsAppStatus }) {

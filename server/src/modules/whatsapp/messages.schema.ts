@@ -1,0 +1,27 @@
+import { z } from 'zod';
+
+const STATUSES = ['QUEUED', 'SENDING', 'SENT', 'FAILED', 'SKIPPED', 'CANCELLED'] as const;
+
+export const listMessagesQuerySchema = z.object({
+  status: z.enum(['all', ...STATUSES]).default('all'),
+  search: z.string().trim().max(100, 'Search term is too long.').default(''),
+  page: z.coerce.number().int().positive('Page must be 1 or greater.').default(1),
+  pageSize: z.coerce.number().int().min(1).max(100, 'Page size may not exceed 100.').default(25),
+});
+
+/**
+ * A message typed by a person, to a number or to a customer.
+ *
+ * The length cap is WhatsApp's own comfort limit for a text, not its hard one:
+ * a long block of text from a business number is the kind of message people
+ * report, and an invoice or statement is sent as a document, not pasted in.
+ */
+export const sendMessageSchema = z.object({
+  phone: z.string({ required_error: 'A phone number is required.' }).trim().min(1, 'A phone number is required.').max(30, 'That phone number is too long.'),
+  body: z.string({ required_error: 'The message cannot be empty.' }).trim().min(1, 'The message cannot be empty.').max(1000, 'Keep the message under 1000 characters.'),
+  customerId: z.string().uuid('That customer is not valid.').optional(),
+  recipientName: z.string().trim().max(100).optional(),
+});
+
+export type ListMessagesQuery = z.infer<typeof listMessagesQuerySchema>;
+export type SendMessageInput = z.infer<typeof sendMessageSchema>;

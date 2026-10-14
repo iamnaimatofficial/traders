@@ -1,4 +1,4 @@
-import { apiRequest } from '@/lib/api';
+import { apiList, apiRequest } from '@/lib/api';
 
 /**
  * The shop's WhatsApp connection, as the server reports it.
@@ -57,3 +57,67 @@ export function statusRefetchInterval(status: WhatsAppStatus | undefined): numbe
   if (!status || !status.enabled) return false;
   return MOVING.has(status.state) ? 2_000 : 15_000;
 }
+
+// --- Messages ---------------------------------------------------------------
+
+export type MessageStatus = 'QUEUED' | 'SENDING' | 'SENT' | 'FAILED' | 'SKIPPED' | 'CANCELLED';
+
+/** One row of the delivery log. */
+export interface WhatsAppMessage {
+  id: string;
+  status: MessageStatus;
+  recipientName: string | null;
+  customerId: string | null;
+  phone: string;
+  body: string | null;
+  attempts: number;
+  /** Why it failed or was skipped, in a sentence. */
+  reason: string | null;
+  createdByName: string | null;
+  createdAt: string;
+  sentAt: string | null;
+  /** When a waiting message is next due. */
+  nextAttemptAt: string | null;
+}
+
+export interface MessagesQuery {
+  status: 'all' | MessageStatus;
+  search: string;
+  page: number;
+  pageSize: number;
+}
+
+export interface MessagesSummary {
+  sentToday: number;
+  queued: number;
+  failed: number;
+  dailyCap: number;
+  windowOpen: boolean;
+  windowStartHour: number;
+  windowEndHour: number;
+  timezone: string;
+  /** Present while the sending window is closed. */
+  nextWindowOpensAt: string | null;
+}
+
+export const messagesQueryKey = (query?: Partial<MessagesQuery>) => ['whatsapp', 'messages', query ?? {}] as const;
+export const messagesSummaryQueryKey = ['whatsapp', 'summary'] as const;
+
+export const fetchMessages = (query: MessagesQuery, signal?: AbortSignal) =>
+  apiList<WhatsAppMessage>('/whatsapp/messages', { signal, query: { ...query } });
+
+export const fetchMessagesSummary = (signal?: AbortSignal) =>
+  apiRequest<MessagesSummary>('/whatsapp/messages/summary', { signal });
+
+export const sendWhatsAppMessage = (payload: {
+  phone: string;
+  body: string;
+  customerId?: string;
+  recipientName?: string;
+}) => apiRequest<WhatsAppMessage>('/whatsapp/messages', { method: 'POST', body: payload });
+
+export const retryWhatsAppMessage = (id: string) =>
+  apiRequest<WhatsAppMessage>(`/whatsapp/messages/${id}/retry`, { method: 'POST' });
+
+export const cancelWhatsAppMessage = (id: string) =>
+  apiRequest<WhatsAppMessage>(`/whatsapp/messages/${id}/cancel`, { method: 'POST' });

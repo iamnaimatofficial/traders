@@ -1,0 +1,113 @@
+import type { Request, Response } from 'express';
+import { prisma } from '../../config/prisma.js';
+import { validated } from '../../middleware/validate.js';
+import { conflict, notFound, unauthenticated } from '../../utils/app-error.js';
+import { created, ok, paginationMeta } from '../../utils/http.js';
+import type { idParamSchema } from '../../utils/query.js';
+import { whatsapp } from './connection.js';
+import type { listMessagesQuerySchema, sendMessageSchema } from './messages.schema.js';
+import { cancelMessage, enqueue, listMessages, prismaOutbox, retryMessage, summarise } from './outbox.js';
+import type { Message } from './outbox.js';
+import { formatWhatsAppNumber, toWhatsAppNumber } from './phone.js';
+import { POLICY, isInsideSendingWindow, nextWindowOpen, shopDay } from './policy.js';
+
+/** What the delivery log shows for one message. */
+export interface MessageView {
+  id: string;
+  status: Message['status'];
+  recipientName: string | null;
+  customerId: string | null;
+  /** Spelled the way WhatsApp will see it when the number is valid, as typed when it is not. */
+  phone: string;
+  body: string | null;
+  attempts: number;
+  /** Why it failed or was skipped, in a sentence. */
+  reason: string | null;
+  createdByName: string | null;
+  createdAt: string;
+  sentAt: string | null;
+  /** When a waiting message is next due — not before. */
+  nextAttemptAt: string | null;
+}
+
+function view(message: Message): MessageView {
+  const number = toWhatsAppNumber(message.toPhone);
+  return {
+    id: message.id,
+    status: message.status,
+    recipientName: message.recipientName,
+    customerId: message.customerId,
+    phone: number.ok ? formatWhatsAppNumber(number.digits) : message.toPhone,
+    body: message.body,
+    attempts: message.attempts,
+    reason: message.reason,
+    createdByName: message.createdByName,
+    createdAt: message.createdAt.toISOString(),
+    sentAt: message.sentAt?.toISOString() ?? null,
+    nextAttemptAt: message.status === 'QUEUED' ? message.nextAttemptAt.toISOString() : null,
+  };
+}
+
+export async function list(req: Request, res: Response): Promise<void> {
+  const { query } = validated<{ query: typeof listMessagesQuerySchema }>(req);
+  const { rows, total } = await listMessages(query);
+  ok(res, rows.map(view), paginationMeta(total, query.page, query.pageSize));
+}
+
+/**
+ * The numbers a person wants above the log: what went today against the cap, what
+ * is waiting, what failed — and whether the sending window is open, because the
+ * commonest reason a message is "stuck" is that it is evening.
+ */
+export async function summary(_req: Request, res: Response): Promise<void> {
+  const now = new Date();
+  const zone = await prismaOutbox.timezone();
+  const day = shopDay(now, zone);
+  const counts = await summarise(day.start, day.end);
+  const open = isInsideSendingWindow(now, zone);
+
+  ok(res, {
+    ...counts,
+    dailyCap: POLICY.dailyCap,
+    windowOpen: open,
+    windowStartHour: POLICY.windowStartHour,
+    windowEndHour: POLICY.windowEndHour,
+    timezone: zone,
+    nextWindowOpensAt: open ? null : nextWindowOpen(now, zone).toISOString(),
+  });
+}
+
+export async function send(req: Request, res: Response): Promise<void> {
+  const { body } = validated<{ body: typeof sendMessageSchema }>(req);
+  if (!req.user) throw unauthenticated();
+  // Queuing for a service that is switched off would pile up messages that can
+  // never go. Queuing while it is merely not connected is fine: that is what a
+  // queue is for.
+  if (!whatsapp.getStatus().enabled) throw conflict('WhatsApp is switched off on this server.');
+
+  let recipientName = body.recipientName ?? null;
+  if (body.customerId) {
+    const customer = await prisma.customer.findUnique({ where: { id: body.customerId }, select: { name: true } });
+    if (!customer) throw notFound('That customer was not found.');
+    recipientName = customer.name;
+  }
+
+  const { message } = await enqueue({
+    toPhone: body.phone,
+    body: body.body,
+    recipientName,
+    customerId: body.customerId ?? null,
+    createdBy: { id: req.user.id, name: req.user.name },
+  });
+  created(res, view(message));
+}
+
+export async function retry(req: Request, res: Response): Promise<void> {
+  const { params } = validated<{ params: typeof idParamSchema }>(req);
+  ok(res, view(await retryMessage(params.id)));
+}
+
+export async function cancel(req: Request, res: Response): Promise<void> {
+  const { params } = validated<{ params: typeof idParamSchema }>(req);
+  ok(res, view(await cancelMessage(params.id)));
+}

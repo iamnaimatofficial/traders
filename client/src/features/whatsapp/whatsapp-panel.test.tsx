@@ -29,7 +29,24 @@ const status = (overrides: Partial<WhatsAppStatus> = {}): WhatsAppStatus => ({
   ...overrides,
 });
 
-const BASE = { 'GET /api/auth/me': dataResponse(admin) };
+const emptyPage = { status: 200, body: { data: [], meta: { total: 0, page: 1, pageSize: 10, pageCount: 1 } } };
+const summary = {
+  sentToday: 0,
+  queued: 0,
+  failed: 0,
+  dailyCap: 200,
+  windowOpen: true,
+  windowStartHour: 9,
+  windowEndHour: 20,
+  timezone: 'Asia/Karachi',
+  nextWindowOpensAt: null,
+};
+
+const BASE = {
+  'GET /api/auth/me': dataResponse(admin),
+  'GET /api/whatsapp/messages': emptyPage,
+  'GET /api/whatsapp/messages/summary': dataResponse(summary),
+};
 
 const made = (key: string) => stub?.calls.some((call) => call.key === key) ?? false;
 
