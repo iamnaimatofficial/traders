@@ -111,6 +111,8 @@ export class OutboxWorker {
       this.lastStaleCheck = now.getTime();
       const stale = await this.deps.store.failStale(now);
       if (stale > 0) this.deps.logger.warn({ count: stale }, 'WhatsApp messages were interrupted mid-send');
+      const expired = await this.deps.store.expireDue(now);
+      if (expired > 0) this.deps.logger.info({ count: expired }, 'WhatsApp messages expired before they could be sent');
     }
 
     if (!this.deps.connection.isConnected()) return 'offline';

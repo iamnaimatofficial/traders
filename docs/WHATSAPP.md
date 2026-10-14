@@ -158,6 +158,81 @@ Rules worth knowing:
 - **Only posted invoices are sent.** An invoice cancelled while it waited is skipped.
 - **Nothing is written to disk.** The PDF is built, uploaded and forgotten.
 
+## Automatic invoices
+
+Settings → WhatsApp → **Automatic sending** has one switch, **off by default**: send
+each new invoice to its customer. It needs `whatsapp.manage`, because it changes what
+customers receive.
+
+It works without touching the sales code. Every 30 seconds, while WhatsApp is
+connected, a sweeper asks the ledger "which sales since the switch was turned on have
+not been sent?" — a sale is recognised by the ledger entry written in the same
+transaction that posts it — and puts each one in the outbox like any other message.
+The sweeper's rules:
+
+- **Only after the switch.** The time it was turned on is recorded; earlier sales are
+  never sent, however recent. Turning it off and on again starts a fresh clock.
+- **A two-minute wait.** A sale must be two minutes old first, so a mistake can be
+  cancelled before the customer hears of it. A cancelled invoice is never sent.
+- **48 hours, then dropped.** The deadline is counted from the sale. A waiting message
+  past it is skipped, not sent: an invoice arriving two days late is confusing.
+- **Once.** One row per invoice, and nothing if a person already sent or queued that
+  invoice by hand.
+- **No number, no message.** A customer without a phone is ignored (most walk-in
+  sales) and leaves no trace. A number that cannot be messaged — a landline, say —
+  shows in the log as *Skipped* with the reason, once, so it can be fixed. A number
+  that is valid but not on WhatsApp is found out by the sender, as for any message.
+- **Same limits as everything else.** Sending hours, the daily cap and the pause
+  between messages all apply; automatic messages queue behind them like any other.
+
+Automatic messages are marked "Sent automatically" in the delivery log.
+
+## Balance reminders
+
+Settings → WhatsApp → **Automatic sending** also has **Remind customers of what they
+owe**, **off by default**. Choose how often, and on which day:
+
+| Frequency | When | What is sent |
+| --- | --- | --- |
+| Every day | Each shop day | One short text with the balance |
+| Every week | A weekday you pick (Saturday by default) | **One** message: a PDF statement of the last 90 days, with the reminder as its caption |
+| Every month | A day from the 1st to the 28th | The same, once a month |
+
+Weekly and monthly are one message, not a text plus a PDF, so a customer is never
+messaged twice for the same thing.
+
+How it decides, and why it can be trusted not to repeat itself:
+
+- **Periods.** A reminder belongs to a day, a week (Monday to Sunday) or a month, and
+  each customer gets at most one per period. The key `reminder:<customer>:<period>` is
+  unique in the database, so a restart, a second sweep or a catch-up cannot send a
+  second one.
+- **Catch-up.** "Due" means the scheduled day has been reached and the period is not
+  over. If the server was off on Saturday it sends on Sunday; if it was off on the
+  5th of the month it sends up to eight days later. A missed period is never made up
+  in the next one.
+- **Not for the past.** The time the schedule was switched on is recorded, and
+  changing the schedule restarts it. A period whose day was before that is skipped, so
+  switching on a Wednesday does not send last Saturday's reminders.
+- **Only inside the sending hours**, and behind everything a person is waiting on:
+  reminders have lower priority than a message typed by hand or a new invoice, so a
+  few hundred of them never hold up an invoice. If more are due than the daily cap
+  allows, the biggest balances go first.
+- **Who.** Customers who owe money (balance above zero), are active, have a number,
+  and are not marked **Don't message**. The balance is read again at the moment of
+  sending, so a customer who pays while the reminder waits is skipped. A number that
+  cannot be messaged is shown once in the log as *Skipped*; it is not repeated each
+  day.
+- **Expiry.** A daily reminder expires at the end of its day, a weekly one four days
+  after its scheduled day, a monthly one eight.
+
+### Don't message
+
+Each customer has a **Don't message** option on their form (shown only where WhatsApp
+is on). It stops everything automatic — invoices and reminders. A message sent by
+hand from the Message, Send reminder or Send on WhatsApp buttons is a person's own
+decision and still goes.
+
 ## Permissions
 
 | Permission | Allows |

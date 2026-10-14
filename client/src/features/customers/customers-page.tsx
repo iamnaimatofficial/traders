@@ -127,6 +127,10 @@ export function CustomersPage() {
             {/* Non-breaking spaces keep "0300 1234567" on one line without splitting the text. */}
             {row.code} &middot; {row.phone ? row.phone.replace(/ /g, ' ') : 'No phone number'}
           </span>
+          {/* Only said where WhatsApp is on; the flag means nothing anywhere else. */}
+          {whatsappAvailable && row.whatsappOptOut && (
+            <span className="block text-xs font-medium text-muted-foreground">Don’t message</span>
+          )}
         </>
       ),
     },

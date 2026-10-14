@@ -52,6 +52,8 @@ export const createCustomerSchema = z.object({
 
   notes: optionalText(1000, 'Notes'),
   active: z.boolean().default(true),
+  /** Don't send this customer automatic WhatsApp messages (invoices, reminders). */
+  whatsappOptOut: z.boolean().optional(),
 });
 
 export const updateCustomerSchema = z
@@ -65,6 +67,7 @@ export const updateCustomerSchema = z
     creditLimit: optionalMoneyField('Credit limit'),
     notes: optionalText(1000, 'Notes'),
     active: z.boolean().optional(),
+    whatsappOptOut: z.boolean().optional(),
   })
   .refine(hasAnyChange, { message: 'No changes were supplied.' });
 

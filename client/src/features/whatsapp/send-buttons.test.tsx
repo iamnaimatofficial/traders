@@ -54,6 +54,7 @@ const queued = (overrides: Partial<QueuedMessage> = {}): QueuedMessage => ({
   id: 'a0000000-0000-4000-8000-000000000001',
   kind: 'INVOICE',
   summary: 'Invoice NT-000001',
+  automatic: false,
   status: 'QUEUED',
   recipientName: 'Ali Traders',
   customerId: null,

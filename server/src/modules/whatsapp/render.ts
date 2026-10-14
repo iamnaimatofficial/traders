@@ -108,13 +108,32 @@ async function renderReminder(message: Message): Promise<Outgoing> {
   if (!balance.gt(0)) return { type: 'skip', reason: 'The customer has no balance to remind about.' };
 
   const business = await loadBusiness();
-  const text = [
+  const lines = [
     `Assalam o Alaikum ${customer.name},`,
     '',
     `This is a reminder from ${business.name}: your outstanding balance is ${money(business.currency, balance.toFixed(2))} as of ${formatDate(new Date(), business.timezone)}.`,
-    'Please arrange the payment at your earliest convenience. If you have already paid, please ignore this message.',
-    '',
-    'Thank you.',
-  ].join('\n');
-  return { type: 'text', text };
+  ];
+
+  if (!message.withStatement) {
+    lines.push(
+      'Please arrange the payment at your earliest convenience. If you have already paid, please ignore this message.',
+      '',
+      'Thank you.',
+    );
+    return { type: 'text', text: lines.join('\n') };
+  }
+
+  // One message, not two: the statement goes as a document and the reminder is its
+  // caption, so the customer is not messaged twice for the same thing.
+  lines.push('Your account statement is attached. If you have already paid, please ignore this message.', '', 'Thank you.');
+  const statement = await buildStatement('customer', message.customerId, {
+    dateFrom: message.rangeFrom ?? undefined,
+    dateTo: message.rangeTo ?? undefined,
+  });
+  return {
+    type: 'document',
+    buffer: await renderStatementPdf(statement),
+    fileName: `${statement.filename}.pdf`,
+    caption: lines.join('\n'),
+  };
 }

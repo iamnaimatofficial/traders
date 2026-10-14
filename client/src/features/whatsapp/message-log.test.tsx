@@ -22,6 +22,7 @@ const message = (overrides: Partial<WhatsAppMessage> = {}): WhatsAppMessage => (
   id: '11111111-1111-4111-8111-111111111111',
   kind: 'TEXT',
   summary: 'Your order is ready',
+  automatic: false,
   status: 'SENT',
   recipientName: 'Ali Traders',
   customerId: null,
@@ -89,6 +90,23 @@ describe('MessageLog', () => {
     const skipped = screen.getByText('Reminder').closest('tr') as HTMLElement;
     expect(within(skipped).getByText('Skipped')).toBeInTheDocument();
     expect(within(skipped).getByText('This number is not on WhatsApp.')).toBeInTheDocument();
+  });
+
+  it('says which messages were sent by the system rather than a person', async () => {
+    stub = stubFetch({
+      ...BASE,
+      ...SUMMARY,
+      'GET /api/whatsapp/messages': page([
+        message({ id: 'b0000000-0000-4000-8000-000000000001', kind: 'INVOICE', summary: 'Invoice NT-000001', automatic: true, recipientName: 'Auto Co' }),
+        message({ id: 'b0000000-0000-4000-8000-000000000002', recipientName: 'Typed Co' }),
+      ]),
+    });
+    renderWithProviders(<MessageLog />, { user: admin });
+
+    const auto = (await screen.findByText('Auto Co')).closest('tr') as HTMLElement;
+    expect(within(auto).getByText('Sent automatically')).toBeInTheDocument();
+    const typed = screen.getByText('Typed Co').closest('tr') as HTMLElement;
+    expect(within(typed).queryByText('Sent automatically')).not.toBeInTheDocument();
   });
 
   it('shows today’s count against the cap, and the sending hours', async () => {

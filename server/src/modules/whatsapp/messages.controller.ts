@@ -30,6 +30,8 @@ export interface MessageView {
   phone: string;
   body: string | null;
   attempts: number;
+  /** Queued by a rule rather than a person. */
+  automatic: boolean;
   /** Why it failed or was skipped, in a sentence. */
   reason: string | null;
   createdByName: string | null;
@@ -48,7 +50,7 @@ function describe(message: Message): string {
         ? `Account statement, ${message.rangeFrom ?? 'start'} to ${message.rangeTo ?? 'today'}`
         : 'Account statement';
     case 'REMINDER':
-      return 'Balance reminder';
+      return message.withStatement ? 'Balance reminder with statement' : 'Balance reminder';
     default:
       return message.body ?? '';
   }
@@ -66,6 +68,7 @@ export function view(message: Message): MessageView {
     phone: number.ok ? formatWhatsAppNumber(number.digits) : message.toPhone,
     body: message.body,
     attempts: message.attempts,
+    automatic: message.automatic,
     reason: message.reason,
     createdByName: message.createdByName,
     createdAt: message.createdAt.toISOString(),

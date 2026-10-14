@@ -43,6 +43,10 @@ function message(overrides: Partial<Message> = {}): Message {
     reason: null,
     createdById: null,
     createdByName: null,
+    automatic: false,
+    priority: 0,
+    withStatement: false,
+    expiresAt: null,
     createdAt: new Date(NOON.getTime() - 60_000),
     updatedAt: new Date(NOON.getTime() - 60_000),
     ...overrides,
@@ -55,6 +59,7 @@ class MemoryStore implements OutboxStore {
   sentToday = 0;
   zone = 'Asia/Karachi';
   stale = 0;
+  expired = 0;
 
   add(...items: Message[]): void {
     for (const item of items) this.rows.set(item.id, item);
@@ -83,6 +88,11 @@ class MemoryStore implements OutboxStore {
   }
   async failStale() {
     return this.stale;
+  }
+  expireCalls: Date[] = [];
+  async expireDue(now: Date) {
+    this.expireCalls.push(now);
+    return this.expired;
   }
   async sentBetween() {
     return this.sentToday;
@@ -514,6 +524,24 @@ describe('sending documents', () => {
 
     expect(await r.worker.tick()).toBe('sent');
     expect(r.sender.sendMessage).toHaveBeenCalledWith(expect.any(String), { text: 'Your balance is PKR 5,000.00' });
+  });
+});
+
+describe('messages that have run out of time', () => {
+  it('has the store drop them, about once a minute, and carries on sending the rest', async () => {
+    r.store.expired = 3;
+    r.store.add(message(), message());
+
+    expect(await r.worker.tick()).toBe('sent');
+    expect(r.store.expireCalls).toEqual([NOON]);
+
+    r.clock.advance(POLICY.gapMaxMs);
+    expect(await r.worker.tick()).toBe('sent');
+    expect(r.store.expireCalls).toHaveLength(1);
+
+    r.clock.advance(60_000);
+    await r.worker.tick();
+    expect(r.store.expireCalls).toHaveLength(2);
   });
 });
 

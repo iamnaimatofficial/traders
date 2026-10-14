@@ -332,6 +332,10 @@ model Customer {
   creditLimit    Decimal?              @db.Decimal(14, 2)
   notes          String?
   active         Boolean               @default(true)
+  /// "Don't message": the customer has asked not to be contacted by the system on
+  /// WhatsApp. Honoured by everything automatic — invoices and reminders. A person
+  /// who sends a message by hand is making their own decision and is not blocked.
+  whatsappOptOut Boolean               @default(false)
   createdAt      DateTime              @default(now())
   updatedAt      DateTime              @updatedAt
   type           CustomerType          @relation(fields: [typeId], references: [id], onDelete: Restrict)
@@ -952,6 +956,25 @@ model WhatsAppMessage {
   /// removed, and nothing here needs to join to them.
   createdById   String? @db.Uuid
   createdByName String?
+
+  /// Queued by a rule rather than a person: a new invoice, later a reminder schedule.
+  /// Shown in the log so nobody wonders who sent it.
+  automatic Boolean @default(false)
+
+  /// Lower number goes first. A person's message and a new invoice are 0; a scheduled
+  /// reminder is 10, so a few hundred reminders queued for the morning never make an
+  /// invoice wait behind them.
+  priority Int @default(0)
+
+  /// For kind REMINDER: attach the account statement (as a PDF) to the reminder
+  /// instead of sending text alone. The reminder text becomes its caption, so the
+  /// customer gets one message, not two.
+  withStatement Boolean @default(false)
+
+  /// After this the message is no longer worth sending and is skipped instead. Set for
+  /// automatic messages — an invoice that goes out two days late is confusing, not
+  /// helpful — and null for ones a person asked for, which wait as long as it takes.
+  expiresAt DateTime? @db.Timestamptz(3)
   createdAt   DateTime @default(now()) @db.Timestamptz(3)
   updatedAt   DateTime @updatedAt @db.Timestamptz(3)
 
@@ -974,4 +997,40 @@ model WhatsAppNumber {
   /// The address WhatsApp answered with, which is what a message must be sent to.
   jid        String?
   checkedAt  DateTime @default(now()) @db.Timestamptz(3)
+}
+
+enum WhatsAppReminderFrequency {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+/// How WhatsApp behaves for the shop, as chosen in Settings. One row, id 1, created
+/// the first time it is saved; a missing row means every automatic feature is off.
+///
+/// Kept apart from Business on purpose: WhatsApp is optional and local-server-only,
+/// and nothing about it should be a column every deployment carries on its main table.
+model WhatsAppSettings {
+  id Int @id @default(1)
+
+  /// Send each new invoice to its customer automatically.
+  autoSendInvoices      Boolean   @default(false)
+  /// When it was switched on. Only invoices posted after this are sent, so turning it on
+  /// never sends the shop's whole history.
+  autoSendInvoicesSince DateTime? @db.Timestamptz(3)
+
+  /// Send customers with a balance a reminder on a schedule.
+  remindersEnabled  Boolean                   @default(false)
+  reminderFrequency WhatsAppReminderFrequency @default(WEEKLY)
+  /// 0 = Sunday … 6 = Saturday. For weekly reminders.
+  reminderWeekday   Int                       @default(6)
+  /// 1–28, so the day exists in every month. For monthly reminders.
+  reminderMonthDay  Int                       @default(1)
+  /// When the schedule was switched on or last changed. A period whose scheduled day
+  /// is before this is never sent, so enabling it on a Wednesday does not send last
+  /// Saturday's reminders.
+  remindersSince    DateTime?                 @db.Timestamptz(3)
+
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+  updatedByName String?
 }

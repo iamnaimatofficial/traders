@@ -19,6 +19,8 @@ export interface Customer {
   creditLimit: string | null;
   notes: string | null;
   active: boolean;
+  /** Asked not to be messaged automatically on WhatsApp. Absent on records from before it existed. */
+  whatsappOptOut?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -43,6 +45,7 @@ export interface CreateCustomerPayload {
   creditLimit: string | null;
   notes: string | null;
   active: boolean;
+  whatsappOptOut?: boolean;
 }
 
 /** Opening balance is absent by design: it is fixed at creation. */

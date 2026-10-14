@@ -5,6 +5,8 @@ import { logger } from './config/logger.js';
 import { connectDatabase, disconnectDatabase } from './config/prisma.js';
 import { ensureStorageReady } from './modules/storage/storage.service.js';
 import { whatsapp } from './modules/whatsapp/connection.js';
+import { invoiceSweeper, startInvoiceSweeper } from './modules/whatsapp/auto-invoices.js';
+import { reminderScheduler, startReminderScheduler } from './modules/whatsapp/reminders.js';
 import { outboxWorker, startOutboxWorker } from './modules/whatsapp/worker.js';
 
 /**
@@ -34,6 +36,10 @@ async function start(): Promise<void> {
   void whatsapp.start();
   // The sender. Idle until the connection is up; a no-op when WhatsApp is off.
   startOutboxWorker();
+  // Queues each new invoice for sending, if automatic sending has been switched on.
+  startInvoiceSweeper();
+  // Sends balance reminders on the schedule chosen in Settings, if one is switched on.
+  startReminderScheduler();
 
   // Socket hygiene behind Nginx. The keep-alive timeout is longer than the
   // proxy's own (60s) so Nginx never reuses a connection Node has just closed,
@@ -63,6 +69,8 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
     // start reconnects by itself. Before the database goes: it releases the lease there.
     // The worker first, so a send under way finishes writing its result before the
     // connection and the database go.
+    await reminderScheduler.stop();
+    await invoiceSweeper.stop();
     await outboxWorker.stop();
     await whatsapp.stop();
     await disconnectDatabase();

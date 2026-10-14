@@ -2,7 +2,11 @@ import type { Request, Response } from 'express';
 import { hasPermission } from '../../middleware/authenticate.js';
 import { noContent, ok } from '../../utils/http.js';
 import { PERMISSIONS } from '../roles/permissions.js';
+import { validated } from '../../middleware/validate.js';
+import { unauthenticated } from '../../utils/app-error.js';
 import { whatsapp } from './connection.js';
+import type { updateSettingsSchema } from './messages.schema.js';
+import { getSettings, updateSettings } from './settings.js';
 
 /**
  * The connection's state, for the settings page and for anything that wants to
@@ -25,4 +29,14 @@ export async function link(_req: Request, res: Response): Promise<void> {
 export async function disconnect(_req: Request, res: Response): Promise<void> {
   await whatsapp.unlink();
   noContent(res);
+}
+
+export async function settings(_req: Request, res: Response): Promise<void> {
+  ok(res, await getSettings());
+}
+
+export async function saveSettings(req: Request, res: Response): Promise<void> {
+  if (!req.user) throw unauthenticated();
+  const { body } = validated<{ body: typeof updateSettingsSchema }>(req);
+  ok(res, await updateSettings(body, { name: req.user.name }));
 }

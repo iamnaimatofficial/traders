@@ -13,6 +13,7 @@ import {
   activeRecoveryAreasQueryKey,
   fetchActiveRecoveryAreas,
 } from '@/features/recovery/recovery.api';
+import { useWhatsAppAvailable } from '@/features/whatsapp/use-whatsapp-available';
 import { createCustomer, updateCustomer } from './customers.api';
 import type { Customer } from './customers.api';
 
@@ -35,6 +36,7 @@ const customerFormSchema = z.object({
   creditLimit: moneyInput('Credit limit'),
   notes: optionalTextInput('Notes', 1000),
   active: z.boolean(),
+  whatsappOptOut: z.boolean(),
 });
 
 type CustomerFormValues = z.infer<typeof customerFormSchema>;
@@ -49,6 +51,7 @@ const FIELDS = [
   'creditLimit',
   'notes',
   'active',
+  'whatsappOptOut',
 ] as const;
 
 const emptyValues: CustomerFormValues = {
@@ -61,6 +64,7 @@ const emptyValues: CustomerFormValues = {
   creditLimit: '',
   notes: '',
   active: true,
+  whatsappOptOut: false,
 };
 
 export function CustomerFormDialog({
@@ -100,6 +104,8 @@ export function CustomerFormDialog({
     enabled: open,
   });
 
+  const whatsappAvailable = useWhatsAppAvailable();
+
   const form = useForm<CustomerFormValues>({
     resolver: zodResolver(customerFormSchema),
     defaultValues: emptyValues,
@@ -120,6 +126,7 @@ export function CustomerFormDialog({
             creditLimit: customer.creditLimit ?? '',
             notes: customer.notes ?? '',
             active: customer.active,
+            whatsappOptOut: customer.whatsappOptOut ?? false,
           }
         : { ...emptyValues, name: defaultName ?? '' },
     );
@@ -140,6 +147,9 @@ export function CustomerFormDialog({
           creditLimit: blankToNull(values.creditLimit),
           notes: blankToNull(values.notes),
           active: values.active,
+          // Only said when it is true, so a customer saved without the option looks
+          // exactly as it always did.
+          ...(values.whatsappOptOut ? { whatsappOptOut: true } : {}),
         });
       }
 
@@ -160,6 +170,7 @@ export function CustomerFormDialog({
           : { creditLimit: blankToNull(values.creditLimit) }),
         ...(blankToNull(values.notes) === customer.notes ? {} : { notes: blankToNull(values.notes) }),
         ...(values.active === customer.active ? {} : { active: values.active }),
+        ...(values.whatsappOptOut === (customer.whatsappOptOut ?? false) ? {} : { whatsappOptOut: values.whatsappOptOut }),
       });
     },
     onSuccess: async (saved) => {
@@ -279,6 +290,22 @@ export function CustomerFormDialog({
         register={form.register('active')}
         hint="Inactive customers stay in reports and history but cannot be selected for new sales."
       />
+
+      {/* Shown only where WhatsApp is switched on: on every other copy of the system the
+          option would be a promise about something that does not exist. */}
+      {whatsappAvailable && (
+        <label className="flex items-center gap-2.5 text-sm font-medium md:col-span-2">
+          <input
+            type="checkbox"
+            className="h-4 w-4 rounded border-input accent-primary"
+            {...form.register('whatsappOptOut')}
+          />
+          Don’t message
+          <span className="text-xs font-normal text-muted-foreground">
+            No automatic WhatsApp invoices or reminders. Messages sent by hand still go.
+          </span>
+        </label>
+      )}
     </FormDialog>
   );
 }

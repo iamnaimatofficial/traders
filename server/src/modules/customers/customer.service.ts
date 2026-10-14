@@ -36,6 +36,7 @@ const customerSelect = {
   creditLimit: true,
   notes: true,
   active: true,
+  whatsappOptOut: true,
   createdAt: true,
   updatedAt: true,
   type: { select: { id: true, name: true, active: true } },
@@ -61,6 +62,8 @@ export interface CustomerView {
   creditLimit: string | null;
   notes: string | null;
   active: boolean;
+  /** Asked not to be messaged automatically on WhatsApp. */
+  whatsappOptOut: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -320,6 +323,7 @@ export async function createCustomer(input: CreateCustomerInput, actor: Actor): 
         creditLimit: toOptionalDecimal(input.creditLimit),
         notes: input.notes ?? null,
         active: input.active,
+        whatsappOptOut: input.whatsappOptOut ?? false,
       },
       select: customerSelect,
     });
@@ -391,6 +395,7 @@ export async function updateCustomer(
       ...(input.creditLimit === undefined ? {} : { creditLimit: toOptionalDecimal(input.creditLimit) }),
       ...(input.notes === undefined ? {} : { notes: input.notes }),
       ...(input.active === undefined ? {} : { active: input.active }),
+      ...(input.whatsappOptOut === undefined ? {} : { whatsappOptOut: input.whatsappOptOut }),
     },
     select: customerSelect,
   });

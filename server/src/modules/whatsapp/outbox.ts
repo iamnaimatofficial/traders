@@ -35,6 +35,14 @@ export interface EnqueueInput {
   rangeTo?: string | null;
   /** Set for work queued by a rule, so doing it twice queues it once. */
   dedupeKey?: string | null;
+  /** Queued by a rule, not a person. */
+  automatic?: boolean;
+  /** Lower goes first; the default 0 is for anything a person is waiting on. */
+  priority?: number;
+  /** For a reminder: attach the account statement as a PDF. */
+  withStatement?: boolean;
+  /** After this it is skipped rather than sent. Leave out for a message that should wait as long as it takes. */
+  expiresAt?: Date | null;
   createdBy?: { id: string; name: string } | null;
 }
 
@@ -61,7 +69,11 @@ export async function enqueue(input: EnqueueInput): Promise<EnqueueResult> {
         rangeTo: input.rangeTo ?? null,
         dedupeKey: input.dedupeKey ?? null,
         createdById: input.createdBy?.id ?? null,
-        createdByName: input.createdBy?.name ?? null,
+        createdByName: input.createdBy?.name ?? (input.automatic ? 'Automatic' : null),
+        automatic: input.automatic ?? false,
+        priority: input.priority ?? 0,
+        withStatement: input.withStatement ?? false,
+        expiresAt: input.expiresAt ?? null,
       },
     });
     return { message: await prisma.whatsAppMessage.findUniqueOrThrow({ where: { id: message.id }, include: withInvoice }), created: true };
@@ -70,6 +82,34 @@ export async function enqueue(input: EnqueueInput): Promise<EnqueueResult> {
       const existing = await prisma.whatsAppMessage.findUnique({ where: { dedupeKey: input.dedupeKey }, include: withInvoice });
       if (existing) return { message: existing, created: false };
     }
+    throw error;
+  }
+}
+
+/**
+ * Records, in the log, a message that was never going to be sent — an automatic
+ * invoice for a number that cannot be messaged. It is the one case where nothing is
+ * queued but something is worth showing: the shop can see which customer needs a
+ * better number. Idempotent on `dedupeKey`.
+ */
+export async function recordSkipped(input: EnqueueInput, reason: string): Promise<void> {
+  try {
+    await prisma.whatsAppMessage.create({
+      data: {
+        kind: input.kind ?? 'TEXT',
+        status: 'SKIPPED',
+        reason,
+        toPhone: input.toPhone.trim(),
+        recipientName: input.recipientName?.trim() || null,
+        customerId: input.customerId ?? null,
+        invoiceId: input.invoiceId ?? null,
+        dedupeKey: input.dedupeKey ?? null,
+        automatic: input.automatic ?? false,
+        createdByName: input.automatic ? 'Automatic' : (input.createdBy?.name ?? null),
+      },
+    });
+  } catch (error) {
+    if (input.dedupeKey && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return;
     throw error;
   }
 }
@@ -194,6 +234,8 @@ export interface OutboxStore {
   markFailed(id: string, reason: string): Promise<void>;
   /** Gives up on rows a dead process left mid-send. Returns how many. */
   failStale(now: Date): Promise<number>;
+  /** Drops waiting messages whose time has run out. Returns how many. */
+  expireDue(now: Date): Promise<number>;
   sentBetween(start: Date, end: Date): Promise<number>;
   getNumber(phone: string): Promise<{ registered: boolean; jid: string | null; checkedAt: Date } | null>;
   saveNumber(phone: string, registered: boolean, jid: string | null, now: Date): Promise<void>;
@@ -204,8 +246,15 @@ export interface OutboxStore {
 export const prismaOutbox: OutboxStore = {
   async claim(now) {
     const next = await prisma.whatsAppMessage.findFirst({
-      where: { status: 'QUEUED', nextAttemptAt: { lte: now } },
-      orderBy: [{ nextAttemptAt: 'asc' }, { createdAt: 'asc' }],
+      where: {
+        status: 'QUEUED',
+        nextAttemptAt: { lte: now },
+        // Never hand out a message whose time has run out, even in the moment before
+        // the sweep that marks it so.
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      },
+      // Priority first, so a flood of scheduled reminders never holds up an invoice.
+      orderBy: [{ priority: 'asc' }, { nextAttemptAt: 'asc' }, { createdAt: 'asc' }],
     });
     if (!next) return null;
     // Compare-and-set. There is only ever one worker, but a person cancelling the
@@ -253,6 +302,14 @@ export const prismaOutbox: OutboxStore = {
         lockedAt: null,
         reason: 'Interrupted while sending. It may or may not have reached the customer — check before sending again.',
       },
+    });
+    return result.count;
+  },
+
+  async expireDue(now) {
+    const result = await prisma.whatsAppMessage.updateMany({
+      where: { status: 'QUEUED', expiresAt: { lte: now } },
+      data: { status: 'SKIPPED', reason: 'It waited too long to be sent, so it was dropped rather than arrive late.' },
     });
     return result.count;
   },

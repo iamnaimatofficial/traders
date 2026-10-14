@@ -9,6 +9,7 @@ import {
   sendDocumentSchema,
   sendMessageSchema,
   sendStatementSchema,
+  updateSettingsSchema,
 } from './messages.schema.js';
 import * as messages from './messages.controller.js';
 import * as controller from './whatsapp.controller.js';
@@ -26,6 +27,16 @@ whatsappRouter.get(
 );
 whatsappRouter.post('/link', requirePermission(PERMISSIONS.WHATSAPP_MANAGE), asyncHandler(controller.link));
 whatsappRouter.post('/disconnect', requirePermission(PERMISSIONS.WHATSAPP_MANAGE), asyncHandler(controller.disconnect));
+
+// What WhatsApp does on its own. The manager's alone: switching on automatic sending
+// changes what customers receive, so it is the same decision as linking the number.
+whatsappRouter.get('/settings', requirePermission(PERMISSIONS.WHATSAPP_MANAGE), asyncHandler(controller.settings));
+whatsappRouter.put(
+  '/settings',
+  requirePermission(PERMISSIONS.WHATSAPP_MANAGE),
+  validate({ body: updateSettingsSchema }),
+  asyncHandler(controller.saveSettings),
+);
 
 // The outbox and its log. Sending is its own permission: a person may be trusted to
 // message a customer without being trusted to link or unlink the shop's number.

@@ -46,6 +46,7 @@ const BASE = {
   'GET /api/auth/me': dataResponse(admin),
   'GET /api/whatsapp/messages': emptyPage,
   'GET /api/whatsapp/messages/summary': dataResponse(summary),
+  'GET /api/whatsapp/settings': dataResponse({ autoSendInvoices: false, autoSendInvoicesSince: null }),
 };
 
 const made = (key: string) => stub?.calls.some((call) => call.key === key) ?? false;

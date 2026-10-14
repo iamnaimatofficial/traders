@@ -76,6 +76,8 @@ export interface WhatsAppMessage {
   phone: string;
   body: string | null;
   attempts: number;
+  /** Queued by a rule rather than a person. */
+  automatic: boolean;
   /** Why it failed or was skipped, in a sentence. */
   reason: string | null;
   createdByName: string | null;
@@ -141,3 +143,38 @@ export const sendStatementOnWhatsApp = (
 
 export const sendReminderOnWhatsApp = (customerId: string, payload: { phone?: string }) =>
   apiRequest<QueuedMessage>(`/whatsapp/customers/${customerId}/reminder`, { method: 'POST', body: payload });
+
+// --- Settings ---------------------------------------------------------------
+
+/** What WhatsApp does on its own, as chosen in Settings. Everything starts off. */
+export type ReminderFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY';
+
+export interface WhatsAppSettings {
+  autoSendInvoices: boolean;
+  /** When automatic sending was switched on. Only invoices posted after this are sent. */
+  autoSendInvoicesSince: string | null;
+
+  remindersEnabled: boolean;
+  reminderFrequency: ReminderFrequency;
+  /** 0 = Sunday … 6 = Saturday. Used when weekly. */
+  reminderWeekday: number;
+  /** 1–28. Used when monthly. */
+  reminderMonthDay: number;
+  /** When the reminder schedule was switched on or last changed. */
+  remindersSince: string | null;
+}
+
+export type WhatsAppSettingsChanges = Partial<
+  Pick<
+    WhatsAppSettings,
+    'autoSendInvoices' | 'remindersEnabled' | 'reminderFrequency' | 'reminderWeekday' | 'reminderMonthDay'
+  >
+>;
+
+export const whatsAppSettingsQueryKey = ['whatsapp', 'settings'] as const;
+
+export const fetchWhatsAppSettings = (signal?: AbortSignal) =>
+  apiRequest<WhatsAppSettings>('/whatsapp/settings', { signal });
+
+export const updateWhatsAppSettings = (changes: WhatsAppSettingsChanges) =>
+  apiRequest<WhatsAppSettings>('/whatsapp/settings', { method: 'PUT', body: changes });
