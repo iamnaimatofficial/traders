@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   ArrowLeftRight,
+  BellRing,
   BookOpen,
   Calculator,
   FileSpreadsheet,
@@ -16,6 +17,8 @@ import {
   Wallet,
 } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
+import { BulkReminderDialog } from '@/features/whatsapp/bulk-reminder-dialog';
+import { useWhatsAppAvailable } from '@/features/whatsapp/use-whatsapp-available';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
 import { Tabs } from '@/components/ui/tabs';
@@ -105,6 +108,8 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
 
   const [paymentFor, setPaymentFor] = useState<OutstandingRow | null>(null);
   const [adjustFor, setAdjustFor] = useState<OutstandingRow | null>(null);
+  const [remindOpen, setRemindOpen] = useState(false);
+  const whatsappAvailable = useWhatsAppAvailable();
 
   const query: OutstandingQuery = {
     search: debouncedSearch,
@@ -275,13 +280,22 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
               : 'Balances summed from each supplier’s ledger. Record goods received on credit with an adjustment.'
           }
           actions={
-            <CreditExports
-              partyType={partyType}
-              search={debouncedSearch}
-              balance={filters.balance}
-              status={filters.status}
-              areaId={query.areaId}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              {/* Customers only: a supplier is owed money, not owing it. */}
+              {isCustomer && whatsappAvailable && (
+                <Button size="sm" variant="secondary" onClick={() => setRemindOpen(true)}>
+                  <BellRing aria-hidden className="h-4 w-4" />
+                  Send reminders
+                </Button>
+              )}
+              <CreditExports
+                partyType={partyType}
+                search={debouncedSearch}
+                balance={filters.balance}
+                status={filters.status}
+                areaId={query.areaId}
+              />
+            </div>
           }
         />
 
@@ -343,6 +357,16 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
           }}
         />
       </Card>
+
+      {isCustomer && whatsappAvailable && (
+        <BulkReminderDialog
+          open={remindOpen}
+          onClose={() => setRemindOpen(false)}
+          // The same filters the list is showing: "everyone on this list" is literal.
+          filter={{ search: debouncedSearch, status: filters.status, areaId: query.areaId }}
+          scope={scopeLabels}
+        />
+      )}
 
       <PaymentDialog
         open={paymentFor !== null}

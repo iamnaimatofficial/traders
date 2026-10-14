@@ -178,3 +178,30 @@ export const fetchWhatsAppSettings = (signal?: AbortSignal) =>
 
 export const updateWhatsAppSettings = (changes: WhatsAppSettingsChanges) =>
   apiRequest<WhatsAppSettings>('/whatsapp/settings', { method: 'PUT', body: changes });
+
+// --- Bulk reminders ---------------------------------------------------------
+
+/** The Customer credits filters, as they decide who is reminded. */
+export interface BulkReminderFilter {
+  search: string;
+  status: 'active' | 'inactive' | 'all';
+  /** A route id, `all`, or `none` for customers on no route. */
+  areaId: string;
+}
+
+export interface BulkReminderResult {
+  /** True for a preview: nothing was queued. */
+  dryRun: boolean;
+  /** Customers who owe money within the filters, up to the limit. */
+  matched: number;
+  /** Will be reminded (preview) or were queued. */
+  queued: number;
+  /** Already have a reminder waiting, so were not queued again. */
+  alreadyWaiting: number;
+  skipped: { customerId: string; name: string; reason: string }[];
+  /** More customers matched than one press allows; the rest were left out. */
+  truncated: boolean;
+}
+
+export const sendBulkReminders = (payload: { filter: BulkReminderFilter; withStatement: boolean; dryRun: boolean }) =>
+  apiRequest<BulkReminderResult>('/whatsapp/reminders/bulk', { method: 'POST', body: payload });

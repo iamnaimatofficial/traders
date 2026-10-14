@@ -5,6 +5,7 @@ import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/http.js';
 import { idParamSchema } from '../../utils/query.js';
 import {
+  bulkReminderSchema,
   listMessagesQuerySchema,
   sendDocumentSchema,
   sendMessageSchema,
@@ -72,4 +73,11 @@ whatsappRouter.post(
   mayViewCredits,
   validate({ params: idParamSchema, body: sendDocumentSchema }),
   asyncHandler(messages.sendReminder),
+);
+whatsappRouter.post(
+  '/reminders/bulk',
+  canSend,
+  mayViewCredits,
+  validate({ body: bulkReminderSchema }),
+  asyncHandler(messages.sendBulk),
 );

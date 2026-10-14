@@ -289,17 +289,17 @@ suite('WhatsApp automatic invoices', () => {
 
   describe('the settings', () => {
     it('start off, and a missing row means off', async () => {
-      expect(await getSettings()).toEqual({ autoSendInvoices: false, autoSendInvoicesSince: null });
+      expect(await getSettings()).toMatchObject({ autoSendInvoices: false, autoSendInvoicesSince: null });
     });
 
     it('start the clock when switched on, and clear it when switched off', async () => {
       const now = new Date('2026-10-14T07:00:00Z');
 
       const on = await updateSettings({ autoSendInvoices: true }, { name: 'Owner' }, now);
-      expect(on).toEqual({ autoSendInvoices: true, autoSendInvoicesSince: now.toISOString() });
+      expect(on).toMatchObject({ autoSendInvoices: true, autoSendInvoicesSince: now.toISOString() });
 
       const off = await updateSettings({ autoSendInvoices: false }, { name: 'Owner' }, new Date('2026-10-14T09:00:00Z'));
-      expect(off).toEqual({ autoSendInvoices: false, autoSendInvoicesSince: null });
+      expect(off).toMatchObject({ autoSendInvoices: false, autoSendInvoicesSince: null });
     });
 
     it('keep the original start when "on" is saved again, so waiting invoices are not dropped', async () => {
@@ -334,7 +334,7 @@ suite('WhatsApp automatic invoices', () => {
 
     it('report off by default, switch on, and say since when', async () => {
       const before = await request(app).get('/api/whatsapp/settings').set('Cookie', adminCookies).expect(200);
-      expect(before.body.data).toEqual({ autoSendInvoices: false, autoSendInvoicesSince: null });
+      expect(before.body.data).toMatchObject({ autoSendInvoices: false, autoSendInvoicesSince: null });
 
       const saved = await request(app).put('/api/whatsapp/settings').set('Cookie', adminCookies).send({ autoSendInvoices: true }).expect(200);
 

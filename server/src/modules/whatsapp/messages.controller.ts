@@ -6,6 +6,7 @@ import { created, ok, paginationMeta } from '../../utils/http.js';
 import type { idParamSchema } from '../../utils/query.js';
 import { whatsapp } from './connection.js';
 import type {
+  bulkReminderSchema,
   listMessagesQuerySchema,
   sendDocumentSchema,
   sendMessageSchema,
@@ -15,6 +16,7 @@ import { cancelMessage, enqueue, listMessages, prismaOutbox, retryMessage, summa
 import type { Message } from './outbox.js';
 import { formatWhatsAppNumber, toWhatsAppNumber } from './phone.js';
 import { POLICY, isInsideSendingWindow, nextWindowOpen, shopDay } from './policy.js';
+import { sendBulkReminders } from './bulk-reminders.js';
 import { queueInvoice, queueReminder, queueStatement } from './send.service.js';
 
 /** What the delivery log shows for one message. */
@@ -169,4 +171,11 @@ export async function retry(req: Request, res: Response): Promise<void> {
 export async function cancel(req: Request, res: Response): Promise<void> {
   const { params } = validated<{ params: typeof idParamSchema }>(req);
   ok(res, view(await cancelMessage(params.id)));
+}
+
+/** Reminds everyone on the Customer credits list that matches the filters — or says who would be. */
+export async function sendBulk(req: Request, res: Response): Promise<void> {
+  const { body } = validated<{ body: typeof bulkReminderSchema }>(req);
+  const actor = signedIn(req);
+  ok(res, await sendBulkReminders(body.filter, { withStatement: body.withStatement, dryRun: body.dryRun }, actor));
 }

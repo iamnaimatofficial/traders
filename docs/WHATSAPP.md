@@ -226,6 +226,31 @@ How it decides, and why it can be trusted not to repeat itself:
 - **Expiry.** A daily reminder expires at the end of its day, a weekly one four days
   after its scheduled day, a monthly one eight.
 
+### Reminding a whole list
+
+On **Payments → Customer credits**, **Send reminders** reminds everyone the list is
+showing who owes money. It follows the filters on screen — filter to one route, or
+search, then press — so "remind Iqbal Town" is a filter and a click. It is only on the
+customer list; a supplier is owed money, not owing it.
+
+Because one press can reach hundreds of people, nothing is queued before you have
+seen the numbers. The dialog first asks the server for a **preview** that queues
+nothing and shows how many will be reminded, how many already have a reminder
+waiting, and who is skipped and why (no number, a number that cannot be messaged,
+marked **Don't message**). Only then does the button appear, naming the count. You
+choose a short text, or a text with a 90-day PDF statement (one message).
+
+- It is the same reminder as a single one, and the balance is read again at sending.
+- Pressing twice is safe: anyone with a reminder already waiting is left alone.
+- **"Don't message" is honoured.** Bulk is the last place to override it.
+- They go **behind** messages typed by hand and new invoices, **ahead of** the
+  scheduled reminders, biggest balance first, at the usual pace and daily limit — so
+  a few hundred take a while, and anything past the day's cap continues the next day.
+  A reminder not sent within three days is dropped.
+- At most **500** customers per press (the biggest balances). Beyond that, narrow the
+  list by route or search and send in parts.
+- Needs `whatsapp.send` and `credits.view`.
+
 ### Don't message
 
 Each customer has a **Don't message** option on their form (shown only where WhatsApp

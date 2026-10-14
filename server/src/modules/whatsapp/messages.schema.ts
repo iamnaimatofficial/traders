@@ -24,6 +24,24 @@ export const sendMessageSchema = z.object({
   recipientName: z.string().trim().max(100).optional(),
 });
 
+/**
+ * Remind everyone on the Customer credits list that matches these filters.
+ * `dryRun` says who would be reminded and queues nothing.
+ */
+export const bulkReminderSchema = z.object({
+  filter: z
+    .object({
+      search: z.string().trim().max(100).default(''),
+      status: z.enum(['active', 'inactive', 'all']).default('active'),
+      areaId: z
+        .union([z.string().uuid('That area route is not valid.'), z.literal('all'), z.literal('none')])
+        .default('all'),
+    })
+    .default({}),
+  withStatement: z.boolean().default(false),
+  dryRun: z.boolean().default(false),
+});
+
 export const updateSettingsSchema = z
   .object({
     autoSendInvoices: z.boolean().optional(),
