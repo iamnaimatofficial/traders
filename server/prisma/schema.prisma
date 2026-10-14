@@ -538,6 +538,7 @@ model Invoice {
   orderBooker          User?                 @relation("InvoiceOrderBooker", fields: [orderBookerId], references: [id], onDelete: Restrict)
   items                InvoiceItem[]
   customerTransactions CustomerTransaction[]
+  whatsappMessages     WhatsAppMessage[]
 
   @@index([date, status])
   @@index([customerId, date])
@@ -874,6 +875,13 @@ model WhatsAppLease {
 enum WhatsAppMessageKind {
   /// Free text. The body is stored, because somebody typed it.
   TEXT
+  /// An invoice, sent as a PDF. Rendered from the invoice at the moment of sending.
+  INVOICE
+  /// A customer account statement, sent as a PDF, for the date range stored on the row.
+  STATEMENT
+  /// A short text reminder of the balance, worded and filled in at the moment of sending
+  /// so the figure is the balance then, not the balance when somebody pressed the button.
+  REMINDER
 }
 
 enum WhatsAppMessageStatus {
@@ -914,6 +922,14 @@ model WhatsAppMessage {
   customerId    String? @db.Uuid
   customer      Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
+  /// The invoice to send, for kind INVOICE. A reference, never a copy of it.
+  invoiceId String?  @db.Uuid
+  invoice   Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+
+  /// The statement period, for kind STATEMENT, as local dates (YYYY-MM-DD). Null for all activity.
+  rangeFrom String?
+  rangeTo   String?
+
   body String?
 
   /// Makes "queue this" idempotent for work that is queued by a rule rather than a
@@ -942,6 +958,7 @@ model WhatsAppMessage {
   @@index([status, nextAttemptAt])
   @@index([createdAt])
   @@index([customerId])
+  @@index([invoiceId])
   @@index([sentAt])
 }
 

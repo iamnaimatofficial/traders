@@ -3,6 +3,7 @@ import { pino } from 'pino';
 import { OutboxWorker, describeSendError } from '../../src/modules/whatsapp/worker.js';
 import type { Sender } from '../../src/modules/whatsapp/worker.js';
 import type { Message, OutboxStore } from '../../src/modules/whatsapp/outbox.js';
+import type { Outgoing, Renderer } from '../../src/modules/whatsapp/render.js';
 import { POLICY } from '../../src/modules/whatsapp/policy.js';
 
 /**
@@ -29,6 +30,9 @@ function message(overrides: Partial<Message> = {}): Message {
     toPhone: NUMBER,
     recipientName: 'Ali Traders',
     customerId: null,
+    invoiceId: null,
+    rangeFrom: null,
+    rangeTo: null,
     body: 'Hello from the shop',
     dedupeKey: null,
     attempts: 0,
@@ -94,8 +98,13 @@ class MemoryStore implements OutboxStore {
   }
 }
 
+/** Text rows send their body; an empty one has nothing to send. Documents are tested with their own renderer. */
+const textRenderer: Renderer = async (row) =>
+  row.body?.trim() ? { type: 'text', text: row.body } : { type: 'skip', reason: 'The message has no text to send.' };
+
 interface Rig {
   worker: OutboxWorker;
+  render: { current: Renderer };
   store: MemoryStore;
   sender: { onWhatsApp: ReturnType<typeof vi.fn>; sendMessage: ReturnType<typeof vi.fn> };
   clock: { now: Date; advance(ms: number): void };
@@ -115,14 +124,16 @@ function rig(): Rig {
       this.now = new Date(this.now.getTime() + ms);
     },
   };
+  const render = { current: textRenderer };
   const worker = new OutboxWorker({
     store,
+    render: (row) => render.current(row),
     connection: { isConnected: () => connected.value, requireConnected: () => sender as unknown as Sender },
     logger: pino({ level: 'silent' }) as never,
     now: () => clock.now,
     random: () => 0, // the shortest gap, so tests need not guess
   });
-  return { worker, store, sender, clock, connected };
+  return { worker, render, store, sender, clock, connected };
 }
 
 let r: Rig;
@@ -394,6 +405,7 @@ describe('when sending goes wrong', () => {
     const store = new MemoryStore();
     const worker = new OutboxWorker({
       store,
+      render: textRenderer,
       connection: dying,
       logger: pino({ level: 'silent' }) as never,
       now: () => NOON,
@@ -404,6 +416,104 @@ describe('when sending goes wrong', () => {
 
     expect(await worker.tick()).toBe('retry');
     expect(store.get(queued.id).reason).toMatch(/not connected/i);
+  });
+});
+
+describe('sending documents', () => {
+  const pdf = Buffer.from('%PDF-1.4 fake');
+  const document = (overrides: Partial<Extract<Outgoing, { type: 'document' }>> = {}): Outgoing => ({
+    type: 'document',
+    buffer: pdf,
+    fileName: 'invoice-NT-000123.pdf',
+    caption: 'Invoice NT-000123 from Naimat Traders',
+    ...overrides,
+  });
+
+  it('sends a PDF with its file name and caption, as a document', async () => {
+    r.render.current = async () => document();
+    const queued = message({ kind: 'INVOICE', body: null, invoiceId: 'inv-1' });
+    r.store.add(queued);
+
+    expect(await r.worker.tick()).toBe('sent');
+
+    expect(r.sender.sendMessage).toHaveBeenCalledWith('923001234567@s.whatsapp.net', {
+      document: pdf,
+      mimetype: 'application/pdf',
+      fileName: 'invoice-NT-000123.pdf',
+      caption: 'Invoice NT-000123 from Naimat Traders',
+    });
+    expect(r.store.get(queued.id).status).toBe('SENT');
+  });
+
+  it('hands the renderer the row, so what is sent is built at the moment of sending', async () => {
+    const seen: string[] = [];
+    r.render.current = async (row) => {
+      seen.push(row.id);
+      return document();
+    };
+    const queued = message({ kind: 'INVOICE', body: null });
+    r.store.add(queued);
+
+    await r.worker.tick();
+
+    expect(seen).toEqual([queued.id]);
+  });
+
+  it('skips, with the renderer’s reason, when there is nothing to send — and never contacts WhatsApp', async () => {
+    r.render.current = async () => ({ type: 'skip', reason: 'The customer has no balance to remind about.' });
+    const queued = message({ kind: 'REMINDER', body: null });
+    r.store.add(queued);
+
+    expect(await r.worker.tick()).toBe('skipped');
+
+    expect(r.store.get(queued.id)).toMatchObject({ status: 'SKIPPED', reason: 'The customer has no balance to remind about.' });
+    expect(r.sender.onWhatsApp).not.toHaveBeenCalled();
+    expect(r.sender.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it('does not pause after a skip, since nothing went to WhatsApp', async () => {
+    r.render.current = async (row) =>
+      row.kind === 'REMINDER' ? { type: 'skip', reason: 'No balance.' } : document();
+    r.store.add(message({ kind: 'REMINDER', body: null }), message({ kind: 'INVOICE', body: null }));
+
+    expect(await r.worker.tick()).toBe('skipped');
+    expect(await r.worker.tick()).toBe('sent');
+  });
+
+  it('retries when building the document fails, without touching WhatsApp or pausing', async () => {
+    r.render.current = async () => {
+      throw new Error('database timed out');
+    };
+    const queued = message({ kind: 'INVOICE', body: null });
+    r.store.add(queued);
+
+    expect(await r.worker.tick()).toBe('retry');
+
+    expect(r.store.get(queued.id).status).toBe('QUEUED');
+    expect(r.sender.onWhatsApp).not.toHaveBeenCalled();
+    // Nothing was sent, so nothing to space out from.
+    r.render.current = async () => document();
+    r.clock.advance(61_000);
+    expect(await r.worker.tick()).toBe('sent');
+  });
+
+  it('gives up after the last try if the document can never be built', async () => {
+    r.render.current = async () => {
+      throw new Error('boom');
+    };
+    const queued = message({ kind: 'STATEMENT', body: null, attempts: POLICY.maxAttempts - 1 });
+    r.store.add(queued);
+
+    expect(await r.worker.tick()).toBe('failed');
+    expect(r.store.get(queued.id).status).toBe('FAILED');
+  });
+
+  it('sends a reminder as plain text', async () => {
+    r.render.current = async () => ({ type: 'text', text: 'Your balance is PKR 5,000.00' });
+    r.store.add(message({ kind: 'REMINDER', body: null }));
+
+    expect(await r.worker.tick()).toBe('sent');
+    expect(r.sender.sendMessage).toHaveBeenCalledWith(expect.any(String), { text: 'Your balance is PKR 5,000.00' });
   });
 });
 

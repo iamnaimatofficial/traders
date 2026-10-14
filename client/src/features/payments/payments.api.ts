@@ -71,6 +71,8 @@ export interface LedgerEntry {
 export interface Ledger {
   partyId: string;
   name: string;
+  /** Contact number on file for a customer; null when there is none. */
+  phone: string | null;
   balance: string;
   creditLimit: string | null;
   storedOpeningBalance: string;

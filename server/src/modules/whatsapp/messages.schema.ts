@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { localDateField } from '../../utils/query.js';
 
 const STATUSES = ['QUEUED', 'SENDING', 'SENT', 'FAILED', 'SKIPPED', 'CANCELLED'] as const;
 
@@ -25,3 +26,17 @@ export const sendMessageSchema = z.object({
 
 export type ListMessagesQuery = z.infer<typeof listMessagesQuerySchema>;
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;
+
+const optionalPhone = z.string().trim().max(30, 'That phone number is too long.').optional();
+
+/** The number to send to, if it should differ from the one on file. Empty means "use the file's". */
+export const sendDocumentSchema = z.object({ phone: optionalPhone });
+
+export const sendStatementSchema = z.object({
+  phone: optionalPhone,
+  dateFrom: localDateField.optional(),
+  dateTo: localDateField.optional(),
+});
+
+export type SendDocumentInput = z.infer<typeof sendDocumentSchema>;
+export type SendStatementInput = z.infer<typeof sendStatementSchema>;

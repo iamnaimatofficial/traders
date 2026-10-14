@@ -4,7 +4,12 @@ import { PERMISSIONS } from '../roles/permissions.js';
 import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/http.js';
 import { idParamSchema } from '../../utils/query.js';
-import { listMessagesQuerySchema, sendMessageSchema } from './messages.schema.js';
+import {
+  listMessagesQuerySchema,
+  sendDocumentSchema,
+  sendMessageSchema,
+  sendStatementSchema,
+} from './messages.schema.js';
 import * as messages from './messages.controller.js';
 import * as controller from './whatsapp.controller.js';
 
@@ -30,3 +35,30 @@ whatsappRouter.get('/messages', canSend, validate({ query: listMessagesQuerySche
 whatsappRouter.post('/messages', canSend, validate({ body: sendMessageSchema }), asyncHandler(messages.send));
 whatsappRouter.post('/messages/:id/retry', canSend, validate({ params: idParamSchema }), asyncHandler(messages.retry));
 whatsappRouter.post('/messages/:id/cancel', canSend, validate({ params: idParamSchema }), asyncHandler(messages.cancel));
+
+// Documents and reminders. Sending one needs the right to send *and* the right to see
+// what is being sent: a person who cannot open invoices must not be able to have them
+// delivered to a number of their choosing.
+const mayViewInvoices = requirePermission(PERMISSIONS.INVOICES_VIEW);
+const mayViewCredits = requirePermission(PERMISSIONS.CREDITS_VIEW);
+whatsappRouter.post(
+  '/invoices/:id/send',
+  canSend,
+  mayViewInvoices,
+  validate({ params: idParamSchema, body: sendDocumentSchema }),
+  asyncHandler(messages.sendInvoice),
+);
+whatsappRouter.post(
+  '/customers/:id/statement',
+  canSend,
+  mayViewCredits,
+  validate({ params: idParamSchema, body: sendStatementSchema }),
+  asyncHandler(messages.sendStatement),
+);
+whatsappRouter.post(
+  '/customers/:id/reminder',
+  canSend,
+  mayViewCredits,
+  validate({ params: idParamSchema, body: sendDocumentSchema }),
+  asyncHandler(messages.sendReminder),
+);

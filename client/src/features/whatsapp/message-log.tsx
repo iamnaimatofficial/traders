@@ -90,7 +90,7 @@ export function MessageLog() {
       key: 'message',
       header: 'Message',
       priority: 2,
-      render: (row) => <p className="line-clamp-2 max-w-xs text-sm text-muted-foreground">{row.body}</p>,
+      render: (row) => <p className="line-clamp-2 max-w-xs text-sm text-muted-foreground">{row.summary}</p>,
     },
     {
       key: 'status',

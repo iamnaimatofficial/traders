@@ -6,6 +6,8 @@ import type { Message, OutboxStore } from './outbox.js';
 import { toWhatsAppNumber } from './phone.js';
 import { POLICY, isInsideSendingWindow, randomGapMs, retryDelayMs, shopDay } from './policy.js';
 import { whatsapp } from './connection.js';
+import { renderOutgoing } from './render.js';
+import type { Outgoing, Renderer } from './render.js';
 
 /**
  * The only thing that sends.
@@ -21,14 +23,21 @@ import { whatsapp } from './connection.js';
  * every rule below can be tested without a phone.
  */
 
+/** What can be sent: text, or a document with a caption. */
+export type Content =
+  | { text: string }
+  | { document: Buffer; mimetype: string; fileName: string; caption?: string };
+
 /** The two things the worker needs from a live connection. */
 export interface Sender {
   onWhatsApp(...phoneNumbers: string[]): Promise<{ jid: string; exists: boolean | undefined }[] | undefined>;
-  sendMessage(jid: string, content: { text: string }): Promise<{ key?: { id?: string | null } } | undefined>;
+  sendMessage(jid: string, content: Content): Promise<{ key?: { id?: string | null } } | undefined>;
 }
 
 export interface WorkerDeps {
   store: OutboxStore;
+  /** Builds what is sent from the row, at the moment of sending. */
+  render: Renderer;
   connection: { isConnected(): boolean; requireConnected(): Sender };
   logger: Logger;
   now?: () => Date;
@@ -127,8 +136,17 @@ export class OutboxWorker {
       await store.markSkipped(message.id, number.reason);
       return 'skipped';
     }
-    if (!message.body?.trim()) {
-      await store.markSkipped(message.id, 'The message has no text to send.');
+
+    // What to send is built now, not when it was queued: an invoice from the invoice as
+    // it stands, a reminder with today's balance. Nothing is kept afterwards.
+    let outgoing: Outgoing;
+    try {
+      outgoing = await this.deps.render(message);
+    } catch (error) {
+      return this.afterFailure(message, error);
+    }
+    if (outgoing.type === 'skip') {
+      await store.markSkipped(message.id, outgoing.reason);
       return 'skipped';
     }
 
@@ -165,7 +183,7 @@ export class OutboxWorker {
         return 'skipped';
       }
 
-      const result = await sender.sendMessage(jid, { text: message.body });
+      const result = await sender.sendMessage(jid, toContent(outgoing));
       await store.markSent(message.id, result?.key?.id ?? null, this.now());
       this.pace();
       this.deps.logger.info({ messageId: message.id }, 'WhatsApp message sent');
@@ -201,6 +219,11 @@ export class OutboxWorker {
   }
 }
 
+function toContent(outgoing: Exclude<Outgoing, { type: 'skip' }>): Content {
+  if (outgoing.type === 'text') return { text: outgoing.text };
+  return { document: outgoing.buffer, mimetype: 'application/pdf', fileName: outgoing.fileName, caption: outgoing.caption };
+}
+
 /** What to tell a person. The full error is in the log; the screen gets a sentence. */
 export function describeSendError(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
@@ -212,6 +235,7 @@ export function describeSendError(error: unknown): string {
 /** The process's single sending worker. Does nothing unless WhatsApp is enabled and connected. */
 export const outboxWorker = new OutboxWorker({
   store: prismaOutbox,
+  render: renderOutgoing,
   connection: whatsapp,
   logger: appLogger,
 });

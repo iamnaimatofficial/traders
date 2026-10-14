@@ -5,15 +5,24 @@ import { conflict, notFound, unauthenticated } from '../../utils/app-error.js';
 import { created, ok, paginationMeta } from '../../utils/http.js';
 import type { idParamSchema } from '../../utils/query.js';
 import { whatsapp } from './connection.js';
-import type { listMessagesQuerySchema, sendMessageSchema } from './messages.schema.js';
+import type {
+  listMessagesQuerySchema,
+  sendDocumentSchema,
+  sendMessageSchema,
+  sendStatementSchema,
+} from './messages.schema.js';
 import { cancelMessage, enqueue, listMessages, prismaOutbox, retryMessage, summarise } from './outbox.js';
 import type { Message } from './outbox.js';
 import { formatWhatsAppNumber, toWhatsAppNumber } from './phone.js';
 import { POLICY, isInsideSendingWindow, nextWindowOpen, shopDay } from './policy.js';
+import { queueInvoice, queueReminder, queueStatement } from './send.service.js';
 
 /** What the delivery log shows for one message. */
 export interface MessageView {
   id: string;
+  kind: Message['kind'];
+  /** One line saying what the message is — the text, or the document being sent. */
+  summary: string;
   status: Message['status'];
   recipientName: string | null;
   customerId: string | null;
@@ -30,10 +39,27 @@ export interface MessageView {
   nextAttemptAt: string | null;
 }
 
-function view(message: Message): MessageView {
+function describe(message: Message): string {
+  switch (message.kind) {
+    case 'INVOICE':
+      return message.invoice ? `Invoice ${message.invoice.invoiceNumber}` : 'Invoice';
+    case 'STATEMENT':
+      return message.rangeFrom || message.rangeTo
+        ? `Account statement, ${message.rangeFrom ?? 'start'} to ${message.rangeTo ?? 'today'}`
+        : 'Account statement';
+    case 'REMINDER':
+      return 'Balance reminder';
+    default:
+      return message.body ?? '';
+  }
+}
+
+export function view(message: Message): MessageView {
   const number = toWhatsAppNumber(message.toPhone);
   return {
     id: message.id,
+    kind: message.kind,
+    summary: describe(message),
     status: message.status,
     recipientName: message.recipientName,
     customerId: message.customerId,
@@ -79,11 +105,7 @@ export async function summary(_req: Request, res: Response): Promise<void> {
 
 export async function send(req: Request, res: Response): Promise<void> {
   const { body } = validated<{ body: typeof sendMessageSchema }>(req);
-  if (!req.user) throw unauthenticated();
-  // Queuing for a service that is switched off would pile up messages that can
-  // never go. Queuing while it is merely not connected is fine: that is what a
-  // queue is for.
-  if (!whatsapp.getStatus().enabled) throw conflict('WhatsApp is switched off on this server.');
+  const user = signedIn(req);
 
   let recipientName = body.recipientName ?? null;
   if (body.customerId) {
@@ -97,9 +119,43 @@ export async function send(req: Request, res: Response): Promise<void> {
     body: body.body,
     recipientName,
     customerId: body.customerId ?? null,
-    createdBy: { id: req.user.id, name: req.user.name },
+    createdBy: user,
   });
   created(res, view(message));
+}
+
+/**
+ * The signed-in user, once WhatsApp is known to be on.
+ *
+ * Queuing for a service that is switched off would pile up messages that can never
+ * go. Queuing while it is merely not connected is fine: that is what a queue is for.
+ */
+function signedIn(req: Request): { id: string; name: string } {
+  if (!req.user) throw unauthenticated();
+  if (!whatsapp.getStatus().enabled) throw conflict('WhatsApp is switched off on this server.');
+  return { id: req.user.id, name: req.user.name };
+}
+
+/** 201 when something new was queued; 200 with `alreadyQueued` when the same one was already waiting. */
+function queued(res: Response, result: { message: Message; created: boolean }): void {
+  const body = { ...view(result.message), alreadyQueued: !result.created };
+  if (result.created) created(res, body);
+  else ok(res, body);
+}
+
+export async function sendInvoice(req: Request, res: Response): Promise<void> {
+  const { params, body } = validated<{ params: typeof idParamSchema; body: typeof sendDocumentSchema }>(req);
+  queued(res, await queueInvoice(params.id, body.phone, signedIn(req)));
+}
+
+export async function sendStatement(req: Request, res: Response): Promise<void> {
+  const { params, body } = validated<{ params: typeof idParamSchema; body: typeof sendStatementSchema }>(req);
+  queued(res, await queueStatement(params.id, body, body.phone, signedIn(req)));
+}
+
+export async function sendReminder(req: Request, res: Response): Promise<void> {
+  const { params, body } = validated<{ params: typeof idParamSchema; body: typeof sendDocumentSchema }>(req);
+  queued(res, await queueReminder(params.id, body.phone, signedIn(req)));
 }
 
 export async function retry(req: Request, res: Response): Promise<void> {

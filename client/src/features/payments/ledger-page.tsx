@@ -1,7 +1,17 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ArrowLeft, BadgeCheck, CircleDollarSign, HandCoins, Scale, SlidersHorizontal, Wallet } from 'lucide-react';
+import {
+  ArrowLeft,
+  BadgeCheck,
+  BellRing,
+  CircleDollarSign,
+  HandCoins,
+  MessageCircle,
+  Scale,
+  SlidersHorizontal,
+  Wallet,
+} from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -17,6 +27,9 @@ import { formatDateTime, formatMoney } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
+import { SendOnWhatsAppDialog } from '@/features/whatsapp/send-on-whatsapp-dialog';
+import { useWhatsAppAvailable } from '@/features/whatsapp/use-whatsapp-available';
+import { sendReminderOnWhatsApp, sendStatementOnWhatsApp } from '@/features/whatsapp/whatsapp.api';
 import { LEDGER_ENTRY_LABELS, fetchLedger, ledgerQueryKey } from './payments.api';
 import type { LedgerEntry, OutstandingRow, PartyType } from './payments.api';
 import { PaymentDialog } from './payment-dialog';
@@ -54,6 +67,9 @@ export function LedgerPage() {
   const [page, setPage] = useState(1);
   const [payOpen, setPayOpen] = useState(false);
   const [adjustOpen, setAdjustOpen] = useState(false);
+  const [statementOpen, setStatementOpen] = useState(false);
+  const [reminderOpen, setReminderOpen] = useState(false);
+  const whatsappAvailable = useWhatsAppAvailable();
   // The period a printed or downloaded statement covers. Empty means everything.
   const [period, setPeriod] = useState({ from: '', to: '' });
 
@@ -175,6 +191,14 @@ export function LedgerPage() {
                 {isCustomer ? 'Receive' : 'Pay'}
               </Button>
             )}
+            {/* A reminder is for someone who owes: with nothing owed there is nothing
+                to say, and the server refuses it too. */}
+            {isCustomer && whatsappAvailable && balance > 0 && (
+              <Button size="sm" variant="secondary" onClick={() => setReminderOpen(true)}>
+                <BellRing aria-hidden className="h-4 w-4" />
+                Send reminder
+              </Button>
+            )}
             {can(PERMISSIONS.CREDITS_ADJUST) && (
               <Button size="sm" variant="secondary" onClick={() => setAdjustOpen(true)}>
                 <SlidersHorizontal aria-hidden className="h-4 w-4" />
@@ -233,11 +257,19 @@ export function LedgerPage() {
               : 'A printable statement of this supplier’s account: opening balance, every charge and payment, and what is owed now.'
           }
           actions={
-            <ExportButtons
-              path={`/credits/${isCustomer ? 'customers' : 'suppliers'}/${partyId}/ledger/export`}
-              query={{ dateFrom: period.from, dateTo: period.to }}
-              filename={`statement-${data.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`}
-            />
+            <div className="flex flex-wrap items-center gap-2">
+              <ExportButtons
+                path={`/credits/${isCustomer ? 'customers' : 'suppliers'}/${partyId}/ledger/export`}
+                query={{ dateFrom: period.from, dateTo: period.to }}
+                filename={`statement-${data.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')}`}
+              />
+              {isCustomer && whatsappAvailable && (
+                <Button size="sm" variant="secondary" onClick={() => setStatementOpen(true)}>
+                  <MessageCircle aria-hidden className="h-4 w-4" />
+                  Send on WhatsApp
+                </Button>
+              )}
+            </div>
           }
         />
         <div className="px-5 py-4">
@@ -283,6 +315,40 @@ export function LedgerPage() {
         />
       </Card>
 
+      {isCustomer && whatsappAvailable && (
+        <>
+          <SendOnWhatsAppDialog
+            open={statementOpen}
+            onClose={() => setStatementOpen(false)}
+            title="Send statement"
+            description={
+              period.from || period.to
+                ? 'The statement for the dates chosen is sent as a PDF.'
+                : 'The full statement is sent as a PDF.'
+            }
+            recipientName={data.name}
+            defaultPhone={data.phone}
+            confirmLabel="Send statement"
+            send={(values) =>
+              sendStatementOnWhatsApp(partyId, {
+                phone: values.phone || undefined,
+                dateFrom: period.from || undefined,
+                dateTo: period.to || undefined,
+              })
+            }
+          />
+          <SendOnWhatsAppDialog
+            open={reminderOpen}
+            onClose={() => setReminderOpen(false)}
+            title="Send a balance reminder"
+            description="A short message with what this customer owes today."
+            recipientName={data.name}
+            defaultPhone={data.phone}
+            confirmLabel="Send reminder"
+            send={(values) => sendReminderOnWhatsApp(partyId, { phone: values.phone || undefined })}
+          />
+        </>
+      )}
       {payOpen && <PaymentDialog open onClose={() => setPayOpen(false)} partyType={partyType} party={party} />}
       {adjustOpen && (
         <AdjustmentDialog open onClose={() => setAdjustOpen(false)} partyType={partyType} party={party} />

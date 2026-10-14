@@ -199,6 +199,8 @@ export interface LedgerEntryView {
 export interface LedgerView {
   partyId: string;
   name: string;
+  /** Contact number on file, for a customer; null when there is none, and for a supplier. */
+  phone: string | null;
   balance: string;
   creditLimit: string | null;
   /** The `openingBalance` column, kept for comparison against its ledger entry. */
@@ -237,7 +239,7 @@ export async function getLedger(party: Party, partyId: string, query: ListLedger
   const header = isCustomer
     ? await prisma.customer.findUnique({
         where: { id: partyId },
-        select: { id: true, name: true, creditLimit: true, openingBalance: true },
+        select: { id: true, name: true, phone: true, creditLimit: true, openingBalance: true },
       })
     : await prisma.supplier.findUnique({
         where: { id: partyId },
@@ -290,6 +292,7 @@ export async function getLedger(party: Party, partyId: string, query: ListLedger
   return {
     partyId: header.id,
     name: isCustomer ? (header as { name: string }).name : (header as { companyName: string }).companyName,
+    phone: isCustomer ? ((header as { phone: string | null }).phone ?? null) : null,
     balance: normaliseDecimalString(totals.balance),
     creditLimit: isCustomer ? optionalDecimalToString((header as { creditLimit: Prisma.Decimal | null }).creditLimit) : null,
     storedOpeningBalance: decimalToString(storedOpening),

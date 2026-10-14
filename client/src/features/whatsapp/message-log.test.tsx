@@ -20,6 +20,8 @@ const admin = administrator({ id: 'u1', name: 'Owner', email: 'owner@naimat.test
 
 const message = (overrides: Partial<WhatsAppMessage> = {}): WhatsAppMessage => ({
   id: '11111111-1111-4111-8111-111111111111',
+  kind: 'TEXT',
+  summary: 'Your order is ready',
   status: 'SENT',
   recipientName: 'Ali Traders',
   customerId: null,
@@ -72,6 +74,7 @@ describe('MessageLog', () => {
           recipientName: null,
           phone: '+92 321 7654321',
           body: 'Reminder',
+          summary: 'Reminder',
           reason: 'This number is not on WhatsApp.',
           sentAt: null,
         }),

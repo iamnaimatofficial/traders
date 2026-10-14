@@ -1,12 +1,15 @@
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Ban, Check, Download, Printer, Trash2 } from 'lucide-react';
+import { ArrowLeft, Ban, Check, Download, MessageCircle, Printer, Trash2 } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { DownloadButton } from '@/components/ui/download-button';
 import { WhatsAppShareButton } from '@/components/ui/whatsapp-share-button';
+import { SendOnWhatsAppDialog } from '@/features/whatsapp/send-on-whatsapp-dialog';
+import { useWhatsAppAvailable } from '@/features/whatsapp/use-whatsapp-available';
+import { sendInvoiceOnWhatsApp } from '@/features/whatsapp/whatsapp.api';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { Dialog } from '@/components/ui/dialog';
@@ -48,6 +51,8 @@ export function InvoiceDetailPage() {
   const [postOpen, setPostOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
+  const [whatsappOpen, setWhatsappOpen] = useState(false);
+  const whatsappAvailable = useWhatsAppAvailable();
 
   const invoice = useQuery({
     queryKey: invoiceQueryKey(id),
@@ -106,6 +111,15 @@ export function InvoiceDetailPage() {
               title={`Invoice ${data.invoiceNumber}`}
               text={`Invoice ${data.invoiceNumber} — ${data.customerName}`}
             />
+            {/* Sharing hands the PDF to this device's own share sheet; this queues it
+                to be sent from the shop's linked number. Both stay: they do different
+                jobs. Only a posted sale goes to a customer. */}
+            {whatsappAvailable && !isDraft && !cancelled && (
+              <Button size="sm" variant="secondary" onClick={() => setWhatsappOpen(true)}>
+                <MessageCircle aria-hidden className="h-4 w-4" />
+                Send on WhatsApp
+              </Button>
+            )}
             {/* A draft is the only state with its own actions, and they replace
                 cancelling rather than sit beside it: nothing has been committed,
                 so there is nothing to reverse. */}
@@ -228,6 +242,19 @@ export function InvoiceDetailPage() {
         invoiceId={data.id}
         invoiceNumber={data.invoiceNumber}
       />
+
+      {whatsappAvailable && (
+        <SendOnWhatsAppDialog
+          open={whatsappOpen}
+          onClose={() => setWhatsappOpen(false)}
+          title={`Send invoice ${data.invoiceNumber}`}
+          description="The invoice is sent as a PDF from the shop's WhatsApp number."
+          recipientName={data.customerName}
+          defaultPhone={data.customerPhone}
+          confirmLabel="Send invoice"
+          send={(values) => sendInvoiceOnWhatsApp(data.id, { phone: values.phone || undefined })}
+        />
+      )}
 
       <CancelInvoiceDialog
         open={cancelOpen}

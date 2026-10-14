@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import type { WhatsAppMessage, WhatsAppMessageStatus } from '@prisma/client';
+import type { WhatsAppMessage, WhatsAppMessageKind, WhatsAppMessageStatus } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { notFound, unprocessable } from '../../utils/app-error.js';
 import { skipFor } from '../../utils/query.js';
@@ -16,14 +16,23 @@ import { POLICY } from './policy.js';
  * leaves from.
  */
 
-export type Message = WhatsAppMessage;
+/** A row, with the number of the invoice it refers to when it has one — what the log names it by. */
+export type Message = WhatsAppMessage & { invoice?: { invoiceNumber: string } | null };
+
+const withInvoice = { invoice: { select: { invoiceNumber: true } } } as const;
 
 export interface EnqueueInput {
+  kind?: WhatsAppMessageKind;
   /** The number as given. Checked here, so a bad one is refused while the person is still looking. */
   toPhone: string;
-  body: string;
+  /** The text, for kind TEXT. Documents and reminders are built at sending time and have none. */
+  body?: string | null;
   recipientName?: string | null;
   customerId?: string | null;
+  invoiceId?: string | null;
+  /** Local dates (YYYY-MM-DD) bounding a statement; both absent means all activity. */
+  rangeFrom?: string | null;
+  rangeTo?: string | null;
   /** Set for work queued by a rule, so doing it twice queues it once. */
   dedupeKey?: string | null;
   createdBy?: { id: string; name: string } | null;
@@ -42,23 +51,51 @@ export async function enqueue(input: EnqueueInput): Promise<EnqueueResult> {
   try {
     const message = await prisma.whatsAppMessage.create({
       data: {
+        kind: input.kind ?? 'TEXT',
         toPhone: input.toPhone.trim(),
         recipientName: input.recipientName?.trim() || null,
         customerId: input.customerId ?? null,
-        body: input.body,
+        body: input.body ?? null,
+        invoiceId: input.invoiceId ?? null,
+        rangeFrom: input.rangeFrom ?? null,
+        rangeTo: input.rangeTo ?? null,
         dedupeKey: input.dedupeKey ?? null,
         createdById: input.createdBy?.id ?? null,
         createdByName: input.createdBy?.name ?? null,
       },
     });
-    return { message, created: true };
+    return { message: await prisma.whatsAppMessage.findUniqueOrThrow({ where: { id: message.id }, include: withInvoice }), created: true };
   } catch (error) {
     if (input.dedupeKey && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-      const existing = await prisma.whatsAppMessage.findUnique({ where: { dedupeKey: input.dedupeKey } });
+      const existing = await prisma.whatsAppMessage.findUnique({ where: { dedupeKey: input.dedupeKey }, include: withInvoice });
       if (existing) return { message: existing, created: false };
     }
     throw error;
   }
+}
+
+/**
+ * Queues a document, unless the same one is already on its way to the same number.
+ *
+ * For a person pressing a button: a double-click, or two staff both sending the
+ * same invoice, should produce one message, not two. Once it has been sent a
+ * second press is a deliberate resend and is allowed.
+ */
+export async function enqueueUnlessPending(input: EnqueueInput): Promise<EnqueueResult> {
+  const existing = await prisma.whatsAppMessage.findFirst({
+    where: {
+      status: { in: ['QUEUED', 'SENDING'] },
+      kind: input.kind ?? 'TEXT',
+      toPhone: input.toPhone.trim(),
+      customerId: input.customerId ?? null,
+      invoiceId: input.invoiceId ?? null,
+      rangeFrom: input.rangeFrom ?? null,
+      rangeTo: input.rangeTo ?? null,
+    },
+    include: withInvoice,
+  });
+  if (existing) return { message: existing, created: false };
+  return enqueue(input);
 }
 
 export interface ListQuery {
@@ -85,6 +122,7 @@ export async function listMessages(query: ListQuery): Promise<{ rows: Message[];
     prisma.whatsAppMessage.findMany({
       where,
       orderBy: { createdAt: 'desc' },
+      include: withInvoice,
       skip: skipFor(query),
       take: query.pageSize,
     }),
@@ -109,7 +147,7 @@ export async function retryMessage(id: string, now = new Date()): Promise<Messag
     data: { status: 'QUEUED', attempts: 0, nextAttemptAt: now, reason: null, lockedAt: null },
   });
   if (updated.count === 0) throw unprocessable('That message has just changed. Refresh and try again.');
-  return prisma.whatsAppMessage.findUniqueOrThrow({ where: { id } });
+  return prisma.whatsAppMessage.findUniqueOrThrow({ where: { id }, include: withInvoice });
 }
 
 /** Withdraws a message that has not gone yet. Once the worker has it, it is too late. */
@@ -121,7 +159,7 @@ export async function cancelMessage(id: string): Promise<Message> {
     data: { status: 'CANCELLED', reason: 'Cancelled before it was sent.' },
   });
   if (updated.count === 0) throw unprocessable('Only a message that is still waiting can be cancelled.');
-  return prisma.whatsAppMessage.findUniqueOrThrow({ where: { id } });
+  return prisma.whatsAppMessage.findUniqueOrThrow({ where: { id }, include: withInvoice });
 }
 
 export interface Summary {

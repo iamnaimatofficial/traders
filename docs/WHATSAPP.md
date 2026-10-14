@@ -125,8 +125,38 @@ log**: today's count against the cap, what is waiting and failed, whether the
 sending hours are open, and **Try again** / **Cancel** on a message. Sending
 messages needs `whatsapp.send`.
 
-Free text is the only thing stored (a person typed it). Documents added in later
-steps are generated at the moment of sending and are never kept.
+Free text is the only thing stored (a person typed it). Documents are generated at
+the moment of sending and are never kept.
+
+### Sending from the screens
+
+When WhatsApp is on, and the person has `whatsapp.send`, these controls appear. They
+sit **beside** the existing Share buttons, which are unchanged: Share hands a PDF to
+the device's own share sheet; these send from the shop's linked number.
+
+| Where | Control | What goes out |
+| --- | --- | --- |
+| Invoice page (posted sales only) | **Send on WhatsApp** | The invoice PDF, with a short caption: number, total, balance due |
+| Customer ledger → Account statement | **Send on WhatsApp** | The statement PDF for the dates chosen (all activity if none) |
+| Customer ledger (customer owes money) | **Send reminder** | A short text with the balance **at the moment it is sent** |
+| Customers list (active customers) | **Message** | Text the person types |
+
+Every control opens a confirmation showing *who* and *which number* — prefilled from
+the customer, and changeable for that one send — and then queues the message. They
+need the matching view permission too (`invoices.view` for invoices, `credits.view`
+for statements and reminders), so a role that cannot open invoices cannot have them
+delivered to a number of its choosing.
+
+Rules worth knowing:
+
+- **Pressing twice sends once.** If the same document is already waiting for the same
+  number, the second press says so instead of queuing again. Once the first has gone,
+  sending again is allowed.
+- **The reminder is read at send time.** A customer who pays while the reminder waits
+  for the sending hours is skipped ("no balance to remind about"); nobody who owes
+  nothing is ever reminded.
+- **Only posted invoices are sent.** An invoice cancelled while it waited is skipped.
+- **Nothing is written to disk.** The PDF is built, uploaded and forgotten.
 
 ## Permissions
 

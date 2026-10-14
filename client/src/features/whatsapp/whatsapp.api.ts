@@ -63,8 +63,13 @@ export function statusRefetchInterval(status: WhatsAppStatus | undefined): numbe
 export type MessageStatus = 'QUEUED' | 'SENDING' | 'SENT' | 'FAILED' | 'SKIPPED' | 'CANCELLED';
 
 /** One row of the delivery log. */
+export type MessageKind = 'TEXT' | 'INVOICE' | 'STATEMENT' | 'REMINDER';
+
 export interface WhatsAppMessage {
   id: string;
+  kind: MessageKind;
+  /** One line saying what the message is: the text, or the document being sent. */
+  summary: string;
   status: MessageStatus;
   recipientName: string | null;
   customerId: string | null;
@@ -121,3 +126,18 @@ export const retryWhatsAppMessage = (id: string) =>
 
 export const cancelWhatsAppMessage = (id: string) =>
   apiRequest<WhatsAppMessage>(`/whatsapp/messages/${id}/cancel`, { method: 'POST' });
+
+/** What queuing a document answers with: the row, and whether it was already waiting. */
+export type QueuedMessage = WhatsAppMessage & { alreadyQueued: boolean };
+
+/** `phone` overrides the number on file; leave it out to use the customer's own. */
+export const sendInvoiceOnWhatsApp = (invoiceId: string, payload: { phone?: string }) =>
+  apiRequest<QueuedMessage>(`/whatsapp/invoices/${invoiceId}/send`, { method: 'POST', body: payload });
+
+export const sendStatementOnWhatsApp = (
+  customerId: string,
+  payload: { phone?: string; dateFrom?: string; dateTo?: string },
+) => apiRequest<QueuedMessage>(`/whatsapp/customers/${customerId}/statement`, { method: 'POST', body: payload });
+
+export const sendReminderOnWhatsApp = (customerId: string, payload: { phone?: string }) =>
+  apiRequest<QueuedMessage>(`/whatsapp/customers/${customerId}/reminder`, { method: 'POST', body: payload });

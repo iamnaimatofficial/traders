@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { BookOpen, CheckCircle2, PiggyBank, Pencil, Plus, ShieldAlert, Users, Wallet } from 'lucide-react';
+import { BookOpen, CheckCircle2, MessageCircle, PiggyBank, Pencil, Plus, ShieldAlert, Users, Wallet } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
@@ -21,6 +21,9 @@ import {
 } from '@/features/recovery/recovery.api';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { useRouteLabel } from '@/features/recovery/use-route-label';
+import { SendOnWhatsAppDialog } from '@/features/whatsapp/send-on-whatsapp-dialog';
+import { useWhatsAppAvailable } from '@/features/whatsapp/use-whatsapp-available';
+import { sendWhatsAppMessage } from '@/features/whatsapp/whatsapp.api';
 import { customerStatsQueryKey, customersQueryKey, fetchCustomerStats, fetchCustomers } from './customers.api';
 import type { Customer, CustomerScope, CustomersQuery } from './customers.api';
 import { CustomerFormDialog } from './customer-form-dialog';
@@ -35,6 +38,8 @@ export function CustomersPage() {
   });
 
   const [editing, setEditing] = useState<Customer | null>(null);
+  const [messaging, setMessaging] = useState<Customer | null>(null);
+  const whatsappAvailable = useWhatsAppAvailable();
   const [dialogOpen, setDialogOpen] = useState(false);
 
 
@@ -182,6 +187,12 @@ export function CustomersPage() {
             <BookOpen aria-hidden className="h-3.5 w-3.5" />
             Ledger
           </ButtonLink>
+          {whatsappAvailable && row.active && (
+            <Button size="sm" variant="ghost" aria-label={`Message ${row.name} on WhatsApp`} onClick={() => setMessaging(row)}>
+              <MessageCircle aria-hidden className="h-3.5 w-3.5" />
+              Message
+            </Button>
+          )}
           <Button
             size="sm"
             variant="ghost"
@@ -342,6 +353,26 @@ export function CustomersPage() {
           Resetting it afterwards in an effect writes state after a render has
           already committed, which is what the React Compiler lint rules flag. */}
       {dialogOpen && <CustomerFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} customer={editing} />}
+
+      {whatsappAvailable && messaging && (
+        <SendOnWhatsAppDialog
+          open
+          onClose={() => setMessaging(null)}
+          title="Send a message"
+          description="A plain message from the shop's WhatsApp number."
+          recipientName={messaging.name}
+          defaultPhone={messaging.phone}
+          confirmLabel="Send message"
+          textLabel="Message"
+          send={(values) =>
+            sendWhatsAppMessage({
+              phone: values.phone,
+              body: values.body,
+              customerId: messaging.id,
+            }).then((message) => ({ ...message, alreadyQueued: false }))
+          }
+        />
+      )}
 
     </>
   );
