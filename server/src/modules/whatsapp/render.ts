@@ -57,11 +57,12 @@ async function renderInvoice(message: Message): Promise<Outgoing> {
   const document = await buildInvoiceDocument(message.invoiceId);
   const { currency, name } = document.business;
   const lines = [
-    `Invoice ${document.invoiceNumber} from ${name}`,
-    `Total: ${money(currency, document.total)}`,
-    `Balance due: ${money(currency, document.balanceDue)}`,
-    'Thank you for your business.',
+    `${name} ki taraf se Invoice ${document.invoiceNumber}`,
+    `Kul raqam: ${money(currency, document.total)}`,
+    `Baqaya raqam: ${money(currency, document.balanceDue)}`,
+    'Hamare sath karobar karne ka bohat shukriya.',
   ];
+
   return {
     type: 'document',
     buffer: await renderInvoicePdf(document),
@@ -81,10 +82,11 @@ async function renderStatement(message: Message): Promise<Outgoing> {
   });
   const { currency, name } = statement.business;
   const lines = [
-    `Account statement from ${name}`,
-    `Period: ${statement.periodLabel}`,
-    `Balance: ${money(currency, statement.currentBalance)}`,
+    `${name} ka account statement`,
+    `Muddat: ${statement.periodLabel}`,
+    `Baqaya raqam: ${money(currency, statement.currentBalance)}`,
   ];
+
   return {
     type: 'document',
     buffer: await renderStatementPdf(statement),
@@ -111,21 +113,25 @@ async function renderReminder(message: Message): Promise<Outgoing> {
   const lines = [
     `Assalam o Alaikum ${customer.name},`,
     '',
-    `This is a reminder from ${business.name}: your outstanding balance is ${money(business.currency, balance.toFixed(2))} as of ${formatDate(new Date(), business.timezone)}.`,
+    `${business.name} ki taraf se yaad dehani: ${formatDate(new Date(), business.timezone)} tak aap ka baqaya balance ${money(business.currency, balance.toFixed(2))} hai.`,
   ];
 
   if (!message.withStatement) {
     lines.push(
-      'Please arrange the payment at your earliest convenience. If you have already paid, please ignore this message.',
+      'Meherbani farma kar jald az jald adaigi kar dein. Agar aap pehle hi adaigi kar chuke hain to is message ko nazar andaz kar dein.',
       '',
-      'Thank you.',
+      'Aap ke taawun ka bohat shukriya.',
     );
     return { type: 'text', text: lines.join('\n') };
   }
 
   // One message, not two: the statement goes as a document and the reminder is its
   // caption, so the customer is not messaged twice for the same thing.
-  lines.push('Your account statement is attached. If you have already paid, please ignore this message.', '', 'Thank you.');
+  lines.push(
+    'Aap ka account statement saath mansalik hai. Agar aap pehle hi adaigi kar chuke hain to is message ko nazar andaz kar dein.',
+    '',
+    'Aap ke taawun ka bohat shukriya.',
+  );
   const statement = await buildStatement('customer', message.customerId, {
     dateFrom: message.rangeFrom ?? undefined,
     dateTo: message.rangeTo ?? undefined,
