@@ -11,6 +11,7 @@ import { SendOnWhatsAppDialog } from '@/features/whatsapp/send-on-whatsapp-dialo
 import { useWhatsAppAvailable } from '@/features/whatsapp/use-whatsapp-available';
 import { sendInvoiceOnWhatsApp } from '@/features/whatsapp/whatsapp.api';
 import { DataTable } from '@/components/ui/data-table';
+import { ProductImage } from '@/components/ui/product-image';
 import type { Column } from '@/components/ui/data-table';
 import { Dialog } from '@/components/ui/dialog';
 import { Field, FormAlert, Textarea } from '@/components/ui/field';
@@ -424,10 +425,14 @@ function itemColumns(currency: string): Column<InvoiceItem>[] {
       key: 'product',
       header: 'Product',
       render: (item) => (
-        <>
-          <span className="block font-medium">{item.productName}</span>
-          <span className="block font-mono text-caption text-ink-muted">{item.sku}</span>
-        </>
+        <div className="flex items-center gap-3">
+          {/* Decorative: the name is printed right beside it. */}
+          <ProductImage src={item.imagePath} />
+          <div className="min-w-0">
+            <span className="block font-medium">{item.productName}</span>
+            <span className="block font-mono text-caption text-ink-muted">{item.sku}</span>
+          </div>
+        </div>
       ),
     },
     {

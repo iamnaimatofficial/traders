@@ -10,6 +10,7 @@ import { Button, ButtonLink } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Field, FormAlert, Input, Select, Textarea } from '@/components/ui/field';
+import { ProductImage } from '@/components/ui/product-image';
 import { Combobox } from '@/components/ui/combobox';
 import type { ComboboxOption } from '@/components/ui/combobox';
 import { ErrorState, LoadingState } from '@/components/ui/states';
@@ -631,26 +632,33 @@ export function InvoiceFormPage() {
                           className="mb-3 grid grid-cols-2 gap-x-3 gap-y-1 xl:grid-cols-4 sm:max-lg:grid-cols-4 rounded-lg border border-line p-3 align-top 2xl:mb-0 2xl:table-row 2xl:rounded-none 2xl:border-0 2xl:p-0"
                         >
                           <td data-label="Product" className="col-span-2 block py-1 before:mb-1 before:block before:text-caption before:text-ink-muted before:content-[attr(data-label)] 2xl:table-cell 2xl:border-t 2xl:border-line 2xl:py-2 2xl:pr-2 2xl:before:hidden">
-                            <Select
-                              aria-label={`Line ${index + 1} product`}
-                              className={cn(cellInput, 'w-full 2xl:min-w-48')}
-                              {...form.register(`items.${index}.productId`, {
-                                onChange: (event) => handleProductChange(index, event.target.value),
-                              })}
-                            >
-                              <option value="">Select a product</option>
-                              {products.data.map((option) => (
-                                <option key={option.id} value={option.id}>
-                                  {option.name} ({option.sku})
-                                </option>
-                              ))}
-                            </Select>
-                            {product && (
-                              <span className="mt-1 block font-mono text-[11px] text-ink-muted">{product.sku}</span>
-                            )}
-                            {errors?.productId?.message && (
-                              <span className="mt-1 block text-caption text-danger">{errors.productId.message}</span>
-                            )}
+                            <div className="flex items-start gap-3">
+                              {/* The goods being sold, at a glance — the picture is what a
+                                  counter hand recognises faster than a name. */}
+                              <ProductImage src={product?.imagePath} size="md" />
+                              <div className="min-w-0 flex-1">
+                                <Select
+                                  aria-label={`Line ${index + 1} product`}
+                                  className={cn(cellInput, 'w-full 2xl:min-w-48')}
+                                  {...form.register(`items.${index}.productId`, {
+                                    onChange: (event) => handleProductChange(index, event.target.value),
+                                  })}
+                                >
+                                  <option value="">Select a product</option>
+                                  {products.data.map((option) => (
+                                    <option key={option.id} value={option.id}>
+                                      {option.name} ({option.sku})
+                                    </option>
+                                  ))}
+                                </Select>
+                                {product && (
+                                  <span className="mt-1 block font-mono text-[11px] text-ink-muted">{product.sku}</span>
+                                )}
+                                {errors?.productId?.message && (
+                                  <span className="mt-1 block text-caption text-danger">{errors.productId.message}</span>
+                                )}
+                              </div>
+                            </div>
                           </td>
 
                           <td data-label="Unit" className="block py-1 before:mb-1 before:block before:text-caption before:text-ink-muted before:content-[attr(data-label)] 2xl:table-cell 2xl:border-t 2xl:border-line 2xl:py-2 2xl:pr-2 2xl:before:hidden">

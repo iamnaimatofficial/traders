@@ -34,6 +34,8 @@ export interface InvoiceItem {
   /** Money taken off this line. */
   discount: string;
   lineTotal: string;
+  /** The product's current picture, or null when it has none. Absent on older responses. */
+  imagePath?: string | null;
 }
 
 export interface InvoiceSummary {

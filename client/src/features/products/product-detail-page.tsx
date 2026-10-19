@@ -98,25 +98,33 @@ export function ProductDetailPage() {
               actions={<Badge tone={data.active ? 'success' : 'neutral'}>{data.active ? 'Active' : 'Inactive'}</Badge>}
             />
             <CardBody>
-              <div className="flex flex-wrap gap-5">
-                <div className="grid grid-cols-1 h-28 w-28 shrink-0 place-items-center overflow-hidden rounded-md border border-border bg-surface-sunken">
-                  {data.imagePath ? (
-                    <img src={data.imagePath} alt={data.name} className="h-full w-full object-contain" />
-                  ) : (
-                    <span className="px-2 text-center text-xs text-muted-foreground">No image</span>
-                  )}
+              {/* First, and large: the picture is how a product is recognised. Contained,
+                  not cropped, so the whole label is visible; it opens full size on click. */}
+              {data.imagePath ? (
+                <a
+                  href={data.imagePath}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={`Open the full-size picture of ${data.name}`}
+                  className="mb-5 grid h-64 place-items-center overflow-hidden rounded-md border border-border bg-surface-sunken p-2 sm:h-80"
+                >
+                  <img src={data.imagePath} alt={data.name} className="h-full w-full object-contain" />
+                </a>
+              ) : (
+                <div className="mb-5 grid h-40 place-items-center rounded-md border border-dashed border-border bg-surface-sunken text-sm text-muted-foreground">
+                  No image
                 </div>
+              )}
 
-                <dl className="grid grid-cols-1 min-w-56 flex-1 gap-2 text-sm">
-                  <Row label="SKU" value={<span className="font-mono">{data.sku}</span>} />
-                  <Row
-                    label="Barcode"
-                    value={data.barcode ? <span className="font-mono">{data.barcode}</span> : <Muted>Not set</Muted>}
-                  />
-                  <Row label="Category" value={data.category.name} />
-                  <Row label="Base unit" value={data.unit} />
-                </dl>
-              </div>
+              <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+                <Row label="SKU" value={<span className="font-mono">{data.sku}</span>} />
+                <Row
+                  label="Barcode"
+                  value={data.barcode ? <span className="font-mono">{data.barcode}</span> : <Muted>Not set</Muted>}
+                />
+                <Row label="Category" value={data.category.name} />
+                <Row label="Base unit" value={data.unit} />
+              </dl>
 
               {data.description && (
                 <p className="mt-5 border-t border-border pt-4 text-sm text-muted-foreground">{data.description}</p>

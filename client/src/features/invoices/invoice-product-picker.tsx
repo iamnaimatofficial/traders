@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { CornerDownLeft, Package, Search } from 'lucide-react';
+import { CornerDownLeft, Search } from 'lucide-react';
 import { Dialog } from '@/components/ui/dialog';
 import { Input, Select } from '@/components/ui/field';
+import { ProductImage } from '@/components/ui/product-image';
 import { cn } from '@/lib/cn';
 import { formatMoney } from '@/lib/format';
 import { availableIn, searchProducts, sellingUnitsOf } from '@/features/stock/product-options';
@@ -386,13 +387,7 @@ export function InvoiceProductPicker({ open, onClose, products, currency, onPick
                   onMouseEnter={() => setHighlight(index)}
                   onClick={() => choose(product)}
                 >
-                  <span className="grid grid-cols-1 h-10 w-10 shrink-0 place-items-center overflow-hidden rounded-md border border-line bg-surface">
-                    {product.imagePath ? (
-                      <img src={product.imagePath} alt="" className="h-full w-full object-cover" />
-                    ) : (
-                      <Package aria-hidden className="h-4 w-4 text-ink-muted" />
-                    )}
-                  </span>
+                  <ProductImage src={product.imagePath} />
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{product.name}</span>
                     {productUnits.length > 1 && (

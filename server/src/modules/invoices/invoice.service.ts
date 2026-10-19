@@ -139,6 +139,9 @@ const invoiceDetailSelect = {
       discountValue: true,
       discount: true,
       lineTotal: true,
+      // The product's picture as it is now: the line snapshots name and price, but a
+      // photo is there to recognise the goods by, and the current one is the right one.
+      product: { select: { imagePath: true } },
     },
     orderBy: { productName: 'asc' },
   },
@@ -197,6 +200,8 @@ export interface InvoiceItemView {
   discountValue: string;
   discount: string;
   lineTotal: string;
+  /** The product's current picture, or null when it has none. */
+  imagePath: string | null;
 }
 
 export interface InvoiceDetailView extends InvoiceSummaryView {
@@ -256,6 +261,7 @@ function toDetail(row: InvoiceDetailRow): InvoiceDetailView {
       discountValue: decimalToString(item.discountValue),
       discount: decimalToString(item.discount),
       lineTotal: decimalToString(item.lineTotal),
+      imagePath: item.product.imagePath,
     })),
   };
 }

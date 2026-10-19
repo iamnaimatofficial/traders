@@ -154,3 +154,41 @@ describe('ProductDetailPage', () => {
     expect(screen.queryByRole('button', { name: /edit product/i })).not.toBeInTheDocument();
   });
 });
+
+describe('ProductDetailPage — the picture', () => {
+  const picture = '/uploads/products/rice.png';
+
+  it('comes first, above the product’s details', async () => {
+    renderDetail({ ...rice, imagePath: picture });
+
+    const image = await screen.findByRole('img', { name: 'Basmati Rice 5kg' });
+    const sku = screen.getByText('RICE-5KG');
+
+    // DOCUMENT_POSITION_FOLLOWING: the SKU comes after the picture in the page.
+    expect(image.compareDocumentPosition(sku) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('shows the whole picture, not a cropped slice', async () => {
+    renderDetail({ ...rice, imagePath: picture });
+
+    const image = await screen.findByRole('img', { name: 'Basmati Rice 5kg' });
+    expect(image).toHaveAttribute('src', picture);
+    expect(image).toHaveClass('object-contain');
+    expect(image).not.toHaveClass('object-cover');
+  });
+
+  it('opens at full size when pressed', async () => {
+    renderDetail({ ...rice, imagePath: picture });
+
+    const link = await screen.findByRole('link', { name: /full-size picture of basmati rice/i });
+    expect(link).toHaveAttribute('href', picture);
+    expect(link).toHaveAttribute('target', '_blank');
+  });
+
+  it('says there is no image rather than leaving a hole', async () => {
+    renderDetail({ ...rice, imagePath: null });
+
+    expect(await screen.findByText('No image')).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: 'Basmati Rice 5kg' })).not.toBeInTheDocument();
+  });
+});
