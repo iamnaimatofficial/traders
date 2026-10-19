@@ -2,10 +2,12 @@ import { Package } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
 const SIZES = {
-  /** A line in a list or table. */
-  sm: 'h-10 w-10',
-  /** A line on the sale screen, where the goods are being picked. */
-  md: 'h-14 w-14',
+  /** Beside a name in a dense list. */
+  sm: 'h-10 w-14',
+  /** A row in the product picker. */
+  md: 'h-14 w-20',
+  /** A line on an invoice or the sale screen, where the goods should be recognised at a glance. */
+  lg: 'h-16 w-24',
 } as const;
 
 export interface ProductImageProps {
@@ -31,13 +33,16 @@ export function ProductImage({ src, alt = '', size = 'sm', className }: ProductI
   return (
     <span
       className={cn(
-        'grid shrink-0 place-items-center overflow-hidden rounded-md border border-line bg-surface-sunken',
+        'relative grid shrink-0 place-items-center overflow-hidden rounded-md border border-line bg-surface-sunken',
         SIZES[size],
         className,
       )}
     >
       {src ? (
-        <img src={src} alt={alt} loading="lazy" className="h-full w-full object-contain" />
+        // Filled to the box with absolute positioning, not a percentage height: inside a
+        // grid cell a percentage resolves against the picture's own natural size, so a
+        // tall or wide photo outgrows the box and gets clipped to its top.
+        <img src={src} alt={alt} loading="lazy" className="absolute inset-0 h-full w-full object-contain p-0.5" />
       ) : (
         <Package aria-hidden className="h-4 w-4 text-ink-muted" />
       )}

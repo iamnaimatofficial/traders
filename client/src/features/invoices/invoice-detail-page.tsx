@@ -425,9 +425,10 @@ function itemColumns(currency: string): Column<InvoiceItem>[] {
       key: 'product',
       header: 'Product',
       render: (item) => (
-        <div className="flex items-center gap-3">
-          {/* Decorative: the name is printed right beside it. */}
-          <ProductImage src={item.imagePath} />
+        <div className="flex flex-col items-start gap-1.5">
+          {/* Above the name, not beside it: a wide picture beside a name widens the
+              whole table past its card. Decorative — the name is printed under it. */}
+          <ProductImage src={item.imagePath} size="lg" />
           <div className="min-w-0">
             <span className="block font-medium">{item.productName}</span>
             <span className="block font-mono text-caption text-ink-muted">{item.sku}</span>

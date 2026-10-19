@@ -722,9 +722,9 @@ function ProductImagePanel({ product }: { product: Product }) {
       />
       <CardBody>
         <div className="flex flex-wrap items-center gap-4">
-          <div className="grid grid-cols-1 h-24 w-24 shrink-0 place-items-center overflow-hidden rounded-md border border-input bg-card">
+          <div className="relative grid h-24 w-40 shrink-0 place-items-center overflow-hidden rounded-md border border-input bg-card">
             {imagePath ? (
-              <img src={imagePath} alt={product.name} className="h-full w-full object-contain" />
+              <img src={imagePath} alt={product.name} className="absolute inset-0 h-full w-full object-contain p-1" />
             ) : (
               <span className="px-1 text-center text-[10px] text-muted-foreground">No image</span>
             )}

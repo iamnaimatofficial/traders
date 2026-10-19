@@ -106,9 +106,9 @@ export function ProductDetailPage() {
                   target="_blank"
                   rel="noreferrer"
                   aria-label={`Open the full-size picture of ${data.name}`}
-                  className="mb-5 grid h-64 place-items-center overflow-hidden rounded-md border border-border bg-surface-sunken p-2 sm:h-80"
+                  className="relative mb-5 block h-64 overflow-hidden rounded-md border border-border bg-surface-sunken sm:h-80"
                 >
-                  <img src={data.imagePath} alt={data.name} className="h-full w-full object-contain" />
+                  <img src={data.imagePath} alt={data.name} className="absolute inset-0 h-full w-full object-contain p-2" />
                 </a>
               ) : (
                 <div className="mb-5 grid h-40 place-items-center rounded-md border border-dashed border-border bg-surface-sunken text-sm text-muted-foreground">
@@ -116,7 +116,7 @@ export function ProductDetailPage() {
                 </div>
               )}
 
-              <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+              <dl className="grid grid-cols-1 gap-2 text-sm">
                 <Row label="SKU" value={<span className="font-mono">{data.sku}</span>} />
                 <Row
                   label="Barcode"

@@ -635,7 +635,7 @@ export function InvoiceFormPage() {
                             <div className="flex items-start gap-3">
                               {/* The goods being sold, at a glance — the picture is what a
                                   counter hand recognises faster than a name. */}
-                              <ProductImage src={product?.imagePath} size="md" />
+                              <ProductImage src={product?.imagePath} size="lg" />
                               <div className="min-w-0 flex-1">
                                 <Select
                                   aria-label={`Line ${index + 1} product`}
