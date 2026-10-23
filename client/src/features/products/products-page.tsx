@@ -19,6 +19,7 @@ import { cn } from '@/lib/cn';
 import { activeCategoriesQueryKey, fetchActiveCategories } from '@/features/categories/categories.api';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { useSession } from '@/features/auth/session';
+import { ProductImage } from '@/components/ui/product-image';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { fetchProductStats, fetchProducts, productStatsQueryKey, productsQueryKey, updateProduct } from './products.api';
 import type { Product, ProductScope, ProductsQuery } from './products.api';
@@ -126,16 +127,7 @@ export function ProductsPage() {
       header: 'Product',
       render: (row) => (
         <div className="flex items-center gap-3">
-          {row.imagePath ? (
-            <img src={row.imagePath} alt="" className="h-9 w-9 shrink-0 rounded border border-border object-contain" />
-          ) : (
-            <span
-              aria-hidden
-              className="grid grid-cols-1 h-9 w-9 shrink-0 place-items-center rounded border border-border bg-muted text-[10px] text-muted-foreground"
-            >
-              —
-            </span>
-          )}
+          <ProductImage src={row.imagePath} size="sm" className="h-9 w-9" />
           <span className="min-w-0">
             <Link to={`/products/${row.id}`} className="block truncate font-medium underline-offset-2 hover:underline">
               {row.name}

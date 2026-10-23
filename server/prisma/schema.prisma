@@ -163,6 +163,8 @@ model User {
   customerTransactions CustomerTransaction[]
   supplierTransactions SupplierTransaction[]
   expenses             Expense[]
+  employeeDeductions    EmployeeDeduction[]
+  payslips             Payslip[]
 
   @@index([active, roleId])
 }
@@ -293,6 +295,10 @@ model Business {
   /// Counter behind customer codes. Incremented inside the create transaction,
   /// so two clerks adding a customer at once cannot be issued the same code.
   nextCustomerNumber Int @default(1)
+
+  /// Counter behind payslip numbers (PS-000001), incremented inside the creating
+  /// transaction like invoice numbers are.
+  nextPayslipNumber Int @default(1)
 
   /// Whether the invoice prints each line’s SKU beneath the product name.
   /// Shops that sell by name alone find it noise; shops picking from a
@@ -764,6 +770,8 @@ model Expense {
   category  ExpenseCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   createdBy User            @relation(fields: [createdById], references: [id], onDelete: Restrict)
   method    PaymentMethod?  @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
+  /// Set when this expense is the payment of a payslip; the payslip owns its life.
+  payslip   Payslip?
 
   /// The expense list and the monthly summary both order and filter by date.
   @@index([date])
@@ -1033,4 +1041,112 @@ model WhatsAppSettings {
 
   updatedAt     DateTime @updatedAt @db.Timestamptz(3)
   updatedByName String?
+}
+
+enum PayslipStatus {
+  /// Generated and awaiting payment. Still editable.
+  UNPAID
+  /// Paid. The matching expense has been recorded, so the cash book shows it.
+  PAID
+  /// Withdrawn before payment, and no longer counts for its month.
+  CANCELLED
+}
+
+enum PayslipLineKind {
+  BONUS
+  COMMISSION
+  /// Any other extra pay: overtime, a travel allowance.
+  ALLOWANCE
+  DEDUCTION
+}
+
+/// A standing deduction taken from an employee's pay every month until it is switched
+/// off: an advance being recovered, a loan instalment, a uniform charge.
+///
+/// A template, not a record of anything taken. The payslip copies it onto its own
+/// lines when it is made, so changing or removing this later never alters a payslip
+/// that already exists.
+model EmployeeDeduction {
+  id     String  @id @default(uuid()) @db.Uuid
+  userId String  @db.Uuid
+  /// What it is called on the payslip: "Advance recovery", "Loan instalment".
+  title  String
+  amount Decimal @db.Decimal(14, 2)
+  active Boolean @default(true)
+
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, active])
+}
+
+/// One employee's pay for one month, and whether it has been paid.
+///
+/// Everything printed on it is copied here when it is made — the name, the base
+/// salary, every line — so it reads the same years later whatever has happened to
+/// the user record since. At most one live (not cancelled) payslip exists per
+/// employee per month; the service enforces that, because Prisma cannot express a
+/// partial unique index.
+model Payslip {
+  id     String @id @default(uuid()) @db.Uuid
+  /// PS-000001. Issued from a counter on Business inside the creating transaction.
+  number String @unique
+  userId String @db.Uuid
+  /// The month paid for, YYYY-MM.
+  periodMonth String
+
+  employeeName String
+  /// Their role's name at the time, for the printed payslip.
+  employeeRole String?
+  employeeCnic String?
+  salaryType   SalaryType
+
+  /// Fixed salary for the month; zero for someone paid by commission alone.
+  baseSalary Decimal @db.Decimal(14, 2)
+  /// Bonuses, commission and allowances.
+  additions  Decimal @db.Decimal(14, 2) @default(0)
+  deductions Decimal @db.Decimal(14, 2) @default(0)
+  /// baseSalary + additions - deductions. Never negative.
+  netSalary  Decimal @db.Decimal(14, 2)
+
+  status PayslipStatus @default(UNPAID)
+  notes  String?
+
+  paidAt        DateTime? @db.Timestamptz(3)
+  paidMethod    String?
+  paidReference String?
+  /// The expense recorded when this was paid. Removed with it if the payslip is
+  /// marked unpaid again.
+  expenseId     String?   @unique @db.Uuid
+  cancelledAt   DateTime? @db.Timestamptz(3)
+  cancelReason  String?
+
+  createdById   String   @db.Uuid
+  createdByName String
+  createdAt     DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+
+  user    User          @relation(fields: [userId], references: [id], onDelete: Restrict)
+  expense Expense?      @relation(fields: [expenseId], references: [id], onDelete: SetNull)
+  lines   PayslipLine[]
+
+  @@index([periodMonth, status])
+  @@index([userId, periodMonth])
+}
+
+/// A line on a payslip other than the base salary: a bonus, commission, allowance
+/// or deduction, with the title it prints under.
+model PayslipLine {
+  id        String          @id @default(uuid()) @db.Uuid
+  payslipId String          @db.Uuid
+  kind      PayslipLineKind
+  title     String
+  /// Always positive; `kind` says whether it is added or taken off.
+  amount    Decimal         @db.Decimal(14, 2)
+  sortOrder Int             @default(0)
+
+  payslip Payslip @relation(fields: [payslipId], references: [id], onDelete: Cascade)
+
+  @@index([payslipId, sortOrder])
 }

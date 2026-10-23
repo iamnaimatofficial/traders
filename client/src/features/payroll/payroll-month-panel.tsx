@@ -1,0 +1,280 @@
+import { useState } from 'react';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { CheckCircle2, FilePlus2, HandCoins, Pencil, Users, Wallet } from 'lucide-react';
+import { Card, CardHeader } from '@/components/ui/card';
+import { Button, ButtonLink } from '@/components/ui/button';
+import { DataTable } from '@/components/ui/data-table';
+import type { Column } from '@/components/ui/data-table';
+import { Input } from '@/components/ui/field';
+import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
+import { formatMoney } from '@/lib/format';
+import { useSession } from '@/features/auth/session';
+import { PERMISSIONS } from '@/features/auth/permissions';
+import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
+import { DeductionsDialog } from './deductions-dialog';
+import { PayDialog } from './pay-dialog';
+import { PayslipFormDialog } from './payslip-form-dialog';
+import { SalaryDialog } from './salary-dialog';
+import { currentMonth, fetchPayroll, monthLabel, payrollQueryKey } from './payroll.api';
+import type { EmployeePayrollRow, PayslipSummary } from './payroll.api';
+import { PayslipStatusBadge } from './payslip-status-badge';
+
+/**
+ * The month's payroll: every employee, their base salary, what is taken off every
+ * month, and where this month's payslip stands.
+ *
+ * Before a payslip exists the row shows a *projected* net — base salary less the
+ * standing deductions — clearly marked as a projection. Making the payslip is where
+ * the one-off bonus, commission and extra deductions come in; once it exists its own
+ * net replaces the projection and the row shows paid or unpaid.
+ */
+export function PayrollMonthPanel() {
+  const { can } = useSession();
+  const canManage = can(PERMISSIONS.PAYROLL_MANAGE);
+
+  const [month, setMonth] = useState(currentMonth);
+  const [deductionsFor, setDeductionsFor] = useState<EmployeePayrollRow | null>(null);
+  const [salaryFor, setSalaryFor] = useState<EmployeePayrollRow | null>(null);
+  const [payslipFor, setPayslipFor] = useState<EmployeePayrollRow | null>(null);
+  const [payFor, setPayFor] = useState<PayslipSummary | null>(null);
+
+  const business = useQuery({
+    queryKey: businessQueryKey,
+    queryFn: ({ signal }) => fetchBusiness(signal),
+    staleTime: 5 * 60_000,
+  });
+  const currency = business.data?.currency ?? 'PKR';
+
+  const payroll = useQuery({
+    queryKey: payrollQueryKey(month),
+    queryFn: ({ signal }) => fetchPayroll(month, signal),
+    placeholderData: keepPreviousData,
+  });
+
+  const summary = payroll.data?.summary;
+
+  const columns: Column<EmployeePayrollRow>[] = [
+    {
+      key: 'employee',
+      header: 'Employee',
+      className: 'min-w-[11rem]',
+      render: (row) => (
+        <>
+          <span className="block font-medium">
+            {row.name}
+            {!row.active && <span className="ml-2 text-xs font-normal text-muted-foreground">(inactive)</span>}
+          </span>
+          <span className="block text-xs text-muted-foreground">
+            {row.roleName}
+            {row.salaryType === 'COMMISSION' && ` · ${row.commissionRate}% commission`}
+          </span>
+        </>
+      ),
+    },
+    {
+      key: 'base',
+      header: 'Base salary',
+      align: 'right',
+      className: 'tabular whitespace-nowrap',
+      render: (row) =>
+        row.salaryType === 'COMMISSION' ? (
+          <span className="text-muted-foreground">Commission only</span>
+        ) : (
+          <span className="inline-flex items-center justify-end gap-1">
+            {formatMoney(row.baseSalary, currency)}
+            {/* Changing it is for as long as no payslip has been made for the month. */}
+            {canManage && !row.payslip && (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-7 w-7 px-0"
+                aria-label={`Change salary for ${row.name}`}
+                onClick={() => setSalaryFor(row)}
+              >
+                <Pencil aria-hidden className="h-3.5 w-3.5" />
+              </Button>
+            )}
+          </span>
+        ),
+    },
+    {
+      key: 'deductions',
+      header: 'Standing deductions',
+      align: 'right',
+      priority: 2,
+      className: 'tabular',
+      render: (row) => {
+        const active = row.deductions.filter((item) => item.active);
+        return (
+          <button
+            type="button"
+            aria-label={`Deductions for ${row.name}`}
+            onClick={() => setDeductionsFor(row)}
+            className="ml-auto block rounded-md px-1.5 py-1 text-right underline-offset-2 hover:bg-surface-sunken hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus"
+          >
+            <span className="block whitespace-nowrap">
+              {active.length === 0 ? <span className="text-muted-foreground">None — add</span> : `− ${formatMoney(row.standingDeductions, currency)}`}
+            </span>
+            {active.length > 0 && (
+              <span className="block max-w-[14rem] truncate text-xs text-muted-foreground" title={active.map((item) => item.title).join(', ')}>
+                {active.map((item) => item.title).join(', ')}
+              </span>
+            )}
+          </button>
+        );
+      },
+    },
+    {
+      key: 'adjustments',
+      header: 'Bonus / commission',
+      align: 'right',
+      priority: 3,
+      className: 'tabular whitespace-nowrap',
+      render: (row) =>
+        row.payslip ? (
+          Number(row.payslip.additions) > 0 ? (
+            `+ ${formatMoney(row.payslip.additions, currency)}`
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          )
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        ),
+    },
+    {
+      key: 'net',
+      header: 'Net salary',
+      align: 'right',
+      className: 'tabular whitespace-nowrap',
+      render: (row) =>
+        row.payslip ? (
+          <span className="font-semibold">{formatMoney(row.payslip.netSalary, currency)}</span>
+        ) : (
+          <>
+            <span className="block text-muted-foreground">{formatMoney(row.projectedNet, currency)}</span>
+            <span className="block text-xs text-muted-foreground">Projected</span>
+          </>
+        ),
+    },
+    {
+      key: 'status',
+      header: 'Status',
+      align: 'center',
+      render: (row) => <PayslipStatusBadge status={row.payslip?.status ?? null} />,
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      srOnlyHeader: true,
+      align: 'right',
+      render: (row) => (
+        <div className="flex flex-wrap justify-end gap-1">
+          {canManage && !row.payslip && row.active && (
+            <Button size="sm" variant="secondary" aria-label={`Create payslip for ${row.name}`} onClick={() => setPayslipFor(row)}>
+              <FilePlus2 aria-hidden className="h-3.5 w-3.5" />
+              Create payslip
+            </Button>
+          )}
+          {row.payslip && (
+            <ButtonLink variant="ghost" to={`/payroll/payslips/${row.payslip.id}`} aria-label={`View payslip for ${row.name}`}>
+              View payslip
+            </ButtonLink>
+          )}
+          {canManage && row.payslip?.status === 'UNPAID' && (
+            <Button size="sm" aria-label={`Mark ${row.name}'s payslip paid`} onClick={() => setPayFor(row.payslip)}>
+              <HandCoins aria-hidden className="h-3.5 w-3.5" />
+              Mark paid
+            </Button>
+          )}
+        </div>
+      ),
+    },
+  ];
+
+  return (
+    <>
+      <KpiBand
+        label="Payroll totals"
+        scope={[monthLabel(month)]}
+        isPending={payroll.isPending}
+        isRefreshing={payroll.isPlaceholderData}
+        isError={payroll.isError}
+        onRetry={() => void payroll.refetch()}
+      >
+        <KpiCard
+          label="Employees"
+          value={summary?.employees}
+          detail={summary ? `${summary.withPayslip} with a payslip · ${summary.awaitingPayslip} waiting` : undefined}
+          icon={Users}
+          accent="teal"
+        />
+        <KpiCard
+          label="Net payroll"
+          value={summary ? formatMoney(summary.totalNet, currency) : undefined}
+          detail="across this month’s payslips"
+          icon={Wallet}
+          accent="accent"
+        />
+        <KpiCard
+          label="Paid"
+          value={summary ? formatMoney(summary.paidNet, currency) : undefined}
+          icon={CheckCircle2}
+          accent="green"
+        />
+        <KpiCard
+          label="Unpaid"
+          value={summary ? formatMoney(summary.unpaidNet, currency) : undefined}
+          detail={summary && Number(summary.unpaidNet) > 0 ? 'still to be paid' : undefined}
+          icon={HandCoins}
+          accent="amber"
+        />
+      </KpiBand>
+
+      <Card>
+        <CardHeader
+          title={`Payroll — ${monthLabel(month)}`}
+          description="Base salary and standing deductions for each employee. Bonuses, commission and one-off deductions are added when the payslip is created."
+          actions={
+            <div className="flex items-center gap-2">
+              <label htmlFor="payroll-month" className="text-sm font-medium">
+                Month
+              </label>
+              <Input
+                id="payroll-month"
+                type="month"
+                className="h-9 w-44 text-sm"
+                value={month}
+                max={currentMonth()}
+                onChange={(event) => event.target.value && setMonth(event.target.value)}
+              />
+            </div>
+          }
+        />
+        <DataTable
+          columns={columns}
+          rows={payroll.data?.rows}
+          rowKey={(row) => row.userId}
+          isPending={payroll.isPending}
+          isError={payroll.isError}
+          error={payroll.error}
+          onRetry={() => void payroll.refetch()}
+          loadingLabel="Loading payroll…"
+          skeletonRows={6}
+          stickyHeader
+          scrollLabel="Payroll, scrollable"
+          unit="employees"
+          empty={{ title: 'No employees yet', description: 'Add users under Settings → Users and they will appear here.' }}
+        />
+      </Card>
+
+      {deductionsFor && (
+        <DeductionsDialog open employee={deductionsFor} canManage={canManage} currency={currency} onClose={() => setDeductionsFor(null)} />
+      )}
+      {salaryFor && <SalaryDialog open employee={salaryFor} currency={currency} onClose={() => setSalaryFor(null)} />}
+      {payslipFor && (
+        <PayslipFormDialog open employee={payslipFor} month={month} currency={currency} onClose={() => setPayslipFor(null)} />
+      )}
+      {payFor && <PayDialog open payslip={payFor} currency={currency} onClose={() => setPayFor(null)} />}
+    </>
+  );
+}

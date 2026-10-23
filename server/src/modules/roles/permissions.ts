@@ -55,6 +55,12 @@ export const PERMISSIONS = {
   DASHBOARD_VIEW: 'dashboard.view',
   REPORTS_VIEW: 'reports.view',
 
+  // --- Payroll ------------------------------------------------------------
+  /** Read pay, deductions and payslips for the whole staff. */
+  PAYROLL_VIEW: 'payroll.view',
+  /** Set salaries and standing deductions, make payslips, and record them paid. */
+  PAYROLL_MANAGE: 'payroll.manage',
+
   // --- WhatsApp -----------------------------------------------------------
   /**
    * Link or unlink the shop's WhatsApp account and change how it sends. Whoever
@@ -140,6 +146,21 @@ export const PERMISSION_CATALOGUE: PermissionGroup[] = [
     permissions: [
       { key: PERMISSIONS.DASHBOARD_VIEW, label: 'View the dashboard', description: 'The landing page: takings, profit, stock health.' },
       { key: PERMISSIONS.REPORTS_VIEW, label: 'View reports', description: 'Run and export any of the reports.' },
+    ],
+  },
+  {
+    group: 'Payroll',
+    permissions: [
+      {
+        key: PERMISSIONS.PAYROLL_VIEW,
+        label: 'View payroll',
+        description: 'See every employee’s salary, deductions and payslips, and print a payslip. Pay is private: grant this only to whoever runs payroll.',
+      },
+      {
+        key: PERMISSIONS.PAYROLL_MANAGE,
+        label: 'Manage payroll',
+        description: 'Set salaries and standing deductions, create payslips with bonuses, commission and deductions, and mark them paid.',
+      },
     ],
   },
   {

@@ -418,6 +418,10 @@ function LogoPanel({ settings }: { settings: BusinessSettings }) {
             src={settings.logoPath ?? defaultLogo}
             alt={`${settings.name} logo`}
             className="max-h-28 max-w-full object-contain"
+            onError={(event) => {
+              // The stored logo is gone from the server: show the shipped one instead.
+              if (event.currentTarget.src !== new URL(defaultLogo, window.location.href).href) event.currentTarget.src = defaultLogo;
+            }}
           />
           {!settings.logoPath && (
             <p className="px-4 text-center text-caption text-ink-subtle">

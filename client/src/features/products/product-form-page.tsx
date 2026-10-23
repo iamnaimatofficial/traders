@@ -1,3 +1,4 @@
+import { ImageWithFallback } from '@/components/ui/product-image';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useFieldArray, useForm, useWatch } from 'react-hook-form';
@@ -724,7 +725,12 @@ function ProductImagePanel({ product }: { product: Product }) {
         <div className="flex flex-wrap items-center gap-4">
           <div className="relative grid h-24 w-40 shrink-0 place-items-center overflow-hidden rounded-md border border-input bg-card">
             {imagePath ? (
-              <img src={imagePath} alt={product.name} className="absolute inset-0 h-full w-full object-contain p-1" />
+              <ImageWithFallback
+                src={imagePath}
+                alt={product.name}
+                className="absolute inset-0 h-full w-full object-contain p-1"
+                fallback={<span className="px-1 text-center text-[10px] text-muted-foreground">Image not found</span>}
+              />
             ) : (
               <span className="px-1 text-center text-[10px] text-muted-foreground">No image</span>
             )}

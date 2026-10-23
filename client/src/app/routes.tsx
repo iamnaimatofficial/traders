@@ -13,6 +13,8 @@ import { ProductsPage } from '@/features/products/products-page';
 import { ProductDetailPage } from '@/features/products/product-detail-page';
 import { ProductFormPage } from '@/features/products/product-form-page';
 import { SuppliersPage } from '@/features/suppliers/suppliers-page';
+import { PayrollPage } from '@/features/payroll/payroll-page';
+import { PayslipDetailPage } from '@/features/payroll/payslip-detail-page';
 import { StockPage } from '@/features/stock/stock-page';
 import { InvoicesPage } from '@/features/invoices/invoices-page';
 import { InvoiceFormPage } from '@/features/invoices/invoice-form-page';
@@ -79,6 +81,13 @@ export function AppRoutes() {
           </Route>
           <Route element={<RequirePermission anyOf={[PERMISSIONS.STOCK_VIEW]} />}>
             <Route path="/stock" element={<StockPage />} />
+          </Route>
+
+          {/* Pay is private: its own permissions, held by no role until an administrator
+              grants them. The pages hide what the holder may only read. */}
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.PAYROLL_VIEW, PERMISSIONS.PAYROLL_MANAGE]} />}>
+            <Route path="/payroll" element={<PayrollPage />} />
+            <Route path="/payroll/payslips/:id" element={<PayslipDetailPage />} />
           </Route>
 
           <Route element={<RequirePermission anyOf={[PERMISSIONS.INVOICES_VIEW]} />}>

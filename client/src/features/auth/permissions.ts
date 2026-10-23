@@ -47,6 +47,9 @@ export const PERMISSIONS = {
   ROLES_MANAGE: 'roles.manage',
   BUSINESS_MANAGE: 'business.manage',
 
+  PAYROLL_VIEW: 'payroll.view',
+  PAYROLL_MANAGE: 'payroll.manage',
+
   WHATSAPP_MANAGE: 'whatsapp.manage',
   WHATSAPP_SEND: 'whatsapp.send',
 } as const;
