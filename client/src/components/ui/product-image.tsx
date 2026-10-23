@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { Package } from 'lucide-react';
 import { cn } from '@/lib/cn';
 
@@ -26,10 +28,14 @@ export interface ProductImageProps {
  * says what it is. Contained, the whole picture is there, with the sunken background
  * showing at the edges where it does not fill the box.
  *
- * A product without a picture gets a package icon rather than an empty box, so a row
+ * A product without a picture, or whose file is missing on the server, gets a package icon rather than an empty box, so a row
  * of mixed products still lines up.
  */
 export function ProductImage({ src, alt = '', size = 'sm', className }: ProductImageProps) {
+  // Remembers which address failed, so a new `src` gets a fresh attempt.
+  const [failed, setFailed] = useState<string | null>(null);
+  const showImage = Boolean(src) && failed !== src;
+
   return (
     <span
       className={cn(
@@ -38,14 +44,43 @@ export function ProductImage({ src, alt = '', size = 'sm', className }: ProductI
         className,
       )}
     >
-      {src ? (
+      {showImage ? (
         // Filled to the box with absolute positioning, not a percentage height: inside a
         // grid cell a percentage resolves against the picture's own natural size, so a
         // tall or wide photo outgrows the box and gets clipped to its top.
-        <img src={src} alt={alt} loading="lazy" className="absolute inset-0 h-full w-full object-contain p-0.5" />
+        <img
+          src={src ?? undefined}
+          alt={alt}
+          loading="lazy"
+          onError={() => setFailed(src ?? null)}
+          className="absolute inset-0 h-full w-full object-contain p-0.5"
+        />
       ) : (
         <Package aria-hidden className="h-4 w-4 text-ink-muted" />
       )}
     </span>
   );
+}
+
+/**
+ * A picture that shows `fallback` instead when its file cannot be loaded.
+ *
+ * For the large previews on the product screens, where the stored path can point at
+ * a file that is no longer on the server. A broken-image glyph says nothing; the
+ * fallback says there is no picture.
+ */
+export function ImageWithFallback({
+  src,
+  alt,
+  className,
+  fallback,
+}: {
+  src: string;
+  alt: string;
+  className?: string;
+  fallback: ReactNode;
+}) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (failed === src) return <>{fallback}</>;
+  return <img src={src} alt={alt} className={className} onError={() => setFailed(src)} />;
 }

@@ -12,6 +12,7 @@ import { formatDateTime, formatMoney, formatQuantity } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
+import { ImageWithFallback } from '@/components/ui/product-image';
 import { fetchProduct, productQueryKey } from './products.api';
 import type { ProductUnit } from './products.api';
 
@@ -108,7 +109,12 @@ export function ProductDetailPage() {
                   aria-label={`Open the full-size picture of ${data.name}`}
                   className="relative mb-5 block h-64 overflow-hidden rounded-md border border-border bg-surface-sunken sm:h-80"
                 >
-                  <img src={data.imagePath} alt={data.name} className="absolute inset-0 h-full w-full object-contain p-2" />
+                  <ImageWithFallback
+                    src={data.imagePath}
+                    alt={data.name}
+                    className="absolute inset-0 h-full w-full object-contain p-2"
+                    fallback={<span className="absolute inset-0 grid place-items-center text-sm text-muted-foreground">No image</span>}
+                  />
                 </a>
               ) : (
                 <div className="mb-5 grid h-40 place-items-center rounded-md border border-dashed border-border bg-surface-sunken text-sm text-muted-foreground">
