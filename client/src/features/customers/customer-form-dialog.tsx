@@ -14,6 +14,7 @@ import {
   fetchActiveRecoveryAreas,
 } from '@/features/recovery/recovery.api';
 import { useWhatsAppAvailable } from '@/features/whatsapp/use-whatsapp-available';
+import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { createCustomer, updateCustomer } from './customers.api';
 import type { Customer } from './customers.api';
 
@@ -104,6 +105,13 @@ export function CustomerFormDialog({
     enabled: open,
   });
 
+  const business = useQuery({
+    queryKey: businessQueryKey,
+    queryFn: ({ signal }) => fetchBusiness(signal),
+    staleTime: 5 * 60_000,
+    enabled: open,
+  });
+
   const whatsappAvailable = useWhatsAppAvailable();
 
   const form = useForm<CustomerFormValues>({
@@ -131,6 +139,20 @@ export function CustomerFormDialog({
         : { ...emptyValues, name: defaultName ?? '' },
     );
   }, [open, customer, defaultName, reset]);
+
+  // A new customer starts on the type the business has chosen as its usual one
+  // (Settings → Business), or the first active type when none is set, so the most
+  // common case needs no click. Applied once the types have loaded, and only to a
+  // blank field: a type the person already chose is never overwritten.
+  const activeTypes = customerTypes.data;
+  const defaultTypeId = business.data?.defaultCustomerTypeId;
+  const { getValues, setValue } = form;
+  useEffect(() => {
+    if (!open || customer || !activeTypes || activeTypes.length === 0) return;
+    if (getValues('typeId') !== '') return;
+    const preferred = activeTypes.find((type) => type.id === defaultTypeId) ?? activeTypes[0];
+    if (preferred) setValue('typeId', preferred.id);
+  }, [open, customer, activeTypes, defaultTypeId, getValues, setValue]);
 
   const applyServerErrors = useServerErrors<CustomerFormValues>(form.setError, FIELDS);
 

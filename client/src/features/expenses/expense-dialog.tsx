@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,7 +7,7 @@ import { FormDialog } from '@/components/ui/form-dialog';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { blankToNull, moneyInput, optionalTextInput, requiredSelect } from '@/lib/form-schema';
 import { useServerErrors } from '@/lib/use-server-errors';
-import { SUGGESTED_PAYMENT_METHODS } from '@/features/payments/payments.api';
+import { PaymentMethodSelect } from '@/features/payment-methods/payment-method-select';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import {
   activeExpenseCategoriesQueryKey,
@@ -74,7 +74,6 @@ export function ExpenseDialog({
 }) {
   const queryClient = useQueryClient();
   const [formError, setFormError] = useState<string | null>(null);
-  const methodListId = useId();
 
   const categories = useQuery({
     queryKey: activeExpenseCategoriesQueryKey,
@@ -111,7 +110,8 @@ export function ExpenseDialog({
             categoryId: '',
             amount: '',
             date: todayLocal(),
-            paymentMethod: business.data?.defaultPaymentMethod ?? '',
+            // Blank: the dropdown starts on the business default, or Cash.
+            paymentMethod: '',
             reference: '',
             notes: '',
           },
@@ -204,17 +204,11 @@ export function ExpenseDialog({
 
       <Field label="Paid by" required error={form.formState.errors.paymentMethod?.message}>
         {(controlProps) => (
-          <>
-            <Input {...controlProps} list={methodListId} {...form.register('paymentMethod')} />
-            {/* A datalist rather than a select: the field is free text on the
-                server, and a select would drop a business default that is not
-                one of the suggestions. */}
-            <datalist id={methodListId}>
-              {SUGGESTED_PAYMENT_METHODS.map((method) => (
-                <option key={method} value={method} />
-              ))}
-            </datalist>
-          </>
+          <PaymentMethodSelect
+            {...controlProps}
+            value={form.watch('paymentMethod')}
+            onChange={(method) => form.setValue('paymentMethod', method, { shouldDirty: true, shouldValidate: true })}
+          />
         )}
       </Field>
 

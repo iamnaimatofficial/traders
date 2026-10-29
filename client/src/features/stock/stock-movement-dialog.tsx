@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -155,6 +155,7 @@ export function StockMovementDialog({
   useEffect(() => {
     if (!open) return;
     setFormError(null);
+    typedCostFor.current = null;
     reset({ ...emptyValues, productId: productId ?? '' });
   }, [open, productId, reset]);
 
@@ -233,6 +234,22 @@ export function StockMovementDialog({
   const chosenSupplierId = form.watch('supplierId');
   const chosenSupplier = (suppliers.data ?? []).find((candidate) => candidate.id === chosenSupplierId);
   const unitLabel = enteredUnit?.unitName ?? selected?.unit ?? 'unit';
+  // The cost starts as the product's own purchase price, in the unit being
+  // received (a carton costs ten bags' worth), so a routine restock needs no
+  // typing. It follows the product and the unit until the person types a cost of
+  // their own for this product, which is then left alone. Cleared, it means the
+  // stock simply turned up — no purchase is recorded.
+  const typedCostFor = useRef<string | null>(null);
+  const { setValue } = form;
+  const pickedProductId = selected?.id;
+  const basePurchasePrice = Number(selected?.purchasePrice);
+  const conversion = Number(enteredUnit?.conversion ?? 1);
+  useEffect(() => {
+    if (!open || movementType !== 'ENTRY' || !pickedProductId || typedCostFor.current === pickedProductId) return;
+    const suggested = Number.isFinite(basePurchasePrice) && basePurchasePrice > 0 && conversion > 0 ? basePurchasePrice * conversion : 0;
+    setValue('unitCost', suggested > 0 ? (Math.round(suggested * 100) / 100).toFixed(2) : '');
+  }, [open, movementType, pickedProductId, basePurchasePrice, conversion, setValue]);
+
   const previewTotal =
     Number.isFinite(enteredQuantity) && enteredQuantity > 0 && Number.isFinite(unitCostValue) && unitCostValue > 0
       ? Math.round(enteredQuantity * unitCostValue * 100) / 100
@@ -332,20 +349,25 @@ export function StockMovementDialog({
         <fieldset className="grid grid-cols-1 gap-5 rounded-md border border-line p-4 md:col-span-2 md:grid-cols-2">
           <legend className="px-1 text-caption font-medium text-ink-muted">Purchase details (optional)</legend>
           <p className="text-caption text-ink-muted md:col-span-2">
-            Fill these in when the stock was bought. Leave them blank for stock that simply turned up.
+            The cost is filled in from the product’s purchase price. Change it for a different price, or clear it for stock that simply turned up.
           </p>
 
           <Field
             label={`Cost per ${unitLabel}`}
             description={
               previewTotal === null
-                ? 'What one unit cost you, in the unit above.'
+                ? 'Filled in from the product’s purchase price. Change it if this lot cost differently, or clear it if the stock simply turned up.'
                 : `Total ${formatMoney(String(previewTotal), currency)}. Product cost becomes the average of this and the stock already held.`
             }
             error={form.formState.errors.unitCost?.message}
           >
             {(controlProps) => (
-              <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('unitCost')} />
+              <Input
+                {...controlProps}
+                inputMode="decimal"
+                placeholder="0.00"
+                {...form.register('unitCost', { onChange: () => (typedCostFor.current = selectedId) })}
+              />
             )}
           </Field>
 

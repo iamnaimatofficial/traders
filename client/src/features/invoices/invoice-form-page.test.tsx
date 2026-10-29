@@ -479,11 +479,38 @@ describe('InvoiceFormPage', () => {
     expect(screen.getByRole('button', { name: /create invoice/i })).toBeDisabled();
   });
 
-  it('defaults the payment method to the business setting', async () => {
-    stub = stubFetch({ ...BASE });
+  it('offers the shop’s payment methods as a dropdown, starting on the business default', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/business': dataResponse({ id: 'b1', name: 'Naimat Traders', currency: 'PKR', defaultPaymentMethod: 'Bank', invoicePrefix: 'NT-' }),
+      'GET /api/payment-methods': page([{ name: 'Bank' }, { name: 'Cash' }, { name: 'JazzCash' }]),
+    });
+    renderWithProviders(<InvoiceFormPage />, { user: staff });
+
+    const method = await screen.findByLabelText(/payment method/i);
+    expect(method.tagName).toBe('SELECT');
+    await waitFor(() => expect(method).toHaveValue('Bank'));
+    expect(within(method).getAllByRole('option').map((option) => option.textContent)).toEqual(['Bank', 'Cash', 'JazzCash']);
+  });
+
+  it('starts on Cash when the business has no default, and sends the chosen method', async () => {
+    stubRandomUuid();
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/business': dataResponse({ id: 'b1', name: 'Naimat Traders', currency: 'PKR', defaultPaymentMethod: '', invoicePrefix: 'NT-' }),
+      'GET /api/payment-methods': page([{ name: 'Bank' }, { name: 'Cash' }]),
+      ...posted(),
+    });
     renderWithProviders(<InvoiceFormPage />, { user: staff });
 
     await waitFor(() => expect(screen.getByLabelText(/payment method/i)).toHaveValue('Cash'));
+    await screen.findByLabelText(/line 1 product/i);
+    await pickCustomer();
+    await fillLine(0, RICE_ID, '2');
+    await userEvent.selectOptions(screen.getByLabelText(/payment method/i), 'Bank');
+    await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
+
+    await waitFor(() => expect(postedBody()).toMatchObject({ paymentMethod: 'Bank' }));
   });
 
   it('shows what the customer already owes', async () => {

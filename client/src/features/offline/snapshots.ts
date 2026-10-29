@@ -20,7 +20,7 @@ import type { Snapshot, SnapshotStore } from './outbox-store';
  * same device must not inherit that list — and they are removed on sign-out.
  */
 
-export const SNAPSHOT_KEYS = ['customers', 'products', 'business', 'bookers'] as const;
+export const SNAPSHOT_KEYS = ['customers', 'products', 'business', 'bookers', 'paymentMethods'] as const;
 export type SnapshotName = (typeof SNAPSHOT_KEYS)[number];
 
 let store: SnapshotStore = defaultStore();

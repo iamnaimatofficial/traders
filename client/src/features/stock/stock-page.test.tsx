@@ -82,6 +82,11 @@ const productOptions = page([
   },
 ]);
 
+/** The same product once the catalogue knows what it cost, which is what pre-fills a stock entry's cost. */
+const pricedProductOptions = page(
+  (productOptions.body as { data: Record<string, unknown>[] }).data.map((product) => ({ ...product, purchasePrice: '2150.50' })),
+);
+
 const BASE = {
   'GET /api/auth/me': dataResponse(admin),
   'GET /api/stock/summary': dataResponse(summary),
@@ -232,6 +237,56 @@ describe('StockPage', () => {
       // A price on stock that was never bought would move the product's cost.
       await userEvent.selectOptions(screen.getByLabelText(/movement type/i), 'ADJUSTMENT');
       expect(screen.queryByText(/purchase details/i)).not.toBeInTheDocument();
+    });
+
+    it('fills the cost in from the product’s purchase price, and follows the unit chosen', async () => {
+      stub = stubFetch({ ...BASE, 'GET /api/products': pricedProductOptions, 'GET /api/stock': page([rice]) });
+      renderWithProviders(<StockPage />, { user: admin });
+      await open();
+
+      await waitFor(() => expect(screen.getByLabelText(/^cost per bag$/i)).toHaveValue('2150.50'));
+
+      // A carton holds 24 bags, so it costs 24 bags’ worth.
+      await userEvent.selectOptions(screen.getByLabelText(/^unit$/i), 'ctn-unit');
+      await waitFor(() => expect(screen.getByLabelText(/^cost per ctn$/i)).toHaveValue('51612.00'));
+    });
+
+    it('sends the filled-in cost as it is, and leaves a typed cost alone when the unit changes', async () => {
+      stub = stubFetch({ ...BASE, 'GET /api/products': pricedProductOptions, 'GET /api/stock': page([rice]), 'POST /api/stock/movements': ok() });
+      renderWithProviders(<StockPage />, { user: admin });
+      await open();
+      await waitFor(() => expect(screen.getByLabelText(/^cost per bag$/i)).toHaveValue('2150.50'));
+
+      await userEvent.type(screen.getByLabelText(/^quantity$/i), '10');
+      await submit();
+      await waitFor(() => expect(posted()).toMatchObject({ unitCost: '2150.50' }));
+    });
+
+    it('keeps a cost the person typed, even when the unit changes afterwards', async () => {
+      stub = stubFetch({ ...BASE, 'GET /api/products': pricedProductOptions, 'GET /api/stock': page([rice]) });
+      renderWithProviders(<StockPage />, { user: admin });
+      await open();
+      await waitFor(() => expect(screen.getByLabelText(/^cost per bag$/i)).toHaveValue('2150.50'));
+
+      await userEvent.clear(screen.getByLabelText(/^cost per bag$/i));
+      await userEvent.type(screen.getByLabelText(/^cost per bag$/i), '2300');
+      await userEvent.selectOptions(screen.getByLabelText(/^unit$/i), 'ctn-unit');
+
+      expect(screen.getByLabelText(/^cost per ctn$/i)).toHaveValue('2300');
+    });
+
+    it('lets the cost be cleared for stock that simply turned up, sending no cost', async () => {
+      stub = stubFetch({ ...BASE, 'GET /api/products': pricedProductOptions, 'GET /api/stock': page([rice]), 'POST /api/stock/movements': ok() });
+      renderWithProviders(<StockPage />, { user: admin });
+      await open();
+      await waitFor(() => expect(screen.getByLabelText(/^cost per bag$/i)).toHaveValue('2150.50'));
+
+      await userEvent.clear(screen.getByLabelText(/^cost per bag$/i));
+      await userEvent.type(screen.getByLabelText(/^quantity$/i), '10');
+      await submit();
+
+      await waitFor(() => expect(posted()).toBeDefined());
+      expect(posted()).not.toHaveProperty('unitCost');
     });
 
     it('sends the cost and the supplier, and leaves every total to the server', async () => {

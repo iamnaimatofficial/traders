@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -26,7 +26,7 @@ import { setOutboxPanelOpen, useOutbox } from '@/features/offline/outbox-ui-stat
 import { subtractQueuedSales } from '@/features/offline/queued-stock';
 import { withOfflineCopy } from '@/features/offline/snapshots';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
-import { SUGGESTED_PAYMENT_METHODS } from '@/features/payments/payments.api';
+import { PaymentMethodSelect } from '@/features/payment-methods/payment-method-select';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { fetchUsers, usersQueryKey } from '@/features/users/users.api';
@@ -195,6 +195,7 @@ export function InvoiceFormPage() {
   const watchedItems = useWatch({ control, name: 'items' });
   const watchedDiscount = useWatch({ control, name: 'discount' });
   const watchedPaid = useWatch({ control, name: 'paidAmount' });
+  const watchedMethod = useWatch({ control, name: 'paymentMethod' });
   const customerId = useWatch({ control, name: 'customerId' });
   const orderBookerId = useWatch({ control, name: 'orderBookerId' });
 
@@ -254,7 +255,6 @@ export function InvoiceFormPage() {
     [products.data],
   );
 
-  const paymentMethodListId = useId();
 
   /**
    * Cash tendered. Local, never submitted.
@@ -385,12 +385,6 @@ export function InvoiceFormPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, [appendBlankLine]);
 
-  useEffect(() => {
-    if (business.data?.defaultPaymentMethod && form.getValues('paymentMethod') === '') {
-      setValue('paymentMethod', business.data.defaultPaymentMethod);
-    }
-  }, [business.data?.defaultPaymentMethod, form, setValue]);
-
   const applyServerErrors = useServerErrors<InvoiceFormValues>(form.setError, FIELDS);
 
   const toPayload = (values: InvoiceFormValues, draft: boolean): CreateInvoicePayload => ({
@@ -450,7 +444,8 @@ export function InvoiceFormPage() {
         items: [{ ...emptyItem }],
         discount: '',
         paidAmount: '',
-        paymentMethod: business.data?.defaultPaymentMethod ?? '',
+        // Blank: the dropdown starts the next sale on the business default (or Cash).
+        paymentMethod: '',
         orderBookerId: '',
         notes: '',
       });
@@ -1021,17 +1016,11 @@ export function InvoiceFormPage() {
 
             <Field label="Payment method" error={form.formState.errors.paymentMethod?.message}>
               {(controlProps) => (
-                <>
-                  <Input {...controlProps} list={paymentMethodListId} {...form.register('paymentMethod')} />
-                  {/* A datalist rather than a select: the field is free text on
-                      the server, and a select would silently drop a business
-                      default that is not one of the suggestions. */}
-                  <datalist id={paymentMethodListId}>
-                    {SUGGESTED_PAYMENT_METHODS.map((method) => (
-                      <option key={method} value={method} />
-                    ))}
-                  </datalist>
-                </>
+                <PaymentMethodSelect
+                  {...controlProps}
+                  value={watchedMethod ?? ''}
+                  onChange={(method) => setValue('paymentMethod', method, { shouldDirty: true })}
+                />
               )}
             </Field>
 

@@ -219,6 +219,25 @@ describe('PaymentsPage — customer credits', () => {
     });
   });
 
+  it('offers the shop’s payment methods as a dropdown that starts on the business default', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/payment-methods': {
+        status: 200,
+        body: { data: [{ name: 'Bank' }, { name: 'Cash' }, { name: 'JazzCash' }], meta: { total: 3, page: 1, pageSize: 100, pageCount: 1 } },
+      },
+    });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: /receive/i }));
+
+    const method = await screen.findByLabelText(/^payment method$/i);
+    expect(method.tagName).toBe('SELECT');
+    await waitFor(() => expect(method).toHaveValue('Cash'));
+    expect(within(method).getAllByRole('option').map((option) => option.textContent)).toEqual(['Bank', 'Cash', 'JazzCash']);
+  });
+
   it('shows what the payment will leave behind as the amount is typed', async () => {
     stub = stubFetch({ ...BASE });
     renderWithProviders(<PaymentsPage />, { user: admin });

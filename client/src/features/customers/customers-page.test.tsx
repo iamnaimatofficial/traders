@@ -22,6 +22,7 @@ const page = (rows: unknown[], total = rows.length): StubResponse => ({
 });
 
 const regularType = { id: '11111111-1111-4111-8111-111111111111', name: 'Regular', active: true, customerCount: 2 };
+const wholesaleType = { id: '55555555-5555-4555-8555-555555555555', name: 'Wholesale', active: true, customerCount: 1 };
 
 const ali = {
   id: '22222222-2222-4222-8222-222222222222',
@@ -171,12 +172,58 @@ describe('CustomersPage', () => {
     expect(stub.calls.some((call) => call.key === 'POST /api/customers')).toBe(false);
   });
 
+  it('starts a new customer on the first active type, so the usual case needs no click', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/customers': page([]), 'POST /api/customers': dataResponse(ali) });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    await userEvent.click(await screen.findByRole('button', { name: /add customer/i }));
+    await userEvent.type(await screen.findByLabelText(/customer name/i), 'Walk-in');
+    await waitFor(() => expect(screen.getByLabelText(/^customer type$/i)).toHaveValue(regularType.id));
+    await userEvent.click(screen.getByRole('button', { name: /create customer/i }));
+
+    await waitFor(() => {
+      const post = stub?.calls.find((call) => call.key === 'POST /api/customers');
+      expect(post?.body).toMatchObject({ typeId: regularType.id });
+    });
+  });
+
+  it('starts on the business’s chosen default type when it has one', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/customer-types': page([regularType, wholesaleType]),
+      'GET /api/business': dataResponse({ id: 'b1', currency: 'PKR', name: 'Naimat Traders', defaultCustomerTypeId: wholesaleType.id }),
+      'GET /api/customers': page([]),
+    });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    await userEvent.click(await screen.findByRole('button', { name: /add customer/i }));
+
+    await waitFor(() => expect(screen.getByLabelText(/^customer type$/i)).toHaveValue(wholesaleType.id));
+  });
+
+  it('keeps the type of an existing customer when editing, whatever the default is', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/customer-types': page([wholesaleType, regularType]),
+      'GET /api/customers': page([ali]),
+    });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: /edit/i }));
+
+    await waitFor(() => expect(screen.getByLabelText(/^customer type$/i)).toHaveValue(regularType.id));
+  });
+
   it('requires a customer type before submitting', async () => {
     stub = stubFetch({ ...BASE, 'GET /api/customers': page([]) });
     renderWithProviders(<CustomersPage />, { user: currentUser });
 
     await userEvent.click(await screen.findByRole('button', { name: /add customer/i }));
     await userEvent.type(await screen.findByLabelText(/customer name/i), 'Ali Traders');
+    // Defaulted, but still required: choosing the blank option puts it back.
+    await waitFor(() => expect(screen.getByLabelText(/^customer type$/i)).toHaveValue(regularType.id));
+    await userEvent.selectOptions(screen.getByLabelText(/^customer type$/i), '');
     await userEvent.click(screen.getByRole('button', { name: /create customer/i }));
 
     expect(await screen.findByText(/choose a customer type/i)).toBeInTheDocument();

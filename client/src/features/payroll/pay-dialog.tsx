@@ -1,16 +1,14 @@
-import { useId, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { HandCoins } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { Dialog } from '@/components/ui/dialog';
 import { Field, FormAlert, Input } from '@/components/ui/field';
 import { formatMoney } from '@/lib/format';
-import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
+import { PaymentMethodSelect } from '@/features/payment-methods/payment-method-select';
 import { monthLabel, payPayslip } from './payroll.api';
 import type { PayslipSummary } from './payroll.api';
-
-const SUGGESTED_METHODS = ['Cash', 'Bank', 'Other'] as const;
 
 function todayLocal(): string {
   const now = new Date();
@@ -45,20 +43,15 @@ export function PayDialog({
   onPaid?: () => void;
 }) {
   const queryClient = useQueryClient();
-  const methodListId = useId();
-  const business = useQuery({
-    queryKey: businessQueryKey,
-    queryFn: ({ signal }) => fetchBusiness(signal),
-    staleTime: 5 * 60_000,
-  });
 
   const [method, setMethod] = useState<string | null>(null);
   const [paidOn, setPaidOn] = useState(todayLocal);
   const [reference, setReference] = useState('');
   const [error, setError] = useState<string | null>(null);
 
-  // Starts on the shop's usual way of paying, until the person chooses another.
-  const methodValue = method ?? business.data?.defaultPaymentMethod ?? '';
+  // The dropdown starts on the shop's usual way of paying (or Cash) and reports
+  // it here, so what is sent is always what is shown.
+  const methodValue = method ?? '';
 
   const pay = useMutation({
     mutationFn: () =>
@@ -103,14 +96,11 @@ export function PayDialog({
 
           <Field label="Paid by" required error={error ?? undefined}>
             {(controlProps) => (
-              <>
-                <Input {...controlProps} list={methodListId} value={methodValue} onChange={(event) => setMethod(event.target.value)} />
-                <datalist id={methodListId}>
-                  {SUGGESTED_METHODS.map((name) => (
-                    <option key={name} value={name} />
-                  ))}
-                </datalist>
-              </>
+              <PaymentMethodSelect
+                {...controlProps}
+                value={method ?? ''}
+                onChange={setMethod}
+              />
             )}
           </Field>
 

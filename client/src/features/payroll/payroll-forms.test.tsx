@@ -69,7 +69,18 @@ describe('titles and amounts', () => {
 
 describe('PayDialog', () => {
   function render(routes: RouteMap = {}, onClose = vi.fn(), onPaid = vi.fn()) {
-    stub = stubFetch({ 'GET /api/auth/me': dataResponse(admin), 'GET /api/business': business, ...routes });
+    stub = stubFetch({
+      'GET /api/auth/me': dataResponse(admin),
+      'GET /api/business': business,
+      'GET /api/payment-methods': {
+        status: 200,
+        body: {
+          data: [{ name: 'Bank' }, { name: 'Cash' }, { name: 'JazzCash' }],
+          meta: { total: 3, page: 1, pageSize: 100, pageCount: 1 },
+        },
+      },
+      ...routes,
+    });
     renderWithProviders(<PayDialog open payslip={summary({ netSalary: '53000' })} currency="PKR" onClose={onClose} onPaid={onPaid} />, { user: admin });
     return { onClose, onPaid };
   }
@@ -85,18 +96,24 @@ describe('PayDialog', () => {
     expect(within(dialog).getByText(/mark the payslip unpaid again to undo it/i)).toBeInTheDocument();
   });
 
-  it('starts on the shop’s usual way of paying', async () => {
+  it('starts on the shop’s usual way of paying, as a dropdown of its payment methods', async () => {
     render();
 
     await waitFor(() => expect(screen.getByLabelText(/paid by/i)).toHaveValue('Bank'));
+    const options = within(screen.getByLabelText(/paid by/i)).getAllByRole('option').map((option) => option.textContent);
+    expect(options).toEqual(['Bank', 'Cash', 'JazzCash']);
+  });
+
+  it('starts on Cash when the shop has no usual method set', async () => {
+    render({ 'GET /api/business': dataResponse({ id: 'b1', name: 'Naimat Traders', currency: 'PKR', defaultPaymentMethod: '' }) });
+
+    await waitFor(() => expect(screen.getByLabelText(/paid by/i)).toHaveValue('Cash'));
   });
 
   it('sends the method, a date no later than now, and the reference when there is one', async () => {
     const { onClose, onPaid } = render({ 'POST /api/payroll/payslips/p1/pay': dataResponse(summary({ status: 'PAID' })) });
     await waitFor(() => expect(screen.getByLabelText(/paid by/i)).toHaveValue('Bank'));
-    const method = screen.getByLabelText(/paid by/i);
-    await userEvent.clear(method);
-    await userEvent.type(method, 'Cash');
+    await userEvent.selectOptions(screen.getByLabelText(/paid by/i), 'Cash');
     await userEvent.type(screen.getByLabelText(/^reference/i), 'RCPT-9');
 
     await userEvent.click(screen.getByRole('button', { name: /mark as paid/i }));
@@ -117,16 +134,6 @@ describe('PayDialog', () => {
 
     await waitFor(() => expect(callsTo('POST /api/payroll/payslips/p1/pay')).toHaveLength(1));
     expect(callsTo('POST /api/payroll/payslips/p1/pay')[0]?.body).not.toHaveProperty('reference');
-  });
-
-  it('will not send without saying how it was paid', async () => {
-    render({ 'GET /api/business': dataResponse({ id: 'b1', name: 'Naimat Traders', currency: 'PKR', defaultPaymentMethod: '' }) });
-    await screen.findByRole('dialog');
-
-    await userEvent.click(screen.getByRole('button', { name: /mark as paid/i }));
-
-    expect(await screen.findByText(/say how it was paid/i)).toBeInTheDocument();
-    expect(callsTo('POST /api/payroll/payslips/p1/pay')).toHaveLength(0);
   });
 
   it('shows the server’s refusal and stays open', async () => {

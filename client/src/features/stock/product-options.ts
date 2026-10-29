@@ -20,6 +20,8 @@ export interface ProductOption {
   currentStock: string;
   /** Catalogue price per base unit, used to pre-fill an invoice line. */
   sellingPrice: string;
+  /** What a base unit last cost, used to pre-fill the cost of a stock entry. Absent in an older device copy. */
+  purchasePrice?: string;
   /** Present on the product record; what a scanner types. */
   barcode: string | null;
   imagePath: string | null;

@@ -11,7 +11,8 @@ import { blankToNull, moneyInput, optionalTextInput, requiredText } from '@/lib/
 import { useServerErrors } from '@/lib/use-server-errors';
 import { formatMoney } from '@/lib/format';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
-import { SUGGESTED_PAYMENT_METHODS, ledgerQueryKey, recordPayment } from './payments.api';
+import { PaymentMethodSelect } from '@/features/payment-methods/payment-method-select';
+import { ledgerQueryKey, recordPayment } from './payments.api';
 import type { OutstandingRow, PartyType } from './payments.api';
 
 /**
@@ -69,7 +70,8 @@ export function PaymentDialog({
     setClientRequestId(crypto.randomUUID());
     reset({
       amount: '',
-      paymentMethod: business.data?.defaultPaymentMethod ?? 'Cash',
+      // Blank: the dropdown starts on the business default, or Cash.
+      paymentMethod: '',
       reference: '',
       notes: '',
     });
@@ -156,18 +158,15 @@ export function PaymentDialog({
       <Field
         label="Payment method"
         required
-        description="Cash, Bank, or however this was settled."
+        description="How this was settled. Methods are managed in Settings."
         error={form.formState.errors.paymentMethod?.message}
       >
         {(controlProps) => (
-          <>
-            <Input {...controlProps} list="payment-method-suggestions" {...form.register('paymentMethod')} />
-            <datalist id="payment-method-suggestions">
-              {SUGGESTED_PAYMENT_METHODS.map((method) => (
-                <option key={method} value={method} />
-              ))}
-            </datalist>
-          </>
+          <PaymentMethodSelect
+            {...controlProps}
+            value={form.watch('paymentMethod')}
+            onChange={(method) => form.setValue('paymentMethod', method, { shouldDirty: true, shouldValidate: true })}
+          />
         )}
       </Field>
 
