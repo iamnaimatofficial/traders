@@ -5,11 +5,11 @@ import { cn } from '@/lib/cn';
 
 const SIZES = {
   /** Beside a name in a dense list. */
-  sm: 'h-10 w-14',
+  sm: 'h-10 w-8',
   /** A row in the product picker. */
-  md: 'h-14 w-20',
+  md: 'h-14 w-12',
   /** A line on an invoice or the sale screen, where the goods should be recognised at a glance. */
-  lg: 'h-16 w-24',
+  lg: 'h-16 w-14',
 } as const;
 
 export interface ProductImageProps {
