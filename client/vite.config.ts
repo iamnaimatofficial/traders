@@ -2,6 +2,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
+import { serviceWorkerPlugin } from './sw/service-worker-plugin';
 
 const clientRoot = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(clientRoot, '..');
@@ -44,7 +45,14 @@ export default defineConfig(({ mode }) => {
     // Only VITE_-prefixed values reach the browser bundle.
     envDir: clientRoot,
     envPrefix: 'VITE_',
-    plugins: [react()],
+    plugins: [
+      react(),
+      // Writes sw.js, which lets the installed app open with no connection.
+      serviceWorkerPlugin({
+        template: path.resolve(clientRoot, 'sw/service-worker.js'),
+        publicDir: path.resolve(clientRoot, 'public'),
+      }),
+    ],
     resolve: {
       alias: { '@': path.resolve(clientRoot, 'src') },
     },

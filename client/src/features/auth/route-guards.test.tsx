@@ -7,6 +7,7 @@ import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub } from '@/test/api-mock';
 import { RedirectIfAuthenticated, RequireAuth, RequirePermission } from './route-guards';
 import { PERMISSIONS } from './permissions';
+import { recallUser, rememberUser } from '@/features/offline/offline-session';
 
 let stub: FetchStub | undefined;
 
@@ -91,4 +92,46 @@ describe('route guards', () => {
     expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
     expect(screen.queryByText('Sign-in screen')).not.toBeInTheDocument();
   }, 15_000);
+});
+
+describe('opening the app when the server cannot be reached', () => {
+  afterEach(() => window.localStorage.clear());
+
+  const noAnswer = () => {
+    throw new TypeError('Failed to fetch');
+  };
+
+  it('remembers who signed in on this device once the server confirms them', async () => {
+    stub = stubFetch({ 'GET /api/auth/me': dataResponse(staff) });
+    renderWithProviders(<GuardedApp />, { route: '/' });
+
+    await screen.findByText('Dashboard');
+    expect(recallUser()).toMatchObject({ id: staff.id, name: 'Sara' });
+  });
+
+  it('opens as the last person signed in here, so the sale screen can work offline', async () => {
+    rememberUser(staff);
+    stub = stubFetch({ 'GET /api/auth/me': noAnswer });
+    renderWithProviders(<GuardedApp />, { route: '/' });
+
+    expect(await screen.findByText('Dashboard')).toBeInTheDocument();
+  });
+
+  it('lets the server overrule the device: a 401 signs out and forgets the remembered user', async () => {
+    rememberUser(staff);
+    stub = stubFetch({ 'GET /api/auth/me': errorResponse(401, 'UNAUTHENTICATED', 'Please sign in to continue.') });
+    renderWithProviders(<GuardedApp />, { route: '/' });
+
+    expect(await screen.findByText('Sign-in screen')).toBeInTheDocument();
+    expect(recallUser()).toBeNull();
+  });
+
+  it('with nobody remembered, still says the server cannot be reached', async () => {
+    stub = stubFetch({ 'GET /api/auth/me': noAnswer });
+    renderWithProviders(<GuardedApp />, { route: '/' });
+
+        // After the session request's own retries have run out.
+    expect((await screen.findAllByText(/cannot reach the server/i, undefined, { timeout: 8_000 })).length).toBeGreaterThan(0);
+    expect(screen.queryByText('Dashboard')).not.toBeInTheDocument();
+  });
 });

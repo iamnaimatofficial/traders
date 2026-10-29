@@ -6,6 +6,8 @@ import { cn } from '@/lib/cn';
 import { initials } from '@/lib/format';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { useSession } from '@/features/auth/session';
+import { OfflineSync } from '@/features/offline/offline-sync';
+import { ConnectionBanner, OutboxButton } from '@/features/offline/outbox-panel';
 import { CommandPalette } from './command-palette';
 import { NAV_GROUPS, crumbsFor } from './nav-model';
 import type { NavItem } from './nav-model';
@@ -310,6 +312,7 @@ export function AppShell() {
           <span className="min-w-0 truncate text-body font-semibold tracking-tight sm:hidden">Naimat Traders</span>
 
           <div className="ml-auto flex shrink-0 items-center gap-2">
+            <OutboxButton />
             <ThemeToggle />
 
             <button
@@ -332,6 +335,11 @@ export function AppShell() {
             </Link>
           </div>
         </header>
+
+        {/* Under the header rather than inside it, so it pushes the page down
+            instead of covering the first row of whatever screen is open. */}
+        <ConnectionBanner />
+        <OfflineSync />
 
         {/*
           `tabIndex={-1}` is required for the skip link: without it Safari and

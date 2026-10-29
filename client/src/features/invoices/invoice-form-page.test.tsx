@@ -1,10 +1,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { renderWithProviders } from '@/test/render';
+import { onlineManager } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
+import { createTestQueryClient, renderWithProviders } from '@/test/render';
 import { staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub, StubResponse } from '@/test/api-mock';
+import { Toaster } from '@/components/ui/toaster';
+import { clearToasts } from '@/lib/toast';
+import { resetConnection } from '@/features/offline/connectivity';
+import { configureOutbox, outboxSnapshot, queueSale } from '@/features/offline/outbox';
+import { createMemorySnapshots, createMemoryStore } from '@/features/offline/outbox-store';
+import { configureSnapshots, loadSnapshots } from '@/features/offline/snapshots';
+import { activeProductOptionsQueryKey } from '@/features/stock/product-options';
+import { businessQueryKey } from '@/features/business/business.api';
+import { activeCustomerOptionsQueryKey } from './customer-options';
 import { InvoiceFormPage } from './invoice-form-page';
 
 let stub: FetchStub | undefined;
@@ -12,6 +23,8 @@ let stub: FetchStub | undefined;
 afterEach(() => {
   stub?.restore();
   stub = undefined;
+  // The outbox is module state: start every test with an empty one.
+  configureOutbox({ store: createMemoryStore() });
 });
 
 const staff = staffUser({ id: 'u1', name: 'Sara', email: 'sara@naimat.test' });
@@ -597,5 +610,161 @@ describe('finding and adding people without leaving the sale', () => {
 
     await screen.findByLabelText(/line 1 product/i);
     expect(screen.queryByLabelText(/order booker/i)).not.toBeInTheDocument();
+  });
+});
+
+describe('InvoiceFormPage without a connection', () => {
+  afterEach(() => {
+    resetConnection(true);
+    clearToasts();
+  });
+
+  const setUp = () => {
+    configureOutbox({ store: createMemoryStore() });
+    renderWithProviders(
+      <>
+        <InvoiceFormPage />
+        <Toaster />
+      </>,
+      { user: staff },
+    );
+  };
+
+  it('saves the sale on the device when offline, says so, and clears the form for the next customer', async () => {
+    const requestId = stubRandomUuid();
+    stub = stubFetch({ ...BASE });
+    setUp();
+
+    await screen.findByLabelText(/line 1 product/i);
+    resetConnection(false);
+    expect(await screen.findByText(/this sale will be saved on this device/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /save as draft/i })).toBeDisabled();
+
+    await pickCustomer();
+    await fillLine(0, RICE_ID, '3');
+    await userEvent.click(screen.getByRole('button', { name: /save sale offline/i }));
+
+    expect(await screen.findByText(/sale saved on this device \(OFF-0001\)/i)).toBeInTheDocument();
+    // Nothing was sent: it waits in the outbox under the form's own request id.
+    expect(stub.calls.some((call) => call.key === 'POST /api/invoices')).toBe(false);
+    const [saved] = outboxSnapshot();
+    expect(saved).toMatchObject({
+      clientRequestId: requestId,
+      status: 'waiting',
+      userId: staff.id,
+      summary: { customerName: 'Ali Traders', total: '376.50', lines: 1 },
+      payload: { customerId: CUSTOMER_ID, items: [{ productId: RICE_ID, quantity: '3', unitPrice: '125.50' }] },
+    });
+    expect(saved?.payload.date).toEqual(expect.any(String));
+    await waitFor(() => expect(screen.getByLabelText(/^customer$/i)).toHaveValue(''));
+  });
+
+  it('keeps the sale on the device when the request gets no answer', async () => {
+    const requestId = stubRandomUuid();
+    stub = stubFetch({
+      ...BASE,
+      'POST /api/invoices': () => {
+        throw new TypeError('Failed to fetch');
+      },
+    });
+    setUp();
+
+    await screen.findByLabelText(/line 1 product/i);
+    await pickCustomer();
+    await fillLine(0, RICE_ID, '2');
+    await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
+
+    expect(await screen.findByText(/sale saved on this device/i)).toBeInTheDocument();
+    expect(outboxSnapshot()).toEqual([expect.objectContaining({ clientRequestId: requestId, status: 'waiting' })]);
+    // The attempt went out first, with the same id the outbox will send again.
+    expect(postedBody()).toMatchObject({ clientRequestId: requestId });
+    // And the screen now knows the server is not answering.
+    expect(await screen.findByText(/the server cannot be reached/i)).toBeInTheDocument();
+  });
+
+  it('shows a refusal from the server on the form, and does not save that sale offline', async () => {
+    stubRandomUuid();
+    stub = stubFetch({
+      ...BASE,
+      'POST /api/invoices': errorResponse(409, 'INSUFFICIENT_STOCK', 'Not enough stock for Basmati Rice 5kg.'),
+    });
+    setUp();
+
+    await screen.findByLabelText(/line 1 product/i);
+    await pickCustomer();
+    await fillLine(0, RICE_ID, '2');
+    await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
+
+    expect(await screen.findByText(/not enough stock for basmati rice/i)).toBeInTheDocument();
+    expect(outboxSnapshot()).toEqual([]);
+  });
+});
+
+describe('InvoiceFormPage from the copies kept on this device', () => {
+  afterEach(() => {
+    onlineManager.setOnline(true);
+    resetConnection(true);
+    clearToasts();
+  });
+
+  /** What a previous online visit would have left on the device. */
+  async function savedCopies(queryClient: QueryClient) {
+    const snapshots = createMemorySnapshots();
+    configureSnapshots(snapshots);
+    await snapshots.save(`${staff.id}:customers`, { savedAt: Date.parse('2026-10-29T08:30:00Z'), data: (customers.body as { data: unknown[] }).data });
+    await snapshots.save(`${staff.id}:products`, { savedAt: Date.parse('2026-10-29T08:30:00Z'), data: (products.body as { data: unknown[] }).data });
+    await snapshots.save(`${staff.id}:business`, { savedAt: Date.parse('2026-10-29T08:30:00Z'), data: (business.body as { data: unknown }).data });
+    await loadSnapshots(staff.id, queryClient, {
+      customers: activeCustomerOptionsQueryKey,
+      products: activeProductOptionsQueryKey,
+      business: businessQueryKey,
+    });
+  }
+
+  it('opens with no network at all, from the saved customers and products', async () => {
+    configureOutbox({ store: createMemoryStore() });
+    stub = stubFetch({});
+    const queryClient = createTestQueryClient();
+    await savedCopies(queryClient);
+    onlineManager.setOnline(false);
+    resetConnection(false);
+
+    renderWithProviders(<InvoiceFormPage />, { user: staff, queryClient });
+
+    await userEvent.selectOptions(await screen.findByLabelText(/line 1 product/i), RICE_ID);
+    expect(screen.getByLabelText(/^price$/i)).toHaveValue('125.50');
+    expect(screen.getByText(/prices and stock are as of/i)).toBeInTheDocument();
+    await pickCustomer();
+    // Nothing was asked of the network.
+    expect(stub.calls).toEqual([]);
+  });
+
+  it('says plainly when this device has nothing saved to sell from', async () => {
+    configureSnapshots(createMemorySnapshots());
+    stub = stubFetch({});
+    onlineManager.setOnline(false);
+    resetConnection(false);
+
+    renderWithProviders(<InvoiceFormPage />, { user: staff });
+
+    expect(await screen.findByText(/not available offline yet/i)).toBeInTheDocument();
+  });
+
+  it('counts down the stock hint by sales saved here and not yet sent', async () => {
+    configureSnapshots(createMemorySnapshots());
+    configureOutbox({ store: createMemoryStore() });
+    await queueSale({
+      payload: { customerId: CUSTOMER_ID, items: [{ productId: RICE_ID, unitId: CTN, quantity: '3', unitPrice: '1200.00' }], discount: '0', paidAmount: '0', notes: null, clientRequestId: 'q1' },
+      summary: { customerName: 'Ali Traders', total: '3600', lines: 1 },
+      user: { id: staff.id, name: staff.name },
+    });
+    stub = stubFetch({ ...BASE });
+    renderWithProviders(<InvoiceFormPage />, { user: staff });
+
+    await userEvent.selectOptions(await screen.findByLabelText(/line 1 product/i), RICE_ID);
+    await userEvent.selectOptions(screen.getByLabelText(/line 1 unit/i), CTN);
+
+    // 100 bags on the server, 30 of them sold here as 3 cartons: 7 cartons left.
+    expect(await screen.findByText('7 ctn available')).toBeInTheDocument();
   });
 });

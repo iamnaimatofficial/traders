@@ -140,6 +140,11 @@ export interface CreateInvoicePayload {
   /** Idempotency key; a retry with the same value returns the existing invoice. */
   clientRequestId: string;
   /**
+   * When the sale was made, if not now. Sent for a sale rung up offline and
+   * synced later, so it is dated when it happened rather than when it arrived.
+   */
+  date?: string;
+  /**
    * Save the bill without committing the sale.
    *
    * A draft writes the document and nothing else — no stock movement, no ledger
@@ -173,8 +178,8 @@ export const fetchInvoice = (id: string, signal?: AbortSignal) =>
 export const fetchCustomerCredit = (customerId: string, signal?: AbortSignal) =>
   apiRequest<CreditEvaluation>(`/invoices/customer-credit/${customerId}`, { signal });
 
-export const createInvoice = (payload: CreateInvoicePayload) =>
-  apiRequest<CreateInvoiceResult>('/invoices', { method: 'POST', body: payload });
+export const createInvoice = (payload: CreateInvoicePayload, signal?: AbortSignal) =>
+  apiRequest<CreateInvoiceResult>('/invoices', { method: 'POST', body: payload, signal });
 
 export const updateInvoiceNotes = (id: string, notes: string | null) =>
   apiRequest<InvoiceDetail>(`/invoices/${id}`, { method: 'PATCH', body: { notes } });

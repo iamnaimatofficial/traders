@@ -16,8 +16,15 @@ import type { ComboboxOption } from '@/components/ui/combobox';
 import { ErrorState, LoadingState } from '@/components/ui/states';
 import { blankToNull, moneyInput, optionalTextInput, quantityInput, requiredSelect } from '@/lib/form-schema';
 import { useServerErrors } from '@/lib/use-server-errors';
-import { formatMoney, formatQuantity } from '@/lib/format';
+import { formatDateTime, formatMoney, formatQuantity } from '@/lib/format';
 import { cn } from '@/lib/cn';
+import { ApiError } from '@/lib/api';
+import { toast } from '@/lib/toast';
+import { connectionState, markReachable, markUnreachable, useConnection } from '@/features/offline/connectivity';
+import { SEND_TIMEOUT_MS, queueSale } from '@/features/offline/outbox';
+import { setOutboxPanelOpen, useOutbox } from '@/features/offline/outbox-ui-state';
+import { subtractQueuedSales } from '@/features/offline/queued-stock';
+import { withOfflineCopy } from '@/features/offline/snapshots';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { SUGGESTED_PAYMENT_METHODS } from '@/features/payments/payments.api';
 import { useSession } from '@/features/auth/session';
@@ -36,6 +43,7 @@ import {
 import type { ProductOption, SellingUnit } from '@/features/stock/product-options';
 import { activeCustomerOptionsQueryKey, fetchActiveCustomerOptions } from './customer-options';
 import { createInvoice, customerCreditQueryKey, fetchCustomerCredit } from './invoices.api';
+import type { CreateInvoicePayload } from './invoices.api';
 import { computeTotals } from './invoice-totals';
 import { InvoiceProductPicker } from './invoice-product-picker';
 import type { PickedLine } from './invoice-product-picker';
@@ -97,22 +105,26 @@ export function InvoiceFormPage() {
   const [formError, setFormError] = useState<string | null>(null);
 
   /**
-   * Idempotency key for this draft. Generated once per visit to the form, so a
+   * Idempotency key for this draft. Generated once per sale on the form, so a
    * double submit or a retry after a dropped connection returns the invoice
-   * already posted instead of selling the stock twice.
+   * already posted instead of selling the stock twice. A sale saved offline
+   * keeps its key in the outbox and the form starts the next one with a new key.
    */
-  const [clientRequestId] = useState(() => crypto.randomUUID());
+  const [clientRequestId, setClientRequestId] = useState(() => crypto.randomUUID());
+  const connection = useConnection();
 
   // The picker only appears for someone who can look users up in the first
   // place. A booker posting their own sale needs no picker — the server credits
   // them — and a counter user has nobody to choose from.
-  const { can } = useSession();
+  const { can, user } = useSession();
   const canNameBooker = can(PERMISSIONS.USERS_MANAGE);
 
   const bookers = useQuery({
     queryKey: usersQueryKey({ status: 'active', pageSize: 100 }),
     queryFn: ({ signal }) =>
-      fetchUsers({ search: '', status: 'active', roleId: 'all', page: 1, pageSize: 100 }, signal),
+      withOfflineCopy('bookers', () =>
+        fetchUsers({ search: '', status: 'active', roleId: 'all', page: 1, pageSize: 100 }, signal),
+      ),
     enabled: canNameBooker,
     staleTime: 60_000,
     select: (page) => page.data.filter((user) => user.canBookOrders),
@@ -131,7 +143,9 @@ export function InvoiceFormPage() {
 
   const customers = useQuery({
     queryKey: activeCustomerOptionsQueryKey,
-    queryFn: ({ signal }) => fetchActiveCustomerOptions(signal),
+    // Read through the device copy: it draws the screen at once when the app
+    // opens, and is what the screen sells from when the server cannot be reached.
+    queryFn: ({ signal }) => withOfflineCopy('customers', () => fetchActiveCustomerOptions(signal)),
     staleTime: 5 * 60_000,
   });
 
@@ -143,15 +157,20 @@ export function InvoiceFormPage() {
   const [newCustomerName, setNewCustomerName] = useState<string | null>(null);
   const [newBookerName, setNewBookerName] = useState<string | null>(null);
 
+  // Stock less what this device has sold and not yet sent, so the hint keeps
+  // counting down while the counter works offline.
+  const outbox = useOutbox();
+  const withQueuedSales = useCallback((list: ProductOption[]) => subtractQueuedSales(list, outbox), [outbox]);
   const products = useQuery({
     queryKey: activeProductOptionsQueryKey,
-    queryFn: ({ signal }) => fetchActiveProductOptions(signal),
+    queryFn: ({ signal }) => withOfflineCopy('products', () => fetchActiveProductOptions(signal)),
     staleTime: 60_000,
+    select: withQueuedSales,
   });
 
   const business = useQuery({
     queryKey: businessQueryKey,
-    queryFn: ({ signal }) => fetchBusiness(signal),
+    queryFn: ({ signal }) => withOfflineCopy('business', () => fetchBusiness(signal)),
     staleTime: 5 * 60_000,
   });
   const currency = business.data?.currency ?? 'PKR';
@@ -374,39 +393,95 @@ export function InvoiceFormPage() {
 
   const applyServerErrors = useServerErrors<InvoiceFormValues>(form.setError, FIELDS);
 
+  const toPayload = (values: InvoiceFormValues, draft: boolean): CreateInvoicePayload => ({
+    draft,
+    customerId: values.customerId,
+    items: values.items.map((item) => {
+      const product = productById.get(item.productId);
+      const isBase = !item.unitId || item.unitId === product?.baseUnitId;
+      const discountValue = item.discountValue.trim();
+      return {
+        productId: item.productId,
+        ...(isBase ? {} : { unitId: item.unitId }),
+        quantity: item.quantity.trim(),
+        unitPrice: item.unitPrice.trim(),
+        ...(discountValue === '' || discountValue === '0'
+          ? {}
+          : { discountType: item.discountType, discountValue }),
+      };
+    }),
+    discount: values.discount.trim() === '' ? '0' : values.discount.trim(),
+    paidAmount: values.paidAmount.trim() === '' ? '0' : values.paidAmount.trim(),
+    ...(values.paymentMethod.trim() === '' ? {} : { paymentMethod: values.paymentMethod.trim() }),
+    // Omitted rather than sent as null: the server credits the person
+    // posting when they work a round, and an empty string would override
+    // that with nothing.
+    ...(values.orderBookerId === '' ? {} : { orderBookerId: values.orderBookerId }),
+    notes: blankToNull(values.notes),
+    clientRequestId,
+  });
+
+  /**
+   * Keeps the sale on this device when the server cannot be reached, and clears
+   * the form for the next customer. The outbox sends it later under the same
+   * request id, so even a sale whose request did reach the server — and only the
+   * answer was lost — is posted once.
+   */
+  const [savingOffline, setSavingOffline] = useState(false);
+  const saveOffline = async (values: InvoiceFormValues) => {
+    if (!user) return;
+    setSavingOffline(true);
+    try {
+      const customer = (customers.data ?? []).find((option) => option.id === values.customerId);
+      const totalsNow = computeTotals(values.items, values.discount, values.paidAmount);
+      const saved = await queueSale({
+        payload: toPayload(values, false),
+        summary: { customerName: customer?.name ?? 'Customer', total: totalsNow.total, lines: values.items.length },
+        user: { id: user.id, name: user.name },
+      });
+      toast({
+        tone: 'offline',
+        title: `Sale saved on this device (${saved.localNumber})`,
+        description: `${customer?.name ?? 'Customer'} · ${formatMoney(totalsNow.total, currency)}. It will be sent automatically when the connection is back.`,
+        action: { label: 'View saved sales', onClick: () => setOutboxPanelOpen(true) },
+      });
+      form.reset({
+        customerId: '',
+        items: [{ ...emptyItem }],
+        discount: '',
+        paidAmount: '',
+        paymentMethod: business.data?.defaultPaymentMethod ?? '',
+        orderBookerId: '',
+        notes: '',
+      });
+      setCashReceived('');
+      setClientRequestId(crypto.randomUUID());
+    } catch {
+      setFormError('This sale could not be saved on this device, and the server cannot be reached. Write it down and enter it when the connection is back.');
+    } finally {
+      setSavingOffline(false);
+    }
+  };
+
   const mutation = useMutation({
     // The draft flag rides along with the values so one mutation covers both
     // buttons: the payload is identical and only the server’s treatment of it
     // differs. `mutation.variables` is then what tells the two buttons apart
     // while a save is in flight.
-    mutationFn: ({ values, draft }: { values: InvoiceFormValues; draft: boolean }) =>
-      createInvoice({
-        draft,
-        customerId: values.customerId,
-        items: values.items.map((item) => {
-          const product = productById.get(item.productId);
-          const isBase = !item.unitId || item.unitId === product?.baseUnitId;
-          const discountValue = item.discountValue.trim();
-          return {
-            productId: item.productId,
-            ...(isBase ? {} : { unitId: item.unitId }),
-            quantity: item.quantity.trim(),
-            unitPrice: item.unitPrice.trim(),
-            ...(discountValue === '' || discountValue === '0'
-              ? {}
-              : { discountType: item.discountType, discountValue }),
-          };
-        }),
-        discount: values.discount.trim() === '' ? '0' : values.discount.trim(),
-        paidAmount: values.paidAmount.trim() === '' ? '0' : values.paidAmount.trim(),
-        ...(values.paymentMethod.trim() === '' ? {} : { paymentMethod: values.paymentMethod.trim() }),
-        // Omitted rather than sent as null: the server credits the person
-        // posting when they work a round, and an empty string would override
-        // that with nothing.
-        ...(values.orderBookerId === '' ? {} : { orderBookerId: values.orderBookerId }),
-        notes: blankToNull(values.notes),
-        clientRequestId,
-      }),
+    mutationFn: async ({ values, draft }: { values: InvoiceFormValues; draft: boolean }) => {
+      // A connection that hangs rather than fails would otherwise leave the
+      // cashier watching a spinner indefinitely; after this long the sale is
+      // kept on the device instead.
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), SEND_TIMEOUT_MS);
+      try {
+        const result = await createInvoice(toPayload(values, draft), controller.signal);
+        markReachable();
+        return result;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
     onSuccess: async (result) => {
       // A sale moves stock and the customer ledger, so everything downstream of
       // it is refetched rather than left showing pre-sale figures.
@@ -421,8 +496,30 @@ export function InvoiceFormPage() {
       ]);
       navigate(`/sales-invoices/${result.invoice.id}`, { replace: true });
     },
-    onError: (error) => setFormError(applyServerErrors(error)),
+    onError: (error, { values, draft }) => {
+      // No answer at all: the connection, not the sale, is the problem. A posted
+      // sale goes to the outbox; a draft has nowhere useful to wait, so it says so.
+      if (error instanceof ApiError && error.status === 0) {
+        markUnreachable();
+        if (!draft) {
+          void saveOffline(values);
+          return;
+        }
+      }
+      setFormError(applyServerErrors(error));
+    },
   });
+
+  /** Offline is known before trying: save straight to the device. */
+  const submitSale = (values: InvoiceFormValues) => {
+    setFormError(null);
+    if (connectionState() === 'offline') {
+      void saveOffline(values);
+      return;
+    }
+    mutation.mutate({ values, draft: false });
+  };
+  const offline = connection !== 'online';
 
   /** A new product on a line starts in its base unit at the catalogue price. */
   const handleProductChange = (index: number, productId: string) => {
@@ -467,11 +564,23 @@ export function InvoiceFormPage() {
     }
   };
 
+  // Offline with nothing saved on this device: there is nothing to sell from.
+  if ((customers.isPending && customers.fetchStatus === 'paused') || (products.isPending && products.fetchStatus === 'paused')) {
+    return (
+      <ErrorState
+        title="Not available offline yet"
+        message="This device has no saved copy of the customers and products. Open New sale once while connected and it will keep one for next time."
+      />
+    );
+  }
+
   if (customers.isPending || products.isPending) {
     return <LoadingState label="Preparing the invoice form…" />;
   }
 
-  if (customers.isError || products.isError) {
+  // An error with data still in hand — a refresh that failed — keeps the screen;
+  // the data it has is the last good copy.
+  if ((customers.isError && !customers.data) || (products.isError && !products.data)) {
     return (
       <ErrorState
         message={(customers.error ?? products.error)?.message ?? 'The invoice form could not be loaded.'}
@@ -515,10 +624,7 @@ export function InvoiceFormPage() {
 
       <form
         noValidate
-        onSubmit={form.handleSubmit((values) => {
-          setFormError(null);
-          mutation.mutate({ values, draft: false });
-        })}
+        onSubmit={form.handleSubmit(submitSale)}
         className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start"
       >
         <div className="grid grid-cols-1 gap-6">
@@ -944,15 +1050,29 @@ export function InvoiceFormPage() {
                 </Callout>
               )}
 
+            {offline && (
+              <Callout tone="warning">
+                {connection === 'offline' ? 'You are offline.' : 'The server cannot be reached.'} This sale will be saved on this
+                device and sent automatically when the connection is back. Prices and stock are as of{' '}
+                {formatDateTime(new Date(products.dataUpdatedAt))}.
+              </Callout>
+            )}
+
             {formError && <FormAlert>{formError}</FormAlert>}
 
             <Button
               type="submit"
               className="w-full"
-              loading={mutation.isPending && mutation.variables?.draft === false}
-              disabled={blockers.length > 0 || mutation.isPending}
+              loading={savingOffline || (mutation.isPending && mutation.variables?.draft === false)}
+              disabled={blockers.length > 0 || mutation.isPending || savingOffline}
             >
-              {mutation.isPending && mutation.variables?.draft === false ? 'Saving the sale…' : 'Create invoice'}
+              {savingOffline
+                ? 'Saving on this device…'
+                : mutation.isPending && mutation.variables?.draft === false
+                  ? 'Saving the sale…'
+                  : connection === 'offline'
+                    ? 'Save sale offline'
+                    : 'Create invoice'}
             </Button>
 
             {/* Saves the bill without committing it: no stock leaves the shelf
@@ -964,7 +1084,9 @@ export function InvoiceFormPage() {
               variant="secondary"
               className="w-full"
               loading={mutation.isPending && mutation.variables?.draft === true}
-              disabled={blockers.length > 0 || mutation.isPending}
+              // A draft lives on the server; there is nowhere for it to wait offline.
+              disabled={blockers.length > 0 || mutation.isPending || savingOffline || connection === 'offline'}
+              title={connection === 'offline' ? 'Drafts need a connection.' : undefined}
               onClick={() => {
                 setFormError(null);
                 void form.handleSubmit((values) => mutation.mutate({ values, draft: true }))();
