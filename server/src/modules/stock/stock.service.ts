@@ -198,6 +198,57 @@ export function decreaseStock(
   return postStockTransaction(tx, { ...input, direction: StockDirection.OUT });
 }
 
+/**
+ * Opening stock for many brand-new products in one go — the product import.
+ *
+ * The same two writes `postStockTransaction` makes, the cached quantity and the
+ * movement that explains it, done for the whole batch in two statements instead
+ * of five per product. That matters on a hosted database, where every statement
+ * is a round trip and an import of a few hundred products would otherwise take
+ * minutes.
+ *
+ * It does not lock, because it cannot need to: the products were created a moment
+ * ago in this same transaction, so nobody else can see them. What it does check is
+ * that each one is still at zero — if any row is not, something other than a fresh
+ * import is going on, and the whole batch is refused rather than overwriting a
+ * real quantity.
+ */
+export async function postOpeningStockBatch(
+  tx: Tx,
+  entries: readonly { productId: string; quantity: Prisma.Decimal; unitName: string }[],
+  actorId: string,
+  notes: string,
+): Promise<void> {
+  if (entries.length === 0) return;
+
+  const values = entries.map((entry) => Prisma.sql`(${entry.productId}::uuid, ${entry.quantity.toString()}::numeric)`);
+  const updated = await tx.$executeRaw`
+    UPDATE "Product" AS p
+    SET "currentStock" = v.quantity, "updatedAt" = NOW()
+    FROM (VALUES ${Prisma.join(values)}) AS v(id, quantity)
+    WHERE p.id = v.id AND p."currentStock" = 0
+  `;
+  if (updated !== entries.length) {
+    throw conflict('Opening stock could only be set on products that hold none. Nothing was imported.');
+  }
+
+  await tx.stockTransaction.createMany({
+    data: entries.map((entry) => ({
+      productId: entry.productId,
+      movementType: StockMovementType.OPENING,
+      direction: StockDirection.IN,
+      unitName: entry.unitName,
+      conversion: new Prisma.Decimal(1),
+      enteredQuantity: entry.quantity,
+      quantity: entry.quantity,
+      resultingStock: entry.quantity,
+      referenceType: 'IMPORT',
+      notes,
+      createdById: actorId,
+    })),
+  });
+}
+
 /** Current cached quantity for a product. */
 export async function getCurrentStock(productId: string, client: Tx | typeof prisma = prisma): Promise<string> {
   const product = await client.product.findUnique({ where: { id: productId }, select: { currentStock: true } });

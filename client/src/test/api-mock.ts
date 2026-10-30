@@ -54,6 +54,9 @@ export function stubFetch(routes: RouteMap): FetchStub {
       } catch {
         parsedBody = init.body;
       }
+    } else if (init?.body instanceof FormData) {
+      // An upload: kept as the form itself, so a test can read the fields and the file.
+      parsedBody = init.body;
     }
     calls.push({ key, url, body: parsedBody });
 

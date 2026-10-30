@@ -1,10 +1,15 @@
 import type { Request, Response } from 'express';
 import { validated } from '../../middleware/validate.js';
-import { created, ok, paginationMeta } from '../../utils/http.js';
+import { CONTENT_TYPES, created, ok, paginationMeta, sendDocument } from '../../utils/http.js';
 import { unprocessable } from '../../utils/app-error.js';
+import { PERMISSIONS } from '../roles/permissions.js';
 import * as service from './product.service.js';
+import { importProducts } from './product-import.service.js';
+import { buildImportTemplate, getImportSpec } from './product-import.template.js';
 import type {
   createProductSchema,
+  importProductsBodySchema,
+  importTemplateQuerySchema,
   listProductsQuerySchema,
   productStatsQuerySchema,
   updateProductSchema,
@@ -35,6 +40,38 @@ export async function create(req: Request, res: Response): Promise<void> {
 export async function update(req: Request, res: Response): Promise<void> {
   const { params, body } = validated<{ params: typeof idParamSchema; body: typeof updateProductSchema }>(req);
   ok(res, await service.updateProduct(params.id, body));
+}
+
+export async function importSpec(_req: Request, res: Response): Promise<void> {
+  ok(res, await getImportSpec());
+}
+
+export async function importTemplate(req: Request, res: Response): Promise<void> {
+  const { query } = validated<{ query: typeof importTemplateQuerySchema }>(req);
+  sendDocument(res, await buildImportTemplate(query.format), {
+    filename: query.format === 'csv' ? 'products-import-template.csv' : 'products-import-template.xlsx',
+    contentType: query.format === 'csv' ? CONTENT_TYPES.csv : CONTENT_TYPES.xlsx,
+    base64: query.encoding === 'base64',
+  });
+}
+
+/**
+ * Checks a product file, and imports it unless `dryRun` is set.
+ *
+ * Problems with the *file* (unreadable, no headings, too many rows) are errors.
+ * Problems with its *rows* are an ordinary answer — `imported: false` and a list —
+ * because the person's next step is to read the list, not to retry.
+ */
+export async function importFile(req: Request, res: Response): Promise<void> {
+  const { body } = validated<{ body: typeof importProductsBodySchema }>(req);
+  if (!req.file) {
+    throw unprocessable('Choose a file to import.', { fieldErrors: { file: ['Choose an Excel (.xlsx) or CSV file.'] } });
+  }
+  const report = await importProducts(req.file, body, {
+    id: req.user!.id,
+    canRecordStock: req.user!.permissions.includes(PERMISSIONS.STOCK_RECORD),
+  });
+  ok(res, report);
 }
 
 export async function uploadImage(req: Request, res: Response): Promise<void> {

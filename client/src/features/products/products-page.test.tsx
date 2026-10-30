@@ -208,6 +208,28 @@ describe('ProductsPage', () => {
     expect(within(row).getByRole('button', { name: /view/i })).toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: /edit/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /add product/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^import$/i })).not.toBeInTheDocument();
+  });
+
+  it('opens the import instructions from an Import button, for someone who manages the catalogue', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/products': page([rice]),
+      'GET /api/products/import/spec': dataResponse({
+        fileTypes: ['.xlsx', '.csv'],
+        maxRows: 2000,
+        maxFileMegabytes: 5,
+        columns: [{ key: 'name', heading: 'Name', required: true, summary: 'The product name.', example: 'Rice', aliases: [], group: 'product' }],
+        categories: ['Grains'],
+        units: ['bag'],
+      }),
+    });
+    routed(currentUser);
+
+    await userEvent.click(await screen.findByRole('button', { name: /^import$/i }));
+
+    const dialog = await screen.findByRole('dialog', { name: /import products/i });
+    expect(await within(dialog).findByText(/first row holds the column headings/i)).toBeInTheDocument();
   });
 });
 
