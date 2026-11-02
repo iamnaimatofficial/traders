@@ -272,14 +272,7 @@ export async function getCurrentStock(productId: string, client: Tx | typeof pri
  * A retired pack is refused. Its row survives so old movements still read, which
  * is exactly why it stays reachable by id and has to be rejected explicitly.
  */
-async function resolveEnteredUnit(
-  tx: Tx,
-  productId: string,
-  unitId: string | undefined,
-  quantity: string,
-): Promise<{ unitName: string; conversion: Prisma.Decimal; quantity: Prisma.Decimal; baseQuantity: Prisma.Decimal }> {
-  const entered = toDecimal(quantity);
-
+async function resolveEnteredUnit(tx: Tx, productId: string, unitId: string | undefined, quantity: string): Promise<EnteredUnit> {
   const product = await tx.product.findUnique({
     where: { id: productId },
     select: {
@@ -290,17 +283,47 @@ async function resolveEnteredUnit(
   });
   if (!product) throw notFound('That product was not found.');
 
-  // No unit, or the base unit itself: the number is already in base units.
-  if (!unitId || unitId === product.baseUnitId) {
-    return { unitName: product.baseUnit.name, conversion: new Prisma.Decimal(1), quantity: entered, baseQuantity: entered };
-  }
-
-  const unit = product.units.find((candidate) => candidate.unitId === unitId);
-  if (!unit) {
+  const entered = convertEntered(product, unitId, quantity);
+  if (!entered) {
     throw unprocessable('That product is not handled in that unit.', {
       fieldErrors: { unitId: ['Choose one of the product’s units.'] },
     });
   }
+  return entered;
+}
+
+export interface EnteredUnit {
+  unitName: string;
+  conversion: Prisma.Decimal;
+  quantity: Prisma.Decimal;
+  baseQuantity: Prisma.Decimal;
+}
+
+/** What a product needs to say how it is packed. */
+export interface ProductPacking {
+  baseUnitId: string;
+  baseUnit: { name: string };
+  /** Active selling units only: a retired pack is not one a delivery can arrive in. */
+  units: { unitId: string; conversion: Prisma.Decimal; unit: { name: string } }[];
+}
+
+/**
+ * The arithmetic of "what is this typed quantity in base units?", with no database.
+ *
+ * Shared by the one-product entry and the bulk entry so the two cannot disagree
+ * about what a carton is worth. Returns null when the product is not handled in
+ * that unit, and leaves the caller to say so in its own words.
+ */
+export function convertEntered(packing: ProductPacking, unitId: string | undefined, quantity: string): EnteredUnit | null {
+  const entered = toDecimal(quantity);
+
+  // No unit, or the base unit itself: the number is already in base units.
+  if (!unitId || unitId === packing.baseUnitId) {
+    return { unitName: packing.baseUnit.name, conversion: new Prisma.Decimal(1), quantity: entered, baseQuantity: entered };
+  }
+
+  const unit = packing.units.find((candidate) => candidate.unitId === unitId);
+  if (!unit) return null;
 
   return {
     unitName: unit.unit.name,

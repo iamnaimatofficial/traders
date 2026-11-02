@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { CheckCircle2, History, Package, PackagePlus, PackageX, TriangleAlert } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { CheckCircle2, History, Layers, Package, PackagePlus, PackageX, TriangleAlert } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
@@ -70,6 +71,7 @@ function AlternateUnits({ units }: { units: StockUnitBreakdown[] }) {
 }
 
 export function StockPage() {
+  const navigate = useNavigate();
   const { can } = useSession();
   const canRecord = can(PERMISSIONS.STOCK_RECORD);
   const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({
@@ -209,10 +211,16 @@ export function StockPage() {
         description="Quantities on hand, derived entirely from recorded movements."
         actions={
           canRecord ? (
-            <Button size="sm" onClick={() => openMovement(undefined)}>
-              <PackagePlus aria-hidden className="h-4 w-4" />
-              Record movement
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="secondary" onClick={() => navigate('/stock/bulk-entry')}>
+                <Layers aria-hidden className="h-4 w-4" />
+                Bulk entry
+              </Button>
+              <Button size="sm" onClick={() => openMovement(undefined)}>
+                <PackagePlus aria-hidden className="h-4 w-4" />
+                Record movement
+              </Button>
+            </div>
           ) : undefined
         }
       />

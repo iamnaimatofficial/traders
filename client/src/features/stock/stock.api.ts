@@ -169,3 +169,49 @@ export const STATUS_LABELS: Record<StockStatus, string> = {
   LOW_STOCK: 'Low stock',
   OUT_OF_STOCK: 'Out of stock',
 };
+
+/** One product received in a bulk entry. */
+export interface BulkEntryLinePayload {
+  productId: string;
+  /** Omitted for the product's base unit. */
+  unitId?: string;
+  quantity: string;
+  /** Per unit, in the unit the quantity is counted in. Omitted for stock that simply turned up. */
+  unitCost?: string;
+}
+
+export interface BulkEntryPayload {
+  /** Made when the form opens; sending the same one twice receives the goods once. */
+  batchId: string;
+  supplierId?: string;
+  notes: string | null;
+  lines: BulkEntryLinePayload[];
+}
+
+export interface BulkEntryLineResult {
+  index: number;
+  productId: string;
+  productName: string;
+  quantity: string;
+  unitName: string;
+  baseQuantity: string;
+  baseUnitName: string;
+  resultingStock: string;
+  totalCost: string | null;
+}
+
+export interface BulkEntryResult {
+  batchId: string;
+  /** True when this delivery had already been recorded and nothing was added now. */
+  replayed: boolean;
+  lines: BulkEntryLineResult[];
+  totalCost: string;
+  supplierName: string | null;
+  costChanges: { productId: string; productName: string; previous: string; current: string }[];
+}
+
+export const createBulkEntry = (payload: BulkEntryPayload) =>
+  apiRequest<BulkEntryResult>('/stock/movements/bulk', { method: 'POST', body: payload });
+
+/** The most one delivery may hold; the server refuses more. */
+export const BULK_ENTRY_MAX_LINES = 200;
