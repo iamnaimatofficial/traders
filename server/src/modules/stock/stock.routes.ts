@@ -4,7 +4,7 @@ import { PERMISSIONS } from '../../modules/roles/permissions.js';
 import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/http.js';
 import { idParamSchema } from '../../utils/query.js';
-import { createMovementSchema, listMovementsQuerySchema, listStockQuerySchema } from './stock.schema.js';
+import { createBulkEntrySchema, createMovementSchema, listMovementsQuerySchema, listStockQuerySchema } from './stock.schema.js';
 import * as controller from './stock.controller.js';
 
 export const stockRouter: Router = Router();
@@ -33,6 +33,14 @@ stockRouter.post(
   requirePermission(PERMISSIONS.STOCK_RECORD),
   validate({ body: createMovementSchema }),
   asyncHandler(controller.createMovement),
+);
+
+// A delivery of many products at once. The same permission as recording one.
+stockRouter.post(
+  '/movements/bulk',
+  requirePermission(PERMISSIONS.STOCK_RECORD),
+  validate({ body: createBulkEntrySchema }),
+  asyncHandler(controller.createBulkEntry),
 );
 
 // Declared last so `/summary` and `/movements` are not swallowed by `/:id`.

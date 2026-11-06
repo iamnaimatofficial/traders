@@ -92,6 +92,64 @@ export const createMovementSchema = z
     message: 'Enter what it cost, so the amount can be added to what you owe this supplier.',
   });
 
+/** More lines than this are refused: one delivery, not a whole catalogue, and one transaction. */
+export const BULK_ENTRY_MAX_LINES = 200;
+
+const bulkLineSchema = z
+  .object({
+    productId: z.string({ required_error: 'Product is required.' }).uuid('Choose a valid product.'),
+    /** Omitted means the product's base unit; the server decides what any other unit is worth. */
+    unitId: z.string().uuid('Choose a valid unit.').optional(),
+    quantity: quantityField('Quantity'),
+    /** What one unit cost, counted in the unit the quantity is in. Blank for stock that simply turned up. */
+    unitCost: optionalMoneyField('Cost'),
+  })
+  .refine((line) => Number(line.quantity) > 0, { path: ['quantity'], message: 'Quantity must be greater than zero.' })
+  .refine((line) => !line.unitCost || Number(line.unitCost) > 0, {
+    path: ['unitCost'],
+    message: 'Cost must be greater than zero. Leave it blank if you do not want to record one.',
+  });
+
+/**
+ * Stock received for many products at once — a delivery, a supplier's invoice.
+ *
+ * Only stock *entries*: the other manual movements (opening stock, returns,
+ * adjustments) are one-product corrections with rules of their own, and are done
+ * one at a time. Everything else about an entry is as it is for one product: a
+ * cost makes a line a purchase, a supplier is owed the total of the costed lines.
+ */
+export const createBulkEntrySchema = z
+  .object({
+    /**
+     * One id per delivery being entered, made by the browser when the form opens.
+     * Sending the same delivery twice — a double click, a retry after a dropped
+     * connection — returns what the first send did rather than receiving the
+     * goods a second time.
+     */
+    batchId: z.string({ required_error: 'A batch id is required.' }).uuid('That batch id is not valid.'),
+    supplierId: z.string().uuid('Choose a valid supplier.').optional(),
+    /** Written on every movement in the delivery, e.g. the supplier's invoice number. */
+    notes: optionalText(500, 'Notes'),
+    lines: z
+      .array(bulkLineSchema)
+      .min(1, 'Add at least one product.')
+      .max(BULK_ENTRY_MAX_LINES, `A delivery may hold at most ${BULK_ENTRY_MAX_LINES} lines.`),
+  })
+  // A supplier is owed the cost of what they supplied, so a line with no cost has
+  // nothing to post to their balance.
+  .superRefine((value, context) => {
+    if (!value.supplierId) return;
+    value.lines.forEach((line, index) => {
+      if (!line.unitCost) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['lines', index, 'unitCost'],
+          message: 'Enter what it cost, so the amount can be added to what you owe this supplier.',
+        });
+      }
+    });
+  });
+
 export const listStockQuerySchema = listQuerySchemaWith({
   categoryId: z.union([z.string().uuid('That category is not valid.'), z.literal('all')]).default('all'),
   stockStatus: z.enum(['IN_STOCK', 'LOW_STOCK', 'OUT_OF_STOCK', 'all']).default('all'),
@@ -105,5 +163,6 @@ export const listMovementsQuerySchema = z.object({
 });
 
 export type CreateMovementInput = z.infer<typeof createMovementSchema>;
+export type CreateBulkEntryInput = z.infer<typeof createBulkEntrySchema>;
 export type ListStockQuery = z.infer<typeof listStockQuerySchema>;
 export type ListMovementsQuery = z.infer<typeof listMovementsQuerySchema>;

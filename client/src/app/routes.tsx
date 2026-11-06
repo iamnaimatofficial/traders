@@ -16,6 +16,7 @@ import { SuppliersPage } from '@/features/suppliers/suppliers-page';
 import { PayrollPage } from '@/features/payroll/payroll-page';
 import { PayslipDetailPage } from '@/features/payroll/payslip-detail-page';
 import { StockPage } from '@/features/stock/stock-page';
+import { BulkStockEntryPage } from '@/features/stock/bulk-stock-entry-page';
 import { InvoicesPage } from '@/features/invoices/invoices-page';
 import { InvoiceFormPage } from '@/features/invoices/invoice-form-page';
 import { InvoiceDetailPage } from '@/features/invoices/invoice-detail-page';
@@ -81,6 +82,10 @@ export function AppRoutes() {
           </Route>
           <Route element={<RequirePermission anyOf={[PERMISSIONS.STOCK_VIEW]} />}>
             <Route path="/stock" element={<StockPage />} />
+          </Route>
+          {/* Receiving stock is its own permission: seeing what is on the shelf is not enough. */}
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.STOCK_RECORD]} />}>
+            <Route path="/stock/bulk-entry" element={<BulkStockEntryPage />} />
           </Route>
 
           {/* Pay is private: its own permissions, held by no role until an administrator

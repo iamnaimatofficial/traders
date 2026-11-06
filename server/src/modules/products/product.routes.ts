@@ -5,8 +5,11 @@ import { PERMISSIONS } from '../roles/permissions.js';
 import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/http.js';
 import { idParamSchema } from '../../utils/query.js';
+import { IMPORT_MAX_FILE_BYTES } from './product-import.columns.js';
 import {
   createProductSchema,
+  importProductsBodySchema,
+  importTemplateQuerySchema,
   listProductsQuerySchema,
   productStatsQuerySchema,
   updateProductSchema,
@@ -20,6 +23,13 @@ export const productsRouter: Router = Router();
 const imageUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 3 * 1024 * 1024, files: 1, fields: 4 },
+});
+
+// The import file, held in memory like the image above: it is parsed and discarded,
+// never written to disk, so nothing here depends on the filesystem.
+const importUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: IMPORT_MAX_FILE_BYTES, files: 1, fields: 6 },
 });
 
 productsRouter.use(authenticate);
@@ -49,6 +59,26 @@ productsRouter.get(
   validate({ query: productStatsQuerySchema }),
   asyncHandler(controller.stats),
 );
+// Import. All three are declared before `/:id` so "import" is not read as an id.
+productsRouter.get(
+  '/import/spec',
+  requirePermission(PERMISSIONS.PRODUCTS_MANAGE),
+  asyncHandler(controller.importSpec),
+);
+productsRouter.get(
+  '/import/template',
+  requirePermission(PERMISSIONS.PRODUCTS_MANAGE),
+  validate({ query: importTemplateQuerySchema }),
+  asyncHandler(controller.importTemplate),
+);
+productsRouter.post(
+  '/import',
+  requirePermission(PERMISSIONS.PRODUCTS_MANAGE),
+  importUpload.single('file'),
+  validate({ body: importProductsBodySchema }),
+  asyncHandler(controller.importFile),
+);
+
 productsRouter.get(
   '/:id',
   requirePermission(...READ_CATALOGUE),

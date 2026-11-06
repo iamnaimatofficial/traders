@@ -7,7 +7,7 @@ import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub, RouteMap } from '@/test/api-mock';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { PayrollMonthPanel } from './payroll-month-panel';
-import { currentMonth } from './payroll.api';
+import { currentMonth, monthLabel } from './payroll.api';
 import type { EmployeePayrollRow, PayrollOverview, PayslipSummary } from './payroll.api';
 
 let stub: FetchStub | undefined;
@@ -84,7 +84,7 @@ const imran: EmployeePayrollRow = {
 
 const overview = (rows: EmployeePayrollRow[] = [ali, bilal, imran]): PayrollOverview => ({
   month: currentMonth(),
-  monthLabel: 'October 2026',
+  monthLabel: monthLabel(currentMonth()),
   rows,
   summary: { employees: rows.length, withPayslip: 2, awaitingPayslip: 1, totalNet: '92500', paidNet: '37500', unpaidNet: '55000' },
 });
@@ -206,7 +206,7 @@ describe('PayrollMonthPanel', () => {
         name: 'Ali Raza',
         roleName: 'Staff',
         month: currentMonth(),
-        monthLabel: 'October 2026',
+        monthLabel: monthLabel(currentMonth()),
         salaryType: 'FIXED',
         baseSalary: '40000',
         standingLines: [],
@@ -233,7 +233,7 @@ describe('PayrollMonthPanel', () => {
 
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/pay bilal ahmed/i)).toBeInTheDocument();
-    expect(within(dialog).getByText('PS-000001 · October 2026')).toBeInTheDocument();
+    expect(within(dialog).getByText(`PS-000001 · ${monthLabel(currentMonth())}`)).toBeInTheDocument();
   });
 
   it('says so when there is nobody to pay, and when the month cannot be loaded', async () => {

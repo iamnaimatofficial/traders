@@ -71,6 +71,15 @@ const flour = {
 
 const products = page([rice, flour]);
 
+// Active, but nothing on the shelf.
+const sugar = {
+  ...flour,
+  id: '99999999-0000-4999-8999-999999999999',
+  name: 'Brown Sugar 1kg',
+  sku: 'SUGAR-1KG',
+  currentStock: '0',
+};
+
 const business = dataResponse({
   id: 'b1',
   name: 'Naimat Traders',
@@ -469,6 +478,77 @@ describe('InvoiceFormPage', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /remove line 2/i }));
     expect(screen.getAllByLabelText(/line \d+ product/i)).toHaveLength(1);
+  });
+
+  describe('products that are out of stock', () => {
+    const lineOptions = () => within(screen.getByLabelText(/line 1 product/i)).getAllByRole('option').map((option) => option.textContent);
+
+    it('are not offered in the product dropdown, only the ones that can be sold', async () => {
+      stub = stubFetch({ ...BASE, 'GET /api/products': page([rice, flour, sugar]) });
+      renderWithProviders(<InvoiceFormPage />, { user: staff });
+
+      await screen.findByLabelText(/line 1 product/i);
+
+      expect(lineOptions()).toEqual(['Select a product', 'Basmati Rice 5kg (RICE-5KG)', 'Wheat Flour 10kg (FLOUR-10KG)']);
+    });
+
+    it('are not offered in the quick picker either', async () => {
+      stub = stubFetch({ ...BASE, 'GET /api/products': page([rice, flour, sugar]) });
+      renderWithProviders(<InvoiceFormPage />, { user: staff });
+      await screen.findByLabelText(/line 1 product/i);
+      await userEvent.keyboard('{Control>}p{/Control}');
+      const search = await screen.findByRole('combobox', { name: /search products/i });
+
+      // Scoped to the picker: the sale behind it has a dropdown of its own.
+      const picker = within(screen.getByRole('dialog'));
+      await userEvent.type(search, 'sugar');
+      expect(picker.queryByRole('option', { name: /brown sugar/i })).not.toBeInTheDocument();
+
+      await userEvent.clear(search);
+      await userEvent.type(search, 'flour');
+      expect(await picker.findByRole('option', { name: /wheat flour/i })).toBeInTheDocument();
+    });
+
+    it('include a product whose last unit was sold on this device and has not synced yet', async () => {
+      configureOutbox({ store: createMemoryStore() });
+      await queueSale({
+        payload: { customerId: CUSTOMER_ID, items: [{ productId: FLOUR_ID, quantity: '50', unitPrice: '49.25' }], discount: '0', paidAmount: '0', notes: null, clientRequestId: 'last-of-flour' },
+        summary: { customerName: 'Ali Traders', total: '2462.50', lines: 1 },
+        user: { id: staff.id, name: staff.name },
+      });
+      stub = stubFetch({ ...BASE, 'GET /api/products': page([rice, flour]) });
+      renderWithProviders(<InvoiceFormPage />, { user: staff });
+
+      await screen.findByLabelText(/line 1 product/i);
+
+      // All 50 are spoken for by the queued sale, so there is none to sell.
+      expect(lineOptions()).toEqual(['Select a product', 'Basmati Rice 5kg (RICE-5KG)']);
+    });
+
+    it('stay listed while they are on the invoice, so a line never goes blank when someone sells the last one', async () => {
+      stub = stubFetch({ ...BASE, 'GET /api/products': page([rice, flour]) });
+      const { queryClient } = renderWithProviders(<InvoiceFormPage />, { user: staff });
+      await screen.findByLabelText(/line 1 product/i);
+      await fillLine(0, FLOUR_ID, '2');
+
+      // Another counter sells the last flour while this sale is being typed.
+      queryClient.setQueryData(activeProductOptionsQueryKey, [rice, { ...flour, currentStock: '0' }]);
+
+      await waitFor(() => expect(screen.getByLabelText(/line 1 product/i)).toHaveValue(FLOUR_ID));
+      expect(lineOptions()).toContain('Wheat Flour 10kg (FLOUR-10KG)');
+
+      // Take it off the invoice and it is no longer offered.
+      await userEvent.selectOptions(screen.getByLabelText(/line 1 product/i), '');
+      await waitFor(() => expect(lineOptions()).toEqual(['Select a product', 'Basmati Rice 5kg (RICE-5KG)']));
+    });
+
+    it('leave the form blocked, saying so, when every active product is out of stock', async () => {
+      stub = stubFetch({ ...BASE, 'GET /api/products': page([{ ...rice, currentStock: '0' }, sugar]) });
+      renderWithProviders(<InvoiceFormPage />, { user: staff });
+
+      expect(await screen.findByText(/there are currently no products in stock/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /create invoice/i })).toBeDisabled();
+    });
   });
 
   it('blocks the form when there are no active customers or products', async () => {

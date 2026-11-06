@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { Eye, Package, PackageX, Pencil, Plus, Tag, TriangleAlert, Warehouse } from 'lucide-react';
+import { Eye, FileUp, Package, PackageX, Pencil, Plus, Tag, TriangleAlert, Warehouse } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
@@ -21,6 +21,7 @@ import { businessQueryKey, fetchBusiness } from '@/features/business/business.ap
 import { useSession } from '@/features/auth/session';
 import { ProductImage } from '@/components/ui/product-image';
 import { PERMISSIONS } from '@/features/auth/permissions';
+import { ProductImportDialog } from './import/product-import-dialog';
 import { fetchProductStats, fetchProducts, productStatsQueryKey, productsQueryKey, updateProduct } from './products.api';
 import type { Product, ProductScope, ProductsQuery } from './products.api';
 
@@ -33,6 +34,7 @@ export function ProductsPage() {
   // still gets a way into the product.
   const { can } = useSession();
   const canManage = can(PERMISSIONS.PRODUCTS_MANAGE);
+  const [importOpen, setImportOpen] = useState(false);
   const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({
     status: 'all' as ProductsQuery['status'],
     categoryId: 'all',
@@ -231,13 +233,21 @@ export function ProductsPage() {
         description="Catalogue, pricing, units and low-stock thresholds."
         actions={
           canManage && (
-            <Button size="sm" onClick={() => navigate('/products/new')}>
-              <Plus aria-hidden className="h-4 w-4" />
-              Add product
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button size="sm" variant="secondary" onClick={() => setImportOpen(true)}>
+                <FileUp aria-hidden className="h-4 w-4" />
+                Import
+              </Button>
+              <Button size="sm" onClick={() => navigate('/products/new')}>
+                <Plus aria-hidden className="h-4 w-4" />
+                Add product
+              </Button>
+            </div>
           )
         }
       />
+
+      {importOpen && <ProductImportDialog open onClose={() => setImportOpen(false)} />}
 
       {/* Said out here rather than in the row, because under the `Active
           products` filter the row it refers to has just left the table. */}

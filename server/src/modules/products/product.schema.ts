@@ -1,5 +1,12 @@
 import { z } from 'zod';
-import { hasAnyChange, listQuerySchema, listQuerySchemaWith, nameField, optionalText } from '../../utils/query.js';
+import {
+  documentEncodingSchema,
+  hasAnyChange,
+  listQuerySchema,
+  listQuerySchemaWith,
+  nameField,
+  optionalText,
+} from '../../utils/query.js';
 import { moneyField, optionalMoneyField, quantityField } from '../../utils/numeric.js';
 
 /**
@@ -118,6 +125,28 @@ export const updateProductSchema = z
     active: z.boolean().optional(),
   })
   .refine(hasAnyChange, { message: 'No changes were supplied.' });
+
+/**
+ * The import's options, as a multipart form sends them: every field arrives as
+ * text, so the two switches are `"true"` / `"false"`.
+ */
+const formFlag = z
+  .union([z.boolean(), z.enum(['true', 'false'])])
+  .optional()
+  .transform((value) => value === true || value === 'true');
+
+export const importProductsBodySchema = z.object({
+  /** What to do with a row whose SKU is already in the catalogue. */
+  mode: z.enum(['skip', 'update']).default('skip'),
+  /** Create categories and units named in the file that do not exist yet. */
+  createMissing: formFlag,
+  /** Check the file and report, writing nothing. */
+  dryRun: formFlag,
+});
+
+export const importTemplateQuerySchema = documentEncodingSchema.extend({
+  format: z.enum(['xlsx', 'csv']).default('xlsx'),
+});
 
 export type ListProductsQuery = z.infer<typeof listProductsQuerySchema>;
 export type ProductStatsQuery = z.infer<typeof productStatsQuerySchema>;

@@ -198,6 +198,57 @@ export function decreaseStock(
   return postStockTransaction(tx, { ...input, direction: StockDirection.OUT });
 }
 
+/**
+ * Opening stock for many brand-new products in one go — the product import.
+ *
+ * The same two writes `postStockTransaction` makes, the cached quantity and the
+ * movement that explains it, done for the whole batch in two statements instead
+ * of five per product. That matters on a hosted database, where every statement
+ * is a round trip and an import of a few hundred products would otherwise take
+ * minutes.
+ *
+ * It does not lock, because it cannot need to: the products were created a moment
+ * ago in this same transaction, so nobody else can see them. What it does check is
+ * that each one is still at zero — if any row is not, something other than a fresh
+ * import is going on, and the whole batch is refused rather than overwriting a
+ * real quantity.
+ */
+export async function postOpeningStockBatch(
+  tx: Tx,
+  entries: readonly { productId: string; quantity: Prisma.Decimal; unitName: string }[],
+  actorId: string,
+  notes: string,
+): Promise<void> {
+  if (entries.length === 0) return;
+
+  const values = entries.map((entry) => Prisma.sql`(${entry.productId}::uuid, ${entry.quantity.toString()}::numeric)`);
+  const updated = await tx.$executeRaw`
+    UPDATE "Product" AS p
+    SET "currentStock" = v.quantity, "updatedAt" = NOW()
+    FROM (VALUES ${Prisma.join(values)}) AS v(id, quantity)
+    WHERE p.id = v.id AND p."currentStock" = 0
+  `;
+  if (updated !== entries.length) {
+    throw conflict('Opening stock could only be set on products that hold none. Nothing was imported.');
+  }
+
+  await tx.stockTransaction.createMany({
+    data: entries.map((entry) => ({
+      productId: entry.productId,
+      movementType: StockMovementType.OPENING,
+      direction: StockDirection.IN,
+      unitName: entry.unitName,
+      conversion: new Prisma.Decimal(1),
+      enteredQuantity: entry.quantity,
+      quantity: entry.quantity,
+      resultingStock: entry.quantity,
+      referenceType: 'IMPORT',
+      notes,
+      createdById: actorId,
+    })),
+  });
+}
+
 /** Current cached quantity for a product. */
 export async function getCurrentStock(productId: string, client: Tx | typeof prisma = prisma): Promise<string> {
   const product = await client.product.findUnique({ where: { id: productId }, select: { currentStock: true } });
@@ -221,14 +272,7 @@ export async function getCurrentStock(productId: string, client: Tx | typeof pri
  * A retired pack is refused. Its row survives so old movements still read, which
  * is exactly why it stays reachable by id and has to be rejected explicitly.
  */
-async function resolveEnteredUnit(
-  tx: Tx,
-  productId: string,
-  unitId: string | undefined,
-  quantity: string,
-): Promise<{ unitName: string; conversion: Prisma.Decimal; quantity: Prisma.Decimal; baseQuantity: Prisma.Decimal }> {
-  const entered = toDecimal(quantity);
-
+async function resolveEnteredUnit(tx: Tx, productId: string, unitId: string | undefined, quantity: string): Promise<EnteredUnit> {
   const product = await tx.product.findUnique({
     where: { id: productId },
     select: {
@@ -239,17 +283,47 @@ async function resolveEnteredUnit(
   });
   if (!product) throw notFound('That product was not found.');
 
-  // No unit, or the base unit itself: the number is already in base units.
-  if (!unitId || unitId === product.baseUnitId) {
-    return { unitName: product.baseUnit.name, conversion: new Prisma.Decimal(1), quantity: entered, baseQuantity: entered };
-  }
-
-  const unit = product.units.find((candidate) => candidate.unitId === unitId);
-  if (!unit) {
+  const entered = convertEntered(product, unitId, quantity);
+  if (!entered) {
     throw unprocessable('That product is not handled in that unit.', {
       fieldErrors: { unitId: ['Choose one of the product’s units.'] },
     });
   }
+  return entered;
+}
+
+export interface EnteredUnit {
+  unitName: string;
+  conversion: Prisma.Decimal;
+  quantity: Prisma.Decimal;
+  baseQuantity: Prisma.Decimal;
+}
+
+/** What a product needs to say how it is packed. */
+export interface ProductPacking {
+  baseUnitId: string;
+  baseUnit: { name: string };
+  /** Active selling units only: a retired pack is not one a delivery can arrive in. */
+  units: { unitId: string; conversion: Prisma.Decimal; unit: { name: string } }[];
+}
+
+/**
+ * The arithmetic of "what is this typed quantity in base units?", with no database.
+ *
+ * Shared by the one-product entry and the bulk entry so the two cannot disagree
+ * about what a carton is worth. Returns null when the product is not handled in
+ * that unit, and leaves the caller to say so in its own words.
+ */
+export function convertEntered(packing: ProductPacking, unitId: string | undefined, quantity: string): EnteredUnit | null {
+  const entered = toDecimal(quantity);
+
+  // No unit, or the base unit itself: the number is already in base units.
+  if (!unitId || unitId === packing.baseUnitId) {
+    return { unitName: packing.baseUnit.name, conversion: new Prisma.Decimal(1), quantity: entered, baseQuantity: entered };
+  }
+
+  const unit = packing.units.find((candidate) => candidate.unitId === unitId);
+  if (!unit) return null;
 
   return {
     unitName: unit.unit.name,

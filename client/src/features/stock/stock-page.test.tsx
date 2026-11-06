@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Route, Routes } from 'react-router-dom';
 import { renderWithProviders } from '@/test/render';
 import { administrator, staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
@@ -185,9 +186,27 @@ describe('StockPage', () => {
 
     await screen.findByText('Basmati Rice 5kg');
     expect(screen.queryByRole('button', { name: /record movement/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /bulk entry/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^record$/i })).not.toBeInTheDocument();
     // Viewing history is still available — "view stock" is a Staff capability.
     expect(screen.getByRole('button', { name: /history/i })).toBeInTheDocument();
+  });
+
+  it('offers Bulk entry beside Record movement to someone who may record stock, and opens the bulk page', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/stock': page([rice]) });
+    renderWithProviders(
+      <Routes>
+        <Route path="/stock" element={<StockPage />} />
+        <Route path="/stock/bulk-entry" element={<p>Bulk entry page</p>} />
+      </Routes>,
+      { user: admin, route: '/stock' },
+    );
+
+    await screen.findByText('Basmati Rice 5kg');
+    expect(screen.getByRole('button', { name: /record movement/i })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /bulk entry/i }));
+
+    expect(await screen.findByText('Bulk entry page')).toBeInTheDocument();
   });
 
   it('records a stock entry, sending the quantity as a string and no direction', async () => {

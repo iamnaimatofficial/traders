@@ -250,10 +250,29 @@ export function InvoiceFormPage() {
     enabled: customerId !== '',
   });
 
+  // Every active product, for looking one up by id — a line already on the sale must
+  // still be readable whatever its stock has since become.
   const productById = useMemo(
     () => new Map((products.data ?? []).map((product) => [product.id, product])),
     [products.data],
   );
+
+  /**
+   * What can be put on a sale: products that are in stock.
+   *
+   * An active product with nothing on the shelf is not offered, in the line
+   * dropdowns or the quick picker — it cannot be sold, and listing it only gave the
+   * cashier something to choose and the server something to refuse. The figure is
+   * the one the stock hint uses, so a product whose last unit was sold on this
+   * device and has not synced yet drops out too.
+   *
+   * A product already on the invoice stays listed, so a line never turns into a
+   * blank dropdown because someone else sold the last of it while the form was open.
+   */
+  const sellableProducts = useMemo(() => {
+    const onTheSale = new Set((watchedItems ?? []).map((item) => item.productId));
+    return (products.data ?? []).filter((product) => Number(product.currentStock) > 0 || onTheSale.has(product.id));
+  }, [products.data, watchedItems]);
 
 
   /**
@@ -590,6 +609,7 @@ export function InvoiceFormPage() {
   const blockers: string[] = [];
   if (customers.data.length === 0) blockers.push('no active customers');
   if (products.data.length === 0) blockers.push('no active products');
+  else if (sellableProducts.length === 0) blockers.push('no products in stock');
 
   // A shade smaller than body text: eight columns of entry have to fit on one
   // line, and a price that wraps is a price that gets misread.
@@ -746,7 +766,7 @@ export function InvoiceFormPage() {
                                   })}
                                 >
                                   <option value="">Select a product</option>
-                                  {products.data.map((option) => (
+                                  {sellableProducts.map((option) => (
                                     <option key={option.id} value={option.id}>
                                       {option.name} ({option.sku})
                                     </option>
@@ -1103,7 +1123,7 @@ export function InvoiceFormPage() {
       <InvoiceProductPicker
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
-        products={products.data}
+        products={sellableProducts}
         currency={currency}
         onPick={(product, unit, picked) => addLine(product, unit, picked)}
       />

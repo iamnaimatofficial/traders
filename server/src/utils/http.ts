@@ -100,6 +100,7 @@ export function sendDocument(
 export const CONTENT_TYPES = {
   pdf: 'application/pdf',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  csv: 'text/csv; charset=utf-8',
 } as const;
 
 export function paginationMeta(total: number, page: number, pageSize: number): PaginationMeta {

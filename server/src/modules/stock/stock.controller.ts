@@ -3,7 +3,13 @@ import { validated } from '../../middleware/validate.js';
 import { created, ok, paginationMeta } from '../../utils/http.js';
 import { unauthenticated } from '../../utils/app-error.js';
 import * as service from './stock.service.js';
-import type { createMovementSchema, listMovementsQuerySchema, listStockQuerySchema } from './stock.schema.js';
+import { recordBulkEntry } from './stock-bulk.service.js';
+import type {
+  createBulkEntrySchema,
+  createMovementSchema,
+  listMovementsQuerySchema,
+  listStockQuerySchema,
+} from './stock.schema.js';
 import type { idParamSchema } from '../../utils/query.js';
 
 export async function listLevels(req: Request, res: Response): Promise<void> {
@@ -20,6 +26,15 @@ export async function createMovement(req: Request, res: Response): Promise<void>
   if (!req.user) throw unauthenticated();
   const { body } = validated<{ body: typeof createMovementSchema }>(req);
   created(res, await service.recordManualMovement(body, req.user.id));
+}
+
+/** 201 for a delivery recorded now, 200 for one that had already been recorded under the same batch id. */
+export async function createBulkEntry(req: Request, res: Response): Promise<void> {
+  if (!req.user) throw unauthenticated();
+  const { body } = validated<{ body: typeof createBulkEntrySchema }>(req);
+  const result = await recordBulkEntry(body, req.user.id);
+  if (result.replayed) ok(res, result);
+  else created(res, result);
 }
 
 export async function listMovements(req: Request, res: Response): Promise<void> {
