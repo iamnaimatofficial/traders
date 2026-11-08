@@ -3,6 +3,7 @@ import { prisma } from '../../config/prisma.js';
 import { notFound } from '../../utils/app-error.js';
 import { localDateBounds } from '../../utils/date-range.js';
 import { getBusinessTimezone } from '../business/business.service.js';
+import { cashMethods } from '../payment-methods/payment-method.service.js';
 import { paymentSelect, toView } from '../payments/payment.service.js';
 import type { PaymentView } from '../payments/payment.service.js';
 import { listBankAccounts } from './bank-account.service.js';
@@ -27,17 +28,35 @@ const NOT_RECORDED_ID = 'none';
  * existed, or one taken while the shop had none set up.
  *
  * Cash is excluded because it never goes into a bank, so "no account" is the
- * right answer for it rather than a gap in the books. A method that matched
- * nothing (`paymentMethodId` is null, free text such as "Cheque") is not cash,
- * the stance `resolveBankAccount` takes when the payment is recorded.
+ * right answer for it rather than a gap in the books. What counts as cash
+ * mirrors the cash book (`isCashMethod` in the cash service), so a payment is
+ * never cash there and a gap here, or the other way round:
+ *
+ *  - a payment linked to a method (`paymentMethodId` set) is cash when that
+ *    method is flagged `isCash`;
+ *  - an older payment linked to none is cash when its method text matches a cash
+ *    method's name, ignoring case ("cash" for "Cash"). `paymentMethod` is
+ *    trimmed on every write, so the cash book's `btrim` has nothing to remove
+ *    here and the comparison needs no more than the case folding;
+ *  - any other unlinked text, such as "Cheque", is not cash — the stance
+ *    `resolveBankAccount` takes when the payment is recorded.
  *
  * The one definition both the summary's row and the list behind it use, so the
  * count on the card is the number of rows the card opens.
  */
-const NOT_RECORDED: Prisma.PaymentWhereInput = {
-  bankAccountId: null,
-  OR: [{ paymentMethodId: null }, { method: { isCash: false } }],
-};
+async function notRecorded(): Promise<Prisma.PaymentWhereInput> {
+  const { names } = await cashMethods();
+
+  return {
+    bankAccountId: null,
+    OR: [{ paymentMethodId: null }, { method: { isCash: false } }],
+    // With no cash method configured nothing is cash by name, and an empty `in`
+    // would only add noise to the query.
+    ...(names.length > 0
+      ? { NOT: { paymentMethodId: null, paymentMethod: { in: names.map((name) => name.trim()), mode: 'insensitive' } } }
+      : {}),
+  };
+}
 
 /**
  * The payments inside a range of local shop dates.
@@ -83,14 +102,17 @@ export interface BankAccountSummaryRow {
  * has payments in the range, since a closed account with nothing to report is
  * only clutter.
  *
- * One grouped query reads every payment's account and direction; the accounts
- * themselves are a second, small read.
+ * One grouped query reads every payment's account and direction. Around it are
+ * three small reads: the shop's time zone, its cash method names, and the
+ * accounts themselves.
  */
 export async function getBankAccountSummary(query: BankAccountSummaryQuery): Promise<BankAccountSummaryRow[]> {
+  const [range, unrecorded] = await Promise.all([inRange(query), notRecorded()]);
+
   const [groups, accounts] = await Promise.all([
     prisma.payment.groupBy({
       by: ['bankAccountId', 'partyType'],
-      where: { ...(await inRange(query)), OR: [{ bankAccountId: { not: null } }, NOT_RECORDED] },
+      where: { ...range, OR: [{ bankAccountId: { not: null } }, unrecorded] },
       _count: { _all: true },
       _sum: { amount: true },
     }),
@@ -140,10 +162,15 @@ export async function listBankAccountPayments(
 
   const where: Prisma.PaymentWhereInput = {
     ...(await inRange(query)),
-    ...(id === NOT_RECORDED_ID ? NOT_RECORDED : { bankAccountId: id }),
+    ...(id === NOT_RECORDED_ID ? await notRecorded() : { bankAccountId: id }),
   };
 
-  const [rows, count] = await prisma.$transaction([
+  // Not `$transaction([...])` as the payment log does. A batch transaction holds
+  // one connection, and with the driver adapter Prisma loads the payment's
+  // customer, supplier and author in parallel on it, which `pg` warns is
+  // deprecated and will drop in pg 9. Payments are only ever appended, so
+  // rows and total read a moment apart cannot disagree in a way that matters.
+  const [rows, count] = await Promise.all([
     prisma.payment.findMany({
       where,
       select: paymentSelect,

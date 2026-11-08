@@ -363,7 +363,7 @@ suite('payments and bank accounts', () => {
       request(app).get(`/api/bank-accounts/${id}/payments`).query(query).set('Cookie', cookies);
 
     /** The summary row for one account, or the Not recorded row when `id` is null. */
-    const rowFor = (rows: { account: { id: string } | null }[], id: string | null) =>
+    const rowFor = <Row extends { account: { id: string } | null }>(rows: Row[], id: string | null): Row | undefined =>
       rows.find((row) => (row.account?.id ?? null) === id);
 
     /** A payment taken before bank accounts existed: it carries no account at all. */
@@ -474,6 +474,68 @@ suite('payments and bank accounts', () => {
         paidOutCount: 1,
         paidOutTotal: '80.00',
       });
+    });
+
+    it('does not count an older payment whose method text names a cash method', async () => {
+      // Recorded before methods were linked: no method id, only the text. The cash
+      // book treats it as cash by name, so it cannot be a gap in the bank books.
+      await legacyPayment({ amount: '640', date: at(`${DAY}T11:00:00`), paymentMethod: 'cash', paymentMethodId: null });
+      await legacyPayment({
+        partyType: 'SUPPLIER',
+        amount: '410',
+        date: at(`${DAY}T12:00:00`),
+        paymentMethod: 'CASH',
+        paymentMethodId: null,
+      });
+      // The control: text that names no cash method is still not recorded.
+      const cheque = await legacyPayment({ amount: '120', date: at(`${DAY}T13:00:00`), paymentMethod: 'Cheque', paymentMethodId: null });
+
+      const response = await summary({ dateFrom: DAY, dateTo: DAY }).expect(200);
+      expect(rowFor(response.body.data, null)).toEqual({
+        account: null,
+        receivedCount: 1,
+        receivedTotal: '120.00',
+        paidOutCount: 0,
+        paidOutTotal: '0.00',
+      });
+
+      const none = await accountPayments('none', { dateFrom: DAY, dateTo: DAY }).expect(200);
+      expect(none.body.data.map((row: { id: string }) => row.id)).toEqual([cheque.id]);
+      expect(none.body.meta.total).toBe(1);
+    });
+
+    it('reports the same payments in a row as the list behind it', async () => {
+      const bank = { paymentMethod: 'Bank', paymentMethodId: bankId };
+      await receive({ ...bank, bankAccountId: hblId, amount: '1000', date: at(`${DAY}T10:00:00`) }).expect(201);
+      await receive({ ...bank, bankAccountId: hblId, amount: '500', date: at(`${DAY}T15:00:00`) }).expect(201);
+      await payOut({ ...bank, bankAccountId: hblId, amount: '300', date: at(`${DAY}T16:00:00`) }).expect(201);
+      // Outside the range, on the same account.
+      await receive({ ...bank, bankAccountId: hblId, amount: '70', date: at('2026-03-12T10:00:00') }).expect(201);
+      // Not recorded in both directions, plus the two kinds that must stay out of it.
+      await legacyPayment({ amount: '250', date: at(`${DAY}T11:00:00`), paymentMethod: 'Bank', paymentMethodId: bankId });
+      await legacyPayment({ amount: '120', date: at(`${DAY}T12:00:00`), paymentMethod: 'Cheque', paymentMethodId: null });
+      await legacyPayment({ partyType: 'SUPPLIER', amount: '80', date: at(`${DAY}T12:30:00`), paymentMethod: 'Cheque', paymentMethodId: null });
+      await legacyPayment({ amount: '640', date: at(`${DAY}T13:00:00`), paymentMethod: 'cash', paymentMethodId: null });
+      await legacyPayment({ amount: '900', date: at(`${DAY}T14:00:00`), paymentMethod: 'Cash', paymentMethodId: cashId });
+
+      const range = { dateFrom: DAY, dateTo: DAY };
+      const rows = (await summary(range).expect(200)).body.data as {
+        account: { id: string } | null;
+        receivedCount: number;
+        paidOutCount: number;
+      }[];
+
+      for (const [id, expected] of [
+        [hblId, 3],
+        ['none', 3],
+      ] as const) {
+        const row = rowFor(rows, id === 'none' ? null : id)!;
+        const list = await accountPayments(id, range).expect(200);
+
+        expect(row.receivedCount + row.paidOutCount).toBe(expected);
+        expect(list.body.meta.total).toBe(row.receivedCount + row.paidOutCount);
+        expect(list.body.data).toHaveLength(expected);
+      }
     });
 
     it('lists an inactive account that has payments in the range, and hides one that has none', async () => {
