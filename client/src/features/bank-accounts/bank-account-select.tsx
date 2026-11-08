@@ -6,7 +6,7 @@ import { useActiveBankAccounts } from './use-bank-accounts';
 import type { BankAccount } from './bank-accounts.api';
 
 /** "Meezan Bank · 0123456789", with "(default)" after the account new payments start on. */
-const bankAccountOptionLabel =(account: Pick<BankAccount, 'bankName' | 'accountNumber' | 'isDefault'>) =>
+const bankAccountOptionLabel = (account: Pick<BankAccount, 'bankName' | 'accountNumber' | 'isDefault'>) =>
   `${account.bankName} · ${account.accountNumber}${account.isDefault ? ' (default)' : ''}`;
 
 /**
@@ -17,10 +17,10 @@ const bankAccountOptionLabel =(account: Pick<BankAccount, 'bankName' | 'accountN
  * no account the server's own rule applies, so there is nothing to ask.
  *
  * Controlled, like `PaymentMethodSelect`: when the value is empty it is set to the
- * default account, but only once the list has loaded, so the form never picks one
- * account and then changes to another. A value that is not among the active
- * accounts (an account since closed that a record already uses) is kept and shown,
- * marked, rather than silently replaced.
+ * default account (or the first, if there is no default), but only once the list
+ * has loaded, so the form never picks one account and then changes to another.
+ * A value that is not among the active accounts (an account since closed that a
+ * record already uses) is kept and shown, marked, rather than silently replaced.
  *
  * Switching the method to Cash is the form's to handle: it clears the value. This
  * component only hides itself.
@@ -40,11 +40,16 @@ export function BankAccountSelect({
   const { accounts, isReady } = useActiveBankAccounts();
 
   const applies = isCashMethod(options, methodName) === false && accounts.length > 0;
-  const defaultId = accounts.find((account) => account.isDefault)?.id;
+  // Normally the default. A shop can have active accounts and no default (the only
+  // active account was deactivated and later brought back), and then the first one
+  // — the server lists the default first, then by bank name — is what the select
+  // shows. Choosing it keeps the form's value the same as what is on screen, rather
+  // than leaving the form empty under a select that looks filled in.
+  const startId = (accounts.find((account) => account.isDefault) ?? accounts[0])?.id;
 
   useEffect(() => {
-    if (applies && isReady && value === '' && defaultId !== undefined) onChange(defaultId);
-  }, [applies, defaultId, isReady, onChange, value]);
+    if (applies && isReady && value === '' && startId !== undefined) onChange(startId);
+  }, [applies, isReady, onChange, startId, value]);
 
   if (!applies) return null;
 

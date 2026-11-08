@@ -112,6 +112,24 @@ describe('BankAccountSelect', () => {
     expect(onChange).toHaveBeenCalledWith(MEEZAN);
   });
 
+  it('chooses the first account when none is the default, so the form matches what the select shows', async () => {
+    // Reachable: deactivating the only active account clears the default, and reactivating does not restore it.
+    // With no default the server lists them by bank name, so Habib comes first.
+    const first = account(HABIB, 'Habib Bank', '9876543210', false);
+    const second = account(MEEZAN, 'Meezan Bank', '0123456789', false);
+    stub = stubFetch(routes([first, second]));
+    const onChange = vi.fn();
+    renderWithProviders(<Form methodName="Bank" onChange={onChange} />, { user: admin });
+
+    const select = await screen.findByRole('combobox', { name: 'Bank account' });
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(HABIB));
+    expect(select).toHaveValue(HABIB);
+    await settle();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('option', { name: 'Habib Bank · 9876543210' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Meezan Bank · 0123456789' })).toBeInTheDocument();
+  });
+
   it('does not choose an account before the list has loaded', async () => {
     stub = stubFetch(routes([meezan, habib], 80));
     const onChange = vi.fn();
