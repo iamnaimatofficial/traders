@@ -19,6 +19,7 @@ import { CustomerTypesPanel } from '@/features/customer-types/customer-types-pan
 import { UnitsPanel } from '@/features/units/units-panel';
 import { ExpenseCategoriesPanel } from '@/features/expenses/expense-categories-panel';
 import { PaymentMethodsPanel } from '@/features/payment-methods/payment-methods-panel';
+import { BankAccountsPanel } from '@/features/bank-accounts/bank-accounts-panel';
 import { RecoveryAreasPanel } from '@/features/recovery/recovery-areas-panel';
 import { WhatsAppPanel } from '@/features/whatsapp/whatsapp-panel';
 import { useWhatsAppStatus } from '@/features/whatsapp/use-whatsapp-status';
@@ -50,6 +51,7 @@ const TABS: { id: Tab; label: string; needs?: Permission }[] = [
 /** Settings: business identity, reference data, access administration and own password. */
 export function SettingsPage() {
   const { can } = useSession();
+  const canManageBusiness = can(PERMISSIONS.BUSINESS_MANAGE);
   // WhatsApp is off unless the server it runs on switches it on, so its tab is
   // shown only once the server has said so. Asked only of someone who could use it.
   const canManageWhatsApp = can(PERMISSIONS.WHATSAPP_MANAGE);
@@ -74,6 +76,9 @@ export function SettingsPage() {
             <UnitsPanel />
             <ExpenseCategoriesPanel />
             <PaymentMethodsPanel />
+            {/* Reference data is open to whoever manages it, but a shop's bank accounts are
+                business configuration: customers are told to pay into them. */}
+            {canManageBusiness && <BankAccountsPanel />}
             <RecoveryAreasPanel />
           </div>
         )}
