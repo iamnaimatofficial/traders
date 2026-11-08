@@ -1,5 +1,6 @@
 import { LedgerEntryType, PaymentPartyType, Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
+import { resolveBankAccount } from '../bank-accounts/bank-account.service.js';
 import { resolvePaymentMethod } from '../payment-methods/payment-method.service.js';
 import { logger } from '../../config/logger.js';
 import { notFound, unprocessable } from '../../utils/app-error.js';
@@ -54,6 +55,8 @@ const paymentSelect = {
   date: true,
   paymentMethod: true,
   paymentMethodId: true,
+  bankAccountId: true,
+  bankAccountLabel: true,
   reference: true,
   notes: true,
   createdAt: true,
@@ -81,6 +84,10 @@ export interface PaymentView {
   paymentMethod: string;
   /** Null for a row whose method was free text matching no configured method. */
   paymentMethodId: string | null;
+  /** Null for cash, for a payment taken before accounts existed, and when no account was set up. */
+  bankAccountId: string | null;
+  /** "Bank name · account number" as it was when the money moved; later renames do not change it. */
+  bankAccountLabel: string | null;
   reference: string | null;
   notes: string | null;
   createdByName: string;
@@ -99,6 +106,8 @@ function toView(row: PaymentRow): PaymentView {
     date: row.date,
     paymentMethod: row.paymentMethod,
     paymentMethodId: row.paymentMethodId,
+    bankAccountId: row.bankAccountId,
+    bankAccountLabel: row.bankAccountLabel,
     reference: row.reference,
     notes: row.notes,
     createdByName: row.createdBy.name,
@@ -187,6 +196,12 @@ async function postPayment(input: CreatePaymentInput, actorId: string): Promise<
 
     const date = input.date ?? new Date();
 
+    // Resolved rather than stored raw: this links the row to the method
+    // table, which is what lets cash figures tell a till receipt from a
+    // bank transfer, and normalises the snapshot to the method's own
+    // spelling.
+    const method = await resolvePaymentMethod(input, tx);
+
     const payment = await tx.payment.create({
       data: {
         partyType: input.partyType,
@@ -194,11 +209,13 @@ async function postPayment(input: CreatePaymentInput, actorId: string): Promise<
         supplierId: isCustomer ? null : partyId,
         amount,
         date,
-        // Resolved rather than stored raw: this links the row to the method
-        // table, which is what lets cash figures tell a till receipt from a
-        // bank transfer, and normalises the snapshot to the method's own
-        // spelling.
-        ...(await resolvePaymentMethod(input, tx)),
+        ...method,
+        // Which bank account a non-cash payment went through, snapshotted by
+        // label. Resolved in this transaction so a refusal rolls the payment back.
+        ...(await resolveBankAccount(
+          { paymentMethodId: method.paymentMethodId, bankAccountId: input.bankAccountId },
+          tx,
+        )),
         reference: input.reference ?? null,
         clientRequestId: input.clientRequestId ?? null,
         notes: input.notes ?? null,

@@ -62,6 +62,70 @@ export function bankAccountLabel(row: { bankName: string; accountNumber: string 
   return `${row.bankName} · ${row.accountNumber}`;
 }
 
+type Client = Prisma.TransactionClient | typeof prisma;
+
+/**
+ * Works out which account, if any, a payment being recorded goes through.
+ *
+ * Returns both halves of the pair a payment carries: the foreign key the account
+ * reports read, and the label snapshotted beside it so renaming the account later
+ * cannot rewrite an old receipt. The caller spreads the result into the payment's
+ * `data`, inside the same transaction, so a refusal rolls the whole payment back.
+ *
+ * The rules, in order:
+ *
+ *  - Cash never goes into a bank account. An account sent with a cash payment is
+ *    refused rather than quietly dropped — the operator believes the money went
+ *    to the bank, and a silent drop would leave the books saying otherwise.
+ *  - A method that matched nothing (`paymentMethodId` is null — free text such as
+ *    "Cheque") is treated as not cash, the same stance the cash figure takes: it
+ *    did not go through the drawer, so it is a bank payment.
+ *  - A non-cash payment naming an account needs that account to exist and be
+ *    active. The two are one message on purpose; the operator's remedy is the
+ *    same, and a retired account's existence is not worth distinguishing.
+ *  - A non-cash payment naming none goes to the default account. With no default
+ *    it is saved without one rather than refused, so a shop that has not set
+ *    accounts up yet — or an older client, or the offline outbox — never has a
+ *    payment turned away for it.
+ */
+export async function resolveBankAccount(
+  input: { paymentMethodId: string | null; bankAccountId?: string },
+  client: Client = prisma,
+): Promise<{ bankAccountId: string | null; bankAccountLabel: string | null }> {
+  const method = input.paymentMethodId
+    ? await client.paymentMethod.findUnique({ where: { id: input.paymentMethodId }, select: { isCash: true } })
+    : null;
+  const isCash = method?.isCash ?? false;
+
+  if (isCash) {
+    if (input.bankAccountId) {
+      throw unprocessable('Cash does not go into a bank account.', {
+        fieldErrors: { bankAccountId: ['Cash does not go into a bank account.'] },
+      });
+    }
+    return { bankAccountId: null, bankAccountLabel: null };
+  }
+
+  const account = input.bankAccountId
+    ? await client.bankAccount.findUnique({
+        where: { id: input.bankAccountId },
+        select: { id: true, bankName: true, accountNumber: true, active: true },
+      })
+    : await client.bankAccount.findFirst({
+        where: { isDefault: true, active: true },
+        select: { id: true, bankName: true, accountNumber: true, active: true },
+      });
+
+  if (input.bankAccountId && (!account || !account.active)) {
+    throw unprocessable('Choose an active bank account.', {
+      fieldErrors: { bankAccountId: ['Choose an active bank account.'] },
+    });
+  }
+  if (!account) return { bankAccountId: null, bankAccountLabel: null };
+
+  return { bankAccountId: account.id, bankAccountLabel: bankAccountLabel(account) };
+}
+
 const SINGLE_DEFAULT_INDEX = 'BankAccount_single_default';
 const ACTIVE_NUMBER_INDEX = 'BankAccount_active_number';
 
