@@ -9,6 +9,8 @@ import {
   optionalDecimalToString,
   toDecimal,
 } from '../../utils/numeric.js';
+import { getRecoveryDetail, withRecoveryBriefs } from '../recovery/recovery-view.js';
+import type { RecoveryBrief, RecoveryDetail } from '../recovery/recovery-view.js';
 import type { CreateAdjustmentInput, ListLedgerQuery, ListOutstandingQuery } from './credit.schema.js';
 
 /**
@@ -43,7 +45,18 @@ export interface OutstandingRow {
   creditLimit: string | null;
   active: boolean;
   lastMovementAt: Date | null;
+  /** How late a customer is, read live from the ledger. Always null for a supplier. */
+  recovery: RecoveryBrief | null;
 }
+
+type RawOutstandingRow = Omit<OutstandingRow, 'recovery'>;
+
+/** The cache status each of these `recovery` filters selects. `all` and `paused` choose by other means. */
+const RECOVERY_STATUS: Partial<Record<ListOutstandingQuery['recovery'], string>> = {
+  late: 'LATE',
+  warning: 'WARNING',
+  needs_visit: 'NEEDS_VISIT',
+};
 
 export interface OutstandingSummary {
   /** Sum of positive balances — what is genuinely outstanding. */
@@ -61,6 +74,11 @@ export interface OutstandingSummary {
  * Raw SQL because the balance is a per-row aggregate that the list is also
  * filtered, sorted and paginated by. Summing in Node would mean loading every
  * customer and every ledger entry to show one page.
+ *
+ * For customers each row also carries its recovery status, read live for the
+ * rows on the page. The `recovery` filter and the `daysLate` sort choose and
+ * order rows from the status cache table instead, still in SQL, so they page and
+ * count correctly; the cache never supplies a figure that is shown.
  */
 export async function listOutstanding(
   party: Party,
@@ -100,11 +118,36 @@ export async function listOutstanding(
         : Prisma.sql`p."areaId" = ${query.areaId}::uuid`,
     );
   }
+  // The summary describes the whole book, so it uses this and never the recovery
+  // filter below.
   const where = Prisma.join(conditions, ' AND ');
+
+  // Recovery, for customers. The filter and the days-late sort choose and order
+  // rows from the status cache, so they paginate in SQL; the figures shown on
+  // the page are still read live (below). A customer with no cache row is clear,
+  // so a status filter needs the row (inner join) and a sort alone does not
+  // (left join). Paused is read from the customer, not the cache.
+  const cacheStatus = isCustomer ? RECOVERY_STATUS[query.recovery] : undefined;
+  const sortByDaysLate = isCustomer && query.sort === 'daysLate';
+  const cacheJoin =
+    cacheStatus !== undefined
+      ? Prisma.sql`JOIN "CustomerRecoveryCache" rc ON rc."customerId" = p.id`
+      : sortByDaysLate
+        ? Prisma.sql`LEFT JOIN "CustomerRecoveryCache" rc ON rc."customerId" = p.id`
+        : Prisma.empty;
+  const listConditions = [...conditions];
+  if (cacheStatus !== undefined) listConditions.push(Prisma.sql`rc.status = ${cacheStatus}`);
+  if (isCustomer && query.recovery === 'paused') listConditions.push(Prisma.sql`p."remindersPaused" = true`);
+  const listWhere = Prisma.join(listConditions, ' AND ');
 
   // A single grouped expression reused by the row query, the count and the
   // summary, so all three necessarily agree.
   const balanceExpression = Prisma.sql`COALESCE(SUM(t.amount), 0)`;
+
+  // Days late is a customer-only sort; ties fall back to the default order.
+  const orderBy = sortByDaysLate
+    ? Prisma.sql`COALESCE(rc."daysLate", 0) DESC, ${balanceExpression} DESC, ${nameColumn} ASC`
+    : Prisma.sql`${balanceExpression} DESC, ${nameColumn} ASC`;
 
   const balanceFilter =
     query.balance === 'owing'
@@ -115,7 +158,7 @@ export async function listOutstanding(
           ? Prisma.sql`HAVING ${balanceExpression} < 0`
           : Prisma.empty;
 
-  const rows = await prisma.$queryRaw<OutstandingRow[]>`
+  const pageRows = prisma.$queryRaw<RawOutstandingRow[]>`
     SELECT
       p.id::text            AS "partyId",
       ${nameColumn}         AS "name",
@@ -127,21 +170,23 @@ export async function listOutstanding(
       p.active              AS "active",
       MAX(t."createdAt")    AS "lastMovementAt"
     FROM ${table} p
+    ${cacheJoin}
     LEFT JOIN ${ledger} t ON t.${foreignKey} = p.id
     ${areaJoin}
-    WHERE ${where}
-    GROUP BY p.id, ${nameColumn}, ${contactColumn}, p.address, p.active${isCustomer ? Prisma.sql`, p."creditLimit", a.name` : Prisma.empty}
+    WHERE ${listWhere}
+    GROUP BY p.id, ${nameColumn}, ${contactColumn}, p.address, p.active${isCustomer ? Prisma.sql`, p."creditLimit", a.name` : Prisma.empty}${sortByDaysLate ? Prisma.sql`, rc."daysLate"` : Prisma.empty}
     ${balanceFilter}
-    ORDER BY ${balanceExpression} DESC, ${nameColumn} ASC
+    ORDER BY ${orderBy}
     LIMIT ${query.pageSize} OFFSET ${(query.page - 1) * query.pageSize}
   `;
 
-  const [{ count }] = await prisma.$queryRaw<[{ count: number }]>`
+  const filteredCount = prisma.$queryRaw<[{ count: number }]>`
     SELECT COUNT(*)::int AS "count" FROM (
       SELECT p.id
       FROM ${table} p
+      ${cacheJoin}
       LEFT JOIN ${ledger} t ON t.${foreignKey} = p.id
-      WHERE ${where}
+      WHERE ${listWhere}
       GROUP BY p.id
       ${balanceFilter}
     ) AS filtered
@@ -149,7 +194,7 @@ export async function listOutstanding(
 
   // The summary describes the whole book, not the current page, so it ignores
   // the balance filter and pagination.
-  const [summary] = await prisma.$queryRaw<[OutstandingSummary]>`
+  const bookSummary = prisma.$queryRaw<[OutstandingSummary]>`
     SELECT
       COALESCE(SUM(balance) FILTER (WHERE balance > 0), 0)::text  AS "totalOutstanding",
       COALESCE(-SUM(balance) FILTER (WHERE balance < 0), 0)::text AS "totalAdvance",
@@ -163,6 +208,16 @@ export async function listOutstanding(
       GROUP BY p.id
     ) AS balances
   `;
+
+  // The three queries are independent, so they run together; the live statuses
+  // follow the page they are for.
+  const [rows, [{ count }], [summary]] = await Promise.all([
+    pageRows.then((page) =>
+      isCustomer ? withRecoveryBriefs(page) : page.map((row): OutstandingRow => ({ ...row, recovery: null })),
+    ),
+    filteredCount,
+    bookSummary,
+  ]);
 
   // Raw SQL carries the column scale; normalised so balances read the same
   // shape here as they do everywhere else in the API.
@@ -211,6 +266,8 @@ export interface LedgerView {
   reconciles: boolean;
   entries: LedgerEntryView[];
   entryCount: number;
+  /** Where the customer stands on payment and what reminder is next. Null for a supplier. */
+  recovery: RecoveryDetail | null;
 }
 
 interface RawLedgerRow {
@@ -234,6 +291,20 @@ interface RawLedgerRow {
  * cannot be done by summing the visible rows.
  */
 export async function getLedger(party: Party, partyId: string, query: ListLedgerQuery): Promise<LedgerView> {
+  // The recovery block is read beside the ledger. A customer that does not exist
+  // fails the ledger read with a 404, so the block is never returned for one.
+  const [ledger, recovery] = await Promise.all([
+    readLedger(party, partyId, query),
+    party === 'customer' ? getRecoveryDetail(partyId) : null,
+  ]);
+  return { ...ledger, recovery };
+}
+
+async function readLedger(
+  party: Party,
+  partyId: string,
+  query: ListLedgerQuery,
+): Promise<Omit<LedgerView, 'recovery'>> {
   const isCustomer = party === 'customer';
 
   const header = isCustomer
@@ -362,7 +433,7 @@ export async function createAdjustment(
 
   // Read back through the ledger query so the caller gets the entry with the
   // same running balance the ledger screen will show.
-  const ledger = await getLedger(party, partyId, { page: 1, pageSize: 100 });
+  const ledger = await readLedger(party, partyId, { page: 1, pageSize: 100 });
   const entry = ledger.entries.find((candidate) => candidate.id === entryId);
   if (!entry) throw notFound('The adjustment could not be read back.');
   return entry;

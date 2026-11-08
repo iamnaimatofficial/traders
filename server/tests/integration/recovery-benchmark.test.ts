@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
+import { listOutstanding } from '../../src/modules/credits/credit.service.js';
 import { refreshRecoveryCache } from '../../src/modules/recovery/status-cache.js';
 import { getRecoveryStatuses } from '../../src/modules/recovery/status.store.js';
 import {
@@ -85,30 +86,23 @@ describe.runIf(process.env.RECOVERY_BENCHMARK === '1' && databaseAvailable)('rec
   it('answers the Credits list filtered to LATE within the budget', async () => {
     await refreshRecoveryCache(now);
     await prisma.$executeRawUnsafe('ANALYZE "CustomerRecoveryCache"');
-    // Roughly what the Credits list (Task 4) runs: one page sorted by days late, and its count.
+    // The real service call: one page sorted by days late, its count, the book summary and the live statuses of the page.
     const page = () =>
-      Promise.all([
-        prisma.$queryRaw<unknown[]>`
-          SELECT cu.id, cu.code, cu.name, cu.phone, cu."remindersPaused",
-                 c.status, c."overdueAmount", c.balance, c."clockDate", c."dueDate", c."daysLate"
-          FROM "Customer" cu
-          JOIN "CustomerRecoveryCache" c ON c."customerId" = cu.id
-          WHERE c.status = 'LATE'
-          ORDER BY c."daysLate" DESC, cu.name ASC
-          LIMIT 25
-        `,
-        prisma.$queryRaw<[{ count: number }]>`
-          SELECT COUNT(*)::int AS count
-          FROM "Customer" cu
-          JOIN "CustomerRecoveryCache" c ON c."customerId" = cu.id
-          WHERE c.status = 'LATE'
-        `,
-      ]);
+      listOutstanding('customer', {
+        search: '',
+        status: 'active',
+        balance: 'owing',
+        areaId: 'all',
+        recovery: 'late',
+        sort: 'daysLate',
+        page: 1,
+        pageSize: 25,
+      });
 
-    const [rows, [{ count }]] = await page();
+    const { rows, total } = await page();
     const ms = await medianMs(page);
 
-    console.log(`Credits list, recovery=late: ${rows.length} of ${count} rows, median ${ms.toFixed(1)} ms`);
+    console.log(`Credits list, recovery=late: ${rows.length} of ${total} rows, median ${ms.toFixed(1)} ms`);
     expect(rows.length).toBeGreaterThan(0);
     expect(ms).toBeLessThan(BUDGET_MS);
   }, 120_000);

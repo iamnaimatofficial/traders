@@ -29,3 +29,13 @@ customersRouter.patch(
   validate({ params: idParamSchema, body: updateCustomerSchema }),
   asyncHandler(controller.update),
 );
+customersRouter.post(
+  '/:id/reminders/pause',
+  validate({ params: idParamSchema }),
+  asyncHandler(controller.pauseReminders),
+);
+customersRouter.post(
+  '/:id/reminders/resume',
+  validate({ params: idParamSchema }),
+  asyncHandler(controller.resumeReminders),
+);

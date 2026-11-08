@@ -74,6 +74,8 @@ async function resolveTargets(filter: BulkFilter): Promise<{ targets: Target[]; 
       status: filter.status,
       areaId: filter.areaId,
       balance: 'owing',
+      recovery: 'all',
+      sort: 'balance',
       page,
       pageSize: PAGE,
     });

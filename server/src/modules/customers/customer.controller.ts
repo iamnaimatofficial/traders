@@ -41,3 +41,15 @@ export async function update(req: Request, res: Response): Promise<void> {
   const { params, body } = validated<{ params: typeof idParamSchema; body: typeof updateCustomerSchema }>(req);
   ok(res, await service.updateCustomer(params.id, body, req.user));
 }
+
+/** Pauses or resumes a customer's payment reminders. */
+function reminders(paused: boolean) {
+  return async (req: Request, res: Response): Promise<void> => {
+    if (!req.user) throw unauthenticated();
+    const { params } = validated<{ params: typeof idParamSchema }>(req);
+    ok(res, await service.setRemindersPaused(params.id, paused, req.user));
+  };
+}
+
+export const pauseReminders = reminders(true);
+export const resumeReminders = reminders(false);
