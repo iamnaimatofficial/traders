@@ -57,12 +57,6 @@ export interface BankAccountPaymentsQuery extends BankAccountRangeQuery {
   pageSize?: number;
 }
 
-/** A payment as the payment log shows it, with the account it went through. */
-export type BankAccountPayment = Payment & {
-  bankAccountId: string | null;
-  bankAccountLabel: string | null;
-};
-
 export const bankAccountsQueryKey = ['bank-accounts'] as const;
 
 export const fetchBankAccounts = (query: { active?: boolean } = {}, signal?: AbortSignal) =>
@@ -82,5 +76,5 @@ export const fetchBankAccountPayments = (
   id: string | 'none',
   query: BankAccountPaymentsQuery = {},
   signal?: AbortSignal,
-): Promise<Paginated<BankAccountPayment>> =>
-  apiList<BankAccountPayment>(`/bank-accounts/${id}/payments`, { signal, query: { ...query } });
+): Promise<Paginated<Payment>> =>
+  apiList<Payment>(`/bank-accounts/${id}/payments`, { signal, query: { ...query } });

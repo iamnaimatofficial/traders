@@ -22,6 +22,7 @@ import { InvoiceFormPage } from '@/features/invoices/invoice-form-page';
 import { InvoiceDetailPage } from '@/features/invoices/invoice-detail-page';
 import { PaymentsPage } from '@/features/payments/payments-page';
 import { LedgerPage } from '@/features/payments/ledger-page';
+import { BankAccountsPage } from '@/features/bank-accounts/bank-accounts-page';
 import { ReportsPage } from '@/features/reports/reports-page';
 import { ExpensesPage } from '@/features/expenses/expenses-page';
 import { RecoveryPage } from '@/features/recovery/recovery-page';
@@ -105,6 +106,7 @@ export function AppRoutes() {
 
           <Route element={<RequirePermission anyOf={[PERMISSIONS.PAYMENTS_VIEW]} />}>
             <Route path="/payments" element={<PaymentsPage />} />
+            <Route path="/bank-accounts" element={<BankAccountsPage />} />
           </Route>
           {/* A ledger is a document, not a modal: addressable, full width, and
               openable in its own tab. The actions on it are gated separately. */}

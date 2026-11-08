@@ -2,6 +2,7 @@ import {
   BarChart3,
   Boxes,
   CircleDollarSign,
+  Landmark,
   LayoutDashboard,
   Package,
   Banknote,
@@ -93,6 +94,14 @@ export const NAV_GROUPS: NavGroup[] = [
         anyOf: [PERMISSIONS.PAYMENTS_VIEW],
         available: true,
         keywords: ['receive', 'pay', 'ledger', 'balance', 'receivable', 'payable'],
+      },
+      {
+        to: '/bank-accounts',
+        label: 'Bank accounts',
+        icon: Landmark,
+        anyOf: [PERMISSIONS.PAYMENTS_VIEW],
+        available: true,
+        keywords: ['bank', 'account', 'iban', 'transfer'],
       },
       {
         to: '/stock',
