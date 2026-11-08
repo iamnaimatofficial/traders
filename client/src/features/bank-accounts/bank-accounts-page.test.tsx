@@ -260,6 +260,76 @@ describe('BankAccountsPage — an account’s payments', () => {
     expect(lastRequest(MEEZAN_PAYMENTS)).toContain('pageSize=15');
   });
 
+  it('scrolls the payments into view when a card is chosen, since on a phone they open below the screen', async () => {
+    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+    stub = stubFetch({
+      ...BASE,
+      [`GET ${MEEZAN_PAYMENTS}`]: paymentsPage([payment('p1', 'Ali Traders', 'Meezan Bank · 0123456789')]),
+      [`GET /api/bank-accounts/${HABIB_ID}/payments`]: paymentsPage([payment('p2', 'Bilal Store', 'Habib Bank · 9876543210')]),
+    });
+    render();
+
+    // Nothing to scroll to until a card is chosen.
+    await waitFor(() => cardOf('Meezan Bank'));
+    expect(scrollIntoView).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: /Meezan Bank/ }));
+    await screen.findByText('Ali Traders');
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start', behavior: 'smooth' });
+    // It is the list that comes into view, not the card that was pressed.
+    const scrolled = scrollIntoView.mock.contexts[0] as HTMLElement;
+    expect(scrolled).toContainElement(screen.getByRole('heading', { name: /Meezan Bank/, level: 2 }));
+    expect(scrolled).not.toContainElement(screen.getByRole('button', { name: /Meezan Bank/ }));
+
+    // Another card brings its own list into view too.
+    await userEvent.click(screen.getByRole('button', { name: /Habib Bank/ }));
+    await screen.findByText('Bilal Store');
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+
+    // Closing the list leaves the page where it is.
+    await userEvent.click(screen.getByRole('button', { name: /Habib Bank/ }));
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not scroll the page when the date range changes under an open list', async () => {
+    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
+    stub = stubFetch({
+      ...BASE,
+      [`GET ${MEEZAN_PAYMENTS}`]: paymentsPage([payment('p1', 'Ali Traders', 'Meezan Bank · 0123456789')]),
+    });
+    render();
+
+    await userEvent.click(await screen.findByRole('button', { name: /Meezan Bank/ }));
+    await screen.findByText('Ali Traders');
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Today' }));
+    await waitFor(() => expect(lastRequest(MEEZAN_PAYMENTS)).toContain('dateFrom='));
+
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the list without scrolling in a browser that has no scrollIntoView', async () => {
+    const original = Element.prototype.scrollIntoView;
+    // @ts-expect-error — removed on purpose, to be what an old browser or a bare DOM looks like.
+    delete Element.prototype.scrollIntoView;
+    try {
+      stub = stubFetch({
+        ...BASE,
+        [`GET ${MEEZAN_PAYMENTS}`]: paymentsPage([payment('p1', 'Ali Traders', 'Meezan Bank · 0123456789')]),
+      });
+      render();
+
+      await userEvent.click(await screen.findByRole('button', { name: /Meezan Bank/ }));
+
+      expect(await screen.findByText('Ali Traders')).toBeInTheDocument();
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
+
   it('closes the list when the open card is pressed again', async () => {
     stub = stubFetch({
       ...BASE,

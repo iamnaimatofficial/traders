@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Copy } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
@@ -53,6 +53,18 @@ const countOf = (count: number) => `${count} payment${count === 1 ? '' : 's'}`;
 export function BankAccountsPage() {
   const [range, setRange] = useState<Range>(NO_RANGE);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  // On a phone the cards fill the screen and the list opens below it, out of sight, so
+  // choosing a card looks like it did nothing. This brings the list up when a card is
+  // chosen, and not when the range changes under an open list, which leaves
+  // `selectedKey` alone.
+  useEffect(() => {
+    if (selectedKey === null) return;
+    const list = listRef.current;
+    // Not every browser (and not every test DOM) has it; the list is then left where it opened.
+    if (typeof list?.scrollIntoView === 'function') list.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }, [selectedKey]);
 
   const business = useQuery({
     queryKey: businessQueryKey,
@@ -134,12 +146,14 @@ export function BankAccountsPage() {
         // Keyed on what the list is of, so a new account or range starts on the first page
         // with nothing left over from the last one: the previous account's payments must
         // never sit under the new account's name while its own are loading.
-        <AccountPayments
-          key={`${keyOf(selected)}|${range.from}|${range.to}`}
-          row={selected}
-          range={range}
-          currency={currency}
-        />
+        <div ref={listRef}>
+          <AccountPayments
+            key={`${keyOf(selected)}|${range.from}|${range.to}`}
+            row={selected}
+            range={range}
+            currency={currency}
+          />
+        </div>
       )}
     </>
   );
