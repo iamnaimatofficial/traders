@@ -15,16 +15,18 @@ import type {
  * how it moved. Accounts are deactivated rather than deleted because payments
  * refer to them.
  *
- * Two invariants hold the whole feature together, and both are guarded by
- * partial unique indexes in the migration rather than by a check here. A check
- * written in the service reads and then writes, and two requests that interleave
- * between the read and the write both pass it. The index cannot be raced, so the
- * service does the sensible thing and lets the index have the last word,
- * translating its refusal into something an operator can act on:
+ * Three invariants hold the whole feature together, and all are guarded by
+ * constraints in the migration rather than by a check here. A check written in
+ * the service reads and then writes, and two requests that interleave between
+ * the read and the write both pass it. The database cannot be raced, so the
+ * service does the sensible thing and lets it have the last word, translating
+ * its refusal into something an operator can act on:
  *
  *  - `BankAccount_single_default` — at most one account is the default.
  *  - `BankAccount_active_number` — an account number is unique among active
  *    accounts, so a closed account's number can be reused.
+ *  - `BankAccount_default_is_active` — the default is never inactive, even when
+ *    one request retires an account while another promotes it.
  */
 
 const bankAccountSelect = {
@@ -128,6 +130,7 @@ export async function resolveBankAccount(
 
 const SINGLE_DEFAULT_INDEX = 'BankAccount_single_default';
 const ACTIVE_NUMBER_INDEX = 'BankAccount_active_number';
+const DEFAULT_IS_ACTIVE_CHECK = 'BankAccount_default_is_active';
 
 /**
  * Whether an error is Postgres refusing a row on the named unique index.
@@ -146,9 +149,27 @@ function violatesIndex(error: unknown, indexName: string): boolean {
   );
 }
 
+/**
+ * Whether an error is Postgres refusing a row on the named CHECK constraint.
+ *
+ * Prisma has no error code of its own for a check violation. With the driver
+ * adapter it arrives as a known request error (currently `P2039`) whose `meta`
+ * carries the adapter's error, with Postgres's `23514` and the constraint name
+ * in its message. The name is matched for the same reason as in `violatesIndex`:
+ * it is specific, and the nesting is not worth depending on.
+ */
+function violatesCheck(error: unknown, constraintName: string): boolean {
+  return (
+    error instanceof Prisma.PrismaClientKnownRequestError &&
+    JSON.stringify(error.meta ?? {}).includes(constraintName)
+  );
+}
+
 /** Rethrows a write failure in the words the operator should see. */
 function rethrowWriteError(error: unknown): never {
-  if (violatesIndex(error, SINGLE_DEFAULT_INDEX)) {
+  // A request retired an account while another made it the default. Same remedy
+  // as the single-default race, so the same answer.
+  if (violatesIndex(error, SINGLE_DEFAULT_INDEX) || violatesCheck(error, DEFAULT_IS_ACTIVE_CHECK)) {
     throw conflict('Another change to the default happened at the same time. Try again.');
   }
   if (violatesIndex(error, ACTIVE_NUMBER_INDEX)) {

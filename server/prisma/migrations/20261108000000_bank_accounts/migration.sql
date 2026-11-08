@@ -39,3 +39,8 @@ CREATE UNIQUE INDEX "BankAccount_single_default" ON "BankAccount" ("isDefault") 
 -- An account number is unique among active accounts only, so the number of a
 -- closed account can be reused.
 CREATE UNIQUE INDEX "BankAccount_active_number" ON "BankAccount" ("accountNumber") WHERE "active";
+
+-- The default is always active. The service refuses to promote or retire an
+-- account in a way that breaks this, but two requests interleaving between its
+-- read and its write can still slip past it, so the database says no as well.
+ALTER TABLE "BankAccount" ADD CONSTRAINT "BankAccount_default_is_active" CHECK (NOT "isDefault" OR "active");

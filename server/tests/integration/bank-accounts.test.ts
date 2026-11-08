@@ -127,6 +127,85 @@ suite('bank accounts', () => {
       expect(await prisma.bankAccount.count({ where: { isDefault: true } })).toBe(1);
     });
 
+    it('has the database refuse a default that is not active', async () => {
+      // The service never writes this state on purpose; the CHECK constraint is
+      // what keeps a concurrent pair of requests from producing it.
+      const only = await make();
+
+      await expect(
+        prisma.bankAccount.update({ where: { id: only.id }, data: { active: false } }),
+      ).rejects.toThrow();
+      await expect(
+        prisma.bankAccount.create({
+          data: {
+            bankName: 'JazzCash',
+            accountTitle: 'Naimat Traders',
+            accountNumber: '0300-1112223',
+            isDefault: true,
+            active: false,
+          },
+        }),
+      ).rejects.toThrow();
+
+      expect(await prisma.bankAccount.findUniqueOrThrow({ where: { id: only.id } })).toMatchObject({
+        active: true,
+        isDefault: true,
+      });
+    });
+
+    it('answers 409 when a request would leave the default inactive because another request made it the default first', async () => {
+      // Request B deactivates the second account having read it as a plain
+      // account; before it writes, request A promotes that account to default.
+      // Without the CHECK constraint B's write would commit and leave an inactive
+      // default behind.
+      const first = await make();
+      const second = await make({ bankName: 'JazzCash', accountNumber: '0300-1112223' });
+
+      let release!: () => void;
+      const hold = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let holding!: () => void;
+      const holdStarted = new Promise<void>((resolve) => {
+        holding = resolve;
+      });
+
+      // Request A: a transaction that promotes `second` and stays open, holding the row lock.
+      const promoter = prisma.$transaction(async (tx) => {
+        await tx.bankAccount.updateMany({ where: { isDefault: true, id: { not: second.id } }, data: { isDefault: false } });
+        await tx.bankAccount.update({ where: { id: second.id }, data: { isDefault: true } });
+        holding();
+        await hold;
+      });
+      await holdStarted;
+
+      // Request B: reads `second` as a non-default and then waits on A's row lock.
+      const deactivation = patch(second.id, { active: false }).then((response) => response);
+
+      // Let B reach the lock wait before A commits.
+      const deadline = Date.now() + 10_000;
+      for (;;) {
+        const waiting = await prisma.$queryRaw<{ n: bigint }[]>`
+          SELECT count(*) AS n FROM pg_stat_activity
+          WHERE wait_event_type = 'Lock' AND query ILIKE '%BankAccount%' AND datname = current_database()`;
+        if (Number(waiting[0]?.n ?? 0) > 0) break;
+        if (Date.now() > deadline) throw new Error('The second request never reached the row lock.');
+        await new Promise((resolve) => setTimeout(resolve, 25));
+      }
+
+      release();
+      await promoter;
+      const response = await deactivation;
+
+      expect(response.status).toBe(409);
+      expect(response.body.error.message).toBe('Another change to the default happened at the same time. Try again.');
+      expect(await prisma.bankAccount.findUniqueOrThrow({ where: { id: second.id } })).toMatchObject({
+        active: true,
+        isDefault: true,
+      });
+      expect((await prisma.bankAccount.findUniqueOrThrow({ where: { id: first.id } })).isDefault).toBe(false);
+    });
+
     it('refuses to deactivate the default while another active account exists', async () => {
       const first = await make();
       await make({ bankName: 'JazzCash', accountNumber: '0300-1112223' });
