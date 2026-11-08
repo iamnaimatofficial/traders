@@ -190,41 +190,35 @@ Automatic messages are marked "Sent automatically" in the delivery log.
 ## Balance reminders
 
 Settings → WhatsApp → **Automatic sending** also has **Remind customers of what they
-owe**, **off by default**. Choose how often, and on which day:
+owe**, **off by default**. Reminders follow a short ladder for each late customer,
+and the ladder ends. The full rules, including Late, Warning and Needs a visit,
+pausing, and the settings, are in [RECOVERY.md](RECOVERY.md).
 
-| Frequency | When | What is sent |
-| --- | --- | --- |
-| Every day | Each shop day | One short text with the balance |
-| Every week | A weekday you pick (Saturday by default) | **One** message: a PDF statement of the last 90 days, with the reminder as its caption |
-| Every month | A day from the 1st to the 28th | The same, once a month |
+The parts that matter for sending:
 
-Weekly and monthly are one message, not a text plus a PDF, so a customer is never
-messaged twice for the same thing.
+- **The ladder.** By default a reminder goes on day 8, 15, 19, 23, 27 and 31 after the
+  oldest unpaid bill: at most 6, then the customer is **Needs a visit** and gets no
+  more automatic reminders. The days are set in Settings → Recovery.
+- **Never twice.** Each step has a unique key,
+  `ladder:<customer>:<clock date>:<step>`, so a restart or a second sweep cannot
+  send it again. If any reminder (automatic or sent by hand) went to the customer in
+  the last 24 hours, the step waits a day.
+- **Catch-up sends only the latest step.** If the server was off for days, the
+  customer gets the step due now, not every step they missed.
+- **Not for the past.** Steps whose day was before reminders were switched on are not
+  sent.
+- **Checked again at sending.** If the customer has paid, been paused, been marked
+  **Don't message** or been deactivated while the reminder waited, it is skipped
+  with the reason in the log. The amount in the text is what is overdue at that
+  moment.
+- **Only inside the sending hours**, at priority 10, behind messages typed by hand
+  and new invoices, biggest overdue amount first.
+- **Expiry.** A reminder not sent by the end of the second day after its step's day is
+  dropped.
 
-How it decides, and why it can be trusted not to repeat itself:
-
-- **Periods.** A reminder belongs to a day, a week (Monday to Sunday) or a month, and
-  each customer gets at most one per period. The key `reminder:<customer>:<period>` is
-  unique in the database, so a restart, a second sweep or a catch-up cannot send a
-  second one.
-- **Catch-up.** "Due" means the scheduled day has been reached and the period is not
-  over. If the server was off on Saturday it sends on Sunday; if it was off on the
-  5th of the month it sends up to eight days later. A missed period is never made up
-  in the next one.
-- **Not for the past.** The time the schedule was switched on is recorded, and
-  changing the schedule restarts it. A period whose day was before that is skipped, so
-  switching on a Wednesday does not send last Saturday's reminders.
-- **Only inside the sending hours**, and behind everything a person is waiting on:
-  reminders have lower priority than a message typed by hand or a new invoice, so a
-  few hundred of them never hold up an invoice. If more are due than the daily cap
-  allows, the biggest balances go first.
-- **Who.** Customers who owe money (balance above zero), are active, have a number,
-  and are not marked **Don't message**. The balance is read again at the moment of
-  sending, so a customer who pays while the reminder waits is skipped. A number that
-  cannot be messaged is shown once in the log as *Skipped*; it is not repeated each
-  day.
-- **Expiry.** A daily reminder expires at the end of its day, a weekly one four days
-  after its scheduled day, a monthly one eight.
+Thank-you messages for payments (**off by default**) follow the same pattern as
+automatic invoices: only after the switch, after a two-minute wait, and dropped after
+48 hours. They are never sent for money taken with a sale. See [RECOVERY.md](RECOVERY.md).
 
 ### Reminding a whole list
 
@@ -244,7 +238,7 @@ choose a short text, or a text with a 90-day PDF statement (one message).
 - Pressing twice is safe: anyone with a reminder already waiting is left alone.
 - **"Don't message" is honoured.** Bulk is the last place to override it.
 - They go **behind** messages typed by hand and new invoices, **ahead of** the
-  scheduled reminders, biggest balance first, at the usual pace and daily limit — so
+  ladder reminders, biggest balance first, at the usual pace and daily limit — so
   a few hundred take a while, and anything past the day's cap continues the next day.
   A reminder not sent within three days is dropped.
 - At most **500** customers per press (the biggest balances). Beyond that, narrow the
@@ -254,7 +248,7 @@ choose a short text, or a text with a 90-day PDF statement (one message).
 ### Don't message
 
 Each customer has a **Don't message** option on their form (shown only where WhatsApp
-is on). It stops everything automatic — invoices and reminders. A message sent by
+is on). It stops everything automatic: invoices, reminders and thank-yous. A message sent by
 hand from the Message, Send reminder or Send on WhatsApp buttons is a person's own
 decision and still goes.
 

@@ -242,9 +242,12 @@ async function renderLadderReminder(step: number, customer: ReminderCustomer): P
   if (customer.whatsappOptOut) return { type: 'skip', reason: REMINDER_SKIP_REASONS.optedOut };
   if (customer.remindersPaused) return { type: 'skip', reason: REMINDER_SKIP_REASONS.paused };
 
-  // The step's own due date: the agreed day on the main ladder, the resume day on a resumed one.
-  const dueDate = status.ladder?.kind === 'RESUMED' ? status.ladder.resumeDate : status.dueDate;
-  const group = reminderGroup(step, dueDate);
+  // A resumed round follows a visit, so it never restarts the friendly and firm
+  // wording: every step uses the short reminder, and the due date stays the real one.
+  const resumed = status.ladder?.kind === 'RESUMED';
+  const wordingStep = resumed ? null : step;
+  const dueDate = status.dueDate;
+  const group = resumed ? 'reminderShort' : reminderGroup(step, dueDate);
   const [voice, count, booker] = await Promise.all([
     voiceFor(),
     sentBefore(customer.id, group),
@@ -252,7 +255,7 @@ async function renderLadderReminder(step: number, customer: ReminderCustomer): P
   ]);
 
   const rendered = reminderMessage(
-    step,
+    wordingStep,
     { addressAs: addressOf(customer), amount: status.overdueAmount, dueDate, daysLate: status.daysLate, booker },
     voice,
     count,

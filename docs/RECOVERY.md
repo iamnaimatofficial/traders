@@ -112,8 +112,9 @@ What **Resume reminders** does:
   from where the calendar is. Reminders missed while paused are not sent late.
 - **For a customer who Needs a visit:** it also starts **one more round**. The first reminder goes
   as soon as the sending hours allow, then one every 4 days (the **Then remind every (days)**
-  number). The round has the same number of reminders as before (6 by default). While the round
-  runs, the label reads **⚠ Warning**. When it ends, it reads **Needs a visit** again.
+  number). The round has the same number of reminders as before (6 by default), and every one of
+  them is the short reminder. While the round runs, the label reads **⚠ Warning**. When it ends,
+  it reads **Needs a visit** again.
 
 Pause stops the automatic reminders only. Thank-yous and new-invoice messages still go. It does
 not stop a reminder you send yourself, with **Send reminder** or **Send reminders**.

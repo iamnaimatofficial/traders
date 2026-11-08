@@ -244,6 +244,23 @@ suite('WhatsApp reminder ladder', () => {
       });
     });
 
+    it('uses the short wording for every step of a resumed round', async () => {
+      // Invoiced 1 Oct: Needs a visit from 2 Nov (day 32), resumed on 5 Nov.
+      const ali = await customer('Ali');
+      await prisma.customer.update({ where: { id: ali.id }, data: { remindersResumedAt: new Date('2026-11-05T04:00:00Z') } });
+      const RESUMED = new Date('2026-11-05T05:00:00Z');
+      await turnOn();
+      await sweep(RESUMED);
+
+      const row = await ladderRow(ali.id);
+      expect(row.reminderStep).toBe(1);
+      expect(await textOf(row, RESUMED)).toEqual({
+        type: 'text',
+        templateGroup: 'reminderShort',
+        text: 'Ali, Rs 1,000 abhi tak baqi hain. Aaj kal mein ada kar dein to bohat meherbani hogi.\n— Naimat',
+      });
+    });
+
     it('renders reminder 2 with the booker of the latest invoice, else the area booker, else the no-booker line', async () => {
       const area = await prisma.recoveryArea.create({ data: { name: 'Iqbal Town', routeDay: 'MONDAY' } });
       const person = async (name: string) => {
