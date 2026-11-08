@@ -18,8 +18,11 @@ const bankAccountOptionLabel = (account: Pick<BankAccount, 'bankName' | 'account
  * Controlled, like `PaymentMethodSelect`: when the value is empty it is set to the
  * default account (or the first, if there is no default), but only once the list
  * has loaded, so the form never picks one account and then changes to another.
- * A value that is not among the active accounts (an account since closed that a
- * record already uses) is kept and shown, marked, rather than silently replaced.
+ *
+ * Every form that uses it takes a new payment, so none holds an account on a record
+ * that has since closed. A value that is not among the active accounts is one the
+ * form itself chose and the shop has since closed: it is cleared, and the usual
+ * choice of the default follows. The raw id is never shown.
  *
  * Switching the method to Cash is the form's to handle: it clears the value. This
  * component only hides itself.
@@ -43,13 +46,15 @@ export function BankAccountSelect({
   // than leaving the form empty under a select that looks filled in.
   const startId = (accounts.find((account) => account.isDefault) ?? accounts[0])?.id;
 
+  const known = value === '' || accounts.some((account) => account.id === value);
+
   useEffect(() => {
-    if (applies && isReady && value === '' && startId !== undefined) onChange(startId);
-  }, [applies, isReady, onChange, startId, value]);
+    if (!applies || !isReady) return;
+    if (!known) onChange('');
+    else if (value === '' && startId !== undefined) onChange(startId);
+  }, [applies, isReady, known, onChange, startId, value]);
 
   if (!applies) return null;
-
-  const known = value === '' || accounts.some((account) => account.id === value);
 
   return (
     <Select {...props} value={value} onChange={(event) => onChange(event.target.value)}>
@@ -58,7 +63,6 @@ export function BankAccountSelect({
           {bankAccountOptionLabel(account)}
         </option>
       ))}
-      {!known && <option value={value}>{value} (not active)</option>}
     </Select>
   );
 }

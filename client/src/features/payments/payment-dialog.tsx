@@ -14,6 +14,7 @@ import { businessQueryKey, fetchBusiness } from '@/features/business/business.ap
 import { PaymentMethodSelect } from '@/features/payment-methods/payment-method-select';
 import { BankAccountSelect } from '@/features/bank-accounts/bank-account-select';
 import { useBankAccountPicker } from '@/features/bank-accounts/use-bank-account-picker';
+import { refreshBankAccountsAfterRefusal } from '@/features/bank-accounts/use-bank-accounts';
 import { bankAccountActivityQueryKey } from '@/features/bank-accounts/bank-accounts.api';
 import { ledgerQueryKey, recordPayment } from './payments.api';
 import type { OutstandingRow, PartyType } from './payments.api';
@@ -101,7 +102,9 @@ export function PaymentDialog({
         ...(isCustomer ? { customerId: party?.partyId } : { supplierId: party?.partyId }),
         amount: values.amount.trim(),
         paymentMethod: values.paymentMethod.trim(),
-        ...(values.bankAccountId === '' ? {} : { bankAccountId: values.bankAccountId }),
+        // Only while the picker is on screen to show it: a value the user cannot see
+        // could be refused, and they could not fix it.
+        ...(asksForAccount && values.bankAccountId !== '' ? { bankAccountId: values.bankAccountId } : {}),
         reference: blankToNull(values.reference),
         notes: blankToNull(values.notes),
         clientRequestId,
@@ -126,7 +129,11 @@ export function PaymentDialog({
         });
       onClose();
     },
-    onError: (error) => setFormError(applyServerErrors(error)),
+    onError: (error) => {
+      // An account the server calls closed is dropped from the picker, not offered again.
+      refreshBankAccountsAfterRefusal(queryClient, error);
+      setFormError(applyServerErrors(error));
+    },
   });
 
   const balance = Number(party?.balance ?? '0');

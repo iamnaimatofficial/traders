@@ -25,17 +25,22 @@ export function useBankAccountPickerState(methodName: string) {
 }
 
 /**
- * The form's half of the account picker: cash never carries an account.
+ * The form's half of the account picker: an account is held only while the picker
+ * is on screen to show it.
  *
- * `BankAccountSelect` hides itself for cash but cannot clear what the form holds.
- * This does, and it works from the method the form has *now* and what the method
- * list says *now*, not from the user's change. Both matter: the method list can
- * arrive after the user has chosen, and show that the method they chose counts as
- * cash. Until it lands the form only has its fallback list, in which "Bank" is not
- * cash, so an account may already have been chosen by then.
+ * `BankAccountSelect` hides itself when it does not apply but cannot clear what the
+ * form holds. This does, and it works from the method the form has *now*, what the
+ * method list says *now* and the accounts the shop has *now*, not from the user's
+ * change. Each matters: the method list can arrive after the user has chosen and
+ * show that the method counts as cash (until it lands the form only has its
+ * fallback list, in which "Bank" is not cash); the method can stop being one the
+ * shop offers; and the last account can be closed while the form is open. In each
+ * case the picker goes, and a value left behind would be sent, and refused, for a
+ * field the user cannot see.
  *
  * `onClear` should be stable (it is an effect dependency). Returns whether the
- * picker applies, so the form can leave out its label as well as its control.
+ * picker applies, so the form can leave out its label as well as its control, and
+ * send an account only when it does.
  */
 export function useBankAccountPicker({
   method,
@@ -49,11 +54,11 @@ export function useBankAccountPicker({
   /** Sets the form's account back to empty. */
   onClear: () => void;
 }): boolean {
-  const { isCash, applies } = useBankAccountPickerState(method);
+  const { applies } = useBankAccountPickerState(method);
 
   useEffect(() => {
-    if (isCash && bankAccountId !== '') onClear();
-  }, [isCash, bankAccountId, onClear]);
+    if (!applies && bankAccountId !== '') onClear();
+  }, [applies, bankAccountId, onClear]);
 
   return applies;
 }

@@ -1,4 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
+import { ApiError } from '@/lib/api';
 import { withOfflineCopy } from '@/features/offline/snapshots';
 import { bankAccountsQueryKey, fetchBankAccounts } from './bank-accounts.api';
 import type { BankAccount } from './bank-accounts.api';
@@ -6,6 +8,21 @@ import type { BankAccount } from './bank-accounts.api';
 export const activeBankAccountsQueryKey = [...bankAccountsQueryKey, 'active'] as const;
 
 const NONE: BankAccount[] = [];
+
+/**
+ * Reads the active accounts again when the server has refused the one a form sent.
+ *
+ * A refusal of `bankAccountId` means the picker was offering an account that is no
+ * longer open: someone closed it after the list was read, and the list is kept for
+ * minutes. Without this the cashier would be refused again for the same account.
+ * With it the closed account drops out, and the picker moves to one that is open.
+ * Call it from a payment form's `onError`; any other failure is left alone.
+ */
+export function refreshBankAccountsAfterRefusal(queryClient: QueryClient, error: unknown): void {
+  if (error instanceof ApiError && error.fieldErrors.bankAccountId) {
+    void queryClient.invalidateQueries({ queryKey: activeBankAccountsQueryKey });
+  }
+}
 
 /**
  * The accounts a payment form may offer: the active ones, the default first.

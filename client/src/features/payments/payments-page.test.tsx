@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import type { QueryClient } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@/test/render';
 import { administrator, staffUser } from '@/test/session';
@@ -7,6 +8,8 @@ import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub, StubResponse } from '@/test/api-mock';
 import { toIsoDate } from '@/lib/date-ranges';
 import { BankAccountsPage } from '@/features/bank-accounts/bank-accounts-page';
+import { activeBankAccountsQueryKey } from '@/features/bank-accounts/use-bank-accounts';
+import { activePaymentMethodsQueryKey } from '@/features/payment-methods/use-payment-methods';
 import { PaymentsPage } from './payments-page';
 
 let stub: FetchStub | undefined;
@@ -350,9 +353,12 @@ describe('PaymentsPage — choosing the bank account', () => {
   const bankAccountField = () => screen.queryByLabelText(/^bank account$/i);
   const postedPayment = () => stub?.calls.find((call) => call.key === 'POST /api/payments')?.body as Record<string, unknown>;
 
+  /** The client of the page the last `openReceive` rendered, so a test can make a query refetch. */
+  let pageClient: QueryClient;
+
   /** Opens the receive-payment dialog on the customer tab and waits for the method to settle on Cash. */
   async function openReceive() {
-    renderWithProviders(<PaymentsPage />, { user: admin });
+    pageClient = renderWithProviders(<PaymentsPage />, { user: admin }).queryClient;
     const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
     await userEvent.click(within(row).getByRole('button', { name: /receive/i }));
     const method = await screen.findByLabelText(/^payment method$/i);
@@ -498,6 +504,85 @@ describe('PaymentsPage — choosing the bank account', () => {
 
     expect(await screen.findByText('Choose an active bank account.')).toBeInTheDocument();
     expect(screen.getByLabelText(/^bank account$/i)).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('receive payment: sends no account once the picker has gone because the last account was closed', async () => {
+    stubRandomUuid();
+    let rows: unknown[] = [bankAccount(MEEZAN, 'Meezan Bank', '0123456789', true)];
+    stub = stubFetch({ ...BANKING, 'GET /api/bank-accounts': () => dataResponse(rows) });
+    const method = await openReceive();
+
+    await userEvent.selectOptions(method, 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '2500');
+
+    // Someone closes the shop's only account while the dialog is open, and the list is read again.
+    rows = [];
+    await act(() => pageClient.invalidateQueries({ queryKey: activeBankAccountsQueryKey }));
+    await waitFor(() => expect(bankAccountField()).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+
+    // The field is no longer on screen, so a refusal of it could not be shown or fixed.
+    await waitFor(() => expect(postedPayment()).toMatchObject({ paymentMethod: 'Bank', amount: '2500' }));
+    expect(postedPayment()).not.toHaveProperty('bankAccountId');
+  });
+
+  it('receive payment: sends no account once the method has stopped being one the shop offers', async () => {
+    stubRandomUuid();
+    let methods = methodList([
+      { name: 'Cash', isCash: true },
+      { name: 'Bank', isCash: false },
+    ]);
+    stub = stubFetch({ ...BANKING, 'GET /api/payment-methods': () => methods });
+    const method = await openReceive();
+
+    await userEvent.selectOptions(method, 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '2500');
+
+    // "Bank" is retired from the shop's methods while the dialog is open.
+    methods = methodList([{ name: 'Cash', isCash: true }]);
+    await act(() => pageClient.invalidateQueries({ queryKey: activePaymentMethodsQueryKey }));
+    await waitFor(() => expect(bankAccountField()).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+
+    await waitFor(() => expect(postedPayment()).toMatchObject({ amount: '2500' }));
+    expect(postedPayment()).not.toHaveProperty('bankAccountId');
+  });
+
+  it('receive payment: a refusal of the account refreshes the list, so a closed account stops being offered', async () => {
+    stubRandomUuid();
+    let rows: unknown[] = [
+      bankAccount(MEEZAN, 'Meezan Bank', '0123456789', true),
+      bankAccount(HABIB, 'Habib Bank', '9876543210', false),
+    ];
+    stub = stubFetch({
+      ...BANKING,
+      'GET /api/bank-accounts': () => dataResponse(rows),
+      // Meezan was closed by someone else after the list was read, so the server refuses it.
+      'POST /api/payments': () => {
+        rows = [bankAccount(HABIB, 'Habib Bank', '9876543210', true)];
+        return errorResponse(422, 'VALIDATION_ERROR', 'Check the highlighted fields.', {
+          bankAccountId: ['Choose an active bank account.'],
+        });
+      },
+    });
+    const method = await openReceive();
+    const accountReads = () => stub?.calls.filter((call) => call.key === 'GET /api/bank-accounts').length;
+
+    await userEvent.selectOptions(method, 'Bank');
+    const account = await screen.findByLabelText(/^bank account$/i);
+    await waitFor(() => expect(account).toHaveValue(MEEZAN));
+    expect(accountReads()).toBe(1);
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '100');
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+
+    // The list is read again, and the picker now offers only what is open — starting on it.
+    await waitFor(() => expect(accountReads()).toBe(2));
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(HABIB));
+    expect(screen.queryByRole('option', { name: /meezan/i })).not.toBeInTheDocument();
   });
 
   it('receive payment: a payment taken refreshes the bank accounts page’s totals', async () => {

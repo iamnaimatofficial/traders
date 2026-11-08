@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { onlineManager } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
@@ -807,6 +807,57 @@ describe('InvoiceFormPage — choosing the bank account', () => {
     // Hiding the picker is not enough: the account it chose must not travel with a cash payment.
     await waitFor(() => expect(postedBody()).toMatchObject({ paidAmount: '251.00', paymentMethod: 'Bank' }));
     expect(postedBody()).not.toHaveProperty('bankAccountId');
+  });
+
+  it('sale form: sends no account once the picker has gone because the last account was closed', async () => {
+    stubRandomUuid();
+    let rows: unknown[] = [meezan];
+    stub = stubFetch({ ...BANKING, 'GET /api/bank-accounts': () => dataResponse(rows) });
+    const queryClient = await startSale();
+
+    await payInFull();
+    await userEvent.selectOptions(screen.getByLabelText(/payment method/i), 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+
+    // Someone closes the shop's only account while the sale is open, and the list is read again.
+    rows = [];
+    await act(() => queryClient.invalidateQueries({ queryKey: activeBankAccountsQueryKey }));
+    await waitFor(() => expect(bankAccountField()).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
+
+    // The field is no longer on screen, so a refusal of it could not be shown or fixed.
+    await waitFor(() => expect(postedBody()).toMatchObject({ paidAmount: '251.00', paymentMethod: 'Bank' }));
+    expect(postedBody()).not.toHaveProperty('bankAccountId');
+  });
+
+  it('sale form: a refusal of the account refreshes the list, so a closed account stops being offered', async () => {
+    stubRandomUuid();
+    let rows: unknown[] = [meezan, habib];
+    stub = stubFetch({
+      ...BANKING,
+      'GET /api/bank-accounts': () => dataResponse(rows),
+      // Meezan was closed by someone else after the list was read, so the server refuses it.
+      'POST /api/invoices': () => {
+        rows = [bankAccount(HABIB, 'Habib Bank', '9876543210', true)];
+        return errorResponse(422, 'VALIDATION_ERROR', 'Check the highlighted fields.', {
+          bankAccountId: ['Choose an active bank account.'],
+        });
+      },
+    });
+    await startSale();
+    const accountReads = () => stub?.calls.filter((call) => call.key === 'GET /api/bank-accounts').length;
+
+    await payInFull();
+    await userEvent.selectOptions(screen.getByLabelText(/payment method/i), 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+    expect(accountReads()).toBe(1);
+    await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
+
+    // The list is read again, and the picker now offers only what is open — starting on it.
+    await waitFor(() => expect(accountReads()).toBe(2));
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(HABIB));
+    expect(screen.queryByRole('option', { name: /meezan/i })).not.toBeInTheDocument();
   });
 
   it('sale form: shows the server’s refusal of the account beside the picker', async () => {

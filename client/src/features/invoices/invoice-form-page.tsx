@@ -29,6 +29,7 @@ import { businessQueryKey, fetchBusiness } from '@/features/business/business.ap
 import { PaymentMethodSelect } from '@/features/payment-methods/payment-method-select';
 import { BankAccountSelect } from '@/features/bank-accounts/bank-account-select';
 import { useBankAccountPicker } from '@/features/bank-accounts/use-bank-account-picker';
+import { refreshBankAccountsAfterRefusal } from '@/features/bank-accounts/use-bank-accounts';
 import { bankAccountActivityQueryKey } from '@/features/bank-accounts/bank-accounts.api';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
@@ -455,11 +456,13 @@ export function InvoiceFormPage() {
     discount: values.discount.trim() === '' ? '0' : values.discount.trim(),
     paidAmount: values.paidAmount.trim() === '' ? '0' : values.paidAmount.trim(),
     ...(values.paymentMethod.trim() === '' ? {} : { paymentMethod: values.paymentMethod.trim() }),
-    // Only money taken has an account to go into. Kept off a credit sale even if the
-    // form still holds one (the picker is hidden then, so the value is not on screen).
-    ...(values.bankAccountId === '' || !takesPayment(values.paidAmount)
-      ? {}
-      : { bankAccountId: values.bankAccountId }),
+    // Only money taken has an account to go into, and only while the picker is on screen
+    // to show it. Kept off a credit sale even if the form still holds one, and off a form
+    // whose picker went away (the last account closed, the method no longer offered): a
+    // value the cashier cannot see could be refused, and they could not fix it.
+    ...(methodAsksForAccount && takesPayment(values.paidAmount) && values.bankAccountId !== ''
+      ? { bankAccountId: values.bankAccountId }
+      : {}),
     // Omitted rather than sent as null: the server credits the person
     // posting when they work a round, and an empty string would override
     // that with nothing.
@@ -548,6 +551,8 @@ export function InvoiceFormPage() {
       navigate(`/sales-invoices/${result.invoice.id}`, { replace: true });
     },
     onError: (error, { values, draft }) => {
+      // An account the server calls closed is dropped from the picker, not offered again.
+      refreshBankAccountsAfterRefusal(queryClient, error);
       // No answer at all: the connection, not the sale, is the problem. A posted
       // sale goes to the outbox; a draft has nowhere useful to wait, so it says so.
       if (error instanceof ApiError && error.status === 0) {

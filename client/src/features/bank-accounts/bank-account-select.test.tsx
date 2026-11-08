@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@/test/render';
 import { administrator } from '@/test/session';
 import { dataResponse, stubFetch } from '@/test/api-mock';
@@ -159,16 +159,60 @@ describe('BankAccountSelect', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it('keeps an inactive account that a record already uses, marked (not active)', async () => {
+  it('replaces an account that is no longer active with the default, and never shows its id', async () => {
+    // Only a form that is taking a new payment uses this picker, so a value that has
+    // dropped out of the active list is one the form itself held — an account closed
+    // while the form was open — and is not worth keeping.
     stub = stubFetch(routes([meezan, habib]));
     const retired = '33333333-3333-4333-8333-333333333333';
     const onChange = vi.fn();
     renderWithProviders(<Form methodName="Bank" initial={retired} onChange={onChange} />, { user: admin });
 
     const select = await screen.findByRole('combobox', { name: 'Bank account' });
-    expect(screen.getByRole('option', { name: `${retired} (not active)` })).toBeInTheDocument();
-    expect(select).toHaveValue(retired);
-    // An existing choice is never replaced by the default.
+    await waitFor(() => expect(select).toHaveValue(MEEZAN));
+    // Cleared first, then the usual choice of the default — not a jump from one id to another.
+    expect(onChange.mock.calls.map(([id]) => id)).toEqual(['', MEEZAN]);
+    // Only the open accounts are offered, and no raw id leaks into the list.
+    expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Meezan Bank · 0123456789 (default)',
+      'Habib Bank · 9876543210',
+    ]);
+    expect(screen.queryByText(new RegExp(retired))).not.toBeInTheDocument();
+    expect(screen.queryByText(/not active/i)).not.toBeInTheDocument();
+    await settle();
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it('replaces a closed account with the first one when no account is the default', async () => {
+    const first = account(HABIB, 'Habib Bank', '9876543210', false);
+    const second = account(MEEZAN, 'Meezan Bank', '0123456789', false);
+    stub = stubFetch(routes([first, second]));
+    const retired = '33333333-3333-4333-8333-333333333333';
+    renderWithProviders(<Form methodName="Bank" initial={retired} onChange={vi.fn()} />, { user: admin });
+
+    const select = await screen.findByRole('combobox', { name: 'Bank account' });
+    await waitFor(() => expect(select).toHaveValue(HABIB));
+  });
+
+  it('does not touch an account the list still has', async () => {
+    stub = stubFetch(routes([meezan, habib]));
+    const onChange = vi.fn();
+    renderWithProviders(<Form methodName="Bank" initial={HABIB} onChange={onChange} />, { user: admin });
+
+    const select = await screen.findByRole('combobox', { name: 'Bank account' });
+    expect(select).toHaveValue(HABIB);
+    await settle();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('keeps the form’s value, whatever it is, until the list has loaded', async () => {
+    stub = stubFetch(routes([meezan, habib], 80));
+    const retired = '33333333-3333-4333-8333-333333333333';
+    const onChange = vi.fn();
+    renderWithProviders(<Form methodName="Bank" initial={retired} onChange={onChange} />, { user: admin });
+
+    // The list is on the wire: an empty list is not proof the account has gone.
+    await waitFor(() => expect(stub?.calls.some((call) => call.key === 'GET /api/bank-accounts')).toBe(true));
     await settle();
     expect(onChange).not.toHaveBeenCalled();
   });
