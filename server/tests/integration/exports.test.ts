@@ -238,6 +238,37 @@ suite('account statements and the payment log export', () => {
       expect(route.rows.every((row) => row.route === 'Iqbal Town')).toBe(true);
     });
 
+    it('shows the account each payment went through, right after the method, with a dash when there is none', async () => {
+      const { getPaymentLogExport } = await import('../../src/modules/payments/payment.service.js');
+      const { bankAccountLabel } = await import('../../src/modules/bank-accounts/bank-account.service.js');
+      const account = await prisma.bankAccount.create({
+        data: { bankName: 'Meezan Bank', accountTitle: 'Naimat Traders', accountNumber: '0101-2345678', isDefault: true },
+      });
+      await prisma.payment.create({
+        data: {
+          partyType: PaymentPartyType.CUSTOMER,
+          customerId,
+          amount: '250',
+          paymentMethod: 'Bank transfer',
+          bankAccountId: account.id,
+          bankAccountLabel: bankAccountLabel(account),
+          date: new Date('2026-09-04T07:00:00.000Z'),
+          createdById: adminId,
+        },
+      });
+      const base = { search: '', customerId: 'all', supplierId: 'all', areaId: 'all', partyType: 'all', format: 'pdf', inline: false } as const;
+
+      const log = await getPaymentLogExport({ ...base });
+
+      const keys = log.columns.map((column) => column.key);
+      expect(keys.indexOf('account')).toBe(keys.indexOf('method') + 1);
+      expect(log.columns.find((column) => column.key === 'account')).toMatchObject({ header: 'Account', format: 'text' });
+      const accounts = log.rows.map((row) => row.account);
+      expect(accounts.filter((value) => value === 'Meezan Bank · 0101-2345678')).toHaveLength(1);
+      // The three payments with no account show a dash, as the log on screen does.
+      expect(accounts.filter((value) => value === '—')).toHaveLength(3);
+    });
+
     it('requires a session and valid filters', async () => {
       await request(app).get('/api/payments/export?format=pdf').expect(401);
       await get('/api/payments/export?format=pdf&areaId=nope').expect(422);

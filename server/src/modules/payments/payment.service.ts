@@ -415,6 +415,8 @@ export async function getPaymentLogExport(query: PaymentExportQuery): Promise<Re
       kind: isCustomer ? 'Received from customer' : 'Paid to supplier',
       route: payment.areaName,
       method: payment.paymentMethod,
+      // The dash matches the log on screen, where a cash payment has no account.
+      account: payment.bankAccountLabel ?? '—',
       reference: payment.reference,
       received: isCustomer ? payment.amount : null,
       paidOut: isCustomer ? null : payment.amount,
@@ -438,6 +440,7 @@ export async function getPaymentLogExport(query: PaymentExportQuery): Promise<Re
       { key: 'kind', header: 'Type', format: 'text' },
       { key: 'route', header: 'Route', format: 'text' },
       { key: 'method', header: 'Method', format: 'text' },
+      { key: 'account', header: 'Account', format: 'text' },
       { key: 'reference', header: 'Reference', format: 'text' },
       { key: 'received', header: 'Received', format: 'money', total: true, direction: 'in' },
       { key: 'paidOut', header: 'Paid out', format: 'money', total: true, direction: 'out' },
