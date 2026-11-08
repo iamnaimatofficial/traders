@@ -1,9 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { pino } from 'pino';
 import { ReminderScheduler, STATEMENT_DAYS, dueNow } from '../../src/modules/whatsapp/reminders.js';
-import type { Debtor, Period, ReminderStore } from '../../src/modules/whatsapp/reminders.js';
-import type { WhatsAppSettingsView } from '../../src/modules/whatsapp/settings.js';
-import { DEFAULT_SETTINGS } from '../../src/modules/whatsapp/settings.js';
+import type { Debtor, Period, ReminderSettings, ReminderStore } from '../../src/modules/whatsapp/reminders.js';
 
 /**
  * The reminder schedule, by naming dates.
@@ -21,7 +19,7 @@ const ZONE = 'Asia/Karachi';
 const oct = (day: number, hour = 10) => new Date(Date.UTC(2026, 9, day, hour - 5, 0, 0));
 const at = (iso: string) => new Date(iso);
 
-const schedule = (overrides: Partial<WhatsAppSettingsView> = {}) => ({
+const schedule = (overrides: Partial<ReminderSettings> = {}) => ({
   reminderFrequency: 'WEEKLY' as const,
   reminderWeekday: 6,
   reminderMonthDay: 1,
@@ -203,10 +201,11 @@ describe('with no schedule', () => {
 // --- The scheduler ------------------------------------------------------------
 
 class FakeStore implements ReminderStore {
-  current: WhatsAppSettingsView = {
-    ...DEFAULT_SETTINGS,
+  current: ReminderSettings = {
     remindersEnabled: true,
     reminderFrequency: 'DAILY',
+    reminderWeekday: 6,
+    reminderMonthDay: 1,
     remindersSince: at('2026-09-01T05:00:00Z').toISOString(),
   };
   zone = ZONE;

@@ -7,8 +7,6 @@ import { InvoiceSweeper, prismaSweepStore } from '../../src/modules/whatsapp/aut
 import { prismaOutbox } from '../../src/modules/whatsapp/outbox.js';
 import { renderOutgoing } from '../../src/modules/whatsapp/render.js';
 import { REMINDER_PRIORITY, ReminderScheduler, prismaReminderStore } from '../../src/modules/whatsapp/reminders.js';
-import { getSettings, updateSettings } from '../../src/modules/whatsapp/settings.js';
-import { PERMISSIONS } from '../../src/modules/roles/permissions.js';
 import {
   SKIP_REASON,
   createBusinessRecord,
@@ -34,7 +32,6 @@ suite('WhatsApp balance reminders', () => {
   let adminId: string;
   let adminCookies: string[];
   let staffCookies: string[];
-  let managerCookies: string[];
   let typeId: string;
 
   beforeAll(() => {
@@ -52,10 +49,6 @@ suite('WhatsApp balance reminders', () => {
     adminId = admin.id;
     adminCookies = await signIn(app, admin);
     staffCookies = await signIn(app, await createTestUser({ role: 'staff' }));
-    const role = await prisma.role.create({
-      data: { slug: 'sender-only', name: 'sender-only', permissions: { create: [{ permission: PERMISSIONS.WHATSAPP_SEND }] } },
-    });
-    managerCookies = await signIn(app, await createTestUser({ roleId: role.id }));
     typeId = (await createCustomerTypeRecord({ name: 'Regular' })).id;
   });
 
@@ -398,93 +391,6 @@ suite('WhatsApp balance reminders', () => {
         .expect(201);
 
       expect(created.body.data.whatsappOptOut).toBe(false);
-    });
-  });
-
-  describe('the settings', () => {
-    const now = new Date('2026-10-14T07:00:00Z');
-    const later = new Date('2026-10-14T12:00:00Z');
-
-    it('start with reminders off, weekly on Saturday, monthly on the 1st', async () => {
-      expect(await getSettings()).toMatchObject({
-        remindersEnabled: false,
-        reminderFrequency: 'WEEKLY',
-        reminderWeekday: 6,
-        reminderMonthDay: 1,
-        remindersSince: null,
-      });
-    });
-
-    it('start the clock when switched on, and clear it when switched off', async () => {
-      const on = await updateSettings({ remindersEnabled: true }, { name: 'Owner' }, now);
-      expect(on).toMatchObject({ remindersEnabled: true, remindersSince: now.toISOString() });
-
-      const off = await updateSettings({ remindersEnabled: false }, { name: 'Owner' }, later);
-      expect(off).toMatchObject({ remindersEnabled: false, remindersSince: null });
-    });
-
-    it('keep the start when "on" is saved again', async () => {
-      await updateSettings({ remindersEnabled: true }, { name: 'Owner' }, now);
-
-      const again = await updateSettings({ remindersEnabled: true }, { name: 'Owner' }, later);
-
-      expect(again.remindersSince).toBe(now.toISOString());
-    });
-
-    it('restart the clock when the schedule itself changes, so nothing is sent for days already gone', async () => {
-      await updateSettings({ remindersEnabled: true }, { name: 'Owner' }, now);
-
-      const changed = await updateSettings({ reminderFrequency: 'DAILY' }, { name: 'Owner' }, later);
-      expect(changed).toMatchObject({ reminderFrequency: 'DAILY', remindersSince: later.toISOString() });
-
-      const day = await updateSettings({ reminderWeekday: 2 }, { name: 'Owner' }, new Date('2026-10-14T13:00:00Z'));
-      expect(day.remindersSince).toBe('2026-10-14T13:00:00.000Z');
-    });
-
-    it('do not touch the clock when a value is saved unchanged, or while switched off', async () => {
-      await updateSettings({ remindersEnabled: true, reminderFrequency: 'WEEKLY' }, { name: 'Owner' }, now);
-
-      const same = await updateSettings({ reminderFrequency: 'WEEKLY' }, { name: 'Owner' }, later);
-      expect(same.remindersSince).toBe(now.toISOString());
-
-      await updateSettings({ remindersEnabled: false }, { name: 'Owner' }, later);
-      const whileOff = await updateSettings({ reminderFrequency: 'MONTHLY' }, { name: 'Owner' }, later);
-      expect(whileOff).toMatchObject({ reminderFrequency: 'MONTHLY', remindersSince: null });
-    });
-
-    it('leave the invoice setting alone when only reminders change, and vice versa', async () => {
-      await updateSettings({ autoSendInvoices: true }, { name: 'Owner' }, now);
-      await updateSettings({ remindersEnabled: true }, { name: 'Owner' }, later);
-
-      const settings = await getSettings();
-
-      expect(settings).toMatchObject({ autoSendInvoices: true, autoSendInvoicesSince: now.toISOString(), remindersEnabled: true });
-    });
-  });
-
-  describe('PUT /api/whatsapp/settings', () => {
-    const put = (body: object, cookies = adminCookies) => request(app).put('/api/whatsapp/settings').set('Cookie', cookies).send(body);
-
-    it('saves the schedule', async () => {
-      const response = await put({ remindersEnabled: true, reminderFrequency: 'MONTHLY', reminderMonthDay: 10 }).expect(200);
-
-      expect(response.body.data).toMatchObject({ remindersEnabled: true, reminderFrequency: 'MONTHLY', reminderMonthDay: 10 });
-      expect(response.body.data.remindersSince).toBeTruthy();
-    });
-
-    it('refuses values that cannot be a day', async () => {
-      await put({ reminderWeekday: 7 }).expect(422);
-      await put({ reminderWeekday: -1 }).expect(422);
-      await put({ reminderMonthDay: 0 }).expect(422);
-      await put({ reminderMonthDay: 29 }).expect(422);
-      await put({ reminderMonthDay: 1.5 }).expect(422);
-      await put({ reminderFrequency: 'HOURLY' }).expect(422);
-      await put({ remindersEnabled: 'yes' }).expect(422);
-    });
-
-    it('stays the manager’s alone', async () => {
-      await put({ remindersEnabled: true }, staffCookies).expect(403);
-      await put({ remindersEnabled: true }, managerCookies).expect(403);
     });
   });
 

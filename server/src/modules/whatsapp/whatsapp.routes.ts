@@ -7,6 +7,7 @@ import { idParamSchema } from '../../utils/query.js';
 import {
   bulkReminderSchema,
   listMessagesQuerySchema,
+  previewQuerySchema,
   sendDocumentSchema,
   sendMessageSchema,
   sendStatementSchema,
@@ -37,6 +38,13 @@ whatsappRouter.put(
   requirePermission(PERMISSIONS.WHATSAPP_MANAGE),
   validate({ body: updateSettingsSchema }),
   asyncHandler(controller.saveSettings),
+);
+// Every message a customer can receive, filled in with an example customer.
+whatsappRouter.get(
+  '/settings/preview',
+  requirePermission(PERMISSIONS.WHATSAPP_MANAGE),
+  validate({ query: previewQuerySchema }),
+  asyncHandler(controller.previewSettings),
 );
 
 // The outbox and its log. Sending is its own permission: a person may be trusted to

@@ -7,8 +7,6 @@ import { whatsapp } from './connection.js';
 import { enqueue, recordSkipped } from './outbox.js';
 import { toWhatsAppNumber } from './phone.js';
 import { isInsideSendingWindow } from './policy.js';
-import { getSettings } from './settings.js';
-import type { ReminderFrequency, WhatsAppSettingsView } from './settings.js';
 
 /**
  * Sends customers with a balance a reminder, on the schedule chosen in Settings.
@@ -34,6 +32,30 @@ const SWEEP_EVERY_MS = 30_000;
 const BATCH = 100;
 /** Scheduled reminders yield to anything a person, or a new invoice, is waiting on. */
 export const REMINDER_PRIORITY = 10;
+
+export type ReminderFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY';
+
+/**
+ * The old schedule, read straight from the settings row. The settings page no longer offers it
+ * (the recovery ladder replaces it), so it keeps its stored values until this file is removed.
+ */
+export interface ReminderSettings {
+  remindersEnabled: boolean;
+  remindersSince: string | null;
+  reminderFrequency: ReminderFrequency;
+  /** 0 = Sunday … 6 = Saturday. Used when the frequency is weekly. */
+  reminderWeekday: number;
+  /** 1–28. Used when the frequency is monthly. */
+  reminderMonthDay: number;
+}
+
+const DEFAULT_REMINDER_SETTINGS: ReminderSettings = {
+  remindersEnabled: false,
+  remindersSince: null,
+  reminderFrequency: 'WEEKLY',
+  reminderWeekday: 6,
+  reminderMonthDay: 1,
+};
 
 export interface Period {
   /** Identifies the period in the dedupe key: D2026-10-14, W2026-10-12 (its Monday), M2026-10. */
@@ -72,7 +94,7 @@ function weekdayOf(dateKey: string, timeZone: string): number {
  * lets every scheduling rule be tested by naming a date.
  */
 export function dueNow(
-  settings: Pick<WhatsAppSettingsView, 'reminderFrequency' | 'reminderWeekday' | 'reminderMonthDay' | 'remindersSince'>,
+  settings: Pick<ReminderSettings, 'reminderFrequency' | 'reminderWeekday' | 'reminderMonthDay' | 'remindersSince'>,
   now: Date,
   timeZone: string,
 ): Period | null {
@@ -124,7 +146,7 @@ export interface Debtor {
 }
 
 export interface ReminderStore {
-  settings(): Promise<WhatsAppSettingsView>;
+  settings(): Promise<ReminderSettings>;
   timezone(): Promise<string>;
   /** Customers who owe money and have not yet been reminded for this period, biggest balance first. */
   debtors(periodKey: string, limit: number): Promise<Debtor[]>;
@@ -133,7 +155,17 @@ export interface ReminderStore {
 }
 
 export const prismaReminderStore: ReminderStore = {
-  settings: getSettings,
+  async settings() {
+    const row = await prisma.whatsAppSettings.findUnique({ where: { id: 1 } });
+    if (!row) return { ...DEFAULT_REMINDER_SETTINGS };
+    return {
+      remindersEnabled: row.remindersEnabled,
+      remindersSince: row.remindersSince?.toISOString() ?? null,
+      reminderFrequency: row.reminderFrequency,
+      reminderWeekday: row.reminderWeekday,
+      reminderMonthDay: row.reminderMonthDay,
+    };
+  },
 
   async timezone() {
     const business = await prisma.business.findFirst({ select: { timezone: true } });

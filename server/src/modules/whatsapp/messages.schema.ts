@@ -42,17 +42,27 @@ export const bulkReminderSchema = z.object({
   dryRun: z.boolean().default(false),
 });
 
+const messageLanguage = z.enum(['ROMAN_URDU', 'URDU'], { errorMap: () => ({ message: 'Choose Roman Urdu or Urdu.' }) });
+
 export const updateSettingsSchema = z
   .object({
     autoSendInvoices: z.boolean().optional(),
     remindersEnabled: z.boolean().optional(),
-    reminderFrequency: z.enum(['DAILY', 'WEEKLY', 'MONTHLY']).optional(),
-    /** 0 = Sunday … 6 = Saturday. */
-    reminderWeekday: z.number().int().min(0, 'Choose a day of the week.').max(6, 'Choose a day of the week.').optional(),
-    /** Capped at 28 so the day exists in every month. */
-    reminderMonthDay: z.number().int().min(1, 'Choose a day from 1 to 28.').max(28, 'Choose a day from 1 to 28.').optional(),
+    autoSendThankYou: z.boolean().optional(),
+    messageLanguage: messageLanguage.optional(),
+    /** Who signs the messages. Blank clears it, and the messages are signed with the shop's name. */
+    senderName: z
+      .string()
+      .trim()
+      .max(40, 'Keep the name under 40 characters.')
+      .nullable()
+      .transform((value) => value || null)
+      .optional(),
   })
   .refine((value) => Object.keys(value).length > 0, { message: 'No changes were supplied.' });
+
+/** Which language the preview is written in. */
+export const previewQuerySchema = z.object({ language: messageLanguage });
 
 export type ListMessagesQuery = z.infer<typeof listMessagesQuerySchema>;
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;

@@ -1,5 +1,10 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
+import { localDateKey } from '../../utils/date-range.js';
+import { getBusiness } from '../business/business.service.js';
+import { getRecoverySettings } from '../recovery/recovery-settings.js';
+import { invoiceMessage, reminderMessage, thankYouMessage } from './templates.js';
+import type { MessageLanguage, TemplateGroup, Voice } from './templates.js';
 
 /**
  * How WhatsApp is set to behave, chosen in Settings → WhatsApp.
@@ -7,8 +12,6 @@ import { prisma } from '../../config/prisma.js';
  * Everything automatic starts off. A missing row is the same as every switch off, so
  * a deployment that has never opened these settings does nothing on its own.
  */
-
-export type ReminderFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY';
 
 export interface WhatsAppSettingsView {
   autoSendInvoices: boolean;
@@ -18,24 +21,29 @@ export interface WhatsAppSettingsView {
    */
   autoSendInvoicesSince: string | null;
 
+  /** Switches the reminder ladder on or off. */
   remindersEnabled: boolean;
-  reminderFrequency: ReminderFrequency;
-  /** 0 = Sunday … 6 = Saturday. Used when the frequency is weekly. */
-  reminderWeekday: number;
-  /** 1–28. Used when the frequency is monthly. */
-  reminderMonthDay: number;
-  /** When the reminder schedule was switched on or last changed. */
+  /** When the ladder was switched on. Ladder steps whose day is before this are not sent. */
   remindersSince: string | null;
+
+  autoSendThankYou: boolean;
+  /** When the thank-you was switched on. Only payments recorded after this are thanked. */
+  autoSendThankYouSince: string | null;
+
+  messageLanguage: MessageLanguage;
+  /** Who signs the messages. Null signs them with the shop's name alone. */
+  senderName: string | null;
 }
 
 export const DEFAULT_SETTINGS: WhatsAppSettingsView = {
   autoSendInvoices: false,
   autoSendInvoicesSince: null,
   remindersEnabled: false,
-  reminderFrequency: 'WEEKLY',
-  reminderWeekday: 6,
-  reminderMonthDay: 1,
   remindersSince: null,
+  autoSendThankYou: false,
+  autoSendThankYouSince: null,
+  messageLanguage: 'ROMAN_URDU',
+  senderName: null,
 };
 
 export async function getSettings(): Promise<WhatsAppSettingsView> {
@@ -45,15 +53,16 @@ export async function getSettings(): Promise<WhatsAppSettingsView> {
     autoSendInvoices: row.autoSendInvoices,
     autoSendInvoicesSince: row.autoSendInvoicesSince?.toISOString() ?? null,
     remindersEnabled: row.remindersEnabled,
-    reminderFrequency: row.reminderFrequency,
-    reminderWeekday: row.reminderWeekday,
-    reminderMonthDay: row.reminderMonthDay,
     remindersSince: row.remindersSince?.toISOString() ?? null,
+    autoSendThankYou: row.autoSendThankYou,
+    autoSendThankYouSince: row.autoSendThankYouSince?.toISOString() ?? null,
+    messageLanguage: row.messageLanguage,
+    senderName: row.senderName,
   };
 }
 
 export type SettingsChanges = Partial<
-  Pick<WhatsAppSettingsView, 'autoSendInvoices' | 'remindersEnabled' | 'reminderFrequency' | 'reminderWeekday' | 'reminderMonthDay'>
+  Pick<WhatsAppSettingsView, 'autoSendInvoices' | 'remindersEnabled' | 'autoSendThankYou' | 'messageLanguage' | 'senderName'>
 >;
 
 export async function updateSettings(
@@ -72,25 +81,20 @@ export async function updateSettings(
     if (!changes.autoSendInvoices) data.autoSendInvoicesSince = null;
   }
 
-  const scheduleChanged =
-    (changes.reminderFrequency !== undefined && changes.reminderFrequency !== current.reminderFrequency) ||
-    (changes.reminderWeekday !== undefined && changes.reminderWeekday !== current.reminderWeekday) ||
-    (changes.reminderMonthDay !== undefined && changes.reminderMonthDay !== current.reminderMonthDay);
-
-  if (changes.reminderFrequency !== undefined) data.reminderFrequency = changes.reminderFrequency;
-  if (changes.reminderWeekday !== undefined) data.reminderWeekday = changes.reminderWeekday;
-  if (changes.reminderMonthDay !== undefined) data.reminderMonthDay = changes.reminderMonthDay;
-
   if (changes.remindersEnabled !== undefined) {
     data.remindersEnabled = changes.remindersEnabled;
+    if (changes.remindersEnabled && !current.remindersEnabled) data.remindersSince = now;
     if (!changes.remindersEnabled) data.remindersSince = null;
-    else if (!current.remindersEnabled) data.remindersSince = now;
   }
-  // A changed schedule starts afresh from now: reminders are only ever for days that
-  // have not happened yet, so moving "weekly on Saturday" to "daily" mid-week does not
-  // reach back and remind everyone about days that already passed.
-  const willBeEnabled = changes.remindersEnabled ?? current.remindersEnabled;
-  if (scheduleChanged && willBeEnabled) data.remindersSince = now;
+
+  if (changes.autoSendThankYou !== undefined) {
+    data.autoSendThankYou = changes.autoSendThankYou;
+    if (changes.autoSendThankYou && !current.autoSendThankYou) data.autoSendThankYouSince = now;
+    if (!changes.autoSendThankYou) data.autoSendThankYouSince = null;
+  }
+
+  if (changes.messageLanguage !== undefined) data.messageLanguage = changes.messageLanguage;
+  if (changes.senderName !== undefined) data.senderName = changes.senderName;
 
   await prisma.whatsAppSettings.upsert({
     where: { id: 1 },
@@ -98,4 +102,48 @@ export async function updateSettings(
     update: data,
   });
   return getSettings();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Preview
+// ---------------------------------------------------------------------------------------------
+
+export interface MessagePreview {
+  group: TemplateGroup;
+  label: string;
+  text: string;
+}
+
+/** The example customer every preview message is written to. */
+const EXAMPLE = { addressAs: 'Ahmed bhai', amount: '12500', booker: 'Imran', invoiceNumber: 'INV-000123', daysLate: 10 };
+
+/** The date key `days` after another, by calendar maths in UTC so it never shifts with DST. */
+function addDays(dateKey: string, days: number): string {
+  const [year = 0, month = 1, day = 1] = dateKey.split('-').map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
+
+/**
+ * Each message a customer can receive, filled in with an example customer, so the shop can
+ * read what it is about to send before it switches anything on. The first version of each
+ * group is shown; the shop name, currency and sender are the real ones.
+ */
+export async function previewMessages(language: MessageLanguage, now = new Date()): Promise<MessagePreview[]> {
+  const [business, settings, recovery] = await Promise.all([getBusiness(), getSettings(), getRecoverySettings()]);
+  const voice: Voice = { language, sender: settings.senderName, shop: business.name, currency: business.currency };
+  const dueDate = addDays(localDateKey(now, business.timezone), recovery.agreedDays);
+
+  const reminder = { addressAs: EXAMPLE.addressAs, amount: EXAMPLE.amount, dueDate, daysLate: EXAMPLE.daysLate, booker: EXAMPLE.booker };
+  const thanks = { addressAs: EXAMPLE.addressAs, amount: EXAMPLE.amount };
+  const invoice = { addressAs: EXAMPLE.addressAs, invoiceNumber: EXAMPLE.invoiceNumber, dueDate };
+
+  return [
+    { label: 'Reminder 1', message: reminderMessage(1, reminder, voice, 0) },
+    { label: 'Reminder 2', message: reminderMessage(2, reminder, voice, 0) },
+    { label: 'Short reminder (3 to 6)', message: reminderMessage(3, reminder, voice, 0) },
+    { label: 'Thank-you', message: thankYouMessage({ ...thanks, balance: '4500' }, voice, 0) },
+    { label: 'Thank-you (account clear)', message: thankYouMessage({ ...thanks, balance: '0' }, voice, 0) },
+    { label: 'New invoice', message: invoiceMessage({ ...invoice, total: '18000', paid: '5000', balance: '25500' }, voice, 0) },
+    { label: 'New invoice (paid in full)', message: invoiceMessage({ ...invoice, total: '18000', paid: '18000', balance: '0' }, voice, 0) },
+  ].map(({ label, message }) => ({ group: message.group, label, text: message.text }));
 }
