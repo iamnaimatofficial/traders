@@ -143,7 +143,7 @@ export class OutboxWorker {
     // it stands, a reminder with today's balance. Nothing is kept afterwards.
     let outgoing: Outgoing;
     try {
-      outgoing = await this.deps.render(message);
+      outgoing = await this.deps.render(message, now);
     } catch (error) {
       return this.afterFailure(message, error);
     }
@@ -186,7 +186,7 @@ export class OutboxWorker {
       }
 
       const result = await sender.sendMessage(jid, toContent(outgoing));
-      await store.markSent(message.id, result?.key?.id ?? null, this.now());
+      await store.markSent(message.id, result?.key?.id ?? null, this.now(), outgoing.templateGroup ?? null);
       this.pace();
       this.deps.logger.info({ messageId: message.id }, 'WhatsApp message sent');
       return 'sent';

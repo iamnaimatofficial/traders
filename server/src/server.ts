@@ -7,7 +7,7 @@ import { recoveryCacheRefresher, startRecoveryCacheRefresher } from './modules/r
 import { ensureStorageReady } from './modules/storage/storage.service.js';
 import { whatsapp } from './modules/whatsapp/connection.js';
 import { invoiceSweeper, startInvoiceSweeper } from './modules/whatsapp/auto-invoices.js';
-import { reminderScheduler, startReminderScheduler } from './modules/whatsapp/reminders.js';
+import { ladderSweeper, startLadderSweeper } from './modules/whatsapp/ladder.js';
 import { outboxWorker, startOutboxWorker } from './modules/whatsapp/worker.js';
 
 /**
@@ -39,8 +39,8 @@ async function start(): Promise<void> {
   startOutboxWorker();
   // Queues each new invoice for sending, if automatic sending has been switched on.
   startInvoiceSweeper();
-  // Sends balance reminders on the schedule chosen in Settings, if one is switched on.
-  startReminderScheduler();
+  // Queues the recovery reminder ladder for overdue customers, if reminders are switched on.
+  startLadderSweeper();
   // Keeps the cached recovery statuses fresh for the Credits list. Always on, WhatsApp
   // or not: the status is shown in the app. Never throws; a failed rebuild is logged.
   startRecoveryCacheRefresher();
@@ -74,7 +74,7 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
     // The worker first, so a send under way finishes writing its result before the
     // connection and the database go.
     await recoveryCacheRefresher.stop();
-    await reminderScheduler.stop();
+    await ladderSweeper.stop();
     await invoiceSweeper.stop();
     await outboxWorker.stop();
     await whatsapp.stop();

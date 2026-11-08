@@ -52,6 +52,8 @@ suite('WhatsApp documents', () => {
     await resetDatabase();
     await prisma.whatsAppMessage.deleteMany({});
     await prisma.whatsAppNumber.deleteMany({});
+    // Wording reads the language and sender from here; another suite may have left a row.
+    await prisma.whatsAppSettings.deleteMany({});
     await createBusinessRecord();
 
     const admin = await createTestUser({ role: 'administrator' });
@@ -177,7 +179,7 @@ suite('WhatsApp documents', () => {
       if (out.type !== 'text') return;
       expect(out.text).toContain('Ali Traders');
       expect(out.text).toContain('Naimat Traders');
-      expect(out.text).toContain('PKR 400.00');
+      expect(out.text).toContain('Rs 400');
     });
 
     it('reads the balance when it is sent, so a payment made while it waited cancels the reminder', async () => {

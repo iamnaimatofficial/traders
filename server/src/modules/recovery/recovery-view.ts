@@ -49,18 +49,29 @@ export async function withRecoveryBriefs<T extends { partyId: string }>(
 }
 
 /**
- * The ladder steps already queued for the customer's running ladder, from the
- * dedupe keys the ladder sweeper wrote. The main ladder owns
+ * The outbox dedupe key of one ladder step. The main ladder owns
  * `ladder:<id>:<clockDate>:<step>`; a resumed one owns
- * `ladder:<id>:<clockDate>:r<resumeDate>:<step>`. Asking for the exact keys keeps
- * the two apart and uses the unique index.
+ * `ladder:<id>:<clockDate>:r<resumeDate>:<step>`. A reset gives a new clock date,
+ * and so a new ladder.
+ */
+export function ladderDedupeKey(
+  customerId: string,
+  status: Pick<RecoveryStatus, 'clockDate' | 'ladder'>,
+  step: number,
+): string {
+  const resumed = status.ladder?.kind === 'RESUMED' ? `r${status.ladder.resumeDate}:` : '';
+  return `ladder:${customerId}:${status.clockDate}:${resumed}${step}`;
+}
+
+/**
+ * The ladder steps already queued for the customer's running ladder, from the
+ * dedupe keys the ladder sweeper wrote. Asking for the exact keys keeps the main
+ * and resumed ladders apart and uses the unique index.
  */
 async function queuedSteps(customerId: string, status: RecoveryStatus, maxReminders: number): Promise<number[]> {
   if (status.clockDate === null || status.ladderStepDue === null) return [];
 
-  const resumed = status.ladder?.kind === 'RESUMED' ? `r${status.ladder.resumeDate}:` : '';
-  const prefix = `ladder:${customerId}:${status.clockDate}:${resumed}`;
-  const keys = Array.from({ length: maxReminders }, (_, index) => `${prefix}${index + 1}`);
+  const keys = Array.from({ length: maxReminders }, (_, index) => ladderDedupeKey(customerId, status, index + 1));
 
   const queued = await prisma.whatsAppMessage.findMany({ where: { dedupeKey: { in: keys } }, select: { dedupeKey: true } });
   const found = new Set(queued.map((message) => message.dedupeKey));
