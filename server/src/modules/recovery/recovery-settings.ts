@@ -1,6 +1,7 @@
 import { prisma } from '../../config/prisma.js';
 import { unprocessable } from '../../utils/app-error.js';
 import { RECOVERY_SETTINGS_COPY, type UpdateRecoverySettingsInput } from './recovery-settings.schema.js';
+import { recoveryCacheRefresher } from './status-cache.js';
 
 /**
  * The recovery rules, chosen in Settings → Recovery: when a customer counts as late,
@@ -79,6 +80,10 @@ export async function updateRecoverySettings(
     updatedByName: actor.name,
   };
   await prisma.recoverySettings.upsert({ where: { id: 1 }, create: { id: 1, ...data }, update: data });
+  // Every status depends on these rules, so the cached statuses are rebuilt before
+  // answering. The refresher never rejects: a failed rebuild is logged, and the
+  // 5-minute rebuild catches up.
+  await recoveryCacheRefresher.tick();
   return getRecoverySettings();
 }
 

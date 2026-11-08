@@ -37,16 +37,23 @@ export function assertValidTimeZone(timeZone: string): void {
  *
  * `Intl` is used rather than manual offset arithmetic because it accounts for
  * daylight saving and for zones whose offset has changed historically.
+ *
+ * One formatter per zone is kept: building one costs far more than using it, and
+ * the recovery status calls this for every ledger entry it reads.
  */
-function partsInZone(instant: Date, timeZone: string): { year: number; month: number; day: number } {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
 
-  const parts = formatter.formatToParts(instant);
+function dateFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = dateFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    dateFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+function partsInZone(instant: Date, timeZone: string): { year: number; month: number; day: number } {
+  const parts = dateFormatter(timeZone).formatToParts(instant);
   const read = (type: string) => Number(parts.find((part) => part.type === type)?.value);
 
   return { year: read('year'), month: read('month'), day: read('day') };

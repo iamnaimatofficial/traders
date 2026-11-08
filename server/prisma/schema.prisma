@@ -358,6 +358,7 @@ model Customer {
   payments       Payment[]
   transactions   CustomerTransaction[]
   whatsappMessages WhatsAppMessage[]
+  recoveryCache  CustomerRecoveryCache?
 
   @@index([name])
   @@index([typeId, active])
@@ -1147,6 +1148,30 @@ model RecoverySettings {
 
   updatedAt     DateTime @updatedAt @db.Timestamptz(3)
   updatedByName String?
+}
+
+/// A customer's recovery status, as last computed: one row per customer who owes.
+///
+/// A cache, never the truth: the status is always computable from the ledger
+/// (`status.store.ts`), and this table exists only so the Credits list can filter
+/// and sort by it in SQL. Rebuilt in full every 5 minutes and after a settings
+/// save, and per customer after a pause or resume. A customer with no row is CLEAR.
+model CustomerRecoveryCache {
+  customerId    String   @id @db.Uuid
+  /// NOT_DUE, LATE, WARNING or NEEDS_VISIT. Never CLEAR: a clear customer has no row.
+  status        String
+  overdueAmount Decimal  @db.Decimal(14, 2)
+  balance       Decimal  @db.Decimal(14, 2)
+  /// Shop-local dates.
+  clockDate     DateTime @db.Date
+  dueDate       DateTime @db.Date
+  daysLate      Int
+  refreshedAt   DateTime @db.Timestamptz(3)
+  customer      Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  /// The Credits list's recovery filter, sorted by how late.
+  @@index([status, daysLate])
+  @@index([daysLate])
 }
 
 enum PayslipStatus {

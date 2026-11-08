@@ -92,6 +92,20 @@
   - Roman Urdu: `8 October`.
   - Urdu: `8 اکتوبر`. The Urdu month names are جنوری فروری مارچ اپریل مئی جون جولائی اگست ستمبر اکتوبر نومبر دسمبر.
 
+## Plan change (2026-11-08): status cache
+
+The live loader takes about 1.5 s for 5,000 customers, against the 300 ms budget. The shop owner chose the spec's fallback, a cache table:
+
+- **The table.** `CustomerRecoveryCache` has one row per owing customer: `customerId` (PK, FK to Customer, cascade on delete), `status`, `overdueAmount`, `balance`, `clockDate`, `dueDate`, `daysLate`, `refreshedAt`. It has indexes on `status` and on `daysLate`.
+- **Rebuilds.**
+  - `refreshRecoveryCache()` rebuilds the whole table from `getRecoveryStatuses()` in one transaction.
+  - `refreshRecoveryFor(customerIds)` recomputes and upserts just those customers.
+  - `RecoveryCacheRefresher` runs a full rebuild at start-up and then every 5 minutes. Unlike the WhatsApp sweepers it always runs, because the status is shown in the app.
+  - Pause/resume and a recovery-settings save refresh at once: the customer for pause/resume, everyone for settings.
+- **Credits list (Task 4).** The `recovery` filter and the `daysLate` sort join the cache table in SQL and paginate there. Paused comes from the live `Customer.remindersPaused`. The recovery values shown on the visible page are still computed live for those rows.
+- **Ladder sweeper (Task 7).** It picks candidates from the cache (`LATE`/`WARNING`), then computes each one live before queuing.
+- **Benchmark.** The Credits list with `recovery=late` must take under 300 ms with the cache filled. The full refresh is a background job and has no 300 ms budget; its time is only recorded.
+
 ## Review Focus
 
 - **An advance before the settled point.** The customer was −200 at the last point where their running balance was ≤ 0, then bought 1,000. The open amount must be 800, not 1,000. Owned by Task 3: the loader carries the cut-point balance as a leading credit.
@@ -214,7 +228,7 @@
 
   ```ts
   it('step days follow the settings') // defaults [8,15,19,23,27,31]; {agreedDays:10,reminder2Day:14,repeatEveryDays:3,maxReminders:4} → [11,14,17,20]
-  it('picks the latest step reached') // E1 on 20 Oct → ladderStepDue 2; on 31 Oct → 6; on 1 Nov → 6; on 2 Nov → NEEDS_VISIT, ladderStepDue null
+  it('picks the latest step reached') // E1 on 19 Oct → ladderStepDue 2; on 20 Oct → 3; on 31 Oct → 5; on 1 Nov → 6; on 2 Nov → NEEDS_VISIT, ladderStepDue null
   it('keeps the status while paused, and reports paused') // E1, paused, 22 Oct → WARNING, paused true
   it('starts a resumed ladder on the resume day') // E1, resumedAt 5 Nov → 5 Nov: WARNING, ladder RESUMED, step 1; 9 Nov: step 2; after 6 steps → NEEDS_VISIT
   it('ignores a resume made before a reset') // resumedAt 5 Nov, then 50%+ payment and new invoice 10 Nov → ladder MAIN from 10 Nov
