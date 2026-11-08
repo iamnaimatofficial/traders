@@ -59,6 +59,14 @@ export interface BankAccountPaymentsQuery extends BankAccountRangeQuery {
 
 export const bankAccountsQueryKey = ['bank-accounts'] as const;
 
+/**
+ * What the bank accounts page reads: the totals per account and the payments behind
+ * them. Anything that records a payment makes these stale, so it invalidates this
+ * key beside `['payments']`; the accounts themselves (and the pickers' lists) are
+ * under `bankAccountsQueryKey` and do not change when a payment is taken.
+ */
+export const bankAccountActivityQueryKey = [...bankAccountsQueryKey, 'activity'] as const;
+
 export const fetchBankAccounts = (query: { active?: boolean } = {}, signal?: AbortSignal) =>
   apiRequest<BankAccount[]>('/bank-accounts', { signal, query: { active: query.active } });
 

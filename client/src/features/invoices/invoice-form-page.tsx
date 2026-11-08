@@ -29,6 +29,7 @@ import { businessQueryKey, fetchBusiness } from '@/features/business/business.ap
 import { PaymentMethodSelect } from '@/features/payment-methods/payment-method-select';
 import { BankAccountSelect } from '@/features/bank-accounts/bank-account-select';
 import { useBankAccountPicker } from '@/features/bank-accounts/use-bank-account-picker';
+import { bankAccountActivityQueryKey } from '@/features/bank-accounts/bank-accounts.api';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { fetchUsers, usersQueryKey } from '@/features/users/users.api';
@@ -540,6 +541,8 @@ export function InvoiceFormPage() {
         // Counter cash is a payment, and the sale moves the customer's balance:
         // the payment log's collection and the customers' receivable both change.
         queryClient.invalidateQueries({ queryKey: ['payments'] }),
+        // ...and the totals per bank account, when the money went through one.
+        queryClient.invalidateQueries({ queryKey: bankAccountActivityQueryKey }),
         queryClient.invalidateQueries({ queryKey: ['customers'] }),
       ]);
       navigate(`/sales-invoices/${result.invoice.id}`, { replace: true });

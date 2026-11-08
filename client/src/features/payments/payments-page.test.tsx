@@ -6,6 +6,7 @@ import { administrator, staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub, StubResponse } from '@/test/api-mock';
 import { toIsoDate } from '@/lib/date-ranges';
+import { BankAccountsPage } from '@/features/bank-accounts/bank-accounts-page';
 import { PaymentsPage } from './payments-page';
 
 let stub: FetchStub | undefined;
@@ -497,6 +498,39 @@ describe('PaymentsPage — choosing the bank account', () => {
 
     expect(await screen.findByText('Choose an active bank account.')).toBeInTheDocument();
     expect(screen.getByLabelText(/^bank account$/i)).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('receive payment: a payment taken refreshes the bank accounts page’s totals', async () => {
+    stubRandomUuid();
+    let summaryReads = 0;
+    stub = stubFetch({
+      ...BANKING,
+      'GET /api/bank-accounts/summary': () => {
+        summaryReads += 1;
+        return dataResponse([]);
+      },
+    });
+    // The page is mounted beside the dialog only so a refetch can be seen: in the app it
+    // is the cached copy that goes stale, and is read again the next time it is opened.
+    renderWithProviders(
+      <>
+        <PaymentsPage />
+        <BankAccountsPage />
+      </>,
+      { user: admin },
+    );
+    await waitFor(() => expect(summaryReads).toBe(1));
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: /receive/i }));
+    const method = await screen.findByLabelText(/^payment method$/i);
+    await waitFor(() => expect(method).toHaveValue('Cash'));
+    await userEvent.selectOptions(method, 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '2500');
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+
+    await waitFor(() => expect(summaryReads).toBe(2));
   });
 
   it('pay supplier: the same picker is in the supplier payment dialog, and the account is sent', async () => {

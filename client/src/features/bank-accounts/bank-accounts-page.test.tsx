@@ -395,66 +395,174 @@ describe('BankAccountsPage — copying the account number', () => {
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
   };
 
+  /** A page served over plain http has no clipboard API at all. */
+  const removeClipboard = () => {
+    Reflect.deleteProperty(navigator, 'clipboard');
+    expect(navigator.clipboard).toBeUndefined();
+  };
+
+  /**
+   * Stands in for the browser's legacy copy command, and records what it was asked to copy:
+   * the selection inside the hidden field that is on the page at that moment.
+   */
+  const stubExecCommand = (result: boolean) => {
+    const asked: { command: string; selected: string; hidden: boolean }[] = [];
+    const execCommand = vi.fn((command: string) => {
+      const field = document.querySelector('textarea');
+      asked.push({
+        command,
+        selected: field ? field.value.slice(field.selectionStart, field.selectionEnd) : '',
+        hidden: field?.getAttribute('aria-hidden') === 'true',
+      });
+      return result;
+    });
+    Object.defineProperty(document, 'execCommand', { value: execCommand, configurable: true });
+    return { execCommand, asked };
+  };
+
+  const renderWithToasts = () =>
+    renderWithProviders(
+      <>
+        <BankAccountsPage />
+        <Toaster />
+      </>,
+      { user: admin },
+    );
+
+  const pressCopy = async () => {
+    const card = await waitFor(() => cardOf('Meezan Bank'));
+    const button = within(card).getByRole('button', { name: /copy account number/i });
+    await userEvent.click(button);
+    return button;
+  };
+
   afterEach(() => {
     Reflect.deleteProperty(navigator, 'clipboard');
+    Reflect.deleteProperty(document, 'execCommand');
   });
 
   it('copies the account number', async () => {
     const writeText = vi.fn(async () => undefined);
     stubClipboard(writeText);
+    const { execCommand } = stubExecCommand(true);
     stub = stubFetch({ ...BASE });
-    renderWithProviders(
-      <>
-        <BankAccountsPage />
-        <Toaster />
-      </>,
-      { user: admin },
-    );
+    renderWithToasts();
 
-    const card = await waitFor(() => cardOf('Meezan Bank'));
-    await userEvent.click(within(card).getByRole('button', { name: /copy account number/i }));
+    await pressCopy();
 
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('0123456789'));
     expect(await screen.findByText('Account number copied')).toBeInTheDocument();
+    // The clipboard API worked, so the older route is left alone.
+    expect(execCommand).not.toHaveBeenCalled();
     // A button inside the card, not the card: copying must not also open the list.
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(stub.calls.some((call) => call.key.endsWith('/payments'))).toBe(false);
   });
 
-  it('says so when the number could not be copied', async () => {
+  it('copies through a hidden field when the page has no clipboard API, as over plain http', async () => {
+    removeClipboard();
+    const { execCommand, asked } = stubExecCommand(true);
+    stub = stubFetch({ ...BASE });
+    renderWithToasts();
+
+    const button = await pressCopy();
+
+    expect(await screen.findByText('Account number copied')).toBeInTheDocument();
+    expect(screen.queryByText('Could not copy the account number')).not.toBeInTheDocument();
+    expect(execCommand).toHaveBeenCalledTimes(1);
+    // The number was selected inside a field the reader does not see, when the command ran...
+    expect(asked).toEqual([{ command: 'copy', selected: '0123456789', hidden: true }]);
+    // ...and the field is gone again, with focus back on the button that was pressed.
+    expect(document.querySelector('textarea')).not.toBeInTheDocument();
+    expect(button).toHaveFocus();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('falls back to the hidden field when the browser refuses the clipboard API', async () => {
     stubClipboard(async () => {
       throw new Error('denied');
     });
+    const { asked } = stubExecCommand(true);
     stub = stubFetch({ ...BASE });
-    renderWithProviders(
-      <>
-        <BankAccountsPage />
-        <Toaster />
-      </>,
-      { user: admin },
-    );
+    renderWithToasts();
 
-    const card = await waitFor(() => cardOf('Meezan Bank'));
-    await userEvent.click(within(card).getByRole('button', { name: /copy account number/i }));
+    await pressCopy();
+
+    expect(await screen.findByText('Account number copied')).toBeInTheDocument();
+    expect(asked).toEqual([{ command: 'copy', selected: '0123456789', hidden: true }]);
+    expect(screen.queryByText('Could not copy the account number')).not.toBeInTheDocument();
+  });
+
+  it('says so, and to copy it by hand, when the hidden field cannot copy either', async () => {
+    removeClipboard();
+    stubExecCommand(false);
+    stub = stubFetch({ ...BASE });
+    renderWithToasts();
+
+    await pressCopy();
+
+    expect(await screen.findByText('Could not copy the account number')).toBeInTheDocument();
+    expect(screen.getByText('Select the number on the card and copy it by hand.')).toBeInTheDocument();
+    expect(screen.queryByText('Account number copied')).not.toBeInTheDocument();
+    // Failing leaves nothing behind on the page.
+    expect(document.querySelector('textarea')).not.toBeInTheDocument();
+  });
+
+  it('says so when the clipboard API refuses and the browser has no legacy copy command', async () => {
+    stubClipboard(async () => {
+      throw new Error('denied');
+    });
+    // `document.execCommand` is not defined here, as in a browser that has dropped it.
+    stub = stubFetch({ ...BASE });
+    renderWithToasts();
+
+    await pressCopy();
 
     expect(await screen.findByText('Could not copy the account number')).toBeInTheDocument();
     expect(screen.queryByText('Account number copied')).not.toBeInTheDocument();
   });
 
-  it('says so when the browser offers no clipboard at all', async () => {
-    // An address served over plain http has no `navigator.clipboard`.
+  it('says so when the legacy copy command throws', async () => {
+    removeClipboard();
+    Object.defineProperty(document, 'execCommand', {
+      value: () => {
+        throw new Error('not allowed');
+      },
+      configurable: true,
+    });
     stub = stubFetch({ ...BASE });
-    renderWithProviders(
-      <>
-        <BankAccountsPage />
-        <Toaster />
-      </>,
-      { user: admin },
-    );
+    renderWithToasts();
 
-    const card = await waitFor(() => cardOf('Meezan Bank'));
-    await userEvent.click(within(card).getByRole('button', { name: /copy account number/i }));
+    await pressCopy();
 
     expect(await screen.findByText('Could not copy the account number')).toBeInTheDocument();
+    expect(document.querySelector('textarea')).not.toBeInTheDocument();
+  });
+});
+
+describe('BankAccountsPage — reading a card', () => {
+  it('names a card by its bank and its number, so two accounts at one bank can be told apart', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/bank-accounts/summary': dataResponse([
+        summaryRow(meezan),
+        summaryRow(account(ALLIED_ID, 'Meezan Bank', '5555555555')),
+      ]),
+    });
+    render();
+
+    expect(await screen.findByRole('button', { name: 'Meezan Bank, account 0123456789' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Meezan Bank, account 5555555555' })).toBeInTheDocument();
+  });
+
+  it('leaves the number and the IBAN above the card’s click area, so they can be selected by hand', async () => {
+    stub = stubFetch({ ...BASE });
+    render();
+
+    const card = await waitFor(() => cardOf('Meezan Bank'));
+    // No layout in jsdom, so this pins the classes that lift them over the stretched button.
+    for (const text of ['0123456789', 'PK36 SCBL 0000 0011 2345 6702']) {
+      expect(within(card).getByText(text)).toHaveClass('relative', 'z-10', 'select-text');
+    }
   });
 });

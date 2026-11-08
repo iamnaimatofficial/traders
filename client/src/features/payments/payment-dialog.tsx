@@ -14,6 +14,7 @@ import { businessQueryKey, fetchBusiness } from '@/features/business/business.ap
 import { PaymentMethodSelect } from '@/features/payment-methods/payment-method-select';
 import { BankAccountSelect } from '@/features/bank-accounts/bank-account-select';
 import { useBankAccountPicker } from '@/features/bank-accounts/use-bank-account-picker';
+import { bankAccountActivityQueryKey } from '@/features/bank-accounts/bank-accounts.api';
 import { ledgerQueryKey, recordPayment } from './payments.api';
 import type { OutstandingRow, PartyType } from './payments.api';
 
@@ -113,6 +114,8 @@ export function PaymentDialog({
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['credits'] }),
         queryClient.invalidateQueries({ queryKey: ['payments'] }),
+        // ...and the totals per bank account, when the money went through one.
+        queryClient.invalidateQueries({ queryKey: bankAccountActivityQueryKey }),
         queryClient.invalidateQueries({ queryKey: ['invoices', 'credit'] }),
         queryClient.invalidateQueries({ queryKey: ['customers'] }),
         queryClient.invalidateQueries({ queryKey: ['suppliers'] }),

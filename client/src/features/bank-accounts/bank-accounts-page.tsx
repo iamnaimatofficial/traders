@@ -12,7 +12,7 @@ import { cn } from '@/lib/cn';
 import { toast } from '@/lib/toast';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { paymentLogColumns } from '@/features/payments/payment-log-columns';
-import { bankAccountsQueryKey, fetchBankAccountPayments, fetchBankAccountSummary } from './bank-accounts.api';
+import { bankAccountActivityQueryKey, fetchBankAccountPayments, fetchBankAccountSummary } from './bank-accounts.api';
 import type { BankAccountRangeQuery, BankAccountSummaryRow } from './bank-accounts.api';
 import { formatIban } from './iban';
 
@@ -64,7 +64,7 @@ export function BankAccountsPage() {
   const query = rangeQuery(range);
   const summary = useQuery({
     // Under the accounts' own key, so editing an account in Settings refreshes the cards.
-    queryKey: [...bankAccountsQueryKey, 'summary', query],
+    queryKey: [...bankAccountActivityQueryKey, 'summary', query],
     queryFn: ({ signal }) => fetchBankAccountSummary(query, signal),
     // The cards stay up, dimmed, while a new range's figures are on their way.
     placeholderData: keepPreviousData,
@@ -162,8 +162,8 @@ function AccountCard({
     <li
       className={cn(
         // The card is the control: the title button below stretches over all of it, and
-        // the copy button sits above that. Not a button around everything, which cannot
-        // hold another button.
+        // the copy button, the number and the IBAN sit above that, so they can be used
+        // and selected. Not a button around everything, which cannot hold another button.
         'relative flex flex-col gap-3 rounded-lg border p-4 shadow-sm transition-colors',
         selected ? 'border-brand bg-brand-surface' : 'border-line bg-surface hover:bg-surface-sunken',
       )}
@@ -178,6 +178,8 @@ function AccountCard({
               className="text-left after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-focus"
             >
               {account ? account.bankName : 'Not recorded'}
+              {/* Two accounts at one bank would otherwise read the same to a screen reader. */}
+              {account && <span className="sr-only">, account {account.accountNumber}</span>}
             </button>
           </h3>
           <p className="mt-0.5 text-sm text-ink-muted">
@@ -195,7 +197,10 @@ function AccountCard({
       {account && (
         <div>
           <div className="flex items-center gap-1.5">
-            <span className="tabular text-sm font-medium">{account.accountNumber}</span>
+            {/* Above the card's overlay, so the number can be selected and copied by hand. */}
+            <span className="tabular relative z-10 cursor-text select-text text-sm font-medium">
+              {account.accountNumber}
+            </span>
             <button
               type="button"
               aria-label={`Copy account number ${account.accountNumber}`}
@@ -205,7 +210,12 @@ function AccountCard({
               <Copy aria-hidden className="h-4 w-4" />
             </button>
           </div>
-          {account.iban && <div className="tabular text-xs text-ink-muted">{formatIban(account.iban)}</div>}
+          {account.iban && (
+            // `w-fit`: only the text sits above the overlay, not the whole width of the card.
+            <div className="tabular relative z-10 w-fit cursor-text select-text text-xs text-ink-muted">
+              {formatIban(account.iban)}
+            </div>
+          )}
         </div>
       )}
 
@@ -236,7 +246,7 @@ function AccountPayments({ row, range, currency }: { row: BankAccountSummaryRow;
   const isFiltered = Boolean(range.from || range.to);
 
   const payments = useQuery({
-    queryKey: [...bankAccountsQueryKey, 'payments', key, query],
+    queryKey: [...bankAccountActivityQueryKey, 'payments', key, query],
     queryFn: ({ signal }) => fetchBankAccountPayments(key, query, signal),
     placeholderData: keepPreviousData,
   });
@@ -278,20 +288,60 @@ function AccountPayments({ row, range, currency }: { row: BankAccountSummaryRow;
 /**
  * Puts the number on the clipboard and says whether it worked.
  *
- * `navigator.clipboard` is missing on a page served over plain http, which a shop's
- * local network address is, and a browser may refuse it besides. Either way the
- * number is on the card to be selected by hand, and the notice says so rather than
- * letting the button seem to have done something.
+ * This app is opened over plain http on the shop's network, where the browser does
+ * not offer `navigator.clipboard` at all, and a browser may refuse it elsewhere. So
+ * the clipboard API is tried first and the older route, selecting the text in a
+ * hidden field and copying the selection, second. The danger notice is only for
+ * when both fail; the number is on the card to be selected by hand, and it says so.
  */
 async function copyAccountNumber(accountNumber: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(accountNumber);
+  if (await copyText(accountNumber)) {
     toast({ tone: 'success', title: 'Account number copied', description: accountNumber });
+    return;
+  }
+  toast({
+    tone: 'danger',
+    title: 'Could not copy the account number',
+    description: 'Select the number on the card and copy it by hand.',
+  });
+}
+
+async function copyText(text: string): Promise<boolean> {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {
+      // Refused: try the older route before giving up.
+    }
+  }
+  return copyBySelection(text);
+}
+
+/** Copies by selecting text in a field nobody sees, then asking the browser to copy the selection. */
+function copyBySelection(text: string): boolean {
+  const field = document.createElement('textarea');
+  field.value = text;
+  // Read-only keeps a phone's keyboard down; off-screen keeps the page from jumping to it.
+  field.setAttribute('readonly', '');
+  field.setAttribute('aria-hidden', 'true');
+  field.style.position = 'fixed';
+  field.style.top = '0';
+  field.style.left = '-9999px';
+  field.style.opacity = '0';
+
+  // Selecting moves focus into the field; give it back to the button that was pressed.
+  const focused = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  document.body.appendChild(field);
+  try {
+    field.select();
+    field.setSelectionRange(0, text.length);
+    // Marked deprecated, but still the only copy that works on a page without the clipboard API.
+    return document.execCommand('copy');
   } catch {
-    toast({
-      tone: 'danger',
-      title: 'Could not copy the account number',
-      description: 'Select the number on the card and copy it by hand.',
-    });
+    return false;
+  } finally {
+    field.remove();
+    focused?.focus();
   }
 }

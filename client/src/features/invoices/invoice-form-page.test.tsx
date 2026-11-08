@@ -15,6 +15,7 @@ import { createMemorySnapshots, createMemoryStore } from '@/features/offline/out
 import { configureSnapshots, loadSnapshots } from '@/features/offline/snapshots';
 import { activeProductOptionsQueryKey } from '@/features/stock/product-options';
 import { activeBankAccountsQueryKey } from '@/features/bank-accounts/use-bank-accounts';
+import { bankAccountActivityQueryKey } from '@/features/bank-accounts/bank-accounts.api';
 import { activePaymentMethodsQueryKey } from '@/features/payment-methods/use-payment-methods';
 import { businessQueryKey } from '@/features/business/business.api';
 import { activeCustomerOptionsQueryKey } from './customer-options';
@@ -670,11 +671,12 @@ describe('InvoiceFormPage — choosing the bank account', () => {
 
   /** A sale of two bags of rice for Ali Traders (251.00), method on Cash, nothing paid yet. */
   async function startSale() {
-    renderWithProviders(<InvoiceFormPage />, { user: staff });
+    const { queryClient } = renderWithProviders(<InvoiceFormPage />, { user: staff });
     await screen.findByLabelText(/line 1 product/i);
     await waitFor(() => expect(screen.getByLabelText(/payment method/i)).toHaveValue('Cash'));
     await pickCustomer();
     await fillLine(0, RICE_ID, '2');
+    return queryClient;
   }
 
   const payInFull = () => userEvent.click(screen.getByRole('button', { name: /pay in full/i }));
@@ -723,6 +725,21 @@ describe('InvoiceFormPage — choosing the bank account', () => {
     await waitFor(() =>
       expect(postedBody()).toMatchObject({ paidAmount: '251.00', paymentMethod: 'Bank', bankAccountId: HABIB }),
     );
+  });
+
+  it('sale form: a sale made refreshes the bank accounts page’s totals', async () => {
+    stubRandomUuid();
+    stub = stubFetch({ ...BANKING });
+    const queryClient = await startSale();
+    const invalidate = vi.spyOn(queryClient, 'invalidateQueries');
+
+    await payInFull();
+    await userEvent.selectOptions(screen.getByLabelText(/payment method/i), 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+    await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
+
+    // Left alone, the page would show the totals from before this sale for up to the cache's lifetime.
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: bankAccountActivityQueryKey }));
   });
 
   it('sale form: sends no account for a cash sale', async () => {
