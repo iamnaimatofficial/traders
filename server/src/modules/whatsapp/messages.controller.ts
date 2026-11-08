@@ -58,6 +58,8 @@ function describe(message: Message, maxReminders: number): string {
     case 'REMINDER':
       if (message.reminderStep !== null) return `Reminder ${message.reminderStep} of ${maxReminders}`;
       return message.withStatement ? 'Balance reminder with statement' : 'Balance reminder';
+    case 'THANKS':
+      return 'Thank-you for a payment';
     default:
       return message.body ?? '';
   }

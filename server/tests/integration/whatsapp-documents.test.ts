@@ -2,7 +2,10 @@ import type { Express } from 'express';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
+import { addDaysToKey } from '../../src/modules/recovery/status.js';
 import { PERMISSIONS } from '../../src/modules/roles/permissions.js';
+import { localDateKey } from '../../src/utils/date-range.js';
+import { formatDueDate } from '../../src/modules/whatsapp/templates.js';
 import { whatsapp } from '../../src/modules/whatsapp/connection.js';
 import { renderOutgoing } from '../../src/modules/whatsapp/render.js';
 import type { Message } from '../../src/modules/whatsapp/outbox.js';
@@ -54,6 +57,8 @@ suite('WhatsApp documents', () => {
     await prisma.whatsAppNumber.deleteMany({});
     // Wording reads the language and sender from here; another suite may have left a row.
     await prisma.whatsAppSettings.deleteMany({});
+    // The caption's due date reads the agreed days from here.
+    await prisma.recoverySettings.deleteMany({});
     await createBusinessRecord();
 
     const admin = await createTestUser({ role: 'administrator' });
@@ -125,10 +130,13 @@ suite('WhatsApp documents', () => {
       expect(out.buffer.subarray(0, 5).toString()).toBe('%PDF-');
       expect(out.buffer.length).toBeGreaterThan(1000);
       expect(out.fileName).toMatch(/^invoice-.*\.pdf$/);
-      expect(out.caption).toContain(`Invoice ${invoiceNumber} from Naimat Traders`);
-      expect(out.caption).toContain('Total: PKR 600.00');
-      // 600 for the invoice, 200 paid: 400 is what is owed.
-      expect(out.caption).toContain('Balance due: PKR 400.00');
+      // 600 for the invoice, 200 paid: 400 is what is owed, due the invoice date plus the 7 agreed days.
+      const { date } = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { date: true } });
+      const due = formatDueDate(addDaysToKey(localDateKey(date, 'Asia/Karachi'), 7), 'ROMAN_URDU');
+      expect(out.caption).toBe(
+        'Assalam o Alaikum Ali Traders, aaj ki khareedari ka shukriya. Bill saath hai: Rs 600 ka, aap ne Rs 200 de diye. ' +
+          `Ab kul hisaab Rs 400 hai, ${due} tak clear kar dijiye ga.\n— Naimat Traders`,
+      );
     });
 
     it('does not send an invoice that has been cancelled since it was queued', async () => {
@@ -157,9 +165,8 @@ suite('WhatsApp documents', () => {
       if (out.type !== 'document') return;
       expect(out.buffer.subarray(0, 5).toString()).toBe('%PDF-');
       expect(out.fileName).toMatch(/\.pdf$/);
-      expect(out.caption).toContain('Account statement from Naimat Traders');
-      expect(out.caption).toContain('Period: All activity');
-      expect(out.caption).toContain('Balance: PKR 400.00');
+      // The statement caption keeps its own Roman Urdu wording; the recovery spec does not change it.
+      expect(out.caption).toBe('Naimat Traders ka account statement\nMuddat: All activity\nBaqaya raqam: PKR 400.00');
     });
 
     it('limits a statement to the dates it was queued with', async () => {
@@ -167,9 +174,9 @@ suite('WhatsApp documents', () => {
 
       expect(out.type).toBe('document');
       if (out.type !== 'document') return;
-      expect(out.caption).toContain('Jan 2020');
+      expect(out.caption).toContain('Muddat: 01 Jan 2020');
       // A past period says what it covered, but the balance is always today’s.
-      expect(out.caption).toContain('Balance: PKR 400.00');
+      expect(out.caption).toContain('Baqaya raqam: PKR 400.00');
     });
 
     it('words the reminder with the customer, the shop and the balance', async () => {

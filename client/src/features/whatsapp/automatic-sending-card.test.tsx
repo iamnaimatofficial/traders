@@ -171,6 +171,19 @@ describe('AutomaticSendingCard — message wording', () => {
     expect(puts()[0]?.body).toEqual({ autoSendThankYou: true });
     expect(screen.getByText(/thank-you is on since/i)).toBeInTheDocument();
   });
+
+  it('says what the thank-you does and leaves out', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/whatsapp/settings': dataResponse(OFF) });
+    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+
+    const section = within(await screen.findByRole('region', { name: 'Thank-you' }));
+    expect(section.getByText(/payment is recorded on its own/i)).toBeInTheDocument();
+    expect(section.getByText(/money taken with a sale is not thanked/i)).toBeInTheDocument();
+    expect(section.getByText(/no phone number, or marked “don’t message”, are left alone/i)).toBeInTheDocument();
+    expect(section.getByText(/a couple of minutes after the payment/i)).toBeInTheDocument();
+    expect(section.getByText(/not sent within 48 hours of the payment is dropped/i)).toBeInTheDocument();
+    expect(screen.getByText(/thank-yous are never sent to a customer marked “don’t message”/i)).toBeInTheDocument();
+  });
 });
 
 const previewFor = (url: string): StubResponse => {

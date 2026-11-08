@@ -1,13 +1,17 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
-import { toDecimal } from '../../utils/numeric.js';
+import { localDateKey } from '../../utils/date-range.js';
+import { decimalToString, toDecimal } from '../../utils/numeric.js';
 import { buildInvoiceDocument } from '../documents/invoice-document.service.js';
 import { renderInvoicePdf } from '../documents/invoice-pdf.js';
 import { buildStatement } from '../documents/ledger-document.service.js';
 import { renderStatementPdf } from '../documents/ledger-pdf.js';
 import { formatMoney } from '../documents/format.js';
+import { getRecoverySettings } from '../recovery/recovery-settings.js';
+import { addDaysToKey } from '../recovery/status.js';
 import { getRecoveryStatuses, type CustomerRecovery } from '../recovery/status.store.js';
 import type { Message } from './outbox.js';
-import { reminderMessage } from './templates.js';
+import { invoiceMessage, reminderMessage, thankYouMessage } from './templates.js';
 import type { TemplateGroup } from './templates.js';
 import { sentBefore, voiceFor } from './voice.js';
 
@@ -46,34 +50,112 @@ export const renderOutgoing: Renderer = async (message, now = new Date()) => {
       return renderStatement(message);
     case 'REMINDER':
       return renderReminder(message, now);
+    case 'THANKS':
+      return renderThanks(message);
     default:
       return { type: 'skip', reason: 'This kind of message cannot be sent.' };
   }
 };
 
+const addressOf = (customer: { name: string; addressAs: string | null }) => customer.addressAs?.trim() || customer.name;
+
+/** What the customer owes now, from the whole ledger. Zero or less means nothing is owed. */
+async function ledgerBalance(customerId: string): Promise<string> {
+  const total = await prisma.customerTransaction.aggregate({ where: { customerId }, _sum: { amount: true } });
+  return decimalToString(total._sum.amount ?? new Prisma.Decimal(0));
+}
+
+/**
+ * The invoice as a PDF, captioned in the new-invoice wording.
+ *
+ * `{total}`, `{paid}` and the number come from the invoice document; `{balance}` is the
+ * customer's whole balance now, and the due date is the invoice's local date plus the agreed days.
+ * Nothing is owed afterwards, and the paid-in-full wording leaves the due date out.
+ */
 async function renderInvoice(message: Message): Promise<Outgoing> {
   if (!message.invoiceId) return { type: 'skip', reason: 'The invoice for this message is missing.' };
-  const exists = await prisma.invoice.findUnique({ where: { id: message.invoiceId }, select: { status: true } });
-  if (!exists) return { type: 'skip', reason: 'The invoice no longer exists.' };
+  const invoice = await prisma.invoice.findUnique({
+    where: { id: message.invoiceId },
+    select: { status: true, customer: { select: { id: true, name: true, addressAs: true } } },
+  });
+  if (!invoice) return { type: 'skip', reason: 'The invoice no longer exists.' };
   // Only a real sale goes to a customer. A cancelled invoice sent after the fact
   // would confirm a sale that has been undone; a draft is not yet a sale at all.
-  if (exists.status !== 'POSTED') return { type: 'skip', reason: 'The invoice is not a posted sale, so it was not sent.' };
+  if (invoice.status !== 'POSTED') return { type: 'skip', reason: 'The invoice is not a posted sale, so it was not sent.' };
 
-  const document = await buildInvoiceDocument(message.invoiceId);
-  const { currency, name } = document.business;
-  const lines = [
-    `${name} ki taraf se Invoice ${document.invoiceNumber}`,
-    `Kul raqam: ${money(currency, document.total)}`,
-    `Baqaya raqam: ${money(currency, document.balanceDue)}`,
-    'Hamare sath karobar karne ka bohat shukriya.',
-  ];
+  const [document, balance, recovery, voice] = await Promise.all([
+    buildInvoiceDocument(message.invoiceId),
+    ledgerBalance(invoice.customer.id),
+    getRecoverySettings(),
+    voiceFor(),
+  ]);
+  const group = invoiceGroup(balance);
+  const rendered = invoiceMessage(
+    {
+      addressAs: addressOf(invoice.customer),
+      invoiceNumber: document.invoiceNumber,
+      total: document.total,
+      paid: document.paidAmount,
+      balance,
+      dueDate: addDaysToKey(localDateKey(document.date, document.business.timezone), recovery.agreedDays),
+    },
+    voice,
+    await sentBefore(invoice.customer.id, group),
+  );
 
   return {
     type: 'document',
     buffer: await renderInvoicePdf(document),
     fileName: document.filename,
-    caption: lines.join('\n'),
+    caption: rendered.text,
+    templateGroup: rendered.group,
   };
+}
+
+/** The wording group the caption will use, worked out the way `invoiceMessage` does, so rotation counts the right group. */
+const invoiceGroup = (balance: string): TemplateGroup => (toDecimal(balance).gt(0) ? 'invoice' : 'invoicePaid');
+
+/** Why a queued thank-you was not sent, word for word as the log shows it. */
+export const THANKS_SKIP_REASONS = {
+  paymentGone: 'The payment is no longer on the customer’s account.',
+} as const;
+
+/**
+ * A thank-you for a payment, worded with the figures as they are now: the amount paid, and what
+ * the customer still owes (or the account-clear wording when nothing is left). Text only.
+ *
+ * Skipped when the payment's ledger entry has gone since it was queued, or the customer has been
+ * marked "Don't message" while it waited.
+ */
+async function renderThanks(message: Message): Promise<Outgoing> {
+  if (!message.paymentId) return { type: 'skip', reason: 'The payment for this message is missing.' };
+  if (!message.customerId) return { type: 'skip', reason: 'The customer for this message is missing.' };
+
+  const [customer, entry, payment] = await Promise.all([
+    prisma.customer.findUnique({
+      where: { id: message.customerId },
+      select: { id: true, name: true, addressAs: true, whatsappOptOut: true },
+    }),
+    prisma.customerTransaction.findFirst({
+      where: { customerId: message.customerId, type: 'PAYMENT', referenceType: 'PAYMENT', referenceId: message.paymentId },
+      select: { id: true },
+    }),
+    prisma.payment.findUnique({ where: { id: message.paymentId }, select: { amount: true } }),
+  ]);
+  if (!customer) return { type: 'skip', reason: 'The customer no longer exists.' };
+  if (!entry || !payment) return { type: 'skip', reason: THANKS_SKIP_REASONS.paymentGone };
+  if (customer.whatsappOptOut) return { type: 'skip', reason: REMINDER_SKIP_REASONS.optedOut };
+
+  const balance = await ledgerBalance(customer.id);
+  const group: TemplateGroup = toDecimal(balance).gt(0) ? 'thanks' : 'thanksClear';
+  const [voice, count] = await Promise.all([voiceFor(), sentBefore(customer.id, group)]);
+
+  const rendered = thankYouMessage(
+    { addressAs: addressOf(customer), amount: decimalToString(payment.amount), balance },
+    voice,
+    count,
+  );
+  return { type: 'text', text: rendered.text, templateGroup: rendered.group };
 }
 
 async function renderStatement(message: Message): Promise<Outgoing> {
@@ -145,8 +227,6 @@ async function renderReminder(message: Message, now: Date): Promise<Outgoing> {
     ? renderManualReminder(message, subject)
     : renderLadderReminder(message.reminderStep, subject);
 }
-
-const addressOf = (customer: ReminderCustomer) => customer.addressAs?.trim() || customer.name;
 
 /** The wording group a step will use, worked out the way `reminderMessage` does, so rotation counts the right group. */
 function reminderGroup(step: number, dueDate: string | null): TemplateGroup {

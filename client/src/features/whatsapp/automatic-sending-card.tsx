@@ -100,8 +100,8 @@ export function AutomaticSendingCard() {
           <ThankYouSection settings={settings.data} busy={save.isPending} onChange={(changes) => save.mutate(changes)} />
 
           <p className="text-sm text-muted-foreground">
-            All of these follow the same sending hours and daily limit as every other message. Invoices and reminders
-            are never sent to a customer marked “Don’t message”.
+            All of these follow the same sending hours and daily limit as every other message. Invoices, reminders and
+            thank-yous are never sent to a customer marked “Don’t message”.
           </p>
 
           <hr className="border-border" />
@@ -177,8 +177,8 @@ function ThankYouSection({
         <div className="min-w-0">
           <p className="font-medium">Thank customers when they pay</p>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            A customer whose payment is recorded gets a short thank-you, with what they still owe, or a note that
-            their account is clear.
+            A customer whose payment is recorded on its own gets a short thank-you, with what they still owe, or a
+            note that their account is clear.
           </p>
         </div>
         <Switch
@@ -197,6 +197,9 @@ function ThankYouSection({
       )}
 
       <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+        <li>Money taken with a sale is not thanked here: the invoice message already shows it.</li>
+        <li>Customers with no phone number, or marked “Don’t message”, are left alone.</li>
+        <li>The thank-you goes a couple of minutes after the payment, so a mistake can be put right first.</li>
         <li>A thank-you not sent within 48 hours of the payment is dropped rather than arrive late.</li>
       </ul>
     </section>

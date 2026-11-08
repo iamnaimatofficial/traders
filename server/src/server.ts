@@ -7,6 +7,7 @@ import { recoveryCacheRefresher, startRecoveryCacheRefresher } from './modules/r
 import { ensureStorageReady } from './modules/storage/storage.service.js';
 import { whatsapp } from './modules/whatsapp/connection.js';
 import { invoiceSweeper, startInvoiceSweeper } from './modules/whatsapp/auto-invoices.js';
+import { startThankYouSweeper, thankYouSweeper } from './modules/whatsapp/auto-thanks.js';
 import { ladderSweeper, startLadderSweeper } from './modules/whatsapp/ladder.js';
 import { outboxWorker, startOutboxWorker } from './modules/whatsapp/worker.js';
 
@@ -39,6 +40,8 @@ async function start(): Promise<void> {
   startOutboxWorker();
   // Queues each new invoice for sending, if automatic sending has been switched on.
   startInvoiceSweeper();
+  // Queues a thank-you for each payment a customer makes, if thank-yous have been switched on.
+  startThankYouSweeper();
   // Queues the recovery reminder ladder for overdue customers, if reminders are switched on.
   startLadderSweeper();
   // Keeps the cached recovery statuses fresh for the Credits list. Always on, WhatsApp
@@ -75,6 +78,7 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
     // connection and the database go.
     await recoveryCacheRefresher.stop();
     await ladderSweeper.stop();
+    await thankYouSweeper.stop();
     await invoiceSweeper.stop();
     await outboxWorker.stop();
     await whatsapp.stop();
