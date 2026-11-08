@@ -27,6 +27,8 @@ import { subtractQueuedSales } from '@/features/offline/queued-stock';
 import { withOfflineCopy } from '@/features/offline/snapshots';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { PaymentMethodSelect } from '@/features/payment-methods/payment-method-select';
+import { BankAccountSelect } from '@/features/bank-accounts/bank-account-select';
+import { useBankAccountPicker } from '@/features/bank-accounts/use-bank-account-picker';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { fetchUsers, usersQueryKey } from '@/features/users/users.api';
@@ -80,6 +82,8 @@ const invoiceFormSchema = z.object({
   discount: moneyInput('Discount'),
   paidAmount: moneyInput('Paid amount'),
   paymentMethod: z.string().trim().max(30, 'Payment method must be 30 characters or fewer.'),
+  /** Blank means no account: cash, nothing paid, or a shop that has none. */
+  bankAccountId: z.string(),
   /** Blank means "let the server decide" — see the picker below. */
   orderBookerId: z.string(),
   notes: optionalTextInput('Notes', 1000),
@@ -88,7 +92,16 @@ const invoiceFormSchema = z.object({
 type InvoiceFormValues = z.infer<typeof invoiceFormSchema>;
 type LineValues = InvoiceFormValues['items'][number];
 
-const FIELDS = ['customerId', 'items', 'discount', 'paidAmount', 'paymentMethod', 'orderBookerId', 'notes'] as const;
+const FIELDS = [
+  'customerId',
+  'items',
+  'discount',
+  'paidAmount',
+  'paymentMethod',
+  'bankAccountId',
+  'orderBookerId',
+  'notes',
+] as const;
 
 const emptyItem: LineValues = {
   productId: '',
@@ -98,6 +111,9 @@ const emptyItem: LineValues = {
   discountType: 'AMOUNT',
   discountValue: '',
 };
+
+/** Whether the paid amount on the form is money actually taken — what a payment, and so an account, hangs on. */
+const takesPayment = (paidAmount: string) => Number(paidAmount.trim() || '0') > 0;
 
 export function InvoiceFormPage() {
   const navigate = useNavigate();
@@ -183,6 +199,7 @@ export function InvoiceFormPage() {
       discount: '',
       paidAmount: '',
       paymentMethod: '',
+      bankAccountId: '',
       orderBookerId: '',
       notes: '',
     },
@@ -196,8 +213,19 @@ export function InvoiceFormPage() {
   const watchedDiscount = useWatch({ control, name: 'discount' });
   const watchedPaid = useWatch({ control, name: 'paidAmount' });
   const watchedMethod = useWatch({ control, name: 'paymentMethod' });
+  const watchedBankAccount = useWatch({ control, name: 'bankAccountId' });
   const customerId = useWatch({ control, name: 'customerId' });
   const orderBookerId = useWatch({ control, name: 'orderBookerId' });
+
+  // Which account the money went into is asked only when money is taken, by a method
+  // that is not cash. Cash clears whatever account the form holds (see the hook).
+  const clearBankAccount = useCallback(() => setValue('bankAccountId', '', { shouldDirty: true }), [setValue]);
+  const methodAsksForAccount = useBankAccountPicker({
+    method: watchedMethod ?? '',
+    bankAccountId: watchedBankAccount ?? '',
+    onClear: clearBankAccount,
+  });
+  const asksForAccount = methodAsksForAccount && takesPayment(watchedPaid ?? '');
 
   /**
    * Both pickers search more than they show.
@@ -426,6 +454,11 @@ export function InvoiceFormPage() {
     discount: values.discount.trim() === '' ? '0' : values.discount.trim(),
     paidAmount: values.paidAmount.trim() === '' ? '0' : values.paidAmount.trim(),
     ...(values.paymentMethod.trim() === '' ? {} : { paymentMethod: values.paymentMethod.trim() }),
+    // Only money taken has an account to go into. Kept off a credit sale even if the
+    // form still holds one (the picker is hidden then, so the value is not on screen).
+    ...(values.bankAccountId === '' || !takesPayment(values.paidAmount)
+      ? {}
+      : { bankAccountId: values.bankAccountId }),
     // Omitted rather than sent as null: the server credits the person
     // posting when they work a round, and an empty string would override
     // that with nothing.
@@ -465,6 +498,7 @@ export function InvoiceFormPage() {
         paidAmount: '',
         // Blank: the dropdown starts the next sale on the business default (or Cash).
         paymentMethod: '',
+        bankAccountId: '',
         orderBookerId: '',
         notes: '',
       });
@@ -1043,6 +1077,20 @@ export function InvoiceFormPage() {
                 />
               )}
             </Field>
+
+            {/* Under the method, and only for money taken by a method that is not cash. */}
+            {asksForAccount && (
+              <Field label="Bank account" error={form.formState.errors.bankAccountId?.message}>
+                {(controlProps) => (
+                  <BankAccountSelect
+                    {...controlProps}
+                    methodName={watchedMethod ?? ''}
+                    value={watchedBankAccount ?? ''}
+                    onChange={(id) => setValue('bankAccountId', id, { shouldDirty: true, shouldValidate: true })}
+                  />
+                )}
+              </Field>
+            )}
 
             <div className="flex justify-between gap-4 border-t border-border pt-3">
               <span className="font-semibold">On credit</span>

@@ -305,6 +305,232 @@ describe('PaymentsPage — customer credits', () => {
   });
 });
 
+describe('PaymentsPage — choosing the bank account', () => {
+  const MEEZAN = '51111111-1111-4111-8111-111111111111';
+  const HABIB = '52222222-2222-4222-8222-222222222222';
+
+  const bankAccount = (id: string, bankName: string, accountNumber: string, isDefault: boolean) => ({
+    id,
+    bankName,
+    accountTitle: 'Naimat Traders',
+    accountNumber,
+    iban: null,
+    isDefault,
+    active: true,
+    createdAt: '2026-08-01T09:00:00.000Z',
+    updatedAt: '2026-08-01T09:00:00.000Z',
+  });
+
+  const methodList = (rows: { name: string; isCash: boolean }[]): StubResponse => ({
+    status: 200,
+    body: {
+      data: rows.map((row) => ({ id: `m-${row.name}`, ...row, active: true, usageCount: 0 })),
+      meta: { total: rows.length, page: 1, pageSize: 100, pageCount: 1 },
+    },
+  });
+
+  const BANKING = {
+    ...BASE,
+    'GET /api/payment-methods': methodList([
+      { name: 'Cash', isCash: true },
+      { name: 'Bank', isCash: false },
+    ]),
+    // Server order: the default first.
+    'GET /api/bank-accounts': dataResponse([
+      bankAccount(MEEZAN, 'Meezan Bank', '0123456789', true),
+      bankAccount(HABIB, 'Habib Bank', '9876543210', false),
+    ]),
+    'POST /api/payments': dataResponse(
+      { payment: { id: 'p1' }, balanceBefore: '10000', balanceAfter: '7500', leavesAdvance: false, replayed: false },
+      201,
+    ),
+  };
+
+  const bankAccountField = () => screen.queryByLabelText(/^bank account$/i);
+  const postedPayment = () => stub?.calls.find((call) => call.key === 'POST /api/payments')?.body as Record<string, unknown>;
+
+  /** Opens the receive-payment dialog on the customer tab and waits for the method to settle on Cash. */
+  async function openReceive() {
+    renderWithProviders(<PaymentsPage />, { user: admin });
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: /receive/i }));
+    const method = await screen.findByLabelText(/^payment method$/i);
+    await waitFor(() => expect(method).toHaveValue('Cash'));
+    return method;
+  }
+
+  it('receive payment: picking Bank shows the account picker with the default, and it is sent', async () => {
+    const requestId = stubRandomUuid();
+    stub = stubFetch({ ...BANKING });
+    const method = await openReceive();
+
+    // Cash never goes into an account, so nothing is asked while the method is Cash.
+    expect(bankAccountField()).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(method, 'Bank');
+
+    const account = await screen.findByLabelText(/^bank account$/i);
+    expect(account.tagName).toBe('SELECT');
+    await waitFor(() => expect(account).toHaveValue(MEEZAN));
+    expect(within(account).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Meezan Bank · 0123456789 (default)',
+      'Habib Bank · 9876543210',
+    ]);
+
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '2500');
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+
+    await waitFor(() => {
+      expect(postedPayment()).toEqual({
+        partyType: 'CUSTOMER',
+        customerId: CUSTOMER_ID,
+        amount: '2500',
+        paymentMethod: 'Bank',
+        bankAccountId: MEEZAN,
+        reference: null,
+        notes: null,
+        clientRequestId: requestId,
+      });
+    });
+  });
+
+  it('receive payment: sends the account chosen instead of the default', async () => {
+    stubRandomUuid();
+    stub = stubFetch({ ...BANKING });
+    const method = await openReceive();
+
+    await userEvent.selectOptions(method, 'Bank');
+    const account = await screen.findByLabelText(/^bank account$/i);
+    await waitFor(() => expect(account).toHaveValue(MEEZAN));
+    await userEvent.selectOptions(account, HABIB);
+
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '100');
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+
+    await waitFor(() => expect(postedPayment()).toMatchObject({ paymentMethod: 'Bank', bankAccountId: HABIB }));
+  });
+
+  it('receive payment: switching back to Cash hides the picker and sends no account', async () => {
+    stubRandomUuid();
+    stub = stubFetch({ ...BANKING });
+    const method = await openReceive();
+
+    await userEvent.selectOptions(method, 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+
+    await userEvent.selectOptions(method, 'Cash');
+    await waitFor(() => expect(bankAccountField()).not.toBeInTheDocument());
+
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '2500');
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+
+    await waitFor(() => expect(postedPayment()).toMatchObject({ paymentMethod: 'Cash' }));
+    expect(postedPayment()).not.toHaveProperty('bankAccountId');
+  });
+
+  it('receive payment: drops the account when the method list arrives late and turns out to flag the method as cash', async () => {
+    stubRandomUuid();
+    // This shop counts "Bank" as cash. Until the method list lands the form only has
+    // its fallback (Cash, Bank, Other), in which Bank is not cash — so the picker
+    // appears and chooses an account, and then the list arrives and says otherwise.
+    stub = stubFetch({
+      ...BANKING,
+      'GET /api/payment-methods': methodList([
+        { name: 'Cash', isCash: true },
+        { name: 'Bank', isCash: true },
+      ]),
+    });
+    const answerFetch = globalThis.fetch;
+    let releaseMethods!: () => void;
+    const methodsHeld = new Promise<void>((resolve) => {
+      releaseMethods = resolve;
+    });
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/api/payment-methods')) await methodsHeld;
+      return answerFetch(input, init);
+    });
+
+    const method = await openReceive();
+    await userEvent.selectOptions(method, 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+
+    releaseMethods();
+    await waitFor(() => expect(bankAccountField()).not.toBeInTheDocument());
+
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '2500');
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+
+    // Hiding the picker is not enough: the account it chose must not travel with a cash payment.
+    await waitFor(() => expect(postedPayment()).toMatchObject({ paymentMethod: 'Bank' }));
+    expect(postedPayment()).not.toHaveProperty('bankAccountId');
+  });
+
+  it('receive payment: shows no picker when the shop has no bank accounts', async () => {
+    stubRandomUuid();
+    stub = stubFetch({ ...BANKING, 'GET /api/bank-accounts': dataResponse([]) });
+    const method = await openReceive();
+
+    await userEvent.selectOptions(method, 'Bank');
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '100');
+
+    expect(bankAccountField()).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+    await waitFor(() => expect(postedPayment()).toMatchObject({ paymentMethod: 'Bank' }));
+    expect(postedPayment()).not.toHaveProperty('bankAccountId');
+  });
+
+  it('receive payment: shows the server’s refusal of the account beside the picker', async () => {
+    stubRandomUuid();
+    stub = stubFetch({
+      ...BANKING,
+      'POST /api/payments': errorResponse(422, 'VALIDATION_ERROR', 'Check the highlighted fields.', {
+        bankAccountId: ['Choose an active bank account.'],
+      }),
+    });
+    const method = await openReceive();
+
+    await userEvent.selectOptions(method, 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '100');
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+
+    expect(await screen.findByText('Choose an active bank account.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^bank account$/i)).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('pay supplier: the same picker is in the supplier payment dialog, and the account is sent', async () => {
+    const requestId = stubRandomUuid();
+    stub = stubFetch({ ...BANKING });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('tab', { name: /supplier credits/i }));
+    const row = (await screen.findByText('Metro Wholesale')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: /^pay$/i }));
+    const method = await screen.findByLabelText(/^payment method$/i);
+    await waitFor(() => expect(method).toHaveValue('Cash'));
+    expect(bankAccountField()).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(method, 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '15000');
+    await userEvent.click(screen.getByRole('button', { name: /record payment/i }));
+
+    await waitFor(() => {
+      expect(postedPayment()).toEqual({
+        partyType: 'SUPPLIER',
+        supplierId: SUPPLIER_ID,
+        amount: '15000',
+        paymentMethod: 'Bank',
+        bankAccountId: MEEZAN,
+        reference: null,
+        notes: null,
+        clientRequestId: requestId,
+      });
+    });
+  });
+});
+
 describe('PaymentsPage — credit totals', () => {
   it('says what the receivable covers, and follows the route chosen', async () => {
     stub = stubFetch({ ...BASE });
@@ -459,6 +685,56 @@ describe('PaymentsPage — payment log', () => {
 
     const supplierRow = screen.getByText('Metro Wholesale').closest('tr') as HTMLElement;
     expect(within(supplierRow).getByText('Paid to supplier')).toBeInTheDocument();
+  });
+
+  it('payment log shows the Account column, with — when empty', async () => {
+    const logged = (id: string, partyName: string, paymentMethod: string, bankAccountLabel: string | null) => ({
+      id,
+      partyType: 'CUSTOMER',
+      partyId: CUSTOMER_ID,
+      partyName,
+      areaName: null,
+      amount: '2500',
+      date: '2026-09-02T10:00:00.000Z',
+      paymentMethod,
+      reference: 'REF-1',
+      notes: null,
+      createdByName: 'Owner',
+      createdAt: '2026-09-02T10:00:00.000Z',
+      bankAccountId: bankAccountLabel === null ? null : 'acc-1',
+      bankAccountLabel,
+    });
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/payments': {
+        status: 200,
+        body: {
+          data: [
+            logged('p1', 'Ali Traders', 'Bank', 'Meezan Bank · 0123456789'),
+            logged('p2', 'Walk-in Customer', 'Cash', null),
+          ],
+          meta: { total: 2, page: 1, pageSize: 15, pageCount: 1 },
+        },
+      },
+    });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('tab', { name: /payment log/i }));
+    await screen.findByText('Ali Traders');
+
+    // Right after Method, before Reference.
+    const headers = screen.getAllByRole('columnheader').map((header) => header.textContent);
+    expect(headers.slice(headers.indexOf('Method'), headers.indexOf('Method') + 3)).toEqual([
+      'Method',
+      'Account',
+      'Reference',
+    ]);
+
+    const bankRow = screen.getByText('Ali Traders').closest('tr') as HTMLElement;
+    const cashRow = screen.getByText('Walk-in Customer').closest('tr') as HTMLElement;
+    const accountIndex = headers.indexOf('Account');
+    expect(within(bankRow).getAllByRole('cell')[accountIndex]).toHaveTextContent('Meezan Bank · 0123456789');
+    expect(within(cashRow).getAllByRole('cell')[accountIndex]).toHaveTextContent('—');
   });
 });
 

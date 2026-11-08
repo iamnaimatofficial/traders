@@ -1,8 +1,7 @@
 import { useEffect } from 'react';
 import type { ComponentProps } from 'react';
 import { Select } from '@/components/ui/field';
-import { isCashMethod, usePaymentMethodOptions } from '@/features/payment-methods/use-payment-methods';
-import { useActiveBankAccounts } from './use-bank-accounts';
+import { useBankAccountPickerState } from './use-bank-account-picker';
 import type { BankAccount } from './bank-accounts.api';
 
 /** "Meezan Bank · 0123456789", with "(default)" after the account new payments start on. */
@@ -36,10 +35,7 @@ export function BankAccountSelect({
   value: string;
   onChange: (id: string) => void;
 } & Omit<ComponentProps<typeof Select>, 'value' | 'onChange'>) {
-  const { options } = usePaymentMethodOptions();
-  const { accounts, isReady } = useActiveBankAccounts();
-
-  const applies = isCashMethod(options, methodName) === false && accounts.length > 0;
+  const { accounts, isReady, applies } = useBankAccountPickerState(methodName);
   // Normally the default. A shop can have active accounts and no default (the only
   // active account was deactivated and later brought back), and then the first one
   // — the server lists the default first, then by bank name — is what the select

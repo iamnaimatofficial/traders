@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { useCallback, useEffect, useState } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
@@ -12,6 +12,8 @@ import { useServerErrors } from '@/lib/use-server-errors';
 import { formatMoney } from '@/lib/format';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { PaymentMethodSelect } from '@/features/payment-methods/payment-method-select';
+import { BankAccountSelect } from '@/features/bank-accounts/bank-account-select';
+import { useBankAccountPicker } from '@/features/bank-accounts/use-bank-account-picker';
 import { ledgerQueryKey, recordPayment } from './payments.api';
 import type { OutstandingRow, PartyType } from './payments.api';
 
@@ -25,13 +27,15 @@ import type { OutstandingRow, PartyType } from './payments.api';
 const paymentFormSchema = z.object({
   amount: moneyInput('Amount', { required: true }),
   paymentMethod: requiredText('Payment method', { min: 2, max: 30 }),
+  /** Blank means no account: cash, or a shop that has none. */
+  bankAccountId: z.string(),
   reference: optionalTextInput('Reference', 100),
   notes: optionalTextInput('Notes', 500),
 });
 
 type PaymentFormValues = z.infer<typeof paymentFormSchema>;
 
-const FIELDS = ['amount', 'paymentMethod', 'reference', 'notes'] as const;
+const FIELDS = ['amount', 'paymentMethod', 'bankAccountId', 'reference', 'notes'] as const;
 
 export function PaymentDialog({
   open,
@@ -60,10 +64,10 @@ export function PaymentDialog({
 
   const form = useForm<PaymentFormValues>({
     resolver: zodResolver(paymentFormSchema),
-    defaultValues: { amount: '', paymentMethod: '', reference: '', notes: '' },
+    defaultValues: { amount: '', paymentMethod: '', bankAccountId: '', reference: '', notes: '' },
   });
 
-  const { reset } = form;
+  const { reset, setValue, control } = form;
   useEffect(() => {
     if (!open) return;
     setFormError(null);
@@ -72,10 +76,20 @@ export function PaymentDialog({
       amount: '',
       // Blank: the dropdown starts on the business default, or Cash.
       paymentMethod: '',
+      // Blank: the picker, if it applies, starts on the default account.
+      bankAccountId: '',
       reference: '',
       notes: '',
     });
   }, [open, business.data?.defaultPaymentMethod, reset]);
+
+  const method = useWatch({ control, name: 'paymentMethod' });
+  const bankAccountId = useWatch({ control, name: 'bankAccountId' });
+  const clearBankAccount = useCallback(
+    () => setValue('bankAccountId', '', { shouldDirty: true }),
+    [setValue],
+  );
+  const asksForAccount = useBankAccountPicker({ method, bankAccountId, onClear: clearBankAccount });
 
   const applyServerErrors = useServerErrors<PaymentFormValues>(form.setError, FIELDS);
 
@@ -86,6 +100,7 @@ export function PaymentDialog({
         ...(isCustomer ? { customerId: party?.partyId } : { supplierId: party?.partyId }),
         amount: values.amount.trim(),
         paymentMethod: values.paymentMethod.trim(),
+        ...(values.bankAccountId === '' ? {} : { bankAccountId: values.bankAccountId }),
         reference: blankToNull(values.reference),
         notes: blankToNull(values.notes),
         clientRequestId,
@@ -165,10 +180,30 @@ export function PaymentDialog({
           <PaymentMethodSelect
             {...controlProps}
             value={form.watch('paymentMethod')}
-            onChange={(method) => form.setValue('paymentMethod', method, { shouldDirty: true, shouldValidate: true })}
+            onChange={(next) => form.setValue('paymentMethod', next, { shouldDirty: true, shouldValidate: true })}
           />
         )}
       </Field>
+
+      {/* Only for money that did not go through the drawer, and only when the shop has
+          an account to name. Left out whole, label and all, when it does not apply. */}
+      {asksForAccount && (
+        <Field
+          label="Bank account"
+          description={isCustomer ? 'The account the money went into.' : 'The account the money was paid from.'}
+          error={form.formState.errors.bankAccountId?.message}
+          span="full"
+        >
+          {(controlProps) => (
+            <BankAccountSelect
+              {...controlProps}
+              methodName={method}
+              value={bankAccountId}
+              onChange={(id) => setValue('bankAccountId', id, { shouldDirty: true, shouldValidate: true })}
+            />
+          )}
+        </Field>
+      )}
 
       <Field
         label="Reference"

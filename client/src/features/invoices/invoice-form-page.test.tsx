@@ -14,6 +14,8 @@ import { configureOutbox, outboxSnapshot, queueSale } from '@/features/offline/o
 import { createMemorySnapshots, createMemoryStore } from '@/features/offline/outbox-store';
 import { configureSnapshots, loadSnapshots } from '@/features/offline/snapshots';
 import { activeProductOptionsQueryKey } from '@/features/stock/product-options';
+import { activeBankAccountsQueryKey } from '@/features/bank-accounts/use-bank-accounts';
+import { activePaymentMethodsQueryKey } from '@/features/payment-methods/use-payment-methods';
 import { businessQueryKey } from '@/features/business/business.api';
 import { activeCustomerOptionsQueryKey } from './customer-options';
 import { InvoiceFormPage } from './invoice-form-page';
@@ -631,6 +633,185 @@ describe('InvoiceFormPage', () => {
   });
 });
 
+const MEEZAN = '51111111-1111-4111-8111-111111111111';
+const HABIB = '52222222-2222-4222-8222-222222222222';
+
+const bankAccount = (id: string, bankName: string, accountNumber: string, isDefault: boolean) => ({
+  id,
+  bankName,
+  accountTitle: 'Naimat Traders',
+  accountNumber,
+  iban: null,
+  isDefault,
+  active: true,
+  createdAt: '2026-08-01T09:00:00.000Z',
+  updatedAt: '2026-08-01T09:00:00.000Z',
+});
+
+const meezan = bankAccount(MEEZAN, 'Meezan Bank', '0123456789', true);
+const habib = bankAccount(HABIB, 'Habib Bank', '9876543210', false);
+
+const methodList = (rows: { name: string; isCash: boolean }[]): StubResponse =>
+  page(rows.map((row) => ({ id: `m-${row.name}`, ...row, active: true, usageCount: 0 })));
+
+describe('InvoiceFormPage — choosing the bank account', () => {
+  const BANKING = {
+    ...BASE,
+    'GET /api/payment-methods': methodList([
+      { name: 'Cash', isCash: true },
+      { name: 'Bank', isCash: false },
+    ]),
+    // Server order: the default first.
+    'GET /api/bank-accounts': dataResponse([meezan, habib]),
+    ...posted(),
+  };
+
+  const bankAccountField = () => screen.queryByLabelText(/^bank account$/i);
+
+  /** A sale of two bags of rice for Ali Traders (251.00), method on Cash, nothing paid yet. */
+  async function startSale() {
+    renderWithProviders(<InvoiceFormPage />, { user: staff });
+    await screen.findByLabelText(/line 1 product/i);
+    await waitFor(() => expect(screen.getByLabelText(/payment method/i)).toHaveValue('Cash'));
+    await pickCustomer();
+    await fillLine(0, RICE_ID, '2');
+  }
+
+  const payInFull = () => userEvent.click(screen.getByRole('button', { name: /pay in full/i }));
+
+  it('sale form: the picker appears only when money is taken by a non-cash method', async () => {
+    stubRandomUuid();
+    stub = stubFetch({ ...BANKING });
+    await startSale();
+
+    // Money taken in cash goes in the drawer, not an account.
+    await payInFull();
+    expect(bankAccountField()).not.toBeInTheDocument();
+
+    // Paid by Bank: the account is asked for, starting on the default.
+    await userEvent.selectOptions(screen.getByLabelText(/payment method/i), 'Bank');
+    const account = await screen.findByLabelText(/^bank account$/i);
+    await waitFor(() => expect(account).toHaveValue(MEEZAN));
+    expect(within(account).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Meezan Bank · 0123456789 (default)',
+      'Habib Bank · 9876543210',
+    ]);
+
+    // Nothing taken, so there is no payment for an account to hold.
+    await userEvent.clear(screen.getByLabelText(/cash received/i));
+    await waitFor(() => expect(bankAccountField()).not.toBeInTheDocument());
+
+    await payInFull();
+    expect(await screen.findByLabelText(/^bank account$/i)).toHaveValue(MEEZAN);
+
+    // And back to Cash.
+    await userEvent.selectOptions(screen.getByLabelText(/payment method/i), 'Cash');
+    await waitFor(() => expect(bankAccountField()).not.toBeInTheDocument());
+  });
+
+  it('sale form: sends the account chosen with a bank payment', async () => {
+    stubRandomUuid();
+    stub = stubFetch({ ...BANKING });
+    await startSale();
+
+    await payInFull();
+    await userEvent.selectOptions(screen.getByLabelText(/payment method/i), 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+    await userEvent.selectOptions(screen.getByLabelText(/^bank account$/i), HABIB);
+    await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
+
+    await waitFor(() =>
+      expect(postedBody()).toMatchObject({ paidAmount: '251.00', paymentMethod: 'Bank', bankAccountId: HABIB }),
+    );
+  });
+
+  it('sale form: sends no account for a cash sale', async () => {
+    stubRandomUuid();
+    stub = stubFetch({ ...BANKING });
+    await startSale();
+
+    await payInFull();
+    await userEvent.selectOptions(screen.getByLabelText(/payment method/i), 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+    await userEvent.selectOptions(screen.getByLabelText(/payment method/i), 'Cash');
+    await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
+
+    await waitFor(() => expect(postedBody()).toMatchObject({ paidAmount: '251.00', paymentMethod: 'Cash' }));
+    expect(postedBody()).not.toHaveProperty('bankAccountId');
+  });
+
+  it('sale form: sends no account for a credit sale, whatever the method says', async () => {
+    stubRandomUuid();
+    stub = stubFetch({ ...BANKING });
+    await startSale();
+
+    await payInFull();
+    await userEvent.selectOptions(screen.getByLabelText(/payment method/i), 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+    await userEvent.clear(screen.getByLabelText(/cash received/i));
+    await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
+
+    await waitFor(() => expect(postedBody()).toMatchObject({ paidAmount: '0', paymentMethod: 'Bank' }));
+    expect(postedBody()).not.toHaveProperty('bankAccountId');
+  });
+
+  it('sale form: drops the account when the method list arrives late and turns out to flag the method as cash', async () => {
+    stubRandomUuid();
+    // This shop counts "Bank" as cash. Until the method list lands the form only has its
+    // fallback (Cash, Bank, Other), in which Bank is not cash: the picker appears and chooses
+    // an account, and then the list arrives and says otherwise.
+    stub = stubFetch({
+      ...BANKING,
+      'GET /api/payment-methods': methodList([
+        { name: 'Cash', isCash: true },
+        { name: 'Bank', isCash: true },
+      ]),
+    });
+    const answerFetch = globalThis.fetch;
+    let releaseMethods!: () => void;
+    const methodsHeld = new Promise<void>((resolve) => {
+      releaseMethods = resolve;
+    });
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/api/payment-methods')) await methodsHeld;
+      return answerFetch(input, init);
+    });
+
+    await startSale();
+    await payInFull();
+    await userEvent.selectOptions(screen.getByLabelText(/payment method/i), 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+
+    releaseMethods();
+    await waitFor(() => expect(bankAccountField()).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
+
+    // Hiding the picker is not enough: the account it chose must not travel with a cash payment.
+    await waitFor(() => expect(postedBody()).toMatchObject({ paidAmount: '251.00', paymentMethod: 'Bank' }));
+    expect(postedBody()).not.toHaveProperty('bankAccountId');
+  });
+
+  it('sale form: shows the server’s refusal of the account beside the picker', async () => {
+    stubRandomUuid();
+    stub = stubFetch({
+      ...BANKING,
+      'POST /api/invoices': errorResponse(422, 'VALIDATION_ERROR', 'Check the highlighted fields.', {
+        bankAccountId: ['Choose an active bank account.'],
+      }),
+    });
+    await startSale();
+
+    await payInFull();
+    await userEvent.selectOptions(screen.getByLabelText(/payment method/i), 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+    await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
+
+    expect(await screen.findByText('Choose an active bank account.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^bank account$/i)).toHaveAttribute('aria-invalid', 'true');
+  });
+});
+
 describe('finding and adding people without leaving the sale', () => {
   it('searches customers by phone and address, not only by name', async () => {
     stub = stubFetch({
@@ -815,16 +996,30 @@ describe('InvoiceFormPage from the copies kept on this device', () => {
   });
 
   /** What a previous online visit would have left on the device. */
-  async function savedCopies(queryClient: QueryClient) {
+  async function savedCopies(queryClient: QueryClient, { withBanking = false } = {}) {
     const snapshots = createMemorySnapshots();
     configureSnapshots(snapshots);
-    await snapshots.save(`${staff.id}:customers`, { savedAt: Date.parse('2026-10-29T08:30:00Z'), data: (customers.body as { data: unknown[] }).data });
-    await snapshots.save(`${staff.id}:products`, { savedAt: Date.parse('2026-10-29T08:30:00Z'), data: (products.body as { data: unknown[] }).data });
-    await snapshots.save(`${staff.id}:business`, { savedAt: Date.parse('2026-10-29T08:30:00Z'), data: (business.body as { data: unknown }).data });
+    const savedAt = Date.parse('2026-10-29T08:30:00Z');
+    await snapshots.save(`${staff.id}:customers`, { savedAt, data: (customers.body as { data: unknown[] }).data });
+    await snapshots.save(`${staff.id}:products`, { savedAt, data: (products.body as { data: unknown[] }).data });
+    await snapshots.save(`${staff.id}:business`, { savedAt, data: (business.body as { data: unknown }).data });
+    if (withBanking) {
+      await snapshots.save(`${staff.id}:paymentMethods`, {
+        savedAt,
+        data: [
+          { name: 'Cash', isCash: true },
+          { name: 'Bank', isCash: false },
+        ],
+      });
+      await snapshots.save(`${staff.id}:bankAccounts`, { savedAt, data: [meezan, habib] });
+    }
     await loadSnapshots(staff.id, queryClient, {
       customers: activeCustomerOptionsQueryKey,
       products: activeProductOptionsQueryKey,
       business: businessQueryKey,
+      ...(withBanking
+        ? { paymentMethods: activePaymentMethodsQueryKey, bankAccounts: activeBankAccountsQueryKey }
+        : {}),
     });
   }
 
@@ -843,6 +1038,37 @@ describe('InvoiceFormPage from the copies kept on this device', () => {
     expect(screen.getByText(/prices and stock are as of/i)).toBeInTheDocument();
     await pickCustomer();
     // Nothing was asked of the network.
+    expect(stub.calls).toEqual([]);
+  });
+
+  it('sale form offline: the queued sale keeps bankAccountId', async () => {
+    const requestId = stubRandomUuid();
+    configureOutbox({ store: createMemoryStore() });
+    stub = stubFetch({});
+    const queryClient = createTestQueryClient();
+    await savedCopies(queryClient, { withBanking: true });
+    onlineManager.setOnline(false);
+    resetConnection(false);
+
+    renderWithProviders(<InvoiceFormPage />, { user: staff, queryClient });
+
+    // The picker works from the copies on the device: nothing is asked of the network.
+    await screen.findByLabelText(/line 1 product/i);
+    await pickCustomer();
+    await fillLine(0, RICE_ID, '2');
+    await userEvent.click(screen.getByRole('button', { name: /pay in full/i }));
+    await userEvent.selectOptions(screen.getByLabelText(/payment method/i), 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+    await userEvent.selectOptions(screen.getByLabelText(/^bank account$/i), HABIB);
+
+    await userEvent.click(screen.getByRole('button', { name: /save sale offline/i }));
+
+    await waitFor(() => expect(outboxSnapshot()).toHaveLength(1));
+    expect(outboxSnapshot()[0]).toMatchObject({
+      clientRequestId: requestId,
+      status: 'waiting',
+      payload: { paidAmount: '251.00', paymentMethod: 'Bank', bankAccountId: HABIB },
+    });
     expect(stub.calls).toEqual([]);
   });
 

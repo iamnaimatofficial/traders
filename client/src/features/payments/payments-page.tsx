@@ -476,6 +476,11 @@ function PaymentLogPanel({ currency }: { currency: string }) {
       render: (row) => row.paymentMethod,
     },
     {
+      key: 'bankAccount',
+      header: 'Account',
+      render: (row) => row.bankAccountLabel ?? <span className="text-muted-foreground">—</span>,
+    },
+    {
       key: 'reference',
       header: 'Reference',
       render: (row) => row.reference ?? <span className="text-muted-foreground">—</span>,

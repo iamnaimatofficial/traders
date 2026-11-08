@@ -26,6 +26,10 @@ export interface Payment {
   amount: string;
   date: string;
   paymentMethod: string;
+  /** The bank account the money went through; null for cash, or when none was recorded. */
+  bankAccountId: string | null;
+  /** The account as it read when the payment was made, "Meezan Bank · 0123456789". */
+  bankAccountLabel: string | null;
   reference: string | null;
   notes: string | null;
   createdByName: string;
@@ -135,6 +139,8 @@ export interface RecordPaymentPayload {
   supplierId?: string;
   amount: string;
   paymentMethod: string;
+  /** Omitted for cash, and when the shop has no account: the server then applies its own rule. */
+  bankAccountId?: string;
   reference: string | null;
   notes: string | null;
   clientRequestId: string;
