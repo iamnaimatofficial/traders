@@ -36,6 +36,35 @@ export interface Payment {
   createdAt: string;
 }
 
+/** Where a customer stands against the agreed payment days. `CLEAR` and `NOT_DUE` need no attention. */
+export type RecoveryState = 'CLEAR' | 'NOT_DUE' | 'LATE' | 'WARNING' | 'NEEDS_VISIT';
+
+/** How each recovery status reads on screen. */
+export const RECOVERY_STATUS_LABELS: Record<RecoveryState, string> = {
+  CLEAR: 'Clear',
+  NOT_DUE: 'Not due yet',
+  LATE: 'Late',
+  WARNING: '⚠ Warning',
+  NEEDS_VISIT: 'Needs a visit',
+};
+
+export interface RecoveryBrief {
+  status: RecoveryState;
+  /** What is past its agreed days, as a two-decimal string. */
+  overdueAmount: string;
+  /** Local shop date `YYYY-MM-DD`; null when nothing is open. */
+  dueDate: string | null;
+  daysLate: number;
+  paused: boolean;
+}
+
+export interface RecoveryDetail extends RecoveryBrief {
+  clockDate: string | null;
+  /** The reminder that goes out next; null when none is coming. */
+  nextReminder: { step: number; date: string } | null;
+  maxReminders: number;
+}
+
 export interface OutstandingRow {
   partyId: string;
   name: string;
@@ -49,6 +78,8 @@ export interface OutstandingRow {
   creditLimit: string | null;
   active: boolean;
   lastMovementAt: string | null;
+  /** Customers only: null for a supplier. */
+  recovery: RecoveryBrief | null;
 }
 
 export interface OutstandingSummary {
@@ -82,6 +113,8 @@ export interface Ledger {
   storedOpeningBalance: string;
   ledgerOpeningBalance: string;
   reconciles: boolean;
+  /** Customers only: null for a supplier. */
+  recovery: RecoveryDetail | null;
   entries: LedgerEntry[];
   entryCount: number;
 }
@@ -92,6 +125,10 @@ export interface OutstandingQuery {
   balance: 'owing' | 'settled' | 'advance' | 'all';
   /** A round id, `all`, or `none` for customers on no round. Customers only. */
   areaId: string;
+  /** Customers only. Narrows to one recovery status; `all` leaves everyone in. */
+  recovery: 'all' | 'late' | 'warning' | 'needs_visit' | 'paused';
+  /** Customers only. `daysLate` puts the longest-overdue first. */
+  sort: 'balance' | 'daysLate';
   page: number;
   pageSize: number;
 }

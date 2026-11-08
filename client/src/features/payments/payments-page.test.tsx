@@ -3,6 +3,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import type { QueryClient } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@/test/render';
+import { PERMISSIONS } from '@/features/auth/permissions';
 import { administrator, staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub, StubResponse } from '@/test/api-mock';
@@ -125,7 +126,8 @@ describe('PaymentsPage — customer credits', () => {
     renderWithProviders(<PaymentsPage />, { user: admin });
 
     const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
-    expect(within(row).getByText('—')).toBeInTheDocument();
+    // The first cell: the recovery columns have dashes of their own.
+    expect(within(within(row).getAllByRole('cell')[0] as HTMLElement).getByText('—')).toBeInTheDocument();
     // No round, so no chip — an empty one would read as a round called nothing.
     expect(within(row).queryByText('Iqbal Town')).not.toBeInTheDocument();
   });
@@ -1122,5 +1124,186 @@ describe('PaymentsPage — payment log export', () => {
     await userEvent.selectOptions(screen.getByLabelText(/filter by party kind/i), 'SUPPLIER');
 
     await waitFor(() => expect(href()).toContain('partyType=SUPPLIER'));
+  });
+});
+
+describe('PaymentsPage — recovery', () => {
+  const lateRecovery = { status: 'LATE', overdueAmount: '8000.00', dueDate: '2026-10-08', daysLate: 10, paused: false };
+  const lateAli = { ...ali, recovery: lateRecovery };
+  const customers = (rows: unknown[]) => outstanding(rows, customerSummary);
+  const lastCustomerCall = () => stub?.calls.filter((c) => c.key === 'GET /api/credits/customers').at(-1);
+
+  const pauseUrl = `POST /api/customers/${CUSTOMER_ID}/reminders/pause`;
+  const resumeUrl = `POST /api/customers/${CUSTOMER_ID}/reminders/resume`;
+  const reminderResult = (paused: boolean) => dataResponse({ remindersPaused: paused, remindersResumedAt: null });
+
+  it('shows Overdue, Due date and Days late columns and the status badge on customer rows only', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/credits/customers': customers([lateAli]),
+      'GET /api/credits/suppliers': outstanding([{ ...metro, recovery: null }], supplierSummary),
+    });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    for (const name of ['Overdue', 'Due date', 'Days late']) {
+      expect(screen.getByRole('columnheader', { name })).toBeInTheDocument();
+    }
+    expect(within(row).getByText('Late')).toBeInTheDocument();
+    expect(within(row).getByText(/8,000\.00/)).toBeInTheDocument();
+    expect(within(row).getByText(/^08.Oct.2026$/)).toBeInTheDocument();
+    expect(within(row).getByText('10')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('tab', { name: /supplier credits/i }));
+    await screen.findByText('Metro Wholesale');
+    for (const name of ['Overdue', 'Due date', 'Days late']) {
+      expect(screen.queryByRole('columnheader', { name })).not.toBeInTheDocument();
+    }
+    expect(screen.queryByLabelText('Recovery')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Sort')).not.toBeInTheDocument();
+    expect(screen.queryByText('Late')).not.toBeInTheDocument();
+  });
+
+  it('shows no badge and no overdue figures for a customer with nothing overdue', async () => {
+    const clear = { status: 'CLEAR', overdueAmount: '0.00', dueDate: null, daysLate: 0, paused: false };
+    stub = stubFetch({ ...BASE, 'GET /api/credits/customers': customers([{ ...ali, recovery: clear }]) });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    expect(within(row).queryByText('Late')).not.toBeInTheDocument();
+    expect(within(row).queryByText('Paused')).not.toBeInTheDocument();
+    expect(within(row).queryByText(/^Rs\s?0\.00$/)).not.toBeInTheDocument();
+  });
+
+  it('sends recovery and sort from the new filters and resets to page 1', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/credits/customers': {
+        status: 200,
+        body: {
+          data: [lateAli],
+          meta: { total: 30, page: 1, pageSize: 15, pageCount: 2, summary: customerSummary },
+        },
+      },
+    });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+    await screen.findByText('Ali Traders');
+
+    const recovery = screen.getByLabelText('Recovery');
+    const sort = screen.getByLabelText('Sort');
+    expect(within(recovery).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'All owing',
+      'Late',
+      'Warning',
+      'Needs a visit',
+      'Paused',
+    ]);
+    expect(within(sort).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Biggest balance',
+      'Most days late',
+    ]);
+    expect(lastCustomerCall()?.url).toContain('recovery=all');
+    expect(lastCustomerCall()?.url).toContain('sort=balance');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(lastCustomerCall()?.url).toContain('page=2'));
+
+    await userEvent.selectOptions(recovery, 'needs_visit');
+    await waitFor(() => {
+      expect(lastCustomerCall()?.url).toContain('recovery=needs_visit');
+      expect(lastCustomerCall()?.url).toContain('page=1');
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(lastCustomerCall()?.url).toContain('page=2'));
+
+    await userEvent.selectOptions(sort, 'daysLate');
+    await waitFor(() => {
+      expect(lastCustomerCall()?.url).toContain('sort=daysLate');
+      expect(lastCustomerCall()?.url).toContain('recovery=needs_visit');
+      expect(lastCustomerCall()?.url).toContain('page=1');
+    });
+  });
+
+  it('offers Pause/Resume in the credits row actions with customers.manage', async () => {
+    const pausedAli = { ...lateAli, recovery: { ...lateRecovery, paused: true } };
+    const visitAli = { ...lateAli, recovery: { ...lateRecovery, status: 'NEEDS_VISIT' } };
+    const clearAli = { ...ali, recovery: { ...lateRecovery, status: 'CLEAR', overdueAmount: '0.00', dueDate: null } };
+    const notDueAli = { ...ali, recovery: { ...lateRecovery, status: 'NOT_DUE', overdueAmount: '0.00' } };
+    const rows = [
+      lateAli,
+      { ...pausedAli, partyId: 'p-paused', name: 'Paused Pervez' },
+      { ...visitAli, partyId: 'p-visit', name: 'Visit Vaseem' },
+      { ...clearAli, partyId: 'p-clear', name: 'Clear Chand' },
+      { ...notDueAli, partyId: 'p-notdue', name: 'Fresh Farid' },
+    ];
+    stub = stubFetch({ ...BASE, 'GET /api/credits/customers': customers(rows) });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    const rowOf = async (name: string) => (await screen.findByText(name)).closest('tr') as HTMLElement;
+    const late = await rowOf('Ali Traders');
+    expect(within(late).getByRole('button', { name: 'Pause reminders for Ali Traders' })).toBeInTheDocument();
+    expect(within(late).queryByRole('button', { name: /^resume/i })).not.toBeInTheDocument();
+
+    const paused = await rowOf('Paused Pervez');
+    expect(within(paused).getByText('Paused')).toBeInTheDocument();
+    expect(within(paused).getByRole('button', { name: 'Resume reminders for Paused Pervez' })).toBeInTheDocument();
+    expect(within(paused).queryByRole('button', { name: /^pause/i })).not.toBeInTheDocument();
+
+    const visit = await rowOf('Visit Vaseem');
+    expect(within(visit).getByText('Needs a visit')).toBeInTheDocument();
+    expect(within(visit).getByRole('button', { name: 'Resume reminders for Visit Vaseem' })).toBeInTheDocument();
+
+    // Nothing is overdue, so there is nothing to pause or resume.
+    const clear = await rowOf('Clear Chand');
+    expect(within(clear).queryByRole('button', { name: /reminders/i })).not.toBeInTheDocument();
+    // Not due yet can still be paused, ahead of the first reminder.
+    const notDue = await rowOf('Fresh Farid');
+    expect(within(notDue).getByRole('button', { name: 'Pause reminders for Fresh Farid' })).toBeInTheDocument();
+  });
+
+  it('hides Pause/Resume without customers.manage', async () => {
+    const viewer = staffUser({ permissions: [PERMISSIONS.CREDITS_VIEW, PERMISSIONS.PAYMENTS_VIEW] });
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/auth/me': dataResponse(viewer),
+      'GET /api/credits/customers': customers([lateAli]),
+    });
+    renderWithProviders(<PaymentsPage />, { user: viewer });
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    expect(within(row).getByText('Late')).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: /reminders/i })).not.toBeInTheDocument();
+  });
+
+  it('pauses from the row, then reloads the list', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/credits/customers': customers([lateAli]),
+      [pauseUrl]: reminderResult(true),
+    });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Pause reminders for Ali Traders' }));
+
+    await waitFor(() => expect(stub?.calls.some((c) => c.key === pauseUrl)).toBe(true));
+    // ['credits'] is invalidated, so the open list is asked for again.
+    await waitFor(() =>
+      expect(stub?.calls.filter((c) => c.key === 'GET /api/credits/customers').length).toBeGreaterThan(1),
+    );
+  });
+
+  it('resumes from the row', async () => {
+    const pausedAli = { ...lateAli, recovery: { ...lateRecovery, paused: true } };
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/credits/customers': customers([pausedAli]),
+      [resumeUrl]: reminderResult(false),
+    });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Resume reminders for Ali Traders' }));
+
+    await waitFor(() => expect(stub?.calls.some((c) => c.key === resumeUrl)).toBe(true));
   });
 });

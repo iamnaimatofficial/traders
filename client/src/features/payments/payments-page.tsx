@@ -9,7 +9,9 @@ import {
   FileText,
   HandCoins,
   Landmark,
+  Pause,
   PiggyBank,
+  Play,
   SlidersHorizontal,
   Truck,
   UserCheck,
@@ -31,12 +33,14 @@ import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { useListFilters } from '@/lib/use-list-filters';
 import { RouteFilter } from '@/features/recovery/route-filter';
+import { RecoveryStatusBadge } from '@/features/recovery/recovery-status-badge';
+import { reminderAction, usePauseReminders } from '@/features/recovery/use-pause-reminders';
 import { useRouteLabel } from '@/features/recovery/use-route-label';
 import { QuickRangeBar } from '@/components/ui/quick-range-bar';
 import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
 import { ExportButtons } from '@/components/ui/export-buttons';
 import { LIST_CHIPS, describeRange } from '@/lib/date-ranges';
-import { formatDate, formatMoney, formatShare } from '@/lib/format';
+import { formatDate, formatDateKey, formatMoney, formatShare } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
@@ -99,11 +103,15 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
   const { can } = useSession();
   const isCustomer = partyType === 'CUSTOMER';
   const canAdjust = can(PERMISSIONS.CREDITS_ADJUST);
+  const canPauseReminders = isCustomer && can(PERMISSIONS.CUSTOMERS_MANAGE);
+  const reminders = usePauseReminders();
 
   const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({
     balance: 'owing' as OutstandingQuery['balance'],
     status: 'active' as OutstandingQuery['status'],
     areaId: 'all',
+    recovery: 'all' as OutstandingQuery['recovery'],
+    sort: 'balance' as OutstandingQuery['sort'],
   });
 
   const [paymentFor, setPaymentFor] = useState<OutstandingRow | null>(null);
@@ -118,6 +126,10 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
     // Suppliers have no rounds. Pinned to `all` rather than left at whatever
     // the customer tab was on, so switching tabs cannot hide half the book.
     areaId: isCustomer ? filters.areaId : 'all',
+    // Recovery is a customer's: pinned for suppliers, like the route, so a choice made
+    // on the customer tab cannot follow the user across.
+    recovery: isCustomer ? filters.recovery : 'all',
+    sort: isCustomer ? filters.sort : 'balance',
     page,
     pageSize: PAGE_SIZE,
   };
@@ -149,6 +161,9 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
               </span>
             )}
             {!row.active && <span className="ml-2 text-xs text-muted-foreground">(inactive)</span>}
+            {row.recovery && (
+              <RecoveryStatusBadge status={row.recovery.status} paused={row.recovery.paused} className="ml-2" />
+            )}
           </span>
           {/* Contact and address on one line beneath the name. A balance list is
               read to decide who to go and see, and the name alone does not say
@@ -176,6 +191,36 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
     },
     ...(isCustomer
       ? [
+          {
+            key: 'overdue',
+            header: 'Overdue',
+            align: 'right' as const,
+            className: 'tabular whitespace-nowrap',
+            render: (row: OutstandingRow) =>
+              row.recovery && Number(row.recovery.overdueAmount) > 0 ? (
+                <span className="font-medium">{formatMoney(row.recovery.overdueAmount, currency)}</span>
+              ) : (
+                <span className="text-muted-foreground">—</span>
+              ),
+          },
+          {
+            key: 'dueDate',
+            header: 'Due date',
+            className: 'whitespace-nowrap text-muted-foreground',
+            render: (row: OutstandingRow) => formatDateKey(row.recovery?.dueDate),
+          },
+          {
+            key: 'daysLate',
+            header: 'Days late',
+            align: 'right' as const,
+            className: 'tabular whitespace-nowrap',
+            render: (row: OutstandingRow) =>
+              row.recovery && row.recovery.daysLate > 0 ? (
+                row.recovery.daysLate
+              ) : (
+                <span className="text-muted-foreground">—</span>
+              ),
+          },
           {
             key: 'creditLimit',
             header: 'Credit limit',
@@ -208,6 +253,7 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
               Adjust
             </Button>
           )}
+          {canPauseReminders && row.active && <ReminderToggle row={row} reminders={reminders} />}
           {canPay && row.active && (
             <Button size="sm" variant="ghost" onClick={() => setPaymentFor(row)}>
               <HandCoins aria-hidden className="h-3.5 w-3.5" />
@@ -310,6 +356,31 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
           {/* Only customers sit on a route. */}
           {isCustomer && <RouteFilter value={filters.areaId} onChange={(next) => setFilter('areaId', next)} />}
 
+          {isCustomer && (
+            <>
+              <FilterSelect
+                label="Recovery"
+                value={filters.recovery}
+                onChange={(event) => setFilter('recovery', event.target.value as OutstandingQuery['recovery'])}
+              >
+                <option value="all">All owing</option>
+                <option value="late">Late</option>
+                <option value="warning">Warning</option>
+                <option value="needs_visit">Needs a visit</option>
+                <option value="paused">Paused</option>
+              </FilterSelect>
+
+              <FilterSelect
+                label="Sort"
+                value={filters.sort}
+                onChange={(event) => setFilter('sort', event.target.value as OutstandingQuery['sort'])}
+              >
+                <option value="balance">Biggest balance</option>
+                <option value="daysLate">Most days late</option>
+              </FilterSelect>
+            </>
+          )}
+
           <FilterSelect
             label="Filter by balance"
             value={filters.balance}
@@ -386,6 +457,32 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
         />
       )}
     </>
+  );
+}
+
+/**
+ * Pause or resume a customer's recovery reminders, as an icon beside the row's other actions.
+ * Which of the two is offered, and whether either is, follows the customer's recovery status.
+ */
+function ReminderToggle({ row, reminders }: { row: OutstandingRow; reminders: ReturnType<typeof usePauseReminders> }) {
+  const action = reminderAction(row.recovery);
+  if (!action) return null;
+
+  const resuming = action === 'resume';
+  const label = `${resuming ? 'Resume' : 'Pause'} reminders for ${row.name}`;
+  const Icon = resuming ? Play : Pause;
+
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      aria-label={label}
+      title={resuming ? 'Resume reminders' : 'Pause reminders'}
+      disabled={reminders.isPending}
+      onClick={() => (resuming ? reminders.resume(row.partyId) : reminders.pause(row.partyId))}
+    >
+      <Icon aria-hidden className="h-3.5 w-3.5" />
+    </Button>
   );
 }
 

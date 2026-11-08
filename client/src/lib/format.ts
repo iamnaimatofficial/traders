@@ -41,6 +41,18 @@ export function formatDate(value: string | Date | null | undefined): string {
 }
 
 /**
+ * A shop date key, `2026-10-16`, written as `16 Oct 2026`.
+ *
+ * A key names a calendar day, not a moment. Read as a `Date` it would be midnight UTC,
+ * which is still yesterday on a device behind UTC; reading it as local midnight keeps
+ * the day the key names whatever the device's zone.
+ */
+export function formatDateKey(key: string | null | undefined): string {
+  if (!key) return '—';
+  return formatDate(new Date(`${key}T00:00:00`));
+}
+
+/**
  * `11-09-2026`: the date as one token, day first as the shop writes it.
  *
  * For a narrow cell or a line beside a label, where a month name could break
