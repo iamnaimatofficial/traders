@@ -46,7 +46,7 @@ import type {
  */
 const OVERPAYMENT_POLICY: 'allow' | 'block' = 'allow';
 
-const paymentSelect = {
+export const paymentSelect = {
   id: true,
   partyType: true,
   customerId: true,
@@ -94,7 +94,7 @@ export interface PaymentView {
   createdAt: Date;
 }
 
-function toView(row: PaymentRow): PaymentView {
+export function toView(row: PaymentRow): PaymentView {
   const isCustomer = row.partyType === PaymentPartyType.CUSTOMER;
   return {
     id: row.id,

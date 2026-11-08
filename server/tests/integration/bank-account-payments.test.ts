@@ -4,6 +4,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
 import { ensureDefaultPaymentMethods } from '../../src/modules/payment-methods/payment-method.service.js';
+import { PERMISSIONS } from '../../src/modules/roles/permissions.js';
 import {
   SKIP_REASON,
   createBusinessRecord,
@@ -34,6 +35,7 @@ const INACTIVE_REFUSAL = 'Choose an active bank account.';
 suite('payments and bank accounts', () => {
   let app: Express;
   let adminCookies: string[];
+  let adminId: string;
   let customerId: string;
   let supplierId: string;
   let productId: string;
@@ -62,7 +64,9 @@ suite('payments and bank accounts', () => {
   beforeEach(async () => {
     await resetDatabase();
     await createBusinessRecord();
-    adminCookies = await signIn(app, await createTestUser({ name: 'Owner', role: 'administrator' }));
+    const admin = await createTestUser({ name: 'Owner', role: 'administrator' });
+    adminId = admin.id;
+    adminCookies = await signIn(app, admin);
 
     await ensureDefaultPaymentMethods();
     const methods = await prisma.paymentMethod.findMany({ select: { id: true, name: true } });
@@ -343,6 +347,219 @@ suite('payments and bank accounts', () => {
       // A payment made after the rename carries the new name.
       const later = await receive({ paymentMethod: 'Bank', paymentMethodId: bankId, bankAccountId: hblId }).expect(201);
       expect(later.body.data.payment.bankAccountLabel).toBe('Habib Bank Limited · 0909');
+    });
+  });
+
+  describe('received and paid out per account', () => {
+    // The shop's zone is Asia/Karachi (UTC+5, no daylight saving), so a local
+    // time is written with its offset and the test reads like the shop's clock.
+    const DAY = '2026-03-10';
+    const at = (local: string) => `${local}+05:00`;
+
+    const summary = (query: Record<string, string> = {}, cookies = adminCookies) =>
+      request(app).get('/api/bank-accounts/summary').query(query).set('Cookie', cookies);
+
+    const accountPayments = (id: string, query: Record<string, string | number> = {}, cookies = adminCookies) =>
+      request(app).get(`/api/bank-accounts/${id}/payments`).query(query).set('Cookie', cookies);
+
+    /** The summary row for one account, or the Not recorded row when `id` is null. */
+    const rowFor = (rows: { account: { id: string } | null }[], id: string | null) =>
+      rows.find((row) => (row.account?.id ?? null) === id);
+
+    /** A payment taken before bank accounts existed: it carries no account at all. */
+    const legacyPayment = (data: {
+      partyType?: 'CUSTOMER' | 'SUPPLIER';
+      amount: string;
+      date: string;
+      paymentMethod: string;
+      paymentMethodId: string | null;
+    }) =>
+      prisma.payment.create({
+        data: {
+          partyType: data.partyType ?? 'CUSTOMER',
+          ...((data.partyType ?? 'CUSTOMER') === 'CUSTOMER' ? { customerId } : { supplierId }),
+          amount: data.amount,
+          date: data.date,
+          paymentMethod: data.paymentMethod,
+          paymentMethodId: data.paymentMethodId,
+          createdById: adminId,
+        },
+      });
+
+    it('totals received and paid out per account for a date range', async () => {
+      await receive({ paymentMethod: 'Bank', paymentMethodId: bankId, bankAccountId: hblId, amount: '1000', date: at(`${DAY}T10:00:00`) }).expect(201);
+      await receive({ paymentMethod: 'Bank', paymentMethodId: bankId, bankAccountId: hblId, amount: '500', date: at(`${DAY}T15:00:00`) }).expect(201);
+      await payOut({ paymentMethod: 'Bank', paymentMethodId: bankId, bankAccountId: hblId, amount: '300', date: at(`${DAY}T16:00:00`) }).expect(201);
+      // Another account, and another day: neither belongs in HBL's figures for this range.
+      await receive({ paymentMethod: 'Bank', paymentMethodId: bankId, bankAccountId: meezanId, amount: '999', date: at('2026-03-12T10:00:00') }).expect(201);
+
+      const response = await summary({ dateFrom: DAY, dateTo: DAY }).expect(200);
+      const rows = response.body.data as { account: { id: string } | null }[];
+
+      expect(rowFor(rows, hblId)).toMatchObject({
+        account: { id: hblId, bankName: 'HBL', accountNumber: '0202' },
+        receivedCount: 2,
+        receivedTotal: '1500.00',
+        paidOutCount: 1,
+        paidOutTotal: '300.00',
+      });
+      // An active account with nothing in the range is still listed, at zero.
+      expect(rowFor(rows, meezanId)).toMatchObject({
+        receivedCount: 0,
+        receivedTotal: '0.00',
+        paidOutCount: 0,
+        paidOutTotal: '0.00',
+      });
+      // Nothing without an account was recorded, so there is no Not recorded row.
+      expect(rowFor(rows, null)).toBeUndefined();
+      // Default account first, like the account list.
+      expect(rows.map((row) => row.account?.id)).toEqual([meezanId, hblId]);
+    });
+
+    it('shows received and paid out only — never a balance', async () => {
+      await receive({ paymentMethod: 'Bank', paymentMethodId: bankId, bankAccountId: hblId }).expect(201);
+
+      const response = await summary().expect(200);
+
+      expect(Object.keys(rowFor(response.body.data, hblId)!).sort()).toEqual(
+        ['account', 'paidOutCount', 'paidOutTotal', 'receivedCount', 'receivedTotal'].sort(),
+      );
+    });
+
+    it('includes the range edges in shop time', async () => {
+      const inside = (local: string) =>
+        receive({ paymentMethod: 'Bank', paymentMethodId: bankId, bankAccountId: hblId, amount: '100', date: at(local) }).expect(201);
+
+      await inside(`${DAY}T23:30:00`); // the last evening of dateTo: counted
+      await inside('2026-03-11T00:10:00'); // ten minutes into the next day: not counted
+      await inside(`${DAY}T00:10:00`); // the first minutes of dateFrom: counted
+      await inside('2026-03-09T23:50:00'); // the evening before dateFrom: not counted
+
+      const response = await summary({ dateFrom: DAY, dateTo: DAY }).expect(200);
+
+      expect(rowFor(response.body.data, hblId)).toMatchObject({ receivedCount: 2, receivedTotal: '200.00' });
+    });
+
+    it('shows a Not recorded row only for non-cash payments without an account', async () => {
+      await legacyPayment({ amount: '250', date: at(`${DAY}T11:00:00`), paymentMethod: 'Bank', paymentMethodId: bankId });
+      await legacyPayment({ amount: '900', date: at(`${DAY}T12:00:00`), paymentMethod: 'Cash', paymentMethodId: cashId });
+
+      const response = await summary({ dateFrom: DAY, dateTo: DAY }).expect(200);
+      const notRecorded = rowFor(response.body.data, null);
+
+      expect(notRecorded).toEqual({
+        account: null,
+        receivedCount: 1,
+        receivedTotal: '250.00',
+        paidOutCount: 0,
+        paidOutTotal: '0.00',
+      });
+    });
+
+    it('counts a payment by a method that matched nothing as not recorded, in either direction', async () => {
+      await legacyPayment({ amount: '120', date: at(`${DAY}T11:00:00`), paymentMethod: 'Cheque', paymentMethodId: null });
+      await legacyPayment({
+        partyType: 'SUPPLIER',
+        amount: '80',
+        date: at(`${DAY}T12:00:00`),
+        paymentMethod: 'Cheque',
+        paymentMethodId: null,
+      });
+
+      const response = await summary({ dateFrom: DAY, dateTo: DAY }).expect(200);
+
+      expect(rowFor(response.body.data, null)).toMatchObject({
+        receivedCount: 1,
+        receivedTotal: '120.00',
+        paidOutCount: 1,
+        paidOutTotal: '80.00',
+      });
+    });
+
+    it('lists an inactive account that has payments in the range, and hides one that has none', async () => {
+      const alfalahId = await makeAccount('Alfalah', '0303');
+      const closedId = await makeAccount('Old Bank', '0404');
+      await receive({ paymentMethod: 'Bank', paymentMethodId: bankId, bankAccountId: alfalahId, date: at(`${DAY}T10:00:00`) }).expect(201);
+      // The closed account's only payment is outside the range.
+      await receive({ paymentMethod: 'Bank', paymentMethodId: bankId, bankAccountId: closedId, date: at('2026-02-01T10:00:00') }).expect(201);
+      for (const id of [alfalahId, closedId]) {
+        await request(app).patch(`/api/bank-accounts/${id}`).set('Cookie', adminCookies).send({ active: false }).expect(200);
+      }
+
+      const inRange = await summary({ dateFrom: DAY, dateTo: DAY }).expect(200);
+      expect(rowFor(inRange.body.data, alfalahId)).toMatchObject({
+        account: { active: false },
+        receivedCount: 1,
+        receivedTotal: '500.00',
+      });
+      expect(rowFor(inRange.body.data, closedId)).toBeUndefined();
+
+      // Widen the range to take in February and the closed account comes back.
+      const wider = await summary({ dateFrom: '2026-02-01', dateTo: DAY }).expect(200);
+      expect(rowFor(wider.body.data, closedId)).toMatchObject({ receivedCount: 1 });
+    });
+
+    it('lists one account’s payments newest first, and the Not recorded ones with id none', async () => {
+      const first = await receive({ paymentMethod: 'Bank', paymentMethodId: bankId, bankAccountId: hblId, amount: '100', date: at('2026-03-08T10:00:00') }).expect(201);
+      const third = await payOut({ paymentMethod: 'Bank', paymentMethodId: bankId, bankAccountId: hblId, amount: '300', date: at('2026-03-10T10:00:00') }).expect(201);
+      const second = await receive({ paymentMethod: 'Bank', paymentMethodId: bankId, bankAccountId: hblId, amount: '200', date: at('2026-03-09T10:00:00') }).expect(201);
+      await receive({ paymentMethod: 'Bank', paymentMethodId: bankId, bankAccountId: meezanId, amount: '777' }).expect(201);
+      const legacy = await legacyPayment({ amount: '250', date: at('2026-03-09T09:00:00'), paymentMethod: 'Bank', paymentMethodId: bankId });
+      await legacyPayment({ amount: '900', date: at('2026-03-09T09:30:00'), paymentMethod: 'Cash', paymentMethodId: cashId });
+
+      const all = await accountPayments(hblId).expect(200);
+      expect(all.body.data.map((row: { id: string }) => row.id)).toEqual([
+        third.body.data.payment.id,
+        second.body.data.payment.id,
+        first.body.data.payment.id,
+      ]);
+      // Rendered the way the payment log renders a payment.
+      expect(all.body.data[0]).toMatchObject({
+        partyType: 'SUPPLIER',
+        partyName: 'Metro Wholesale',
+        amount: '300',
+        bankAccountId: hblId,
+        bankAccountLabel: 'HBL · 0202',
+      });
+      expect(all.body.meta).toMatchObject({ total: 3, page: 1, pageSize: 25, pageCount: 1 });
+
+      const paged = await accountPayments(hblId, { page: 2, pageSize: 2 }).expect(200);
+      expect(paged.body.data.map((row: { id: string }) => row.id)).toEqual([first.body.data.payment.id]);
+      expect(paged.body.meta).toMatchObject({ total: 3, page: 2, pageSize: 2, pageCount: 2 });
+
+      const ranged = await accountPayments(hblId, { dateFrom: '2026-03-09', dateTo: '2026-03-09' }).expect(200);
+      expect(ranged.body.data.map((row: { id: string }) => row.id)).toEqual([second.body.data.payment.id]);
+
+      // `none` is the Not recorded bucket: the old bank payment, not the cash one.
+      const none = await accountPayments('none').expect(200);
+      expect(none.body.data.map((row: { id: string }) => row.id)).toEqual([legacy.id]);
+      expect(none.body.data[0]).toMatchObject({ bankAccountId: null, bankAccountLabel: null });
+    });
+
+    it('refuses an id that is neither an account nor none, and one that does not exist', async () => {
+      const invalid = await accountPayments('summary-ish').expect(422);
+      expect(invalid.body.error.details.fieldErrors.id).toBeDefined();
+
+      await accountPayments(randomUUID()).expect(404);
+    });
+
+    it('requires payments.view', async () => {
+      const role = await prisma.role.create({
+        data: { slug: 'stock-clerk', name: 'Stock clerk', permissions: { create: [{ permission: PERMISSIONS.STOCK_VIEW }] } },
+      });
+      const clerkCookies = await signIn(app, await createTestUser({ roleId: role.id, name: 'Clerk' }));
+
+      await summary({}, clerkCookies).expect(403);
+      await accountPayments(hblId, {}, clerkCookies).expect(403);
+      await accountPayments('none', {}, clerkCookies).expect(403);
+
+      await request(app).get('/api/bank-accounts/summary').expect(401);
+      await request(app).get(`/api/bank-accounts/${hblId}/payments`).expect(401);
+
+      // Staff hold payments.view, so the same requests succeed for them.
+      const staffCookies = await signIn(app, await createTestUser({ role: 'staff', name: 'Counter' }));
+      await summary({}, staffCookies).expect(200);
+      await accountPayments(hblId, {}, staffCookies).expect(200);
     });
   });
 });

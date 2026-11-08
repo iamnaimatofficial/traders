@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { hasAnyChange } from '../../utils/query.js';
+import { listPaymentsQuerySchema } from '../payments/payment.schema.js';
 
 /**
  * Bank accounts.
@@ -89,3 +90,35 @@ export const updateBankAccountSchema = z
 export type ListBankAccountsQuery = z.infer<typeof listBankAccountsQuerySchema>;
 export type CreateBankAccountInput = z.infer<typeof createBankAccountSchema>;
 export type UpdateBankAccountInput = z.infer<typeof updateBankAccountSchema>;
+
+/**
+ * The range the account totals are asked over, and the page of one account's
+ * payments inside it.
+ *
+ * Picked from the payment log's own query schema rather than redeclared, so the
+ * two screens take the same names, read them as local shop dates, and page the
+ * same way — a date range or page size cannot mean one thing here and another
+ * there.
+ */
+export const bankAccountSummaryQuerySchema = listPaymentsQuerySchema.pick({ dateFrom: true, dateTo: true });
+
+export const bankAccountPaymentsQuerySchema = listPaymentsQuerySchema.pick({
+  dateFrom: true,
+  dateTo: true,
+  page: true,
+  pageSize: true,
+});
+
+/**
+ * Which account's payments: an account id, or `none` for the payments that went
+ * through a bank but name no account — the "Not recorded" bucket the summary
+ * reports. Not `idParamSchema`, which would refuse `none`.
+ */
+export const bankAccountPaymentsParamSchema = z.object({
+  id: z.union([z.string().uuid('That bank account is not valid.'), z.literal('none')], {
+    errorMap: () => ({ message: 'That bank account is not valid.' }),
+  }),
+});
+
+export type BankAccountSummaryQuery = z.infer<typeof bankAccountSummaryQuerySchema>;
+export type BankAccountPaymentsQuery = z.infer<typeof bankAccountPaymentsQuerySchema>;

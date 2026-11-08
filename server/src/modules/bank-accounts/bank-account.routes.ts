@@ -5,6 +5,9 @@ import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/http.js';
 import { idParamSchema } from '../../utils/query.js';
 import {
+  bankAccountPaymentsParamSchema,
+  bankAccountPaymentsQuerySchema,
+  bankAccountSummaryQuerySchema,
   createBankAccountSchema,
   listBankAccountsQuerySchema,
   updateBankAccountSchema,
@@ -22,6 +25,24 @@ bankAccountsRouter.use(authenticate);
 // configuration that customers are told to pay into, not a record anyone taking
 // a payment should be able to change.
 bankAccountsRouter.get('/', validate({ query: listBankAccountsQuerySchema }), asyncHandler(controller.list));
+
+// What went through each account. Reading payments, so behind the same
+// permission as the payment log rather than the account administration below.
+// `/summary` is declared before any `/:id` route so the literal path is not
+// captured by the parameter.
+bankAccountsRouter.get(
+  '/summary',
+  requirePermission(PERMISSIONS.PAYMENTS_VIEW),
+  validate({ query: bankAccountSummaryQuerySchema }),
+  asyncHandler(controller.summary),
+);
+
+bankAccountsRouter.get(
+  '/:id/payments',
+  requirePermission(PERMISSIONS.PAYMENTS_VIEW),
+  validate({ params: bankAccountPaymentsParamSchema, query: bankAccountPaymentsQuerySchema }),
+  asyncHandler(controller.payments),
+);
 
 bankAccountsRouter.post(
   '/',
