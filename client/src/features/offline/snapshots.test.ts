@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { QueryClient } from '@tanstack/react-query';
+import { createElement } from 'react';
+import type { ReactNode } from 'react';
+import { renderHook, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ApiError } from '@/lib/api';
 import { createMemorySnapshots } from './outbox-store';
 import type { SnapshotStore } from './outbox-store';
@@ -7,6 +10,7 @@ import { configureSnapshots, forgetSnapshots, loadSnapshots, setSnapshotOwner, s
 import { subtractQueuedSales } from './queued-stock';
 import type { OutboxSale } from './outbox-store';
 import type { ProductOption } from '@/features/stock/product-options';
+import { activePaymentMethodsQueryKey, usePaymentMethodOptions } from '@/features/payment-methods/use-payment-methods';
 
 let store: SnapshotStore;
 
@@ -77,6 +81,44 @@ describe('device copies', () => {
     expect((await store.load('u1:')).size).toBe(0);
     setSnapshotOwner('u1');
     await expect(withOfflineCopy('customers', unreachable)).rejects.toMatchObject({ status: 0 });
+  });
+});
+
+describe('payment method copies', () => {
+  const optionsFrom = async (saved: unknown) => {
+    await store.save('u1:paymentMethods', { savedAt: Date.now(), data: saved });
+    const client = new QueryClient();
+    await loadSnapshots('u1', client, { paymentMethods: activePaymentMethodsQueryKey });
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children);
+    const { result } = renderHook(() => usePaymentMethodOptions(), { wrapper });
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    return result.current.options;
+  };
+
+  it('reads a payment-method snapshot saved as a list of names', async () => {
+    // The shape this device saved before methods carried their cash flag.
+    expect(await optionsFrom(['Cash', 'Bank'])).toEqual([
+      { name: 'Cash', isCash: true },
+      { name: 'Bank', isCash: false },
+    ]);
+  });
+
+  it('reads a snapshot saved with each method’s cash flag as it is', async () => {
+    const saved = [
+      { name: 'Cash', isCash: true },
+      { name: 'Cheque', isCash: false },
+      { name: 'Till float', isCash: true },
+    ];
+    expect(await optionsFrom(saved)).toEqual(saved);
+  });
+
+  it('keeps a copy of the active bank accounts like the other device copies', async () => {
+    setSnapshotOwner('u1');
+    await withOfflineCopy('bankAccounts', async () => [{ id: 'a1', bankName: 'Meezan Bank' }]);
+
+    await expect(withOfflineCopy('bankAccounts', unreachable)).resolves.toEqual([{ id: 'a1', bankName: 'Meezan Bank' }]);
+    expect((await store.load('u1:')).get('u1:bankAccounts')?.data).toEqual([{ id: 'a1', bankName: 'Meezan Bank' }]);
   });
 });
 

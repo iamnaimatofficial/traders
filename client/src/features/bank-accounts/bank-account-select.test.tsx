@@ -1,0 +1,176 @@
+import { useState } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { screen, waitFor } from '@testing-library/react';
+import { renderWithProviders } from '@/test/render';
+import { administrator } from '@/test/session';
+import { dataResponse, stubFetch } from '@/test/api-mock';
+import type { FetchStub, StubResponse } from '@/test/api-mock';
+import { BankAccountSelect } from './bank-account-select';
+
+let stub: FetchStub | undefined;
+
+afterEach(() => {
+  stub?.restore();
+  stub = undefined;
+});
+
+const admin = administrator({ id: 'u1', name: 'Owner', email: 'owner@naimat.test' });
+
+const method = (name: string, isCash: boolean) => ({
+  id: `m-${name}`,
+  name,
+  isCash,
+  active: true,
+  usageCount: 0,
+  createdAt: '2026-08-01T09:00:00.000Z',
+  updatedAt: '2026-08-01T09:00:00.000Z',
+});
+
+const methods: StubResponse = {
+  status: 200,
+  body: {
+    data: [method('Cash', true), method('Bank', false)],
+    meta: { total: 2, page: 1, pageSize: 100, pageCount: 1 },
+  },
+};
+
+const account = (id: string, bankName: string, accountNumber: string, isDefault: boolean) => ({
+  id,
+  bankName,
+  accountTitle: 'Naimat Traders',
+  accountNumber,
+  iban: null,
+  isDefault,
+  active: true,
+  createdAt: '2026-08-01T09:00:00.000Z',
+  updatedAt: '2026-08-01T09:00:00.000Z',
+});
+
+const MEEZAN = '11111111-1111-4111-8111-111111111111';
+const HABIB = '22222222-2222-4222-8222-222222222222';
+const meezan = account(MEEZAN, 'Meezan Bank', '0123456789', true);
+const habib = account(HABIB, 'Habib Bank', '9876543210', false);
+
+/** Server order: the default first, then by bank name. */
+const accounts = (rows: unknown[], delay?: number): StubResponse => ({ ...dataResponse(rows), delay });
+
+const routes = (rows: unknown[], delay?: number) => ({
+  'GET /api/auth/me': dataResponse(admin),
+  'GET /api/payment-methods': methods,
+  'GET /api/bank-accounts': accounts(rows, delay),
+});
+
+/** A form that keeps the chosen account, as a real one does. */
+function Form({
+  methodName,
+  initial = '',
+  onChange,
+}: {
+  methodName: string;
+  initial?: string;
+  onChange: (id: string) => void;
+}) {
+  const [value, setValue] = useState(initial);
+  return (
+    <BankAccountSelect
+      aria-label="Bank account"
+      methodName={methodName}
+      value={value}
+      onChange={(id) => {
+        onChange(id);
+        setValue(id);
+      }}
+    />
+  );
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+
+describe('BankAccountSelect', () => {
+  it('is hidden for Cash', async () => {
+    stub = stubFetch(routes([meezan, habib]));
+    const onChange = vi.fn();
+    renderWithProviders(<Form methodName="Cash" onChange={onChange} />, { user: admin });
+
+    await waitFor(() => expect(stub?.calls.some((call) => call.key === 'GET /api/bank-accounts')).toBe(true));
+    await settle();
+
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('appears for Bank with the default account already chosen', async () => {
+    stub = stubFetch(routes([meezan, habib]));
+    const onChange = vi.fn();
+    renderWithProviders(<Form methodName="Bank" onChange={onChange} />, { user: admin });
+
+    const select = await screen.findByRole('combobox', { name: 'Bank account' });
+    expect(screen.getByRole('option', { name: 'Meezan Bank · 0123456789 (default)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Habib Bank · 9876543210' })).toBeInTheDocument();
+    await waitFor(() => expect(select).toHaveValue(MEEZAN));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith(MEEZAN);
+  });
+
+  it('does not choose an account before the list has loaded', async () => {
+    stub = stubFetch(routes([meezan, habib], 80));
+    const onChange = vi.fn();
+    renderWithProviders(<Form methodName="Bank" onChange={onChange} />, { user: admin });
+
+    // The accounts are still on the wire: nothing is chosen, and nothing is shown.
+    await waitFor(() => expect(stub?.calls.some((call) => call.key === 'GET /api/bank-accounts')).toBe(true));
+    await settle();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+
+    // Once it arrives the default is chosen — once, never one account and then another.
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(MEEZAN));
+    await settle();
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('is hidden when no accounts exist', async () => {
+    stub = stubFetch(routes([]));
+    const onChange = vi.fn();
+    renderWithProviders(<Form methodName="Bank" onChange={onChange} />, { user: admin });
+
+    await waitFor(() => expect(stub?.calls.some((call) => call.key === 'GET /api/bank-accounts')).toBe(true));
+    await settle();
+
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('keeps an inactive account that a record already uses, marked (not active)', async () => {
+    stub = stubFetch(routes([meezan, habib]));
+    const retired = '33333333-3333-4333-8333-333333333333';
+    const onChange = vi.fn();
+    renderWithProviders(<Form methodName="Bank" initial={retired} onChange={onChange} />, { user: admin });
+
+    const select = await screen.findByRole('combobox', { name: 'Bank account' });
+    expect(screen.getByRole('option', { name: `${retired} (not active)` })).toBeInTheDocument();
+    expect(select).toHaveValue(retired);
+    // An existing choice is never replaced by the default.
+    await settle();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('reads the method name the way the method picker does, ignoring case', async () => {
+    stub = stubFetch(routes([meezan]));
+    renderWithProviders(<Form methodName=" bank " onChange={vi.fn()} />, { user: admin });
+
+    expect(await screen.findByRole('combobox', { name: 'Bank account' })).toBeInTheDocument();
+  });
+
+  it('is hidden for a method the shop does not have', async () => {
+    stub = stubFetch(routes([meezan]));
+    const onChange = vi.fn();
+    renderWithProviders(<Form methodName="Barter" onChange={onChange} />, { user: admin });
+
+    await waitFor(() => expect(stub?.calls.some((call) => call.key === 'GET /api/bank-accounts')).toBe(true));
+    await settle();
+
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+});

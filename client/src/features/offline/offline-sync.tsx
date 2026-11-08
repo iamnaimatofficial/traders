@@ -14,6 +14,7 @@ import { businessQueryKey, fetchBusiness } from '@/features/business/business.ap
 import { fetchUsers, usersQueryKey } from '@/features/users/users.api';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { activePaymentMethodsQueryKey } from '@/features/payment-methods/use-payment-methods';
+import { activeBankAccountsQueryKey } from '@/features/bank-accounts/use-bank-accounts';
 import type { OutboxSale, SyncResult } from './outbox';
 
 /**
@@ -49,6 +50,7 @@ const SNAPSHOT_QUERY_KEYS = {
   business: businessQueryKey,
   bookers: usersQueryKey({ status: 'active', pageSize: 100 }),
   paymentMethods: activePaymentMethodsQueryKey,
+  bankAccounts: activeBankAccountsQueryKey,
 };
 
 function describeNumbers(sales: OutboxSale[]): string {
