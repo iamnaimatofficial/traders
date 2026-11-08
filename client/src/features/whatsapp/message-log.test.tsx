@@ -30,6 +30,7 @@ const message = (overrides: Partial<WhatsAppMessage> = {}): WhatsAppMessage => (
   body: 'Your order is ready',
   attempts: 1,
   reason: null,
+  reminderStep: null,
   createdByName: 'Owner',
   createdAt: '2026-10-14T05:00:00.000Z',
   sentAt: '2026-10-14T05:01:00.000Z',
@@ -107,6 +108,28 @@ describe('MessageLog', () => {
     expect(within(auto).getByText('Sent automatically')).toBeInTheDocument();
     const typed = screen.getByText('Typed Co').closest('tr') as HTMLElement;
     expect(within(typed).queryByText('Sent automatically')).not.toBeInTheDocument();
+  });
+
+  it('labels a ladder reminder with its step, as the server words it', async () => {
+    stub = stubFetch({
+      ...BASE,
+      ...SUMMARY,
+      'GET /api/whatsapp/messages': page([
+        message({
+          id: 'c0000000-0000-4000-8000-000000000001',
+          kind: 'REMINDER',
+          summary: 'Reminder 2 of 6',
+          reminderStep: 2,
+          automatic: true,
+          recipientName: 'Late Co',
+        }),
+      ]),
+    });
+    renderWithProviders(<MessageLog />, { user: admin });
+
+    const row = (await screen.findByText('Late Co')).closest('tr') as HTMLElement;
+    expect(within(row).getByText('Reminder 2 of 6')).toBeInTheDocument();
+    expect(within(row).getByText('Sent automatically')).toBeInTheDocument();
   });
 
   it('shows today’s count against the cap, and the sending hours', async () => {

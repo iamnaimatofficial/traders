@@ -1,42 +1,29 @@
-import { useId } from 'react';
+import { useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Callout } from '@/components/ui/callout';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
-import { Select } from '@/components/ui/field';
+import { Input, Select } from '@/components/ui/field';
 import { ErrorState, LoadingState } from '@/components/ui/states';
 import { Switch } from '@/components/ui/switch';
 import { formatDateTime } from '@/lib/format';
-import { fetchWhatsAppSettings, updateWhatsAppSettings, whatsAppSettingsQueryKey } from './whatsapp.api';
-import type { ReminderFrequency, WhatsAppSettings } from './whatsapp.api';
-
-const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
-const MONTH_DAYS = Array.from({ length: 28 }, (_, index) => index + 1);
-
-const ordinal = (value: number) => {
-  const tens = value % 100;
-  if (tens >= 11 && tens <= 13) return `${value}th`;
-  return `${value}${({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[value % 10] ?? 'th'}`;
-};
-
-/** What the chosen schedule will actually send, in a sentence. */
-function describeSchedule(settings: WhatsAppSettings): string {
-  switch (settings.reminderFrequency) {
-    case 'DAILY':
-      return 'Every day, a short text with what the customer owes.';
-    case 'WEEKLY':
-      return `Every ${WEEKDAYS[settings.reminderWeekday] ?? 'Saturday'}, one message with the balance and a PDF statement of the last 90 days.`;
-    case 'MONTHLY':
-      return `On the ${ordinal(settings.reminderMonthDay)} of each month, one message with the balance and a PDF statement of the last 90 days.`;
-  }
-}
+import { MessagePreview } from './message-preview';
+import {
+  MESSAGE_LANGUAGE_LABELS,
+  fetchWhatsAppSettings,
+  messagePreviewQueryKey,
+  updateWhatsAppSettings,
+  whatsAppSettingsQueryKey,
+} from './whatsapp.api';
+import type { MessageLanguage, WhatsAppSettings, WhatsAppSettingsChanges } from './whatsapp.api';
 
 /**
- * What WhatsApp is allowed to do without being asked.
+ * What WhatsApp is allowed to do without being asked, and how its messages sound.
  *
- * Two things: send each new invoice to its customer, and remind customers of what
- * they owe on a schedule. Both are off until somebody turns them on here, and the
- * card says exactly what turning each on means — because they change what customers
- * receive, not just what the shop sees.
+ * Three automatic things: send each new invoice to its customer, remind late customers
+ * on the recovery ladder, and thank a customer who pays. All are off until somebody turns
+ * them on here, and the card says exactly what turning each on means — because they
+ * change what customers receive, not just what the shop sees. Below them: the language
+ * the messages are written in, who signs them, and a preview of each.
  */
 export function AutomaticSendingCard() {
   const queryClient = useQueryClient();
@@ -48,14 +35,18 @@ export function AutomaticSendingCard() {
 
   const save = useMutation({
     mutationFn: updateWhatsAppSettings,
-    onSuccess: (next) => queryClient.setQueryData(whatsAppSettingsQueryKey, next),
+    onSuccess: (next) => {
+      queryClient.setQueryData(whatsAppSettingsQueryKey, next);
+      // The sender and the language are in every previewed message.
+      void queryClient.invalidateQueries({ queryKey: messagePreviewQueryKey() });
+    },
   });
 
   return (
     <Card className="max-w-2xl">
       <CardHeader
         title="Automatic sending"
-        description="Things WhatsApp does by itself, without anyone pressing a button. Everything here starts off."
+        description="Things WhatsApp does by itself, without anyone pressing a button. Every switch here starts off."
       />
       {settings.isPending ? (
         <LoadingState label="Loading settings…" className="min-h-24" />
@@ -104,10 +95,18 @@ export function AutomaticSendingCard() {
 
           <RemindersSection settings={settings.data} busy={save.isPending} onChange={(changes) => save.mutate(changes)} />
 
+          <hr className="border-border" />
+
+          <ThankYouSection settings={settings.data} busy={save.isPending} onChange={(changes) => save.mutate(changes)} />
+
           <p className="text-sm text-muted-foreground">
-            Both follow the same sending hours and daily limit as every other message, and neither is sent to a customer
-            marked “Don’t message”.
+            All of these follow the same sending hours and daily limit as every other message. Invoices and reminders
+            are never sent to a customer marked “Don’t message”.
           </p>
+
+          <hr className="border-border" />
+
+          <WordingSection settings={settings.data} onChange={(changes) => save.mutate(changes)} />
 
           {save.isError && (
             <Callout tone="danger" role="alert">
@@ -120,6 +119,8 @@ export function AutomaticSendingCard() {
   );
 }
 
+type OnChange = (changes: WhatsAppSettingsChanges) => void;
+
 function RemindersSection({
   settings,
   busy,
@@ -127,19 +128,15 @@ function RemindersSection({
 }: {
   settings: WhatsAppSettings;
   busy: boolean;
-  onChange: (changes: Parameters<typeof updateWhatsAppSettings>[0]) => void;
+  onChange: OnChange;
 }) {
-  const frequencyId = useId();
-  const weekdayId = useId();
-  const monthDayId = useId();
-
   return (
     <section className="grid gap-4" aria-label="Reminders">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p className="font-medium">Remind customers of what they owe</p>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            On the schedule below, every customer with a balance gets a reminder. Customers who owe nothing never do.
+            Late customers get a reminder on each day of the ladder set in Settings → Recovery, at most one a day.
           </p>
         </div>
         <Switch
@@ -150,79 +147,133 @@ function RemindersSection({
         />
       </div>
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <div className="grid gap-1.5">
-          <label htmlFor={frequencyId} className="text-sm font-medium">
-            How often
-          </label>
-          <Select
-            id={frequencyId}
-            value={settings.reminderFrequency}
-            disabled={busy}
-            onChange={(event) => onChange({ reminderFrequency: event.target.value as ReminderFrequency })}
-          >
-            <option value="DAILY">Every day</option>
-            <option value="WEEKLY">Every week</option>
-            <option value="MONTHLY">Every month</option>
-          </Select>
-        </div>
-
-        {settings.reminderFrequency === 'WEEKLY' && (
-          <div className="grid gap-1.5">
-            <label htmlFor={weekdayId} className="text-sm font-medium">
-              On
-            </label>
-            <Select
-              id={weekdayId}
-              value={settings.reminderWeekday}
-              disabled={busy}
-              onChange={(event) => onChange({ reminderWeekday: Number(event.target.value) })}
-            >
-              {WEEKDAYS.map((name, index) => (
-                <option key={name} value={index}>
-                  {name}
-                </option>
-              ))}
-            </Select>
-          </div>
-        )}
-
-        {settings.reminderFrequency === 'MONTHLY' && (
-          <div className="grid gap-1.5">
-            <label htmlFor={monthDayId} className="text-sm font-medium">
-              On day
-            </label>
-            <Select
-              id={monthDayId}
-              value={settings.reminderMonthDay}
-              disabled={busy}
-              onChange={(event) => onChange({ reminderMonthDay: Number(event.target.value) })}
-            >
-              {MONTH_DAYS.map((day) => (
-                <option key={day} value={day}>
-                  {ordinal(day)}
-                </option>
-              ))}
-            </Select>
-          </div>
-        )}
-      </div>
-
-      <p className="text-sm text-muted-foreground">{describeSchedule(settings)}</p>
-
       {settings.remindersEnabled && settings.remindersSince && (
         <Callout tone="info" role="status">
-          Active since {formatDateTime(settings.remindersSince)}. Days before then are never reminded for, and changing
-          the schedule starts it afresh from the moment you change it.
+          Active since {formatDateTime(settings.remindersSince)}. Ladder days before then are never sent.
         </Callout>
       )}
 
       <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-        <li>Each customer is reminded once per day, week or month — never twice for the same one.</li>
-        <li>If the server was off on the day, reminders go out when it is back, within the same period.</li>
-        <li>A customer who pays before their reminder is sent is skipped.</li>
+        <li>A customer who pays, is paused, or is marked “Don’t message” before a reminder is sent is skipped.</li>
+        <li>A reminder not sent within 3 days of its day is dropped rather than arrive late.</li>
         <li>Reminders wait behind invoices and messages typed by hand.</li>
       </ul>
+    </section>
+  );
+}
+
+function ThankYouSection({
+  settings,
+  busy,
+  onChange,
+}: {
+  settings: WhatsAppSettings;
+  busy: boolean;
+  onChange: OnChange;
+}) {
+  return (
+    <section className="grid gap-4" aria-label="Thank-you">
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <p className="font-medium">Thank customers when they pay</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            A customer whose payment is recorded gets a short thank-you, with what they still owe, or a note that
+            their account is clear.
+          </p>
+        </div>
+        <Switch
+          label="Thank customers when they pay"
+          checked={settings.autoSendThankYou}
+          busy={busy}
+          onChange={(next) => onChange({ autoSendThankYou: next })}
+        />
+      </div>
+
+      {settings.autoSendThankYou && settings.autoSendThankYouSince && (
+        <Callout tone="info" role="status">
+          The thank-you is on since {formatDateTime(settings.autoSendThankYouSince)}. Only payments recorded from then
+          on are thanked.
+        </Callout>
+      )}
+
+      <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+        <li>A thank-you not sent within 48 hours of the payment is dropped rather than arrive late.</li>
+      </ul>
+    </section>
+  );
+}
+
+/**
+ * The name that signs the messages. Saved when the box is left, not on every key: each
+ * save is a request, and half a name is never what anyone meant to send.
+ */
+function SenderName({ saved, onSave }: { saved: string; onSave: (name: string | null) => void }) {
+  const id = useId();
+  const [draft, setDraft] = useState(saved);
+
+  return (
+    <div className="grid gap-1.5">
+      <label htmlFor={id} className="text-sm font-medium">
+        Sender name
+      </label>
+      <Input
+        id={id}
+        value={draft}
+        maxLength={40}
+        placeholder="Imran"
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={() => {
+          const name = draft.trim();
+          setDraft(name);
+          if (name !== saved) onSave(name === '' ? null : name);
+        }}
+      />
+      <p className="text-xs text-muted-foreground">
+        Signs each message. Leave it empty to sign with the shop’s name alone.
+      </p>
+    </div>
+  );
+}
+
+function WordingSection({ settings, onChange }: { settings: WhatsAppSettings; onChange: OnChange }) {
+  const languageId = useId();
+
+  return (
+    <section className="grid gap-4" aria-label="Message wording">
+      <div className="min-w-0">
+        <p className="font-medium">How the messages read</p>
+        <p className="mt-0.5 text-sm text-muted-foreground">
+          Every automatic message is written in the language below and signed with the name below.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div className="grid gap-1.5">
+          <label htmlFor={languageId} className="text-sm font-medium">
+            Message language
+          </label>
+          <Select
+            id={languageId}
+            value={settings.messageLanguage}
+            onChange={(event) => onChange({ messageLanguage: event.target.value as MessageLanguage })}
+          >
+            {(Object.keys(MESSAGE_LANGUAGE_LABELS) as MessageLanguage[]).map((language) => (
+              <option key={language} value={language}>
+                {MESSAGE_LANGUAGE_LABELS[language]}
+              </option>
+            ))}
+          </Select>
+        </div>
+
+        {/* Keyed by the saved name, so the box shows what the server kept (trimmed, or none). */}
+        <SenderName
+          key={settings.senderName ?? ''}
+          saved={settings.senderName ?? ''}
+          onSave={(name) => onChange({ senderName: name })}
+        />
+      </div>
+
+      <MessagePreview savedLanguage={settings.messageLanguage} />
     </section>
   );
 }

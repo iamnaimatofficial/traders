@@ -62,6 +62,7 @@ const queued = (overrides: Partial<QueuedMessage> = {}): QueuedMessage => ({
   body: null,
   attempts: 0,
   reason: null,
+  reminderStep: null,
   createdByName: 'Owner',
   createdAt: '2026-10-14T05:00:00.000Z',
   sentAt: null,

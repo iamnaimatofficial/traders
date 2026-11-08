@@ -23,10 +23,11 @@ const settings = (overrides: Partial<WhatsAppSettings> = {}): WhatsAppSettings =
   autoSendInvoices: false,
   autoSendInvoicesSince: null,
   remindersEnabled: false,
-  reminderFrequency: 'WEEKLY',
-  reminderWeekday: 6,
-  reminderMonthDay: 1,
   remindersSince: null,
+  autoSendThankYou: false,
+  autoSendThankYouSince: null,
+  messageLanguage: 'ROMAN_URDU',
+  senderName: null,
   ...overrides,
 });
 
@@ -34,15 +35,28 @@ const put = () => stub?.calls.filter((call) => call.key === 'PUT /api/whatsapp/s
 const reminderSwitch = () => screen.findByRole('switch', { name: /remind customers of what they owe/i });
 
 describe('Automatic sending — reminders', () => {
-  it('starts off, weekly on Saturday, and says what that would send', async () => {
+  it('starts off, and says the days come from the recovery ladder', async () => {
     stub = stubFetch({ ...BASE, 'GET /api/whatsapp/settings': dataResponse(settings()) });
     renderWithProviders(<AutomaticSendingCard />, { user: admin });
 
     expect(await reminderSwitch()).toHaveAttribute('aria-checked', 'false');
-    expect(screen.getByLabelText('How often')).toHaveValue('WEEKLY');
-    expect(screen.getByLabelText('On')).toHaveValue('6');
-    expect(screen.getByText(/every saturday, one message with the balance and a pdf statement of the last 90 days/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Late customers get a reminder on each day of the ladder set in Settings → Recovery, at most one a day.',
+      ),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/active since/i)).not.toBeInTheDocument();
+  });
+
+  it('no longer asks how often, on which weekday or on which day of the month', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/whatsapp/settings': dataResponse(settings()) });
+    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+
+    await reminderSwitch();
+    expect(screen.queryByLabelText('How often')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('On')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('On day')).not.toBeInTheDocument();
+    expect(screen.queryByText(/every saturday|each month|every week/i)).not.toBeInTheDocument();
   });
 
   it('switches on, and says since when', async () => {
@@ -58,66 +72,7 @@ describe('Automatic sending — reminders', () => {
     await waitFor(() => expect(screen.getByRole('switch', { name: /remind customers/i })).toHaveAttribute('aria-checked', 'true'));
     expect(put()[0]?.body).toEqual({ remindersEnabled: true });
     expect(screen.getByText(/active since/i)).toBeInTheDocument();
-    expect(screen.getByText(/changing the schedule starts it afresh/i)).toBeInTheDocument();
-  });
-
-  it('changing how often sends only that, and the description follows', async () => {
-    stub = stubFetch({
-      ...BASE,
-      'GET /api/whatsapp/settings': dataResponse(settings()),
-      'PUT /api/whatsapp/settings': dataResponse(settings({ reminderFrequency: 'DAILY' })),
-    });
-    renderWithProviders(<AutomaticSendingCard />, { user: admin });
-
-    await userEvent.selectOptions(await screen.findByLabelText('How often'), 'DAILY');
-
-    await waitFor(() => expect(put()[0]?.body).toEqual({ reminderFrequency: 'DAILY' }));
-    expect(await screen.findByText(/every day, a short text with what the customer owes/i)).toBeInTheDocument();
-  });
-
-  it('asks for a weekday only when weekly, and a day of the month only when monthly', async () => {
-    stub = stubFetch({ ...BASE, 'GET /api/whatsapp/settings': dataResponse(settings({ reminderFrequency: 'DAILY' })) });
-    const { unmount } = renderWithProviders(<AutomaticSendingCard />, { user: admin });
-    await screen.findByLabelText('How often');
-    expect(screen.queryByLabelText('On')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('On day')).not.toBeInTheDocument();
-    unmount();
-    stub.restore();
-
-    stub = stubFetch({ ...BASE, 'GET /api/whatsapp/settings': dataResponse(settings({ reminderFrequency: 'MONTHLY', reminderMonthDay: 22 })) });
-    renderWithProviders(<AutomaticSendingCard />, { user: admin });
-    expect(await screen.findByLabelText('On day')).toHaveValue('22');
-    expect(screen.queryByLabelText('On')).not.toBeInTheDocument();
-    expect(screen.getByText(/on the 22nd of each month/i)).toBeInTheDocument();
-  });
-
-  it('offers weekdays by name and days of the month only up to the 28th', async () => {
-    stub = stubFetch({ ...BASE, 'GET /api/whatsapp/settings': dataResponse(settings()) });
-    renderWithProviders(<AutomaticSendingCard />, { user: admin });
-
-    const weekday = await screen.findByLabelText('On');
-    expect(within(weekday).getAllByRole('option').map((option) => option.textContent)).toEqual([
-      'Sunday',
-      'Monday',
-      'Tuesday',
-      'Wednesday',
-      'Thursday',
-      'Friday',
-      'Saturday',
-    ]);
-  });
-
-  it('sends the chosen weekday as a number', async () => {
-    stub = stubFetch({
-      ...BASE,
-      'GET /api/whatsapp/settings': dataResponse(settings()),
-      'PUT /api/whatsapp/settings': dataResponse(settings({ reminderWeekday: 1 })),
-    });
-    renderWithProviders(<AutomaticSendingCard />, { user: admin });
-
-    await userEvent.selectOptions(await screen.findByLabelText('On'), 'Monday');
-
-    await waitFor(() => expect(put()[0]?.body).toEqual({ reminderWeekday: 1 }));
+    expect(screen.getByText(/ladder days before then are never sent/i)).toBeInTheDocument();
   });
 
   it('keeps the invoice switch and the reminder switch independent', async () => {

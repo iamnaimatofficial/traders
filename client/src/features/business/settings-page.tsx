@@ -21,6 +21,7 @@ import { ExpenseCategoriesPanel } from '@/features/expenses/expense-categories-p
 import { PaymentMethodsPanel } from '@/features/payment-methods/payment-methods-panel';
 import { BankAccountsPanel } from '@/features/bank-accounts/bank-accounts-panel';
 import { RecoveryAreasPanel } from '@/features/recovery/recovery-areas-panel';
+import { RecoverySettingsPanel } from '@/features/recovery/recovery-settings-panel';
 import { WhatsAppPanel } from '@/features/whatsapp/whatsapp-panel';
 import { useWhatsAppStatus } from '@/features/whatsapp/use-whatsapp-status';
 import { useSession } from '@/features/auth/session';
@@ -28,7 +29,7 @@ import { PERMISSIONS } from '@/features/auth/permissions';
 import type { Permission } from '@/features/auth/permissions';
 import { BusinessSettingsForm } from './business-settings-form';
 
-type Tab = 'business' | 'reference' | 'users' | 'roles' | 'whatsapp' | 'security';
+type Tab = 'business' | 'reference' | 'users' | 'roles' | 'recovery' | 'whatsapp' | 'security';
 
 /**
  * Which permission each section needs.
@@ -44,6 +45,7 @@ const TABS: { id: Tab; label: string; needs?: Permission }[] = [
   { id: 'reference', label: 'Reference data', needs: PERMISSIONS.REFERENCE_MANAGE },
   { id: 'users', label: 'Users', needs: PERMISSIONS.USERS_MANAGE },
   { id: 'roles', label: 'Roles', needs: PERMISSIONS.ROLES_MANAGE },
+  { id: 'recovery', label: 'Recovery', needs: PERMISSIONS.BUSINESS_MANAGE },
   { id: 'whatsapp', label: 'WhatsApp', needs: PERMISSIONS.WHATSAPP_MANAGE },
   { id: 'security', label: 'Your account' },
 ];
@@ -84,6 +86,7 @@ export function SettingsPage() {
         )}
         {tab === 'users' && <UsersPanel />}
         {tab === 'roles' && <RolesPanel />}
+        {tab === 'recovery' && <RecoverySettingsPanel />}
         {tab === 'whatsapp' && <WhatsAppPanel />}
         {tab === 'security' && <ChangePasswordCard />}
       </Tabs>
