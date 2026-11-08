@@ -28,6 +28,7 @@ import { dashboardRouter } from './modules/dashboard/dashboard.routes.js';
 import { reportsRouter } from './modules/reports/report.routes.js';
 import { expenseCategoriesRouter, expensesRouter } from './modules/expenses/expense.routes.js';
 import { recoveryAreasRouter, recoveryRouter } from './modules/recovery/recovery.routes.js';
+import { recoverySettingsRouter } from './modules/recovery/recovery-settings.routes.js';
 import { payrollRouter } from './modules/payroll/payroll.routes.js';
 import { whatsappRouter } from './modules/whatsapp/whatsapp.routes.js';
 
@@ -130,6 +131,7 @@ export function createApp(): Express {
   api.use('/payroll', payrollRouter);
   api.use('/whatsapp', whatsappRouter);
   api.use('/recovery', recoveryRouter);
+  api.use('/recovery-settings', recoverySettingsRouter);
   app.use(API_PREFIX, api);
 
   app.use(notFoundHandler);

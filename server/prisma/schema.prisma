@@ -342,6 +342,14 @@ model Customer {
   /// WhatsApp. Honoured by everything automatic — invoices and reminders. A person
   /// who sends a message by hand is making their own decision and is not blocked.
   whatsappOptOut Boolean               @default(false)
+  /// How the customer likes to be addressed in messages ("Bhai Ahmed", "Ahmed sahib").
+  /// Null means the name on file is used as it is.
+  addressAs      String?
+  /// Recovery reminders are on hold for this customer. Set and cleared by a person.
+  remindersPaused    Boolean           @default(false)
+  /// When reminders were last resumed. A resumed ladder counts from this day, so it
+  /// does not catch up on steps that fell inside the pause.
+  remindersResumedAt DateTime?         @db.Timestamptz(3)
   createdAt      DateTime              @default(now())
   updatedAt      DateTime              @updatedAt
   type           CustomerType          @relation(fields: [typeId], references: [id], onDelete: Restrict)
@@ -941,6 +949,8 @@ enum WhatsAppMessageKind {
   /// A short text reminder of the balance, worded and filled in at the moment of sending
   /// so the figure is the balance then, not the balance when somebody pressed the button.
   REMINDER
+  /// A thank-you for a payment, worded and filled in at the moment of sending.
+  THANKS
 }
 
 enum WhatsAppMessageStatus {
@@ -1026,6 +1036,15 @@ model WhatsAppMessage {
   /// customer gets one message, not two.
   withStatement Boolean @default(false)
 
+  /// For a recovery-ladder reminder: which step this is (1 = first reminder).
+  reminderStep  Int?
+  /// For a thank-you: the payment it thanks for. Deliberately not a relation, so the
+  /// log survives whatever later happens to the payment.
+  paymentId     String? @db.Uuid
+  /// Which group of wording was used (for example reminder 1 or a thank-you), so the next
+  /// message to the same customer can use a different version of it.
+  templateGroup String?
+
   /// After this the message is no longer worth sending and is skipped instead. Set for
   /// automatic messages — an invoice that goes out two days late is confusing, not
   /// helpful — and null for ones a person asked for, which wait as long as it takes.
@@ -1038,6 +1057,7 @@ model WhatsAppMessage {
   @@index([customerId])
   @@index([invoiceId])
   @@index([sentAt])
+  @@index([customerId, templateGroup])
 }
 
 /// Whether a phone number has WhatsApp, remembered so the same customer is not
@@ -1058,6 +1078,12 @@ enum WhatsAppReminderFrequency {
   DAILY
   WEEKLY
   MONTHLY
+}
+
+/// The language customer-facing WhatsApp messages are written in.
+enum MessageLanguage {
+  ROMAN_URDU
+  URDU
 }
 
 /// How WhatsApp behaves for the shop, as chosen in Settings. One row, id 1, created
@@ -1085,6 +1111,39 @@ model WhatsAppSettings {
   /// is before this is never sent, so enabling it on a Wednesday does not send last
   /// Saturday's reminders.
   remindersSince    DateTime?                 @db.Timestamptz(3)
+
+  /// The language messages are written in.
+  messageLanguage MessageLanguage @default(ROMAN_URDU)
+  /// Who signs the messages. Null signs them with the shop's name alone.
+  senderName      String?
+
+  /// Thank customers automatically after a payment.
+  autoSendThankYou      Boolean   @default(false)
+  /// When it was switched on. Only payments recorded after this are thanked.
+  autoSendThankYouSince DateTime? @db.Timestamptz(3)
+
+  updatedAt     DateTime @updatedAt @db.Timestamptz(3)
+  updatedByName String?
+}
+
+/// The recovery rules, as chosen in Settings → Recovery. One row, id 1, created the
+/// first time it is saved; a missing row means the defaults below.
+///
+/// Kept apart from WhatsAppSettings because it applies even when WhatsApp is off: the
+/// late and warning status shown in the app comes from these numbers too.
+model RecoverySettings {
+  id Int @id @default(1)
+
+  /// Days a customer has to pay after an invoice before they count as late.
+  agreedDays      Int @default(7)
+  /// The day the second reminder goes out. Always at least two days after `agreedDays`.
+  reminder2Day    Int @default(15)
+  /// After the second reminder, how many days between each one.
+  repeatEveryDays Int @default(4)
+  /// The most reminders sent for one overdue amount.
+  maxReminders    Int @default(6)
+  /// The day the account is shown as a warning. Always after `agreedDays`.
+  warningDay      Int @default(21)
 
   updatedAt     DateTime @updatedAt @db.Timestamptz(3)
   updatedByName String?
