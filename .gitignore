@@ -28,3 +28,6 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Subagent-driven development scratch (ledgers, briefs, review packages)
+.superpowers/
