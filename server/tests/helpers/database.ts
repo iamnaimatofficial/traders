@@ -86,7 +86,7 @@ export async function resetDatabase(): Promise<void> {
     TRUNCATE TABLE
       "CustomerTransaction", "SupplierTransaction", "StockTransaction",
       "InvoiceItem", "Invoice", "Payment", "Expense", "ExpenseCategory",
-      "PaymentMethod",
+      "PaymentMethod", "BankAccount",
       "ProductUnit", "Product", "Unit", "Category", "Customer", "CustomerType",
       "UserRoute", "RecoveryArea", "Supplier",
       "Business", "User", "RolePermission", "Role"

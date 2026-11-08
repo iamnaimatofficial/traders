@@ -463,6 +463,42 @@ model PaymentMethod {
   @@index([active, name])
 }
 
+/// A bank or wallet account the shop's money goes into or comes out of.
+///
+/// A separate record from `PaymentMethod` on purpose: the method says how money
+/// moved (cash, bank transfer, JazzCash), the account says where. Deactivated,
+/// never deleted, because payments refer to it.
+///
+/// Two rules live in the database rather than the service, because Prisma has no
+/// syntax for a partial unique index and a read-then-write check in the service
+/// loses to a concurrent request. Both are added by hand in the migration:
+///
+///  - `BankAccount_single_default` — at most one row has `isDefault`.
+///  - `BankAccount_active_number` — an account number is unique among active
+///    accounts, so a closed account's number can be reused.
+model BankAccount {
+  id String @id @default(uuid()) @db.Uuid
+
+  /// "Meezan Bank", "JazzCash".
+  bankName String
+  /// The name on the account.
+  accountTitle String
+  /// As typed, trimmed.
+  accountNumber String
+  /// Stored without spaces and in upper case; the request schema normalises it.
+  iban String?
+
+  /// The account preselected wherever one is chosen. Setting it clears the
+  /// previous default in the same transaction.
+  isDefault Boolean @default(false)
+  active    Boolean @default(true)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  payments Payment[]
+}
+
 /// An additional selling unit of a product: a carton of 24 pieces, a bundle of
 /// 12. `conversion` is how many base units one of these holds, which is what
 /// keeps stock in one truth — selling 2 cartons deducts 48 pieces.
@@ -701,6 +737,14 @@ model Payment {
   /// fall back to a case-insensitive name match for those; see `cash.service`.
   paymentMethodId String? @db.Uuid
 
+  /// The bank account the money went into or came out of. Null for cash, and for
+  /// every payment recorded before bank accounts existed.
+  bankAccountId String? @db.Uuid
+  /// "<bankName> · <accountNumber>" as it stood when the payment was recorded —
+  /// the same snapshot rule as `paymentMethod`, so editing the account later
+  /// never rewrites an old receipt.
+  bankAccountLabel String?
+
   reference String?
   notes     String?
 
@@ -715,6 +759,7 @@ model Payment {
   supplier    Supplier?      @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   createdBy   User           @relation(fields: [createdById], references: [id], onDelete: Restrict)
   method      PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
+  bankAccount BankAccount?   @relation(fields: [bankAccountId], references: [id], onDelete: Restrict)
 
   @@index([customerId, date])
   @@index([supplierId, date])
@@ -723,6 +768,8 @@ model Payment {
   @@index([partyType, date])
   /// Cash in hand sums by method over a date range, from both directions.
   @@index([paymentMethodId, date])
+  /// Supports the per-account totals and the list of one account's payments.
+  @@index([bankAccountId, date])
 }
 
 /// What a shop spends money on — rent, electricity, salaries, fuel. Configurable

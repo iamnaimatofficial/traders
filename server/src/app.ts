@@ -16,6 +16,7 @@ import { customerTypesRouter } from './modules/customer-types/customer-type.rout
 import { categoriesRouter } from './modules/categories/category.routes.js';
 import { unitsRouter } from './modules/units/unit.routes.js';
 import { paymentMethodsRouter } from './modules/payment-methods/payment-method.routes.js';
+import { bankAccountsRouter } from './modules/bank-accounts/bank-account.routes.js';
 import { customersRouter } from './modules/customers/customer.routes.js';
 import { productsRouter } from './modules/products/product.routes.js';
 import { suppliersRouter } from './modules/suppliers/supplier.routes.js';
@@ -113,6 +114,7 @@ export function createApp(): Express {
   api.use('/categories', categoriesRouter);
   api.use('/units', unitsRouter);
   api.use('/payment-methods', paymentMethodsRouter);
+  api.use('/bank-accounts', bankAccountsRouter);
   api.use('/customers', customersRouter);
   api.use('/products', productsRouter);
   api.use('/suppliers', suppliersRouter);
