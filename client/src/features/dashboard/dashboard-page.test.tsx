@@ -21,6 +21,18 @@ const summary = {
   currency: 'PKR',
   timezone: 'Asia/Karachi',
   today: '2026-09-02',
+  // Today's revenue is today's sales; the month's is the month's sales.
+  profit: {
+    today: { revenue: '4350', costOfGoodsSold: '2900', grossProfit: '1450', expenses: '650', expenseCount: 1, netProfit: '800' },
+    month: {
+      revenue: '128400',
+      costOfGoodsSold: '96000',
+      grossProfit: '32400',
+      expenses: '9600',
+      expenseCount: 12,
+      netProfit: '22800',
+    },
+  },
   sales: { todayTotal: '4350', todayCount: 3, monthTotal: '128400', monthCount: 41 },
   // Paid + credit = today's sales; received is its own figure, larger here
   // because a collector brought in money against an older invoice.
@@ -162,47 +174,80 @@ function renderDashboard() {
   );
 }
 
+/** A titled strip of figures: Today, This month, Balances and stock. */
+const strip = (name: string) => screen.getByRole('region', { name });
+
+/** One figure in a strip, by its label. The tile is the label's nearest div. */
+const figure = (region: HTMLElement, label: string) =>
+  within(region).getByText(label, { selector: 'p' }).closest('div') as HTMLElement;
+
 describe('DashboardPage', () => {
-  it('shows the headline figures exactly as the server reported them', async () => {
+  it("puts today's profit beside today's sales", async () => {
     stub = stubFetch({ ...BASE });
     renderDashboard();
 
-    const todayTile = (await screen.findByText("Today's sales")).closest('div') as HTMLElement;
-    expect(within(todayTile).getByText(/4,350\.00/)).toBeInTheDocument();
-    expect(within(todayTile).getByText('3 invoices')).toBeInTheDocument();
+    const today = await screen.findByRole('region', { name: 'Today' });
 
-    const receivable = screen.getByText('Receivable').closest('div') as HTMLElement;
-    expect(within(receivable).getByText(/80,576\.00/)).toBeInTheDocument();
-    expect(within(receivable).getByText('3 customers owing')).toBeInTheDocument();
+    const sales = figure(today, 'Sales');
+    expect(within(sales).getByText(/4,350\.00/)).toBeInTheDocument();
+    // What went on the book is part of the day's sales, so it is said there.
+    expect(within(sales).getByText(/3 invoices, .*3,000\.00 on credit/)).toBeInTheDocument();
 
-    const payable = screen.getByText('Payable').closest('div') as HTMLElement;
-    expect(within(payable).getByText(/123,500\.00/)).toBeInTheDocument();
+    const gross = figure(today, 'Gross profit');
+    expect(within(gross).getByText(/1,450\.00/)).toBeInTheDocument();
+    expect(within(gross).getByText(/Net .*800\.00 after today's expenses/)).toBeInTheDocument();
+  });
+
+  it("shows the month's profit and loss in one strip, in the order a statement reads", async () => {
+    stub = stubFetch({ ...BASE });
+    renderDashboard();
+
+    const month = await screen.findByRole('region', { name: 'This month' });
+
+    const sales = figure(month, 'Sales');
+    expect(within(sales).getByText(/128,400\.00/)).toBeInTheDocument();
+    expect(within(sales).getByText('41 invoices')).toBeInTheDocument();
+
+    const gross = figure(month, 'Gross profit');
+    expect(within(gross).getByText(/32,400\.00/)).toBeInTheDocument();
+    expect(within(gross).getByText(/Goods cost .*96,000\.00/)).toBeInTheDocument();
+
+    const expenses = figure(month, 'Expenses');
+    expect(within(expenses).getByText(/9,600\.00/)).toBeInTheDocument();
+    expect(within(expenses).getByText('12 recorded')).toBeInTheDocument();
+
+    expect(within(figure(month, 'Net profit')).getByText(/22,800\.00/)).toBeInTheDocument();
+  });
+
+  it('shows what is owed both ways', async () => {
+    stub = stubFetch({ ...BASE });
+    renderDashboard();
+
+    const balances = await screen.findByRole('region', { name: 'Balances and stock' });
+
+    const owed = figure(balances, 'Customers owe');
+    expect(within(owed).getByText(/80,576\.00/)).toBeInTheDocument();
+    expect(within(owed).getByText('3 customers')).toBeInTheDocument();
+
+    expect(within(figure(balances, 'Owed to suppliers')).getByText(/123,500\.00/)).toBeInTheDocument();
   });
 
   it('shows the drawer, and does not conflate it with all money received', async () => {
-    // The distinction most likely to be misread on this screen: “Received
-    // today” counts every method, “Cash in today” only the till ones. The two
-    // are allowed to disagree, and the tiles must not imply otherwise.
+    // The distinction most likely to be misread on this screen: "Received"
+    // counts every method, "Cash in hand" only the till ones. The two are
+    // allowed to disagree, and the figures must not imply otherwise.
     stub = stubFetch({ ...BASE });
     renderDashboard();
 
-    const inHand = (await screen.findByText('Cash in hand')).closest('div') as HTMLElement;
-    expect(within(inHand).getByText(/15,250.00/)).toBeInTheDocument();
-    // The opening position is named, so the figure can be reconciled against
-    // a physical count rather than taken on trust.
-    expect(within(inHand).getByText(/Opened at/)).toBeInTheDocument();
+    const today = await screen.findByRole('region', { name: 'Today' });
 
-    const cashIn = screen.getByText('Cash in today').closest('div') as HTMLElement;
-    expect(within(cashIn).getByText(/4,500.00/)).toBeInTheDocument();
+    const inHand = figure(today, 'Cash in hand');
+    expect(within(inHand).getByText(/15,250\.00/)).toBeInTheDocument();
+    expect(within(inHand).getByText(/4,500\.00 in, .*1,250\.00 out today/)).toBeInTheDocument();
 
-    const received = screen.getByText('Received today').closest('div') as HTMLElement;
-    expect(within(received).getByText(/9,800.00/)).toBeInTheDocument();
-
-    const cashOut = screen.getByText('Cash out today').closest('div') as HTMLElement;
-    expect(within(cashOut).getByText(/1,250.00/)).toBeInTheDocument();
-    // Money out is broken down, because “cash out” alone does not say where it
-    // went — and the breakdown is all-methods, which the tile states.
-    expect(within(cashOut).getByText(/all methods/)).toBeInTheDocument();
+    const received = figure(today, 'Received');
+    expect(within(received).getByText(/9,800\.00/)).toBeInTheDocument();
+    expect(within(received).getByText('4 receipts, including recoveries')).toBeInTheDocument();
   });
 
   it('says the balance is movement only when no opening position is declared', async () => {
@@ -227,10 +272,13 @@ describe('DashboardPage', () => {
     expect(await screen.findByText(/Asia\/Karachi/)).toBeInTheDocument();
   });
 
-  it('greets the signed-in user', async () => {
+  it('titles the page by what it is rather than greeting', async () => {
     stub = stubFetch({ ...BASE });
     renderDashboard();
-    expect(await screen.findByText('Welcome, Owner')).toBeInTheDocument();
+
+    await screen.findByRole('region', { name: 'Today' });
+    expect(screen.getByRole('heading', { level: 1, name: 'Dashboard' })).toBeInTheDocument();
+    expect(screen.queryByText(/Welcome/)).toBeNull();
   });
 
   it('surfaces a load failure with a retry rather than an empty dashboard', async () => {
@@ -343,32 +391,34 @@ describe('DashboardPage', () => {
     expect(await screen.findByText('No expenses in this period')).toBeInTheDocument();
   });
 
-  it('shows revenue, gross profit, expenses and net profit for the charted period, using the Expenses screen’s own wording', async () => {
-    stub = stubFetch({ ...BASE });
-    renderDashboard();
-
-    const netProfitTile = (await screen.findByText('Net profit')).closest('div') as HTMLElement;
-    expect(within(netProfitTile).getByText(/1,240\.00/)).toBeInTheDocument();
-
-    const expensesTile = screen.getByText('Expenses', { selector: 'p' }).closest('div') as HTMLElement;
-    expect(within(expensesTile).getByText(/500\.00/)).toBeInTheDocument();
-    expect(within(expensesTile).getByText('2 recorded')).toBeInTheDocument();
-  });
-
-  it('tints net profit as a loss when expenses outrun what was made', async () => {
+  it('marks a loss in red, with its minus sign', async () => {
     stub = stubFetch({
       ...BASE,
-      'GET /api/dashboard/charts': dataResponse({
-        ...charts(30),
-        profitSummary: { ...charts(30).profitSummary, expenses: '5000', netProfit: '-3260' },
+      'GET /api/dashboard/summary': dataResponse({
+        ...summary,
+        profit: {
+          today: { ...summary.profit.today, grossProfit: '-150', netProfit: '-800' },
+          month: { ...summary.profit.month, expenses: '35660', netProfit: '-3260' },
+        },
       }),
     });
     renderDashboard();
 
-    const netProfitTile = (await screen.findByText('Net profit')).closest('div') as HTMLElement;
     // The exact currency symbol is Intl's choice; the minus sign ahead of the
-    // figure is the thing actually under test.
-    expect(within(netProfitTile).getByText(/-\D*3,260\.00/)).toBeInTheDocument();
+    // figure, and the red, are the things actually under test.
+    const today = await screen.findByRole('region', { name: 'Today' });
+    expect(within(figure(today, 'Gross profit')).getByText(/-\D*150\.00/)).toHaveClass('text-danger');
+
+    const net = within(figure(strip('This month'), 'Net profit')).getByText(/-\D*3,260\.00/);
+    expect(net).toHaveClass('text-danger');
+  });
+
+  it('leaves a profit in ordinary ink: colour on a figure means a problem', async () => {
+    stub = stubFetch({ ...BASE });
+    renderDashboard();
+
+    const month = await screen.findByRole('region', { name: 'This month' });
+    expect(within(figure(month, 'Net profit')).getByText(/22,800\.00/)).toHaveClass('text-ink');
   });
 
   it('shows the stock health breakdown by status, with counts and a percentage, not colour alone', async () => {
@@ -401,11 +451,22 @@ describe('DashboardPage', () => {
   });
 
   it('handles a completely empty system without showing blanks', async () => {
+    const nothing = { revenue: '0', costOfGoodsSold: '0', grossProfit: '0', expenses: '0', expenseCount: 0, netProfit: '0' };
     stub = stubFetch({
       ...BASE,
       'GET /api/dashboard/summary': dataResponse({
         ...summary,
+        profit: { today: nothing, month: nothing },
         sales: { todayTotal: '0', todayCount: 0, monthTotal: '0', monthCount: 0 },
+        todayMoney: {
+          paidOnInvoices: '0',
+          creditGiven: '0',
+          received: '0',
+          receiptCount: 0,
+          supplierPaid: '0',
+          expensesPaid: '0',
+        },
+        cash: { inHand: '0', openingBalance: '0', openingDate: null, todayIn: '0', todayOut: '0' },
         receivables: { total: '0', parties: 0 },
         payables: { total: '0', parties: 0 },
         counts: { customers: 0, products: 0, suppliers: 0 },
@@ -417,10 +478,12 @@ describe('DashboardPage', () => {
     });
     renderDashboard();
 
-    const todayTile = (await screen.findByText("Today's sales")).closest('div') as HTMLElement;
-    expect(within(todayTile).getByText(/0\.00/)).toBeInTheDocument();
-    // Singular wording when there is exactly nothing, not "0 invoices" oddities.
-    expect(within(todayTile).getByText('0 invoices')).toBeInTheDocument();
+    const today = await screen.findByRole('region', { name: 'Today' });
+    const sales = figure(today, 'Sales');
+    expect(within(sales).getByText(/0\.00/)).toBeInTheDocument();
+    // No credit line when nothing went on credit.
+    expect(within(sales).getByText('0 invoices')).toBeInTheDocument();
+    expect(within(figure(today, 'Gross profit')).getByText(/^\D*0\.00$/)).toHaveClass('text-ink');
     expect(screen.getByText('No invoices yet')).toBeInTheDocument();
   });
 
@@ -438,27 +501,27 @@ describe('DashboardPage', () => {
     expect(await screen.findByText('Stock screen')).toBeInTheDocument();
   });
 
-  it('separates today’s money into what was settled, what went on the book, and what came in', async () => {
-    // Three different questions that a single "today's sales" figure answers
-    // none of. Paid and credit decompose the sales figure; received does not —
-    // it counts receipts banked today whatever they were against, which is why
-    // it can exceed the day's takings.
+  it('opens each profit and sales figure on its own report, for the same days', async () => {
+    // A figure is only trustworthy if it can be traced. Following one lands on
+    // the statement that produced it, not on a default range that disagrees.
     stub = stubFetch({ ...BASE });
     renderDashboard();
 
-    const paid = (await screen.findByText('Paid on invoices today')).closest('div') as HTMLElement;
-    expect(within(paid).getByText(/1,350\.00/)).toBeInTheDocument();
+    const today = await screen.findByRole('region', { name: 'Today' });
+    expect(within(today).getByRole('link', { name: /^Gross profit/ })).toHaveAttribute(
+      'href',
+      '/reports?report=profit-summary&from=2026-09-02&to=2026-09-02',
+    );
 
-    const received = screen.getByText('Received today').closest('div') as HTMLElement;
-    expect(within(received).getByText(/9,800\.00/)).toBeInTheDocument();
-    expect(within(received).getByText(/4 receipts/)).toBeInTheDocument();
-
-    const credit = screen.getByText('Credit given today').closest('div') as HTMLElement;
-    expect(within(credit).getByText(/3,000\.00/)).toBeInTheDocument();
-
-    // The split adds up to the sales headline, which is the check that says
-    // these are the same day's money seen two ways.
-    expect(1350 + 3000).toBe(4350);
+    const month = strip('This month');
+    expect(within(month).getByRole('link', { name: /^Net profit/ })).toHaveAttribute(
+      'href',
+      '/reports?report=profit-summary&from=2026-09-01&to=2026-09-02',
+    );
+    expect(within(month).getByRole('link', { name: /^Sales/ })).toHaveAttribute(
+      'href',
+      '/reports?report=sales-daily&from=2026-09-01&to=2026-09-02',
+    );
   });
 
   it('puts the period control above the charts it scopes, not inside one of them', async () => {
@@ -496,15 +559,15 @@ describe('DashboardPage', () => {
   });
 
   it('reports the ageing bands as a decomposition of the receivable figure', async () => {
-    // The bands are the Receivable tile taken apart. If they stopped adding up
-    // to it, one of the two would be deriving the number its own way.
+    // The bands are the "Customers owe" figure taken apart. If they stopped
+    // adding up to it, one of the two would be deriving the number its own way.
     stub = stubFetch({ ...BASE });
     renderDashboard();
 
     await screen.findByRole('table', { name: /outstanding by time since last payment/i });
     expect(44226 + 0 + 0 + 36350).toBe(80576);
 
-    const tile = screen.getByText('Receivable').closest('div') as HTMLElement;
+    const tile = figure(strip('Balances and stock'), 'Customers owe');
     expect(within(tile).getByText(/80,576\.00/)).toBeInTheDocument();
   });
 

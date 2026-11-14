@@ -109,10 +109,13 @@ export function FigureCellSkeleton({ className }: { className?: string }) {
  * A strip of figures, in the shape `StatGrid` draws. Bars only — never the
  * labels. `titled` reserves the strip's heading line with a bar, so a titled
  * strip does not jump down when its figures arrive.
+ *
+ * `label` is announced to screen readers. Give it to the first of several
+ * strips only: one page loading is one announcement, not three.
  */
 export function StatBandSkeleton({
   count = 4,
-  label = 'Loading figures…',
+  label,
   titled = false,
 }: {
   count?: number;
@@ -121,7 +124,7 @@ export function StatBandSkeleton({
 }) {
   return (
     <div className="mb-6">
-      <LoadingAnnouncement label={label} />
+      {label && <LoadingAnnouncement label={label} />}
       {titled && <Skeleton className="mb-3 h-4 w-24" />}
       <FigureStrip aria-hidden columns={stripColumns(count)}>
         {Array.from({ length: count }, (_, index) => (

@@ -3,11 +3,28 @@ import { apiRequest } from '@/lib/api';
 export type StockSignal = 'LOW_STOCK' | 'OUT_OF_STOCK';
 export type InvoiceStatus = 'POSTED' | 'CANCELLED';
 
+/** The headline lines of a profit and loss statement, as decimal strings. */
+export interface DashboardProfitFigures {
+  revenue: string;
+  costOfGoodsSold: string;
+  /** `revenue − costOfGoodsSold`. */
+  grossProfit: string;
+  expenses: string;
+  expenseCount: number;
+  /** `grossProfit − expenses`. */
+  netProfit: string;
+}
+
 export interface DashboardSummary {
   currency: string;
   timezone: string;
   /** The local date these figures belong to, as YYYY-MM-DD. */
   today: string;
+  /**
+   * Profit for today and for the month so far, derived by the server exactly as
+   * the Profit and loss report derives it, so the two agree for the same days.
+   */
+  profit: { today: DashboardProfitFigures; month: DashboardProfitFigures };
   sales: { todayTotal: string; todayCount: number; monthTotal: string; monthCount: number };
   /**
    * Today's money by where it stands, rather than by what was sold.
