@@ -54,9 +54,9 @@ export function BusinessCard({
     ...(compact
       ? []
       : [
-          { label: 'Currency', value: settings.currency },
-          { label: 'Business day', value: `${timeZoneCity(settings.timezone)} time` },
-        ]),
+        { label: 'Currency', value: settings.currency },
+        { label: 'Business day', value: `${timeZoneCity(settings.timezone)} time` },
+      ]),
     { label: 'Invoice numbers', value: `${settings.invoicePrefix}000001` },
     {
       label: 'Opening cash',
@@ -129,7 +129,7 @@ export function BusinessCard({
           )}
         </div>
 
-        {!compact && (
+        {/* {!compact && (
           // An explicit figure named by its caption: the sample beside the card,
           // announced as what it is rather than read as if it were a real sale.
           <div role="figure" aria-labelledby={captionId} className="mt-6 hidden md:mt-0 md:block">
@@ -147,7 +147,7 @@ export function BusinessCard({
               currency={settings.currency}
             />
           </div>
-        )}
+        )} */}
       </div>
     </section>
   );
