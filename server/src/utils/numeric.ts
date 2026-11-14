@@ -118,3 +118,20 @@ export function normaliseDecimalString(value: string): string {
 export function normaliseOptionalDecimalString(value: string | null | undefined): string | null {
   return value === null || value === undefined ? null : normaliseDecimalString(value);
 }
+
+/**
+ * How far `current` moved from `previous`, as a percentage to one decimal
+ * ("12.0", "-4.5"). Measured against the size of `previous`, so climbing out of
+ * a loss reads as a rise. Null when there is no earlier figure to compare with:
+ * the change from nothing is not a number, and the screen says "New" instead.
+ */
+export function percentChange(current: Prisma.Decimal, previous: Prisma.Decimal): string | null {
+  if (previous.isZero()) return null;
+  return current.sub(previous).div(previous.abs()).mul(100).toDecimalPlaces(1, Prisma.Decimal.ROUND_HALF_UP).toFixed(1);
+}
+
+/** `part` as a percentage of `whole`, to one decimal; null when there is no whole. */
+export function percentOf(part: Prisma.Decimal, whole: Prisma.Decimal): string | null {
+  if (whole.isZero()) return null;
+  return part.div(whole).mul(100).toDecimalPlaces(1, Prisma.Decimal.ROUND_HALF_UP).toFixed(1);
+}

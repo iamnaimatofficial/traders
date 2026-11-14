@@ -397,4 +397,33 @@ suite('recovery status in the API', () => {
       expect(cleared.body.data.addressAs).toBeNull();
     });
   });
+
+  describe('the attention count', () => {
+    const cacheRow = (customerId: string, status: string) =>
+      prisma.customerRecoveryCache.create({
+        data: {
+          customerId,
+          status,
+          overdueAmount: '100',
+          balance: '100',
+          clockDate: new Date('2026-11-01T00:00:00.000Z'),
+          dueDate: new Date('2026-10-01T00:00:00.000Z'),
+          daysLate: 31,
+          refreshedAt: new Date(),
+        },
+      });
+
+    it('counts customers who need a visit or a warning, not those merely late', async () => {
+      await cacheRow(await customer('Late Larry'), 'LATE');
+      await cacheRow(await customer('Warned Waqas'), 'WARNING');
+      await cacheRow(await customer('Visit Vaqar'), 'NEEDS_VISIT');
+
+      const response = await request(app).get('/api/recovery/attention').set('Cookie', adminCookies).expect(200);
+      expect(response.body.data).toEqual({ count: 2 });
+    });
+
+    it('requires a session', async () => {
+      await request(app).get('/api/recovery/attention').expect(401);
+    });
+  });
 });

@@ -105,6 +105,38 @@ export function monthRange(instant: Date, timeZone: string): DateRange {
 }
 
 /**
+ * The local day `offsetDays` from the day containing `instant`, as a UTC
+ * half-open range: `-7` is the same weekday last week. Counted in calendar
+ * days through `startOfDayUtc`, so a day on which the zone changes its offset
+ * is still exactly one day.
+ */
+export function localDayOffset(instant: Date, offsetDays: number, timeZone: string): DateRange {
+  const { year, month, day } = partsInZone(instant, timeZone);
+  return {
+    start: startOfDayUtc(year, month, day + offsetDays, timeZone),
+    end: startOfDayUtc(year, month, day + offsetDays + 1, timeZone),
+  };
+}
+
+/**
+ * The same stretch of last month as the month so far: from its 1st through the
+ * day number of `instant`, capped at that month's last day. On 31 March that
+ * is all of February rather than a date that does not exist.
+ */
+export function previousMonthToDate(instant: Date, timeZone: string): DateRange {
+  const { year, month, day } = partsInZone(instant, timeZone);
+  const previousYear = month === 1 ? year - 1 : year;
+  const previousMonth = month === 1 ? 12 : month - 1;
+  // Day 0 of the following month is the last day of this one.
+  const daysInPreviousMonth = new Date(Date.UTC(previousYear, previousMonth, 0)).getUTCDate();
+
+  return {
+    start: startOfDayUtc(previousYear, previousMonth, 1, timeZone),
+    end: startOfDayUtc(previousYear, previousMonth, Math.min(day, daysInPreviousMonth) + 1, timeZone),
+  };
+}
+
+/**
  * The last `days` local days ending with the one containing `instant`.
  *
  * `days = 1` is today alone, so a 30-day window is 29 days of history plus

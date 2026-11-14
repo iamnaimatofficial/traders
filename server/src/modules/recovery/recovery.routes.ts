@@ -49,6 +49,8 @@ export const recoveryRouter: Router = Router();
 
 recoveryRouter.use(authenticate, requirePermission(PERMISSIONS.RECOVERY_VIEW));
 
+recoveryRouter.get('/attention', asyncHandler(controller.attention));
+
 recoveryRouter.get('/challan', validate({ query: recoveryChallanQuerySchema }), asyncHandler(controller.challan));
 
 recoveryRouter.get(
