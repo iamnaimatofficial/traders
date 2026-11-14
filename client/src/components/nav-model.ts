@@ -45,6 +45,8 @@ export interface NavItem {
   available: boolean;
   /** Extra terms the command palette should match on, beyond the label. */
   keywords?: string[];
+  /** A live count shown beside the label in the sidebar. */
+  badge?: 'recoveryAttention';
 }
 
 export interface NavGroup {
@@ -125,6 +127,7 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: Route,
         anyOf: [PERMISSIONS.RECOVERY_VIEW],
         available: true,
+        badge: 'recoveryAttention',
         keywords: ['challan', 'collection', 'area', 'round', 'route', 'outstanding', 'recovery'],
       },
     ],

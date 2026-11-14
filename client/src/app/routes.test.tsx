@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { renderWithProviders } from '@/test/render';
 import { administrator, staffUser } from '@/test/session';
-import { dataResponse, stubFetch } from '@/test/api-mock';
+import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub } from '@/test/api-mock';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { AppRoutes } from './routes';
@@ -27,6 +27,7 @@ const noPayments = staffUser({
 const ROUTES = {
   'GET /api/business': dataResponse({ id: 'b1', name: 'Naimat Traders', currency: 'PKR', defaultPaymentMethod: 'Cash' }),
   'GET /api/bank-accounts/summary': dataResponse([]),
+  'GET /api/recovery/attention': dataResponse({ count: 0 }),
 };
 
 describe('AppRoutes — /bank-accounts', () => {
@@ -60,5 +61,42 @@ describe('AppRoutes — /bank-accounts', () => {
 
     await screen.findByText('Access restricted');
     expect(screen.queryByRole('link', { name: 'Bank accounts' })).not.toBeInTheDocument();
+  });
+});
+
+describe('AppRoutes — the Recovery badge', () => {
+  it('shows how many customers need a visit beside Recovery', async () => {
+    stub = stubFetch({
+      ...ROUTES,
+      'GET /api/auth/me': dataResponse(admin),
+      'GET /api/recovery/attention': dataResponse({ count: 3 }),
+    });
+    renderWithProviders(<AppRoutes />, { route: '/bank-accounts', user: admin });
+
+    const link = await screen.findByRole('link', { name: /Recovery/ });
+    expect(await within(link).findByText('3')).toBeInTheDocument();
+    // The number is read out with what it counts.
+    expect(link).toHaveAccessibleName(/3 customers need a visit/);
+  });
+
+  it('still shows Recovery, without a badge, when the count cannot be loaded', async () => {
+    stub = stubFetch({
+      ...ROUTES,
+      'GET /api/auth/me': dataResponse(admin),
+      'GET /api/recovery/attention': errorResponse(500, 'INTERNAL_ERROR', 'Something went wrong. Please try again.'),
+    });
+    renderWithProviders(<AppRoutes />, { route: '/bank-accounts', user: admin });
+
+    const link = await screen.findByRole('link', { name: /Recovery/ });
+    await waitFor(() => expect(stub?.calls.some((call) => call.key === 'GET /api/recovery/attention')).toBe(true));
+    expect(within(link).queryByText(/^\d+$/)).toBeNull();
+  });
+
+  it('never asks for the count without access to Recovery', async () => {
+    stub = stubFetch({ ...ROUTES, 'GET /api/auth/me': dataResponse(noPayments) });
+    renderWithProviders(<AppRoutes />, { route: '/bank-accounts', user: noPayments });
+
+    await screen.findByText('Access restricted');
+    expect(stub.calls.some((call) => call.key === 'GET /api/recovery/attention')).toBe(false);
   });
 });
