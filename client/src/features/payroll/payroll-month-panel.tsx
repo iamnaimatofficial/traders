@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { FilePlus2, HandCoins, Pencil, Users } from 'lucide-react';
+import { FilePlus2, HandCoins, Pencil } from 'lucide-react';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';

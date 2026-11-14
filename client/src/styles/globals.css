@@ -579,11 +579,11 @@
    * definition asked for. Defaults must always be the weakest rule in the room.
    */
   :where(.data-table) th {
-    @apply whitespace-nowrap border-b border-border px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground;
+    @apply whitespace-nowrap border-b border-line px-4 py-3 text-left text-caption font-medium text-ink-muted;
   }
 
   :where(.data-table) td {
-    @apply border-b border-border/60 px-4 py-3 align-middle;
+    @apply border-b border-line-subtle px-4 py-3 align-middle;
   }
 
   :where(.data-table) tbody tr:last-child td {

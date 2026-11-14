@@ -233,7 +233,7 @@ function SortButton<T>({ column }: { column: Column<T> }) {
       type="button"
       onClick={column.sort?.onToggle}
       className={cn(
-        'inline-flex items-center gap-1 rounded-sm uppercase tracking-wider transition-colors',
+        'inline-flex items-center gap-1 rounded-sm transition-colors',
         'hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
         direction !== 'none' && 'text-ink',
       )}

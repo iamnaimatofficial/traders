@@ -137,7 +137,7 @@ export function AppShell() {
                 <p
                   id={headingId}
                   className={cn(
-                    'px-3 pb-1.5 pt-2 text-overline uppercase text-sidebar-ink-subtle',
+                    'px-3 pb-1.5 pt-2 text-caption font-medium text-sidebar-ink-subtle',
                     // In rail mode the heading is kept for screen readers and
                     // replaced visually by the divider above the group.
                     collapsed && 'lg:sr-only',
@@ -190,7 +190,7 @@ export function AppShell() {
                       >
                         <Icon aria-hidden className="h-[18px] w-[18px] shrink-0" />
                         <span className={cn('truncate', collapsed && 'lg:sr-only')}>{label}</span>
-                        <span className={cn('ml-auto text-overline uppercase', collapsed && 'lg:hidden')}>Soon</span>
+                        <span className={cn('ml-auto text-caption', collapsed && 'lg:hidden')}>Soon</span>
                       </span>
                     )}
                   </li>
