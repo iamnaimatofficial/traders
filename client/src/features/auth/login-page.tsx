@@ -3,7 +3,6 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowRight, Clock, FileClock, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field, FormAlert, Input } from '@/components/ui/field';
 import { PasswordInput } from '@/components/ui/password-input';
@@ -65,12 +64,12 @@ export function LoginPage() {
 
   return (
     <AuthLayout
-      title="Welcome back"
-      subtitle="Sign in to open your workspace."
+      title="Sign in"
+      subtitle="Use the phone number or email address your administrator gave you."
       footer={
         <>
           Trouble signing in? Ask an administrator to reset your password from{' '}
-          <span className="font-medium text-foreground">Settings → Users</span>.
+          <span className="font-medium text-ink">Settings → Users</span>.
         </>
       }
     >
@@ -122,35 +121,12 @@ export function LoginPage() {
 
         <Button type="submit" className="w-full" loading={mutation.isPending}>
           {mutation.isPending ? 'Signing in…' : 'Sign in'}
-          {!mutation.isPending && <ArrowRight aria-hidden className="h-4 w-4" />}
         </Button>
       </form>
 
-      {/* What the system does with the session the user is about to open.
-          Three facts, each one true of this application: access is decided by
-          the role's permissions, the session token carries its own expiry, and
-          every write records who made it. Nothing here is a badge, a logo or a
-          claim that would need a certificate behind it. */}
-      {/* Wrapping rather than a fixed three-column grid: at the card's width
-          those columns are narrower than the labels, and the first attempt
-          truncated all three into "Role-based ac…". A row that wraps fits the
-          text at any width instead of cutting it to fit the layout. */}
-      <ul className="mt-8 flex flex-wrap gap-x-5 gap-y-2 border-t border-line-subtle pt-6 text-caption text-ink-subtle">
-        {[
-          { Icon: ShieldCheck, label: 'Role-based access' },
-          { Icon: Clock, label: 'Sessions expire' },
-          { Icon: FileClock, label: 'Traceable changes' },
-        ].map(({ Icon, label }) => (
-          <li key={label} className="flex items-center gap-1.5">
-            <Icon aria-hidden className="h-3.5 w-3.5 shrink-0" />
-            {label}
-          </li>
-        ))}
-      </ul>
-
       {setupStatus.isError && (
-        <p className="mt-4 text-center text-xs text-muted-foreground">
-          Setting up for the first time? <Link className="font-semibold text-foreground underline" to="/setup">Create the administrator</Link>
+        <p className="mt-6 text-caption text-ink-muted">
+          Setting up for the first time? <Link className="font-semibold text-ink underline underline-offset-2" to="/setup">Create the administrator</Link>
         </p>
       )}
     </AuthLayout>
