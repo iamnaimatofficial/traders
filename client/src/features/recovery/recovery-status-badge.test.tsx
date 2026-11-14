@@ -10,18 +10,18 @@ describe('RecoveryStatusBadge', () => {
 
   it('says Warning in the danger tone', () => {
     render(<RecoveryStatusBadge status="WARNING" paused={false} />);
-    expect(screen.getByText('⚠ Warning')).toHaveClass('text-destructive');
+    expect(screen.getByText('⚠ Warning')).toHaveClass('text-danger');
   });
 
   it('says Needs a visit in the danger tone', () => {
     render(<RecoveryStatusBadge status="NEEDS_VISIT" paused={false} />);
-    expect(screen.getByText('Needs a visit')).toHaveClass('text-destructive');
+    expect(screen.getByText('Needs a visit')).toHaveClass('text-danger');
   });
 
   it('adds a neutral Paused badge beside the status', () => {
     render(<RecoveryStatusBadge status="LATE" paused />);
     expect(screen.getByText('Late')).toBeInTheDocument();
-    expect(screen.getByText('Paused')).toHaveClass('text-muted-foreground');
+    expect(screen.getByText('Paused')).toHaveClass('text-ink-muted');
   });
 
   it('shows Paused alone when there is no status to show', () => {

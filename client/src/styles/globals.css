@@ -661,10 +661,11 @@
       radial-gradient(farthest-side at 100% 50%, hsl(0 0% 0% / 0.16), transparent) 100% 0 / 0.75rem 100% no-repeat scroll;
   }
 
-  /* The repeated label treatment: uppercase, tracked, subdued. Retires the
-     ad-hoc `text-[10px]` and `text-[11px]` call sites. */
+  /* The repeated small-label treatment: sentence case, medium weight, subdued.
+     Tiny tracked capitals read as a template; a plain label reads as text.
+     Retires the ad-hoc `text-[10px]` and `text-[11px]` call sites. */
   .overline {
-    @apply text-overline uppercase text-ink-subtle;
+    @apply text-caption font-medium text-ink-subtle;
   }
 
   /* Focus opt-outs. Both are rare and both must carry a reason at the call
