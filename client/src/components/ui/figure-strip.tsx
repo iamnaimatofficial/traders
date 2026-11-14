@@ -1,0 +1,31 @@
+import type { HTMLAttributes } from 'react';
+import { cn } from '@/lib/cn';
+
+/**
+ * The frame a row of figures sits in: one border, hairlines between the cells.
+ *
+ * Each cell draws only its own top and left hairline (`border-l border-t`).
+ * The inner grid is pulled out by a pixel on every side, so the outermost of
+ * those hairlines fall under the frame's clipped edge. That keeps the dividers
+ * right at every column count, and an unfilled last-row cell shows as plain
+ * surface rather than a grey block.
+ *
+ * Because the frame clips, anything focusable inside it must draw its focus
+ * ring inset (`focus-inset`).
+ */
+export function FigureStrip({
+  columns,
+  className,
+  children,
+  ...props
+}: HTMLAttributes<HTMLDivElement> & {
+  /** Grid column classes, normally from `stripColumns`. */
+  columns: string;
+}) {
+  return (
+    <div className={cn('overflow-hidden rounded-lg border border-line bg-surface', className)} {...props}>
+      <div className={cn('-m-px grid', columns)}>{children}</div>
+    </div>
+  );
+}
+

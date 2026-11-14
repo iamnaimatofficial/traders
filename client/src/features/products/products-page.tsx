@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { Eye, FileUp, Package, PackageX, Pencil, Plus, Tag, TriangleAlert, Warehouse } from 'lucide-react';
+import { Eye, FileUp, Pencil, Plus } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
@@ -275,39 +275,29 @@ export function ProductsPage() {
         <KpiCard
           label="Products"
           value={totals?.products}
-          detail={totals ? `${totals.active} active · ${totals.inactive} inactive` : undefined}
-          icon={Package}
-          accent="teal"
+          detail={totals ? `${totals.active} active, ${totals.inactive} inactive` : undefined}
         />
         <KpiCard
           label="Stock value"
           value={totals ? formatMoney(totals.stockValue, currency) : undefined}
           detail={totals ? 'On hand, at purchase price' : undefined}
-          icon={Warehouse}
-          accent="accent"
         />
         <KpiCard
           label="Low stock"
           value={totals?.lowStock}
           detail={totals ? 'At or below the reorder level' : undefined}
-          icon={TriangleAlert}
-          accent="amber"
           tone={totals && totals.lowStock > 0 ? 'warning' : 'default'}
         />
         <KpiCard
           label="Out of stock"
           value={totals?.outOfStock}
           detail={totals ? 'Nothing left on the shelf' : undefined}
-          icon={PackageX}
-          accent="rose"
           tone={totals && totals.outOfStock > 0 ? 'danger' : 'default'}
         />
         <KpiCard
           label="Retail value"
           value={totals ? formatMoney(totals.retailValue, currency) : undefined}
           detail={totals ? 'If all of it sold at the selling price' : undefined}
-          icon={Tag}
-          accent="green"
         />
       </KpiBand>
 

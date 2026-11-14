@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { BookOpen, CheckCircle2, MessageCircle, PiggyBank, Pencil, Plus, ShieldAlert, Users, Wallet } from 'lucide-react';
+import { BookOpen, MessageCircle, Pencil, Plus } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
@@ -237,38 +237,28 @@ export function CustomersPage() {
         <KpiCard
           label="Customers"
           value={totals?.customers}
-          detail={totals ? `${totals.active} active · ${totals.inactive} inactive` : undefined}
-          icon={Users}
-          accent="teal"
+          detail={totals ? `${totals.active} active, ${totals.inactive} inactive` : undefined}
         />
         <KpiCard
           label="Receivable"
           value={totals ? formatMoney(totals.receivable, currency) : undefined}
           detail={totals ? `from ${totals.owing} customer${totals.owing === 1 ? '' : 's'} owing` : undefined}
-          icon={Wallet}
-          accent="accent"
         />
         <KpiCard
           label="Settled"
           value={settled}
           detail={totals ? `${formatShare(settled ?? 0, totals.customers) ?? '—'} owe nothing` : undefined}
-          icon={CheckCircle2}
-          accent="green"
         />
         <KpiCard
           label="Over credit limit"
           value={totals?.overLimit}
           detail={totals ? `of ${totals.withLimit} with a limit set` : undefined}
-          icon={ShieldAlert}
-          accent="rose"
           tone={totals && totals.overLimit > 0 ? 'danger' : 'default'}
         />
         <KpiCard
           label="Advance held"
           value={totals ? formatMoney(totals.advance, currency) : undefined}
           detail={totals ? `${totals.inAdvance} customer${totals.inAdvance === 1 ? '' : 's'} paid ahead` : undefined}
-          icon={PiggyBank}
-          accent="violet"
         />
       </KpiBand>
 

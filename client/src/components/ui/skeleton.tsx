@@ -1,4 +1,6 @@
 import { cn } from '@/lib/cn';
+import { FigureStrip } from './figure-strip';
+import { stripColumns } from './strip-layout';
 
 /**
  * Loading placeholders.
@@ -93,6 +95,16 @@ export function CardSkeleton({ header = true, bodyLines = 4 }: { header?: boolea
   );
 }
 
+/** One cell of a figure strip while its figure loads: a label bar and a figure bar. */
+export function FigureCellSkeleton({ className }: { className?: string }) {
+  return (
+    <div aria-hidden className={cn('border-l border-t border-line px-4 py-3 sm:px-5 sm:py-4', className)}>
+      <Skeleton className="h-3 w-20" />
+      <Skeleton className="mt-2.5 h-6 w-28" />
+    </div>
+  );
+}
+
 /**
  * A strip of figures, in the shape `StatGrid` draws. Bars only — never the
  * labels. `titled` reserves the strip's heading line with a bar, so a titled
@@ -111,16 +123,11 @@ export function StatBandSkeleton({
     <div className="mb-6">
       <LoadingAnnouncement label={label} />
       {titled && <Skeleton className="mb-3 h-4 w-24" />}
-      <div aria-hidden className="overflow-hidden rounded-lg border border-line bg-surface">
-        <div className="-m-px grid grid-cols-2 lg:grid-cols-4">
-          {Array.from({ length: count }, (_, index) => (
-            <div key={index} className="border-l border-t border-line px-4 py-3 sm:px-5 sm:py-4">
-              <Skeleton className="h-3 w-20" />
-              <Skeleton className="mt-2.5 h-6 w-28" />
-            </div>
-          ))}
-        </div>
-      </div>
+      <FigureStrip aria-hidden columns={stripColumns(count)}>
+        {Array.from({ length: count }, (_, index) => (
+          <FigureCellSkeleton key={index} />
+        ))}
+      </FigureStrip>
     </div>
   );
 }

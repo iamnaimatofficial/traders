@@ -931,7 +931,7 @@ describe('PaymentsPage — payment log totals', () => {
 
     const method = screen.getByText('Top method', { selector: 'p' }).closest('div') as HTMLElement;
     expect(within(method).getByText('Cash')).toBeInTheDocument();
-    expect(within(method).getByText('Rs 3,000.00 · 86% of collected')).toBeInTheDocument();
+    expect(within(method).getByText('Rs 3,000.00 (86% of collected)')).toBeInTheDocument();
   });
 
   it('shows a net outflow in a warning colour rather than as a plain figure', async () => {

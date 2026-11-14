@@ -1,23 +1,6 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import {
-  ArrowLeftRight,
-  BellRing,
-  BookOpen,
-  Calculator,
-  FileSpreadsheet,
-  FileText,
-  HandCoins,
-  Landmark,
-  Pause,
-  PiggyBank,
-  Play,
-  SlidersHorizontal,
-  Truck,
-  UserCheck,
-  Users,
-  Wallet,
-} from 'lucide-react';
+import { BellRing, BookOpen, FileSpreadsheet, FileText, HandCoins, Pause, Play, SlidersHorizontal } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { BulkReminderDialog } from '@/features/whatsapp/bulk-reminder-dialog';
 import { useWhatsAppAvailable } from '@/features/whatsapp/use-whatsapp-available';
@@ -291,29 +274,21 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
           label={isCustomer ? 'Total receivable' : 'Total payable'}
           value={summary ? formatMoney(summary.totalOutstanding, currency) : undefined}
           detail={isCustomer ? 'Across customers who owe' : 'Across suppliers who are owed'}
-          icon={Wallet}
-          accent="accent"
         />
         <KpiCard
           label={isCustomer ? 'Customers owing' : 'Suppliers owed'}
           value={summary ? String(summary.partiesOwing) : undefined}
           detail={isCustomer ? 'With a balance to collect' : 'With a balance to pay'}
-          icon={Users}
-          accent="violet"
         />
         <KpiCard
           label="Advances held"
           value={summary ? formatMoney(summary.totalAdvance, currency) : undefined}
           detail={isCustomer ? 'Paid ahead of invoices' : 'Paid ahead of delivery'}
-          icon={PiggyBank}
-          accent="green"
         />
         <KpiCard
           label={isCustomer ? 'Customers in advance' : 'Suppliers in advance'}
           value={summary ? String(summary.partiesInAdvance) : undefined}
           detail={isCustomer ? 'Holding a credit balance' : 'Holding a prepayment'}
-          icon={UserCheck}
-          accent="teal"
         />
       </KpiBand>
 
@@ -551,8 +526,6 @@ function PaymentLogPanel({ currency }: { currency: string }) {
           label="Collected"
           value={totals ? formatMoney(totals.collected, currency) : undefined}
           detail={totals ? `${totals.receipts} receipt${totals.receipts === 1 ? '' : 's'} from customers` : undefined}
-          icon={HandCoins}
-          accent="green"
         />
         <KpiCard
           label="Paid to suppliers"
@@ -566,15 +539,11 @@ function PaymentLogPanel({ currency }: { currency: string }) {
                 : `${totals.payments} payment${totals.payments === 1 ? '' : 's'} out`
               : undefined
           }
-          icon={Truck}
-          accent="accent"
         />
         <KpiCard
           label="Net cash flow"
           value={totals ? formatMoney(totals.net, currency) : undefined}
           detail={totals ? 'Collected less paid out' : undefined}
-          icon={ArrowLeftRight}
-          accent="teal"
           tone={totals && netValue < 0 ? 'danger' : 'default'}
         />
         <KpiCard
@@ -583,8 +552,6 @@ function PaymentLogPanel({ currency }: { currency: string }) {
           detail={
             totals ? (totals.largestReceipt ? `Largest ${formatMoney(totals.largestReceipt, currency)}` : 'No receipts') : undefined
           }
-          icon={Calculator}
-          accent="violet"
         />
         <KpiCard
           label="Top method"
@@ -592,12 +559,10 @@ function PaymentLogPanel({ currency }: { currency: string }) {
           detail={
             totals
               ? totals.topMethod
-                ? `${formatMoney(totals.topMethod.total, currency)} · ${formatShare(totals.topMethod.total, totals.collected) ?? '—'} of collected`
+                ? `${formatMoney(totals.topMethod.total, currency)} (${formatShare(totals.topMethod.total, totals.collected) ?? '—'} of collected)`
                 : 'Nothing collected'
               : undefined
           }
-          icon={Landmark}
-          accent="amber"
         />
       </KpiBand>
 

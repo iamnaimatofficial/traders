@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { CheckCircle2, FilePlus2, HandCoins, Pencil, Users, Wallet } from 'lucide-react';
+import { FilePlus2, HandCoins, Pencil, Users } from 'lucide-react';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';
@@ -204,29 +204,21 @@ export function PayrollMonthPanel() {
         <KpiCard
           label="Employees"
           value={summary?.employees}
-          detail={summary ? `${summary.withPayslip} with a payslip · ${summary.awaitingPayslip} waiting` : undefined}
-          icon={Users}
-          accent="teal"
+          detail={summary ? `${summary.withPayslip} with a payslip, ${summary.awaitingPayslip} waiting` : undefined}
         />
         <KpiCard
           label="Net payroll"
           value={summary ? formatMoney(summary.totalNet, currency) : undefined}
           detail="across this month’s payslips"
-          icon={Wallet}
-          accent="accent"
         />
         <KpiCard
           label="Paid"
           value={summary ? formatMoney(summary.paidNet, currency) : undefined}
-          icon={CheckCircle2}
-          accent="green"
         />
         <KpiCard
           label="Unpaid"
           value={summary ? formatMoney(summary.unpaidNet, currency) : undefined}
           detail={summary && Number(summary.unpaidNet) > 0 ? 'still to be paid' : undefined}
-          icon={HandCoins}
-          accent="amber"
         />
       </KpiBand>
 

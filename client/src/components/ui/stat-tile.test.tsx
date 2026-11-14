@@ -72,25 +72,6 @@ describe('StatGrid', () => {
     expect(screen.queryByRole('region')).toBeNull();
   });
 
-  it('keeps rows even: three figures share one row, six make two rows of three', () => {
-    const grid = (count: number) => {
-      const { container, unmount } = renderPlain(
-        <StatGrid>
-          {Array.from({ length: count }, (_, index) => (
-            <StatTile key={index} label={`Figure ${index}`} value={index} />
-          ))}
-        </StatGrid>,
-      );
-      const classes = (container.querySelector('.grid') as HTMLElement).className;
-      unmount();
-      return classes;
-    };
-
-    expect(grid(3)).toContain('lg:grid-cols-3');
-    expect(grid(4)).toContain('lg:grid-cols-4');
-    expect(grid(6)).toContain('lg:grid-cols-3');
-  });
-
   it('ignores a figure that is conditionally absent', () => {
     const showLimit = false;
     const { container } = renderPlain(
@@ -101,6 +82,8 @@ describe('StatGrid', () => {
       </StatGrid>,
     );
 
-    expect((container.querySelector('.grid') as HTMLElement).className).toContain('lg:grid-cols-2');
+    // Two figures, so two columns: the absent one leaves no empty slot.
+    expect(container.querySelector('.grid')).toHaveClass('grid-cols-2');
+    expect(container.querySelector('.grid')).not.toHaveClass('sm:grid-cols-3');
   });
 });

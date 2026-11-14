@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { CheckCircle2, History, Layers, Package, PackagePlus, PackageX, TriangleAlert } from 'lucide-react';
+import { History, Layers, PackagePlus } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
@@ -239,30 +239,22 @@ export function StockPage() {
           label="Active products"
           value={counts?.totalProducts}
           detail="Tracked in stock"
-          icon={Package}
-          accent="teal"
         />
         <KpiCard
           label="In stock"
           value={counts?.inStock}
           detail={counts ? `${formatShare(counts.inStock, counts.totalProducts) ?? '—'} of products` : undefined}
-          icon={CheckCircle2}
-          accent="green"
         />
         <KpiCard
           label="Low stock"
           value={counts?.lowStock}
           detail="At or below the reorder level"
-          icon={TriangleAlert}
-          accent="amber"
           tone={counts && counts.lowStock > 0 ? 'warning' : 'default'}
         />
         <KpiCard
           label="Out of stock"
           value={counts?.outOfStock}
           detail="Nothing left on the shelf"
-          icon={PackageX}
-          accent="rose"
           tone={counts && counts.outOfStock > 0 ? 'danger' : 'default'}
         />
       </KpiBand>

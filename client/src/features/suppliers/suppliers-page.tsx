@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { BookOpen, Building2, HandCoins, PiggyBank, Pencil, Plus, Wallet } from 'lucide-react';
+import { BookOpen, Pencil, Plus } from 'lucide-react';
 import { z } from 'zod';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
@@ -179,30 +179,22 @@ export function SuppliersPage() {
         <KpiCard
           label="Suppliers"
           value={totals?.suppliers}
-          detail={totals ? `${totals.active} active · ${totals.inactive} inactive` : undefined}
-          icon={Building2}
-          accent="teal"
+          detail={totals ? `${totals.active} active, ${totals.inactive} inactive` : undefined}
         />
         <KpiCard
           label="Payable"
           value={totals ? formatMoney(totals.payable, currency) : undefined}
           detail={totals ? `owed to ${totals.owed} supplier${totals.owed === 1 ? '' : 's'}` : undefined}
-          icon={Wallet}
-          accent="accent"
         />
         <KpiCard
           label="Suppliers owed"
           value={totals?.owed}
           detail={totals ? `of ${totals.suppliers} in this list` : undefined}
-          icon={HandCoins}
-          accent="violet"
         />
         <KpiCard
           label="Paid ahead"
           value={totals ? formatMoney(totals.advance, currency) : undefined}
           detail={totals ? `${totals.inAdvance} supplier${totals.inAdvance === 1 ? '' : 's'} in advance` : undefined}
-          icon={PiggyBank}
-          accent="green"
         />
       </KpiBand>
 

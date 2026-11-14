@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarDays, Download, HandCoins, MapPin, Printer, Users } from 'lucide-react';
+import { CalendarDays, Download, Printer } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -395,22 +395,16 @@ export function RecoveryPage() {
         <>
           <KpiBand label="Challan totals">
             <KpiCard
-              icon={MapPin}
-              accent="teal"
               label="Rounds to print"
               value={printable.length}
-              detail={empty.length > 0 ? `${scopeLabel} · ${empty.length} with nothing to collect` : scopeLabel}
+              detail={empty.length > 0 ? `${scopeLabel}, ${empty.length} with nothing to collect` : scopeLabel}
             />
             <KpiCard
-              icon={Users}
-              accent="violet"
               label="Customers to visit"
               value={challan.data.customerCount}
               detail="With an outstanding balance"
             />
             <KpiCard
-              icon={HandCoins}
-              accent="accent"
               label="Total outstanding"
               value={formatMoney(challan.data.totalOutstanding, currency)}
               detail="Across every round selected"

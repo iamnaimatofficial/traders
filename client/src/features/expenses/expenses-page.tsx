@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarRange, Coins, Pencil, Plus, Receipt, TrendingUp, Trash2, Wallet } from 'lucide-react';
+import { CalendarRange, Pencil, Plus, Trash2 } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
@@ -196,29 +196,21 @@ export function ExpensesPage() {
           label="Sales"
           value={summary.data && formatMoney(summary.data.revenue, currency)}
           detail="Posted invoices"
-          icon={Coins}
-          accent="teal"
         />
         <KpiCard
           label="Gross profit"
           value={summary.data && formatMoney(summary.data.grossProfit, currency)}
           detail={summary.data && `Goods cost ${formatMoney(summary.data.costOfGoodsSold, currency)}`}
-          icon={TrendingUp}
-          accent="green"
         />
         <KpiCard
           label="Expenses"
           value={summary.data && formatMoney(summary.data.expenses, currency)}
           detail={summary.data && `${summary.data.expenseCount} recorded`}
-          icon={Receipt}
-          accent="amber"
         />
         <KpiCard
           label="Net profit"
           value={summary.data && formatMoney(summary.data.netProfit, currency)}
           detail="Gross profit less expenses"
-          icon={Wallet}
-          accent="violet"
           tone={netProfit < 0 ? 'danger' : 'success'}
         />
       </KpiBand>

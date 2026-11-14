@@ -149,19 +149,6 @@
     --info-surface: 230 54% 96%;
     --info-line: 230 40% 87%;
 
-    /* -- IDENTITY TINTS ------------------------------------------------- */
-    /* For headline figures, where colour distinguishes one metric from the next
-       rather than reporting a state. Deliberately separate from the status
-       tokens above: a KPI tinted teal is not "healthy", it is just the
-       receivables tile, and the two meanings must not share a palette.
-       Every ink value clears 4.5:1 on its own surface. */
-    --tint-teal: 190 72% 26%; /* 6.94:1 on --tint-teal-surface */
-    --tint-teal-surface: 190 55% 95%;
-    --tint-violet: 265 48% 45%; /* 6.52:1 on --tint-violet-surface */
-    --tint-violet-surface: 265 60% 96%;
-    --tint-rose: 340 60% 38%; /* 6.83:1 on --tint-rose-surface */
-    --tint-rose-surface: 340 65% 96%;
-
     /* -- SIDEBAR (fully scoped) ----------------------------------------- */
     /* Replaces every raw `bg-white/15`, `opacity-65` and `border-white/10`.
        Opacity on text is the specific thing that makes a navy sidebar
@@ -386,16 +373,6 @@
       --info-solid: 220 75% 62%; /* 4.79:1 */
       --info-surface: 222 45% 18%; /* 6.47:1 with --info as text */
       --info-line: 222 35% 30%;
-
-      /* -- IDENTITY TINTS ------------------------------------------------- */
-      /* Same contract as light: these say *which metric*, never *what state*.
-         Each ink clears 4.5:1 on its own tint surface. */
-      --tint-teal: 186 70% 60%; /* 7.55:1 on --tint-teal-surface */
-      --tint-teal-surface: 190 45% 15%;
-      --tint-violet: 265 75% 76%; /* 6.26:1 on --tint-violet-surface */
-      --tint-violet-surface: 265 40% 19%;
-      --tint-rose: 340 80% 72%; /* 5.84:1 on --tint-rose-surface */
-      --tint-rose-surface: 340 40% 18%;
 
       /* -- SIDEBAR (fully scoped) ----------------------------------------- */
       /* The sidebar is navy in both themes, so under dark it is the one surface

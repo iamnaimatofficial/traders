@@ -410,7 +410,7 @@ describe('CustomersPage — totals band', () => {
 
     const customers = (await screen.findByText('Customers', { selector: 'p' })).closest('div') as HTMLElement;
     expect(within(customers).getByText('10')).toBeInTheDocument();
-    expect(within(customers).getByText('9 active · 1 inactive')).toBeInTheDocument();
+    expect(within(customers).getByText('9 active, 1 inactive')).toBeInTheDocument();
 
     const receivable = screen.getByText('Receivable', { selector: 'p' }).closest('div') as HTMLElement;
     expect(within(receivable).getByText('Rs 15,700.00')).toBeInTheDocument();

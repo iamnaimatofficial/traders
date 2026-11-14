@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { Ban, Clock, FileText, HandCoins, Plus, TrendingUp } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
@@ -193,29 +193,21 @@ export function InvoicesPage() {
           label="Total sales"
           value={totals ? formatMoney(totals.sales, currency) : undefined}
           detail={totals ? `${totals.invoices} posted invoice${totals.invoices === 1 ? '' : 's'}` : undefined}
-          icon={TrendingUp}
-          accent="teal"
         />
         <KpiCard
           label="Paid at sale"
           value={totals ? formatMoney(totals.paidAtSale, currency) : undefined}
           detail={totals ? `${formatShare(totals.paidAtSale, totals.sales) ?? '—'} of sales` : undefined}
-          icon={HandCoins}
-          accent="green"
         />
         <KpiCard
           label="On credit"
           value={totals ? formatMoney(totals.onCredit, currency) : undefined}
           detail={totals ? `${formatShare(totals.onCredit, totals.sales) ?? '—'} of sales` : undefined}
-          icon={Clock}
-          accent="amber"
         />
         <KpiCard
           label="Invoices"
           value={totals?.invoices}
           detail={totals ? (totals.average ? `Average ${formatMoney(totals.average, currency)}` : 'Nothing sold yet') : undefined}
-          icon={FileText}
-          accent="violet"
         />
         <KpiCard
           label="Cancelled"
@@ -225,8 +217,6 @@ export function InvoicesPage() {
               ? `${totals.drafts.count} draft${totals.drafts.count === 1 ? '' : 's'} not yet posted`
               : undefined
           }
-          icon={Ban}
-          accent="rose"
         />
       </KpiBand>
 

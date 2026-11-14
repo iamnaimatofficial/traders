@@ -1,11 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Wallet } from 'lucide-react';
 import { KpiBand, KpiCard } from './kpi-card';
 
 const card = (label: string, value: string | number | undefined = '1', extra: Record<string, unknown> = {}) => (
-  <KpiCard key={label} label={label} value={value} icon={Wallet} {...extra} />
+  <KpiCard key={label} label={label} value={value} {...extra} />
 );
 
 describe('KpiCard', () => {
@@ -35,7 +34,7 @@ describe('KpiCard', () => {
     // the very `undefined` this case is about.
     render(
       <KpiBand label="Totals">
-        <KpiCard label="Total sales" value={undefined} icon={Wallet} />
+        <KpiCard label="Total sales" value={undefined} />
         {card('Credit')}
         {card('Cancelled')}
         {card('Drafts')}
@@ -122,6 +121,11 @@ describe('KpiBand', () => {
     expect(screen.getByText('Sales')).toBeInTheDocument();
     // …but flagged as in flux, so it is not mistaken for the new one.
     expect(screen.getByLabelText('Sales totals')).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('draws no icon, glow or watermark', () => {
+    const { container } = render(<KpiBand label="Totals">{four}</KpiBand>);
+    expect(container.querySelector('svg')).toBeNull();
   });
 
   it('is not busy once the answer is in', () => {

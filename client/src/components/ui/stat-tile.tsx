@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { cn } from '@/lib/cn';
 import { Card } from './card';
+import { FigureStrip } from './figure-strip';
+import { stripColumns } from './strip-layout';
 
 /**
  * Headline figures, laid out like the totals line of a statement.
@@ -129,29 +131,6 @@ export function StatTile({
   );
 }
 
-/** Full-width column counts. Literal class names, so Tailwind can see them. */
-const WIDE_COLUMNS = {
-  1: 'lg:grid-cols-1',
-  2: 'lg:grid-cols-2',
-  3: 'lg:grid-cols-3',
-  4: 'lg:grid-cols-4',
-} as const;
-
-/**
- * How many columns a strip takes at full width.
- *
- * Up to four figures share one row. Beyond that the rows are kept even where
- * the count allows — six figures read as two rows of three, not four and two —
- * because a half-empty last row looks like something failed to load.
- */
-function wideColumnsFor(count: number): keyof typeof WIDE_COLUMNS {
-  if (count <= 1) return 1;
-  if (count <= 4) return count as 2 | 3 | 4;
-  if (count % 4 === 0) return 4;
-  if (count % 3 === 0) return 3;
-  return 4;
-}
-
 export interface StatGridProps {
   children: ReactNode;
   /**
@@ -163,26 +142,11 @@ export interface StatGridProps {
   className?: string;
 }
 
-/**
- * The strip a row of `StatTile`s sits in.
- *
- * One frame with hairlines between the cells. Each cell draws only its top and
- * left edge; the inner grid is pulled out by a pixel on every side so the
- * outermost of those edges fall under the frame's clipped border. That keeps
- * the dividers right at every column count and leaves an unfilled last-row
- * cell as plain surface rather than a grey block.
- */
+/** The strip a row of `StatTile`s sits in. Columns follow the number of tiles. */
 export function StatGrid({ children, title, className }: StatGridProps) {
   const headingId = useId();
   const count = Children.toArray(children).filter(isValidElement).length;
-
-  const strip = (
-    <div className="overflow-hidden rounded-lg border border-line bg-surface">
-      <div className={cn('-m-px grid', count > 1 ? 'grid-cols-2' : 'grid-cols-1', WIDE_COLUMNS[wideColumnsFor(count)])}>
-        {children}
-      </div>
-    </div>
-  );
+  const strip = <FigureStrip columns={stripColumns(count)}>{children}</FigureStrip>;
 
   if (!title) return <div className={cn('mb-6', className)}>{strip}</div>;
 

@@ -90,23 +90,6 @@ export default {
           foreground: 'hsl(var(--sidebar-ink))',
         },
 
-        /* Identity tints for headline figures. Namespaced as `tint-*` so they
-           cannot clobber Tailwind's own `teal` / `violet` / `rose` scales. */
-        tint: {
-          blue: 'hsl(var(--accent))',
-          'blue-surface': 'hsl(var(--accent-surface))',
-          teal: 'hsl(var(--tint-teal))',
-          'teal-surface': 'hsl(var(--tint-teal-surface))',
-          violet: 'hsl(var(--tint-violet))',
-          'violet-surface': 'hsl(var(--tint-violet-surface))',
-          rose: 'hsl(var(--tint-rose))',
-          'rose-surface': 'hsl(var(--tint-rose-surface))',
-          amber: 'hsl(var(--warning))',
-          'amber-surface': 'hsl(var(--warning-surface))',
-          green: 'hsl(var(--success))',
-          'green-surface': 'hsl(var(--success-surface))',
-        },
-
         chart: {
           1: 'hsl(var(--chart-1))',
           2: 'hsl(var(--chart-2))',
