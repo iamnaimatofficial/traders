@@ -5,6 +5,7 @@ import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Card } from './card';
 import { FigureStrip } from './figure-strip';
+import { IconChip } from './icon-chip';
 import { ChangeChip } from './money-text';
 import { stripColumns } from './strip-layout';
 
@@ -67,13 +68,6 @@ const VALUE_SIZES: Record<StatEmphasis, string> = {
   secondary: 'text-h3',
 };
 
-const CHIP_TINTS: Record<FigureTint, string> = {
-  indigo: 'bg-info-surface text-info',
-  emerald: 'bg-success-surface text-success',
-  amber: 'bg-warning-surface text-warning',
-  rose: 'bg-danger-surface text-danger',
-};
-
 const METER_TINTS: Record<'emerald' | 'amber', string> = {
   emerald: 'bg-gradient-to-r from-accent-solid to-success-solid',
   amber: 'bg-warning-solid',
@@ -134,17 +128,7 @@ export function StatTile({
 
   const body = (
     <>
-      {Icon && (
-        <span
-          aria-hidden
-          className={cn(
-            'col-start-1 row-start-1 grid h-[2.125rem] w-[2.125rem] place-items-center rounded-control',
-            CHIP_TINTS[tint],
-          )}
-        >
-          <Icon className="h-[1.125rem] w-[1.125rem]" strokeWidth={1.9} />
-        </span>
-      )}
+      {Icon && <IconChip icon={Icon} tint={tint} className="col-start-1 row-start-1" />}
       <p className={cn('text-body-sm font-medium text-ink-muted', Icon && 'col-start-2 row-start-1 self-center')}>
         {label}
       </p>

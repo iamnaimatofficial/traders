@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Route, Routes } from 'react-router-dom';
 import { renderWithProviders } from '@/test/render';
 import { administrator, staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub } from '@/test/api-mock';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { Toaster } from '@/components/ui/toaster';
-import { SettingsPage } from '@/features/business/settings-page';
+import { SettingsLayout } from '@/features/settings/settings-layout';
+import { SettingsSectionPage } from '@/features/settings/settings-section-page';
 import { BankAccountsPanel } from './bank-accounts-panel';
 
 let stub: FetchStub | undefined;
@@ -298,37 +300,19 @@ describe('BankAccountsPanel', () => {
 });
 
 describe('Bank accounts in Settings', () => {
-  const business = {
-    id: 'b1',
-    name: 'Naimat Traders',
-    logoPath: null,
-    uploadsEnabled: true,
-    address: null,
-    phones: [],
-    invoicePrefix: 'NT-',
-    currency: 'PKR',
-    timezone: 'Asia/Karachi',
-    defaultCustomerTypeId: null,
-    defaultPaymentMethod: 'Cash',
-    lowStockThreshold: '5',
-    openingCashBalance: '0.00',
-    openingCashDate: null,
-    updatedAt: '2026-08-01T09:00:00.000Z',
-  };
-
   const emptyPage = { status: 200, body: { data: [], meta: { total: 0, page: 1, pageSize: 10, pageCount: 1 } } };
 
-  // Every list on the reference tab is asked for as soon as the tab opens.
-  const referenceLists = {
-    'GET /api/categories': emptyPage,
-    'GET /api/customer-types': emptyPage,
-    'GET /api/units': emptyPage,
-    'GET /api/expense-categories': emptyPage,
-    'GET /api/payment-methods': emptyPage,
-    'GET /api/recovery-areas': emptyPage,
-  };
+  const renderSettings = (route: string, user: ReturnType<typeof staffUser>) =>
+    renderWithProviders(
+      <Routes>
+        <Route path="/settings" element={<SettingsLayout />}>
+          <Route path=":slug" element={<SettingsSectionPage />} />
+        </Route>
+      </Routes>,
+      { route, user },
+    );
 
-  it('is shown after Payment methods to a user who manages the business', async () => {
+  it('is offered after Payment methods to a user who manages the business, and lists the accounts', async () => {
     const owner = staffUser({
       id: 'u3',
       name: 'Manager',
@@ -337,35 +321,35 @@ describe('Bank accounts in Settings', () => {
     });
     stub = stubFetch({
       'GET /api/auth/me': dataResponse(owner),
-      'GET /api/business': dataResponse(business),
+      'GET /api/settings/summary': dataResponse({}),
       'GET /api/bank-accounts': dataResponse([hbl]),
-      ...referenceLists,
     });
-    renderWithProviders(<SettingsPage />, { user: owner });
+    renderSettings('/settings/bank-accounts', owner);
 
-    await userEvent.click(await screen.findByRole('tab', { name: /reference data/i }));
-
-    const headings = await screen.findAllByRole('heading', { level: 2 });
-    const titles = headings.map((heading) => heading.textContent);
-    expect(titles).toContain('Bank accounts');
-    expect(titles.indexOf('Bank accounts')).toBe(titles.indexOf('Payment methods') + 1);
+    const menu = await screen.findByRole('navigation', { name: 'Settings sections' });
+    const names = within(menu)
+      .getAllByRole('link')
+      .map((link) => link.textContent);
+    expect(names.indexOf('Bank accounts')).toBe(names.indexOf('Payment methods') + 1);
     expect(await screen.findByText('HBL')).toBeInTheDocument();
   });
 
-  it('is not rendered for a user without business.manage, and the list is never asked for', async () => {
+  it('is not offered to a user without business.manage, and the list is never asked for', async () => {
     const clerk = staffUser({
       id: 'u2',
       name: 'Clerk',
       email: 'clerk@naimat.test',
       permissions: [PERMISSIONS.REFERENCE_MANAGE],
     });
-    stub = stubFetch({ 'GET /api/auth/me': dataResponse(clerk), ...referenceLists });
-    renderWithProviders(<SettingsPage />, { user: clerk });
+    stub = stubFetch({
+      'GET /api/auth/me': dataResponse(clerk),
+      'GET /api/settings/summary': dataResponse({}),
+      'GET /api/payment-methods': emptyPage,
+    });
+    renderSettings('/settings/payment-methods', clerk);
 
-    // Reference data is their first tab. Judge the panel's absence once its neighbour has shown.
     expect(await screen.findByRole('heading', { name: 'Payment methods' })).toBeInTheDocument();
-    await waitFor(() => expect(stub?.calls.some((call) => call.key === 'GET /api/payment-methods')).toBe(true));
-    expect(screen.queryByRole('heading', { name: 'Bank accounts' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Bank accounts' })).not.toBeInTheDocument();
     expect(stub.calls.some((call) => call.key === 'GET /api/bank-accounts')).toBe(false);
   });
 });

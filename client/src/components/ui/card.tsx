@@ -1,5 +1,8 @@
 import type { HTMLAttributes, ReactNode } from 'react';
+import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { IconChip } from './icon-chip';
+import type { IconTint } from './icon-chip';
 
 /**
  * `data-slot` marks the structure without styling it.
@@ -20,24 +23,53 @@ export function Card({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   );
 }
 
+/**
+ * A card's title row.
+ *
+ * `icon` puts a tinted chip before the title, coloured by what the card looks
+ * after. `meta` is quiet context that sits before the actions, such as a count
+ * ("4 categories") or who is signed in.
+ */
 export function CardHeader({
   title,
   description,
   actions,
+  icon,
+  tint = 'indigo',
+  meta,
   className,
 }: {
   title: string;
   description?: string;
   actions?: ReactNode;
+  icon?: LucideIcon;
+  tint?: IconTint;
+  meta?: ReactNode;
   className?: string;
 }) {
+  const heading = (
+    <div className="min-w-0">
+      <h2 className="text-[0.9375rem] font-bold tracking-tight">{title}</h2>
+      {description && <p className="mt-0.5 text-sm text-ink-muted">{description}</p>}
+    </div>
+  );
+
   return (
     <div className={cn('flex flex-wrap items-start justify-between gap-4 border-b border-line-subtle px-5 py-4', className)}>
-      <div className="min-w-0">
-        <h2 className="text-[0.9375rem] font-bold tracking-tight">{title}</h2>
-        {description && <p className="mt-0.5 text-sm text-ink-muted">{description}</p>}
-      </div>
-      {actions && <div className="shrink-0">{actions}</div>}
+      {icon ? (
+        <div className="flex min-w-0 items-center gap-3">
+          <IconChip icon={icon} tint={tint} />
+          {heading}
+        </div>
+      ) : (
+        heading
+      )}
+      {(meta || actions) && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+          {meta}
+          {actions}
+        </div>
+      )}
     </div>
   );
 }

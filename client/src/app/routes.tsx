@@ -7,7 +7,9 @@ import { PERMISSIONS } from '@/features/auth/permissions';
 import { LoginPage } from '@/features/auth/login-page';
 import { SetupPage } from '@/features/auth/setup-page';
 import { DashboardPage } from '@/features/dashboard/dashboard-page';
-import { SettingsPage } from '@/features/business/settings-page';
+import { SettingsIndex } from '@/features/settings/settings-index';
+import { SettingsLayout } from '@/features/settings/settings-layout';
+import { SettingsSectionPage } from '@/features/settings/settings-section-page';
 import { CustomersPage } from '@/features/customers/customers-page';
 import { ProductsPage } from '@/features/products/products-page';
 import { ProductDetailPage } from '@/features/products/product-detail-page';
@@ -126,9 +128,9 @@ export function AppRoutes() {
             <Route path="/recovery" element={<RecoveryPage />} />
           </Route>
 
-          {/* Settings is four panels behind four different permissions. The
-              guard admits anyone who can use at least one; each panel then
-              shows or hides itself on its own. */}
+          {/* Settings is fifteen sections behind several permissions. The guard
+              admits anyone who can use at least one; the menu offers only what
+              this person may open, and each section's address checks again. */}
           <Route
             element={
               <RequirePermission
@@ -141,7 +143,10 @@ export function AppRoutes() {
               />
             }
           >
-            <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/settings" element={<SettingsLayout />}>
+              <Route index element={<SettingsIndex />} />
+              <Route path=":slug" element={<SettingsSectionPage />} />
+            </Route>
           </Route>
 
           <Route path="*" element={<NotFoundPage />} />

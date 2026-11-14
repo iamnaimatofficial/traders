@@ -2,6 +2,7 @@ import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/lib/api';
 import { sessionQueryKey } from '@/features/auth/auth.api';
 import { reportSessionEnded } from '@/features/auth/session-expiry';
+import { settingsSummaryQueryKey } from '@/features/settings/settings.api';
 
 /**
  * TanStack Query owns all server state. These defaults encode two rules the
@@ -41,7 +42,13 @@ export function createQueryClient(): QueryClient {
   // happen until after the constructor has returned.
   const client: QueryClient = new QueryClient({
     queryCache: new QueryCache({ onError: handleFailure }),
-    mutationCache: new MutationCache({ onError: handleFailure }),
+    mutationCache: new MutationCache({
+      onError: handleFailure,
+      // Any change can alter how many categories, units or users there are, so
+      // the settings menu's counts are marked stale after every successful write.
+      // They refetch only while Settings is on screen; elsewhere this costs nothing.
+      onSuccess: () => client.invalidateQueries({ queryKey: settingsSummaryQueryKey }),
+    }),
     defaultOptions: {
       queries: {
         staleTime: 30_000,
