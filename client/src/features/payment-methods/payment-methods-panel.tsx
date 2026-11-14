@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Pencil } from 'lucide-react';
+import { CreditCard, Pencil } from 'lucide-react';
 import { z } from 'zod';
 import { Badge } from '@/components/ui/card';
 import { Field, Input } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
-import { ReferenceListCard } from '@/components/ui/reference-list-card';
+import { ListNameCell, ReferenceListCard } from '@/components/ui/reference-list-card';
 import type { Column } from '@/components/ui/data-table';
 import { ActiveToggle, FormDialog } from '@/components/ui/form-dialog';
 import { useListFilters } from '@/lib/use-list-filters';
@@ -62,7 +62,7 @@ export function PaymentMethodsPanel() {
     {
       key: 'name',
       header: 'Method',
-      render: (row) => <span className="font-medium">{row.name}</span>,
+      render: (row) => <ListNameCell name={row.name} />,
     },
     {
       key: 'isCash',
@@ -115,6 +115,8 @@ export function PaymentMethodsPanel() {
   return (
     <ReferenceListCard
       nouns="payment methods"
+      noun="payment method"
+      icon={CreditCard}
       title="Payment methods"
       description="How money is received and paid out. Only methods marked as cash count towards cash in hand and the cash book."
       addLabel="Add method"

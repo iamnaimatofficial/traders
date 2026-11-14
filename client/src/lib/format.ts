@@ -212,6 +212,6 @@ export function formatDayRange(fromKey: string, toKey: string): string {
 }
 
 /** A count with its noun: "1 invoice", "3 invoices". */
-export function countOf(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
+export function countOf(count: number, noun: string, plural = `${noun}s`): string {
+  return `${count} ${count === 1 ? noun : plural}`;
 }

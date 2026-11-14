@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check } from 'lucide-react';
+import { Check, Route } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Field, FormAlert, Input } from '@/components/ui/field';
@@ -85,9 +85,11 @@ export function RecoverySettingsPanel() {
   const errors = form.formState.errors;
 
   return (
-    <Card className="max-w-2xl">
+    <Card className="max-w-3xl">
       <CardHeader
-        title="Recovery"
+        icon={Route}
+        tint="amber"
+        title="Recovery reminders"
         description="When a customer counts as late, when they are reminded, and when the account becomes a warning. These apply even with WhatsApp off."
       />
       <form
@@ -99,8 +101,9 @@ export function RecoverySettingsPanel() {
         })}
       >
         <CardBody className="grid grid-cols-1 gap-5">
-          <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6">
             <Field
+              layout="row"
               label="Agreed payment days"
               required
               description="Days after an invoice before the customer counts as late."
@@ -110,6 +113,7 @@ export function RecoverySettingsPanel() {
             </Field>
 
             <Field
+              layout="row"
               label="Reminder 2 on day"
               required
               description="The day the second reminder goes out, counted from the invoice."
@@ -121,6 +125,7 @@ export function RecoverySettingsPanel() {
             </Field>
 
             <Field
+              layout="row"
               label="Then remind every (days)"
               required
               description="Days between reminders after the second."
@@ -132,6 +137,7 @@ export function RecoverySettingsPanel() {
             </Field>
 
             <Field
+              layout="row"
               label="Most reminders"
               required
               description="The most reminders one overdue amount gets."
@@ -143,6 +149,7 @@ export function RecoverySettingsPanel() {
             </Field>
 
             <Field
+              layout="row"
               label="Warning from day"
               required
               description="The day the account is shown as a warning."

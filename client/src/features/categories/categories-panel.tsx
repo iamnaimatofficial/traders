@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Pencil } from 'lucide-react';
+import { Pencil, Tag } from 'lucide-react';
 import { z } from 'zod';
 import { Badge } from '@/components/ui/card';
 import { Field, Input, Textarea } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
-import { ReferenceListCard } from '@/components/ui/reference-list-card';
+import { ListNameCell, ReferenceListCard } from '@/components/ui/reference-list-card';
 import type { Column } from '@/components/ui/data-table';
 import { ActiveToggle, FormDialog } from '@/components/ui/form-dialog';
 import { useListFilters } from '@/lib/use-list-filters';
@@ -48,12 +48,7 @@ export function CategoriesPanel() {
     {
       key: 'name',
       header: 'Category',
-      render: (row) => (
-        <>
-          <span className="block font-medium">{row.name}</span>
-          {row.description && <span className="block text-xs text-muted-foreground">{row.description}</span>}
-        </>
-      ),
+      render: (row) => <ListNameCell name={row.name} detail={row.description} />,
     },
     {
       key: 'productCount',
@@ -92,6 +87,8 @@ export function CategoriesPanel() {
   return (
     <ReferenceListCard
       nouns="categories"
+      noun="category"
+      icon={Tag}
       title="Product categories"
       description="Every product belongs to a category. Deactivating one keeps existing products unchanged."
       addLabel="Add category"

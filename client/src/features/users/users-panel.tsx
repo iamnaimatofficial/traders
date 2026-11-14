@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Pencil, Plus } from 'lucide-react';
+import { Pencil, Plus, UserRound } from 'lucide-react';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
 import { Button } from '@/components/ui/button';
 
 import { DataTable } from '@/components/ui/data-table';
+import { InitialsAvatar } from '@/components/ui/initials-avatar';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { useListFilters } from '@/lib/use-list-filters';
@@ -66,18 +67,21 @@ export function UsersPanel() {
       key: 'name',
       header: 'User',
       render: (row) => (
-        <>
-          <span className="block font-medium">
-            {row.name}
-            {row.id === currentUser.id && <span className="ml-2 text-xs text-muted-foreground">(you)</span>}
+        <span className="flex items-center gap-3">
+          <InitialsAvatar name={row.name} size="sm" />
+          <span className="min-w-0">
+            <span className="block font-medium">
+              {row.name}
+              {row.id === currentUser.id && <span className="ml-2 text-xs text-muted-foreground">(you)</span>}
+            </span>
+            {/* The phone leads: it is the identifier everybody has, and the one
+                an administrator reads out when somebody cannot sign in. The email
+                follows only when there is one. */}
+            <span className="block text-xs text-muted-foreground">
+              {[row.phone, row.email].filter(Boolean).join(', ') || '—'}
+            </span>
           </span>
-          {/* The phone leads: it is the identifier everybody has, and the one
-              an administrator reads out when somebody cannot sign in. The email
-              follows only when there is one. */}
-          <span className="block text-xs text-muted-foreground">
-            {[row.phone, row.email].filter(Boolean).join(' · ') || '—'}
-          </span>
-        </>
+        </span>
       ),
     },
     {
@@ -149,6 +153,8 @@ export function UsersPanel() {
   return (
     <Card>
       <CardHeader
+        icon={UserRound}
+        tint="violet"
         title="Users"
         description="Control who can sign in, the role they hold, and the rounds they work."
         actions={

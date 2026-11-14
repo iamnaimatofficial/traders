@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Pencil, Plus } from 'lucide-react';
+import { Pencil, Plus, ShieldCheck } from 'lucide-react';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { FilterSelect } from '@/components/ui/toolbar';
@@ -112,6 +112,8 @@ export function RolesPanel() {
   return (
     <Card>
       <CardHeader
+        icon={ShieldCheck}
+        tint="violet"
         title="Roles"
         description="What each job in the business is allowed to do. Assign one to a user under Users."
         actions={

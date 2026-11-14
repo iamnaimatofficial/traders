@@ -2,13 +2,13 @@ import { useEffect, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Pencil } from 'lucide-react';
+import { MapPin, Pencil } from 'lucide-react';
 import { z } from 'zod';
 import { Badge } from '@/components/ui/card';
 import { Field, Input, Textarea } from '@/components/ui/field';
 import { Select } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
-import { ReferenceListCard } from '@/components/ui/reference-list-card';
+import { ListNameCell, ReferenceListCard } from '@/components/ui/reference-list-card';
 import type { Column } from '@/components/ui/data-table';
 import { ActiveToggle, FormDialog } from '@/components/ui/form-dialog';
 import { useListFilters } from '@/lib/use-list-filters';
@@ -64,12 +64,7 @@ export function RecoveryAreasPanel() {
     {
       key: 'name',
       header: 'Area',
-      render: (row) => (
-        <>
-          <span className="block font-medium">{row.name}</span>
-          {row.notes && <span className="block text-caption text-ink-muted">{row.notes}</span>}
-        </>
-      ),
+      render: (row) => <ListNameCell name={row.name} detail={row.notes} />,
     },
     {
       key: 'routeDay',
@@ -114,6 +109,8 @@ export function RecoveryAreasPanel() {
   return (
     <ReferenceListCard
       nouns="areas"
+      noun="area"
+      icon={MapPin}
       title="Recovery areas"
       description="The rounds a collector walks and the day each is walked. Customers are assigned to an area on their own record."
       addLabel="Add area"

@@ -20,7 +20,8 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardBody, CardHeader } from '@/components/ui/card';
-import { Button, ButtonLink } from '@/components/ui/button';
+import { ButtonLink } from '@/components/ui/button';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
 import { InitialsAvatar } from '@/components/ui/initials-avatar';
 import { MoneyText } from '@/components/ui/money-text';
@@ -154,27 +155,13 @@ export function DashboardPage() {
             The charts cover the last {days} days. Cancelled sales are excluded throughout.
           </p>
         </div>
-        {/* One segmented control with a shared edge, rather than three separate
-            outlines competing for attention. */}
-        <div className="flex -space-x-px" role="group" aria-label="Chart period">
-          {CHART_WINDOWS.map((window, index) => (
-            <Button
-              key={window}
-              size="sm"
-              variant={days === window ? 'primary' : 'secondary'}
-              onClick={() => setDays(window)}
-              aria-pressed={days === window}
-              className={cn(
-                'relative',
-                days === window && 'z-sticky',
-                index > 0 && 'rounded-l-none',
-                index < CHART_WINDOWS.length - 1 && 'rounded-r-none',
-              )}
-            >
-              {window} days
-            </Button>
-          ))}
-        </div>
+        <SegmentedControl
+          label="Chart period"
+          size="md"
+          value={String(days)}
+          options={CHART_WINDOWS.map((window) => ({ value: String(window), label: `${window} days` }))}
+          onChange={(value) => setDays(Number(value) as ChartWindow)}
+        />
       </div>
 
       <div className="mb-6 grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] xl:items-start">

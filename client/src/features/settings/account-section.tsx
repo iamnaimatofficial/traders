@@ -60,8 +60,8 @@ export function AccountSection() {
           mutation.mutate(values);
         })}
       >
-        <CardBody className="grid grid-cols-1 gap-5">
-          <Field label="Current password" required error={form.formState.errors.currentPassword?.message}>
+        <CardBody className="grid grid-cols-1 gap-6">
+          <Field layout="row" label="Current password" required error={form.formState.errors.currentPassword?.message}>
             {(controlProps) => (
               <Input
                 {...controlProps}
@@ -73,6 +73,7 @@ export function AccountSection() {
           </Field>
 
           <Field
+            layout="row"
             label="New password"
             required
             description="At least 8 characters."
@@ -83,7 +84,7 @@ export function AccountSection() {
             )}
           </Field>
 
-          <Field label="Confirm new password" required error={form.formState.errors.confirmPassword?.message}>
+          <Field layout="row" label="Confirm new password" required error={form.formState.errors.confirmPassword?.message}>
             {(controlProps) => (
               <Input
                 {...controlProps}

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Pencil, Plus } from 'lucide-react';
+import { Landmark, Pencil, Plus } from 'lucide-react';
 import { z } from 'zod';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { Field, Input } from '@/components/ui/field';
@@ -202,6 +202,7 @@ export function BankAccountsPanel() {
   return (
     <Card>
       <CardHeader
+        icon={Landmark}
         title="Bank accounts"
         description="Where money from non-cash payments goes in and out. The default account is chosen for a payment unless another is picked."
         actions={addButton}
