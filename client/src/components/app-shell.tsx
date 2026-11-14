@@ -199,8 +199,9 @@ export function AppShell() {
                                   collapsed && 'lg:hidden',
                                 )}
                               >
-                                {badgeCounts[badge]}
-                                <span className="sr-only"> {BADGE_LABELS[badge]}</span>
+                                <span aria-hidden>{badgeCounts[badge]}</span>
+                                {/* One string, so the link is read "Recovery: 3 customers need a visit". */}
+                                <span className="sr-only">{`: ${badgeCounts[badge]} ${BADGE_LABELS[badge]}`}</span>
                               </span>
                             )}
                           </>
@@ -355,7 +356,7 @@ export function AppShell() {
             >
               <Search aria-hidden className="h-4 w-4 shrink-0" />
               <span className="hidden truncate lg:inline">Search screens and invoices</span>
-              <kbd className="ml-auto hidden rounded border border-line bg-surface px-1.5 py-0.5 text-overline shadow-xs lg:inline">
+              <kbd className="ml-auto hidden shrink-0 whitespace-nowrap rounded border border-line bg-surface px-1.5 py-0.5 text-overline shadow-xs lg:inline">
                 Ctrl K
               </kbd>
             </button>

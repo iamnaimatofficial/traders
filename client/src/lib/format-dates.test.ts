@@ -10,6 +10,8 @@ describe('dashboard date captions', () => {
   it('reads a stretch of a month as "1 to 14 Nov"', () => {
     expect(formatDayRange('2026-11-01', '2026-11-14')).toBe('1 to 14 Nov');
     expect(formatDayRange('2026-02-01', '2026-02-28')).toBe('1 to 28 Feb');
+    // The same abbreviation on every machine, whatever its ICU calls September.
+    expect(formatDayRange('2026-09-01', '2026-09-14')).toBe('1 to 14 Sep');
   });
 });
 

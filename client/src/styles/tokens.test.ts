@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import css from './globals.css?raw';
+
+// Read from disk rather than imported: the test runner blanks every CSS import
+// (`css: false`), `?raw` included, which would leave nothing to measure.
+// Both names are variables on purpose. A literal module name would make the
+// browser-side type check want Node's types for this one file, and a literal
+// `new URL('./globals.css', import.meta.url)` is rewritten by Vite into a
+// served asset address, which the file system cannot open.
+const fsModule = 'node:fs';
+const stylesheet = './globals.css';
+const { readFileSync } = (await import(/* @vite-ignore */ fsModule)) as {
+  readFileSync: (path: URL, encoding: 'utf8') => string;
+};
+const css = readFileSync(new URL(stylesheet, import.meta.url), 'utf8');
 
 /**
  * The palette's contrast floor, measured from the stylesheet itself.

@@ -176,11 +176,24 @@ export function formatPercent(percent: string): string {
   return `${Number(Number(percent).toFixed(1))}%`;
 }
 
-/** A local date key as the dashboard heads its page: "Saturday 14 November 2026". */
+const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const MONTHS_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** The month of a local date key, 0–11. */
+function monthIndexOf(key: string): number {
+  return Number(key.slice(5, 7)) - 1;
+}
+
+/**
+ * A local date key as the dashboard heads its page: "Saturday 14 November 2026".
+ *
+ * Built from fixed parts rather than an `Intl` pattern: the punctuation and
+ * month abbreviations of a locale's patterns differ between ICU versions (a
+ * comma after the weekday, "Sept" for September), and a heading should read
+ * the same on every machine.
+ */
 export function formatLongDateKey(key: string): string {
-  return new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(
-    new Date(`${key}T00:00:00`),
-  );
+  return `${weekdayOfKey(key)} ${Number(key.slice(8, 10))} ${MONTHS_LONG[monthIndexOf(key)]} ${key.slice(0, 4)}`;
 }
 
 /** The weekday of a local date key: "Saturday". */
@@ -190,8 +203,7 @@ export function weekdayOfKey(key: string): string {
 
 /** A stretch of days within one month as a caption reads it: "1 to 14 Nov". */
 export function formatDayRange(fromKey: string, toKey: string): string {
-  const month = new Intl.DateTimeFormat('en-GB', { month: 'short' }).format(new Date(`${toKey}T00:00:00`));
-  return `${Number(fromKey.slice(8, 10))} to ${Number(toKey.slice(8, 10))} ${month}`;
+  return `${Number(fromKey.slice(8, 10))} to ${Number(toKey.slice(8, 10))} ${MONTHS_SHORT[monthIndexOf(toKey)]}`;
 }
 
 /** A count with its noun: "1 invoice", "3 invoices". */
