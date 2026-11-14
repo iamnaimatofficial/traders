@@ -93,6 +93,8 @@ export default {
           line: 'hsl(var(--sidebar-line))',
           brand: 'hsl(var(--sidebar-brand))',
           marker: 'hsl(var(--sidebar-marker))',
+          danger: 'hsl(var(--sidebar-danger))',
+          warning: 'hsl(var(--sidebar-warning))',
           focus: 'hsl(var(--sidebar-focus))',
           foreground: 'hsl(var(--sidebar-ink))',
         },

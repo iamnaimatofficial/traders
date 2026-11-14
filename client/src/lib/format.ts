@@ -170,3 +170,26 @@ export function formatShare(part: string | number, whole: string | number): stri
   const rounded = Math.round(percent);
   return `${rounded === 100 && portion < total ? 99 : rounded}%`;
 }
+
+/** A server percentage ("25.2", "-3.4", "25.0") as a caption shows it: "25.2%", "-3.4%", "25%". */
+export function formatPercent(percent: string): string {
+  return `${Number(Number(percent).toFixed(1))}%`;
+}
+
+/** A local date key as the dashboard heads its page: "Saturday 14 November 2026". */
+export function formatLongDateKey(key: string): string {
+  return new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(
+    new Date(`${key}T00:00:00`),
+  );
+}
+
+/** The weekday of a local date key: "Saturday". */
+export function weekdayOfKey(key: string): string {
+  return new Intl.DateTimeFormat('en-GB', { weekday: 'long' }).format(new Date(`${key}T00:00:00`));
+}
+
+/** A stretch of days within one month as a caption reads it: "1 to 14 Nov". */
+export function formatDayRange(fromKey: string, toKey: string): string {
+  const month = new Intl.DateTimeFormat('en-GB', { month: 'short' }).format(new Date(`${toKey}T00:00:00`));
+  return `${Number(fromKey.slice(8, 10))} to ${Number(toKey.slice(8, 10))} ${month}`;
+}

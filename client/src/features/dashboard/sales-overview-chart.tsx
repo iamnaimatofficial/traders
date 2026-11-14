@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Area, Bar, CartesianGrid, Cell, ComposedChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { formatDate, formatMoney } from '@/lib/format';
 import { useChartTheme } from './chart-theme';
 import type { ChartTooltipProps } from './chart-theme';
@@ -10,10 +10,10 @@ import type { DashboardCharts } from './dashboard.api';
  *
  * Two series, one axis: both are money, on the same scale, which is what
  * makes overlaying them honest — a second y-axis for "the same unit at a
- * different scale" would be a dual-axis chart wearing a disguise. Revenue
- * stays an area (it is the quantity being measured); profit is a line, so a
- * reader can tell which of the two is a share of the other rather than a
- * second, independent amount.
+ * different scale" would be a dual-axis chart wearing a disguise. Sales are
+ * bars in a navy tint, today's in solid navy so the day in progress stands
+ * out; profit is an emerald line over a soft fill, so a reader can tell which
+ * of the two is a share of the other rather than a second, independent amount.
  *
  * With two series a legend is mandatory rather than decorative — colour is
  * the only thing that tells the lines apart, so identity cannot be colour
@@ -27,10 +27,13 @@ export function SalesOverviewChart({
   data,
   currency,
   days,
+  totals,
 }: {
   data: DashboardCharts['salesOverview'];
   currency: string;
   days: number;
+  /** The window's sales and gross profit, as the server summed them. */
+  totals: { revenue: string; profit: string };
 }) {
   const CHART = useChartTheme();
   const AXIS_TICK = CHART.AXIS_TICK;
@@ -85,10 +88,10 @@ export function SalesOverviewChart({
       </table>
 
       {/* Two series, so identity is named here rather than left to colour
-          memory alone — the four-or-fewer case still gets a direct label. */}
-      <div aria-hidden className="mb-3 flex flex-wrap items-center gap-4 text-caption">
-        <LegendSwatch color={CHART.DATA} label="Revenue" />
-        <LegendSwatch color={CHART.PROFIT} label="Profit" line />
+          memory alone, with each series' total for the window beside it. */}
+      <div aria-hidden className="mb-3 flex flex-wrap items-end gap-x-6 gap-y-2">
+        <LegendTotal color={CHART.BAR} label="Sales" value={formatMoney(totals.revenue, currency)} />
+        <LegendTotal color={CHART.PROFIT} label="Profit" value={formatMoney(totals.profit, currency)} />
       </div>
 
       <div className="h-64 w-full" aria-hidden>
@@ -96,8 +99,8 @@ export function SalesOverviewChart({
           <ComposedChart data={points} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <defs>
               <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor={CHART.DATA_FILL} stopOpacity={0.18} />
-                <stop offset="100%" stopColor={CHART.DATA_FILL} stopOpacity={0.01} />
+                <stop offset="0%" stopColor={CHART.PROFIT} stopOpacity={0.28} />
+                <stop offset="100%" stopColor={CHART.PROFIT} stopOpacity={0} />
               </linearGradient>
             </defs>
 
@@ -124,35 +127,27 @@ export function SalesOverviewChart({
             />
 
             <Tooltip
-              cursor={{
-                stroke: CHART.DATA,
-                strokeWidth: 1,
-                strokeOpacity: 0.4,
-              }}
+              cursor={{ fill: CHART.GRID, fillOpacity: 0.7 }}
               content={({ active, payload, label }) => (
                 <SalesTooltip active={active} payload={payload} label={label} currency={currency} />
               )}
             />
 
+            <Bar dataKey="revenue" radius={[6, 6, 0, 0]} maxBarSize={36} isAnimationActive={false}>
+              {points.map((point, index) => (
+                <Cell key={point.date} fill={index === points.length - 1 ? CHART.BAR_STRONG : CHART.BAR} />
+              ))}
+            </Bar>
             <Area
-              type="monotone"
-              dataKey="revenue"
-              stroke={CHART.DATA}
-              strokeWidth={2}
-              fill={`url(#${gradientId})`}
-              // No dot per point — the tooltip carries the values. The active dot
-              // is 8px across so it is a comfortable target.
-              dot={false}
-              activeDot={{ r: 4, fill: CHART.DATA, stroke: CHART.SURFACE, strokeWidth: 2 }}
-              isAnimationActive={false}
-            />
-            <Line
               type="monotone"
               dataKey="profit"
               stroke={CHART.PROFIT}
-              strokeWidth={2}
+              strokeWidth={2.5}
+              fill={`url(#${gradientId})`}
+              // No dot per point — the tooltip carries the values. The active dot
+              // is 9px across so it is a comfortable target.
               dot={false}
-              activeDot={{ r: 4, fill: CHART.PROFIT, stroke: CHART.SURFACE, strokeWidth: 2 }}
+              activeDot={{ r: 4.5, fill: CHART.SURFACE, stroke: CHART.PROFIT, strokeWidth: 2.5 }}
               isAnimationActive={false}
             />
           </ComposedChart>
@@ -161,8 +156,8 @@ export function SalesOverviewChart({
 
       {/* Direct-labelled selectively: the peak, not every point. */}
       {hasSales && busiest && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          Busiest day {formatDate(busiest.date)} · {formatMoney(busiest.total, currency)} across {busiest.invoices}{' '}
+        <p className="mt-2 text-xs text-ink-muted">
+          Busiest day {formatDate(busiest.date)}: {formatMoney(busiest.total, currency)} across {busiest.invoices}{' '}
           invoice{busiest.invoices === 1 ? '' : 's'}
         </p>
       )}
@@ -170,15 +165,14 @@ export function SalesOverviewChart({
   );
 }
 
-function LegendSwatch({ color, label, line }: { color: string; label: string; line?: boolean }) {
+function LegendTotal({ color, label, value }: { color: string; label: string; value: string }) {
   return (
-    <span className="inline-flex items-center gap-1.5 font-medium text-muted-foreground">
-      {line ? (
-        <span className="inline-block h-0.5 w-3.5 rounded-full" style={{ backgroundColor: color }} />
-      ) : (
-        <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ backgroundColor: color }} />
-      )}
-      {label}
+    <span className="block">
+      <span className="flex items-center gap-1.5 text-caption font-medium text-ink-muted">
+        <span className="inline-block h-2.5 w-2.5 rounded-[3px]" style={{ backgroundColor: color }} />
+        {label}
+      </span>
+      <span className="mt-0.5 block text-[0.9375rem] font-bold tracking-tight text-ink tabular">{value}</span>
     </span>
   );
 }

@@ -13,6 +13,11 @@ export interface DashboardProfitFigures {
   expenseCount: number;
   /** `grossProfit − expenses`. */
   netProfit: string;
+  /** Shares of revenue, one decimal ("25.2"); null with no sales. */
+  grossMargin: string | null;
+  netMargin: string | null;
+  /** Running costs as a share of sales. */
+  expenseShare: string | null;
 }
 
 export interface DashboardSummary {
@@ -25,6 +30,26 @@ export interface DashboardSummary {
    * the Profit and loss report derives it, so the two agree for the same days.
    */
   profit: { today: DashboardProfitFigures; month: DashboardProfitFigures };
+  /**
+   * Today against the same weekday last week, and the month so far against the
+   * same days of last month. A change is a one-decimal percentage, null when
+   * there is no earlier figure to compare with.
+   */
+  comparison: {
+    today: {
+      /** The local date compared with, as YYYY-MM-DD. */
+      date: string;
+      sales: string;
+      received: string;
+      grossProfit: string;
+      salesChange: string | null;
+      receivedChange: string | null;
+      grossProfitChange: string | null;
+    };
+    month: { from: string; to: string; sales: string; salesChange: string | null };
+  };
+  /** Gross profit for each of the last 7 local days, oldest first, ending today. */
+  profitTrend: { date: string; grossProfit: string }[];
   sales: { todayTotal: string; todayCount: number; monthTotal: string; monthCount: number };
   /**
    * Today's money by where it stands, rather than by what was sold.
@@ -61,7 +86,8 @@ export interface DashboardSummary {
     todayIn: string;
     todayOut: string;
   };
-  receivables: { total: string; parties: number };
+  /** `over90`: customers who have not paid anything in more than ninety days. */
+  receivables: { total: string; parties: number; over90: number };
   payables: { total: string; parties: number };
   counts: { customers: number; products: number; suppliers: number };
   stock: { inStock: number; lowStock: number; outOfStock: number };

@@ -146,7 +146,9 @@
     --sidebar-ink-subtle: 228 21% 62%; /* #8A92B2 · 5.9:1 — group names */
     --sidebar-line: 230 29% 21%;
     --sidebar-brand: 160 84% 39%; /* the emerald NT mark, navy ink on it */
-    --sidebar-marker: 158 64% 52%; /* #34D399 · the active page's bar */
+    --sidebar-marker: 158 64% 52%; /* #34D399 · the active page's bar, profit on navy */
+    --sidebar-danger: 351 95% 71%; /* #FB7185 · a loss on navy */
+    --sidebar-warning: 43 96% 56%; /* #FBBF24 · a caution on navy */
     --sidebar-focus: 210 96% 72%;
 
     /* -- CHARTS --------------------------------------------------------- */
@@ -349,6 +351,8 @@
       --sidebar-line: 229 32% 20%;
       --sidebar-brand: 160 84% 39%;
       --sidebar-marker: 158 64% 52%;
+      --sidebar-danger: 351 95% 71%;
+      --sidebar-warning: 43 96% 56%;
       --sidebar-focus: 210 96% 70%;
 
       /* -- CHARTS --------------------------------------------------------- */
@@ -598,6 +602,24 @@
       linear-gradient(to left, hsl(var(--surface)) 30%, transparent) 100% 0 / 2.5rem 100% no-repeat local,
       radial-gradient(farthest-side at 0 50%, hsl(0 0% 0% / 0.16), transparent) 0 0 / 0.75rem 100% no-repeat scroll,
       radial-gradient(farthest-side at 100% 50%, hsl(0 0% 0% / 0.16), transparent) 100% 0 / 0.75rem 100% no-repeat scroll;
+  }
+
+  /* The Today panel: navy in both themes (the sidebar's tokens, never --brand,
+     which turns emerald in dark), lit by one soft emerald light in its corner.
+     The only gradient-lit surface in the app. */
+  .today-panel {
+    background:
+      radial-gradient(640px 260px at 92% -30%, hsl(var(--sidebar-marker) / 0.2), transparent 62%),
+      linear-gradient(135deg, hsl(var(--sidebar-surface-top)), hsl(var(--sidebar-surface)) 58%, hsl(var(--sidebar-surface-bottom)));
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.05),
+      inset 0 1px 0 rgb(255 255 255 / 0.09),
+      0 30px 56px -28px hsl(var(--shadow-color) / 0.7);
+  }
+
+  /* Today's figures: sized against their own cell, like .kpi-value, a step larger. */
+  .today-value {
+    font-size: clamp(1.375rem, 10cqw, 1.875rem);
   }
 
   /* An amount's quieter pieces (see MoneyText): the rupees lead, the "Rs" and

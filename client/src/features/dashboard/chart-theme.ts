@@ -37,6 +37,9 @@ export interface ChartTheme {
   PROFIT: string;
   /** A single hue for the "money going out" chart, distinct from revenue. */
   EXPENSE: string;
+  /** The sales bars: a navy tint for the other days, solid navy for today. */
+  BAR: string;
+  BAR_STRONG: string;
   /**
    * Four steps of one hue, light → dark, for the receivables ageing chart.
    *
@@ -68,6 +71,8 @@ export function useChartTheme(): ChartTheme {
       DATA_FILL: DATA,
       PROFIT: readToken('--chart-profit', '120 100% 26%'),
       EXPENSE: readToken('--chart-4', '340 58% 48%'),
+      BAR: readToken('--chart-bar', '223 33% 88%'),
+      BAR_STRONG: readToken('--chart-bar-strong', '229 31% 11%'),
       AGE_RAMP: [
         readToken('--chart-age-1', '190 70% 56%'),
         readToken('--chart-age-2', '190 70% 44%'),

@@ -84,6 +84,9 @@ const TEXT: [string, string][] = [
   ['info', 'info-surface'],
   ['sidebar-ink-muted', 'sidebar-surface'],
   ['sidebar-ink-subtle', 'sidebar-surface'],
+  ['sidebar-marker', 'sidebar-surface'],
+  ['sidebar-danger', 'sidebar-surface'],
+  ['sidebar-warning', 'sidebar-surface'],
   ['chart-axis', 'surface'],
   ['avatar-violet', 'avatar-violet-surface'],
 ];

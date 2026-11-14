@@ -1,20 +1,43 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { Boxes, CircleDollarSign, Plus } from 'lucide-react';
+import {
+  Boxes,
+  ChevronRight,
+  CircleDollarSign,
+  CircleX,
+  FileText,
+  Plus,
+  Receipt,
+  TrendingUp,
+  TriangleAlert,
+  Truck,
+  Users,
+  Wallet,
+} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
-import { DataTable } from '@/components/ui/data-table';
-import type { Column } from '@/components/ui/data-table';
+import { InitialsAvatar } from '@/components/ui/initials-avatar';
+import { MoneyText } from '@/components/ui/money-text';
 import { StatGrid, StatTile } from '@/components/ui/stat-tile';
+import type { FigureTint } from '@/components/ui/stat-tile';
 import { CardSkeleton, StatBandSkeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/cn';
-import { formatDate, formatDateKey, formatMoney, formatQuantity } from '@/lib/format';
+import {
+  formatDate,
+  formatDayRange,
+  formatLongDateKey,
+  formatMoney,
+  formatPercent,
+  formatQuantity,
+} from '@/lib/format';
 import type { ReportKey } from '@/features/reports/reports.api';
+import { paymentTag } from '@/features/invoices/payment-tag';
 import {
   CHART_WINDOWS,
   dashboardChartsQueryKey,
@@ -25,13 +48,13 @@ import {
 import type { ChartWindow, DashboardCharts, DashboardSummary } from './dashboard.api';
 import { SalesOverviewChart } from './sales-overview-chart';
 import { CashCollectedChart } from './cash-collected-chart';
-import { TopProductsChart } from './top-products-chart';
 import { TopCustomersChart } from './top-customers-chart';
 import { OrderBookersChart } from './order-bookers-chart';
 import { PaymentMethodsChart } from './payment-methods-chart';
 import { ReceivablesAgeingChart } from './receivables-ageing-chart';
 import { ExpensesByCategoryChart } from './expenses-by-category-chart';
 import { StockHealthChart } from './stock-health-chart';
+import { TodayPanel, countOf } from './today-panel';
 
 /**
  * The dashboard.
@@ -40,10 +63,11 @@ import { StockHealthChart } from './stock-health-chart';
  * rendered here unchanged — nothing is summed, estimated or reconstructed in the
  * browser. Amounts arrive as decimal strings and are only formatted.
  *
- * The page opens on three strips, read top to bottom as the owner asks the
- * questions: how is today going, how is the month going, and what is owed and
- * running short. Profit sits in the first two, beside the sales it came from.
- * Each figure links to the screen or report behind it, for the same days.
+ * It opens on the questions an owner asks, in order: how is today going (the
+ * navy Today panel), how is the month going (sales, margins, net profit), and
+ * what is owed and running short (Balances). Each figure links to the screen or
+ * report behind it, for the same days. The charts below share one period
+ * control.
  *
  * Summary and charts are separate queries so changing the chart window refetches
  * the charts alone, leaving the headline figures steady rather than flashing.
@@ -64,15 +88,14 @@ export function DashboardPage() {
 
   // A skeleton rather than a centred spinner: the dashboard is the landing
   // route, and collapsing it to a single line only to expand again a moment
-  // later is the most jarring load in the app. The placeholders carry no tile
+  // later is the most jarring load in the app. The placeholders carry no
   // labels, so a label can never appear a commit before its figure.
   if (summary.isPending) {
     return (
       <>
         <PageHeading title="Dashboard" />
+        <div aria-hidden className="mb-6 h-60 animate-pulse rounded-hero bg-sidebar-surface" />
         <StatBandSkeleton titled label="Loading your dashboard…" />
-        <StatBandSkeleton titled />
-        <StatBandSkeleton titled />
         <div className="mb-6">
           <CardSkeleton bodyLines={6} />
         </div>
@@ -84,44 +107,50 @@ export function DashboardPage() {
   }
 
   const data = summary.data;
+  const monthStart = `${data.today.slice(0, 8)}01`;
 
   return (
     <>
       <PageHeading
         title="Dashboard"
-        description={`Figures for ${formatDateKey(data.today)}, in ${data.timezone.replaceAll('_', ' ')}.`}
+        description={`${formatLongDateKey(data.today)}, ${data.timezone.replaceAll('_', ' ')}`}
         actions={
           <div className="flex flex-wrap gap-2">
-            <ButtonLink to="/sales-invoices/new" variant="primary">
-              <Plus aria-hidden className="h-4 w-4" />
-              New sale
-            </ButtonLink>
-            <ButtonLink to="/payments">
-              <CircleDollarSign aria-hidden className="h-4 w-4" />
-              Payments
-            </ButtonLink>
             {/* No role gate: all three destinations are open to Staff. The
                 actions *inside* them — paying a supplier, recording a movement
                 by hand — are gated on the server and on those screens. */}
+            <ButtonLink to="/payments">
+              <Wallet aria-hidden className="h-4 w-4 text-ink-muted" />
+              Payments
+            </ButtonLink>
             <ButtonLink to="/stock">
-              <Boxes aria-hidden className="h-4 w-4" />
+              <Boxes aria-hidden className="h-4 w-4 text-ink-muted" />
               Stock
+            </ButtonLink>
+            <ButtonLink to="/sales-invoices/new" variant="primary">
+              <Plus aria-hidden className="h-4 w-4" />
+              New sale
             </ButtonLink>
           </div>
         }
       />
 
-      <TodayStrip data={data} />
-      <MonthStrip data={data} />
-      <BalancesStrip data={data} />
+      <TodayPanel
+        data={data}
+        links={{
+          sales: reportPath('sales-daily', data.today, data.today),
+          profit: reportPath('profit-summary', data.today, data.today),
+        }}
+      />
+      <MonthStrip data={data} monthStart={monthStart} />
 
-      {/* One filter row, above everything it scopes. The strips above do not
-          move with it: they are today, this month and now. */}
+      {/* One period control, above everything it scopes. Today, the month and
+          the balances do not move with it: they are today, this month and now. */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle pb-4">
         <div>
           <h2 className="text-h3 font-semibold text-ink">Trends</h2>
           <p className="text-caption text-ink-muted">
-            Every chart below covers the last {days} days. Cancelled sales are excluded throughout.
+            The charts cover the last {days} days. Cancelled sales are excluded throughout.
           </p>
         </div>
         {/* One segmented control with a shared edge, rather than three separate
@@ -147,31 +176,58 @@ export function DashboardPage() {
         </div>
       </div>
 
-      <ChartCard
-        className="mb-6"
-        title="Revenue & profit"
-        description="Daily takings and what they left after cost."
-        charts={charts}
-        loadingLabel="Loading sales…"
-        // Every day in the window a real zero: a line flat on the baseline looks
-        // like a rendering failure rather than a fact, so it is stated instead.
-        isEmpty={(chartData) => chartData.salesOverview.every((point) => Number(point.total) === 0)}
-        empty={{
-          title: 'No sales in this period',
-          description: `Nothing was invoiced in the last ${days} days. Record a sale and it will appear here.`,
-        }}
-      >
-        {(chartData) => (
-          <SalesOverviewChart data={chartData.salesOverview} currency={data.currency} days={chartData.days} />
-        )}
-      </ChartCard>
+      <div className="mb-6 grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] xl:items-start">
+        <ChartCard
+          title="Revenue & profit"
+          description="Daily sales and what they left after the cost of the goods."
+          charts={charts}
+          loadingLabel="Loading sales…"
+          // Every day in the window a real zero: a chart flat on its baseline
+          // looks like a rendering failure rather than a fact, so it is stated.
+          isEmpty={(chartData) => chartData.salesOverview.every((point) => Number(point.total) === 0)}
+          empty={{
+            title: 'No sales in this period',
+            description: `Nothing was invoiced in the last ${days} days. Record a sale and it will appear here.`,
+          }}
+        >
+          {(chartData) => (
+            <SalesOverviewChart
+              data={chartData.salesOverview}
+              currency={data.currency}
+              days={chartData.days}
+              totals={{ revenue: chartData.profitSummary.revenue, profit: chartData.profitSummary.grossProfit }}
+            />
+          )}
+        </ChartCard>
+
+        <BalancesPanel data={data} />
+      </div>
+
+      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:items-start">
+        <RecentInvoicesPanel invoices={data.recentInvoices} currency={data.currency} />
+
+        <ChartCard
+          title="Top products"
+          description={`By sales over the last ${days} days.`}
+          charts={charts}
+          loadingLabel="Loading products…"
+          isEmpty={(chartData) => chartData.topProducts.length === 0}
+          empty={{
+            title: 'No sales in this period',
+            description: 'Record a sale and the best sellers will appear here.',
+          }}
+          flush
+        >
+          {(chartData) => <TopProductsList products={chartData.topProducts} currency={data.currency} />}
+        </ChartCard>
+      </div>
 
       {/* Money in, and how old the money still out is. The two belong side by
           side: one is what came back, the other is what has not. */}
       <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
         <ChartCard
           title="Money received"
-          description="What customers actually paid, day by day — counter takings and recoveries together."
+          description="What customers actually paid, day by day, counter takings and recoveries together."
           charts={charts}
           loadingLabel="Loading receipts…"
           isEmpty={(chartData) => chartData.cashCollected.every((point) => Number(point.amount) === 0)}
@@ -197,20 +253,6 @@ export function DashboardPage() {
 
       <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
         <ChartCard
-          title="Top selling products"
-          description={`By revenue over the last ${days} days.`}
-          charts={charts}
-          loadingLabel="Loading products…"
-          isEmpty={(chartData) => chartData.topProducts.length === 0}
-          empty={{
-            title: 'No sales in this period',
-            description: 'Record a sale and the best sellers will appear here.',
-          }}
-        >
-          {(chartData) => <TopProductsChart data={chartData.topProducts} currency={data.currency} days={days} />}
-        </ChartCard>
-
-        <ChartCard
           title="Expenses by category"
           description={`By amount over the last ${days} days.`}
           charts={charts}
@@ -225,9 +267,7 @@ export function DashboardPage() {
             <ExpensesByCategoryChart data={chartData.profitSummary.byCategory} currency={data.currency} days={days} />
           )}
         </ChartCard>
-      </div>
 
-      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
         <ChartCard
           title="Top customers"
           description={`By invoice value over the last ${days} days.`}
@@ -241,7 +281,9 @@ export function DashboardPage() {
         >
           {(chartData) => <TopCustomersChart data={chartData.topCustomers} currency={data.currency} days={days} />}
         </ChartCard>
+      </div>
 
+      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
         <ChartCard
           title="How money arrived"
           description={`Receipts by method over the last ${days} days.`}
@@ -255,10 +297,16 @@ export function DashboardPage() {
         >
           {(chartData) => <PaymentMethodsChart data={chartData.paymentMethods} currency={data.currency} days={days} />}
         </ChartCard>
+
+        <Card>
+          <CardHeader title="Stock health" description="Every active product, by status." />
+          <CardBody>
+            <StockHealthChart data={data.stock} />
+          </CardBody>
+        </Card>
       </div>
 
       <ChartCard
-        className="mb-6"
         title="Order booker performance"
         description={`Who sold the most over the last ${days} days, and what they brought back. Sales follow the booker named on the invoice; recovery follows whoever recorded the receipt.`}
         actions={
@@ -277,32 +325,13 @@ export function DashboardPage() {
       >
         {(chartData) => <OrderBookersChart data={chartData.orderBookers} currency={data.currency} days={days} />}
       </ChartCard>
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
-        <RecentInvoicesCard invoices={data.recentInvoices} currency={data.currency} />
-
-        <div className="grid grid-cols-1 gap-6">
-          <Card>
-            <CardHeader title="Stock health" description="Every active product, by status." />
-            <CardBody>
-              <StockHealthChart data={data.stock} />
-            </CardBody>
-          </Card>
-          <LowStockCard products={data.lowStockProducts} />
-        </div>
-      </div>
     </>
   );
 }
 
-/** `1 invoice`, `3 invoices`. */
-function countOf(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
-}
-
-/** A loss is the one state a profit figure can be in, and it is shown in red. */
-function lossTone(amount: string): 'danger' | 'default' {
-  return Number(amount) < 0 ? 'danger' : 'default';
+/** A loss is the one state a profit figure can be in other than a profit. */
+function profitTone(amount: string): 'danger' | 'success' {
+  return Number(amount) < 0 ? 'danger' : 'success';
 }
 
 /**
@@ -313,144 +342,297 @@ function reportPath(report: ReportKey, from: string, to: string): string {
   return `/reports?${new URLSearchParams({ report, from, to }).toString()}`;
 }
 
-/**
- * Today, in the order the day is lived: what was sold, what came in, what is in
- * the drawer, and what the sales left after the cost of the goods.
- *
- * "Received" is not part of today's sales: it counts every receipt taken today,
- * whatever it was against, so a collector bringing in last month's credit
- * lands here. "Cash in hand" counts only methods flagged as cash, so it will
- * not tally with "Received" when part of the takings went to the bank — both
- * are right.
- */
-function TodayStrip({ data }: { data: DashboardSummary }) {
-  const { currency, today, sales, todayMoney, cash, profit } = data;
-  const onCredit = Number(todayMoney.creditGiven) > 0;
-
-  return (
-    <StatGrid title="Today">
-      <StatTile
-        label="Sales"
-        value={formatMoney(sales.todayTotal, currency)}
-        detail={
-          onCredit
-            ? `${countOf(sales.todayCount, 'invoice')}, ${formatMoney(todayMoney.creditGiven, currency)} on credit`
-            : countOf(sales.todayCount, 'invoice')
-        }
-        to={reportPath('sales-daily', today, today)}
-      />
-      <StatTile
-        label="Received"
-        value={formatMoney(todayMoney.received, currency)}
-        detail={`${countOf(todayMoney.receiptCount, 'receipt')}, including recoveries`}
-        to="/payments"
-      />
-      <StatTile
-        label="Cash in hand"
-        value={formatMoney(cash.inHand, currency)}
-        detail={
-          <>
-            <span className="block">
-              {formatMoney(cash.todayIn, currency)} in, {formatMoney(cash.todayOut, currency)} out today
-            </span>
-            {/* Without an opening figure the total cannot match a physical
-                count, and saying so beats implying a balance the system cannot know. */}
-            {!cash.openingDate && (
-              <span className="block text-warning">No opening balance set, so this is movement only</span>
-            )}
-          </>
-        }
-      />
-      <StatTile
-        label="Gross profit"
-        value={formatMoney(profit.today.grossProfit, currency)}
-        tone={lossTone(profit.today.grossProfit)}
-        detail={`Net ${formatMoney(profit.today.netProfit, currency)} after today's expenses`}
-        to={reportPath('profit-summary', today, today)}
-      />
-    </StatGrid>
-  );
-}
-
 /** The month so far, laid out as a profit and loss statement reads. */
-function MonthStrip({ data }: { data: DashboardSummary }) {
-  const { currency, today, sales, profit } = data;
-  // The first of the month, from the local date the server reported — a date
-  // key, not a figure, so building it here computes nothing the server owns.
-  const monthStart = `${today.slice(0, 8)}01`;
+function MonthStrip({ data, monthStart }: { data: DashboardSummary; monthStart: string }) {
+  const { currency, today, sales, profit, comparison } = data;
+  const month = profit.month;
+  const pnl = reportPath('profit-summary', monthStart, today);
 
   return (
-    <StatGrid title="This month">
+    <StatGrid
+      title="This month"
+      meta={formatDayRange(monthStart, today)}
+      action={
+        <Link
+          to={pnl}
+          className="inline-flex items-center gap-0.5 rounded-sm text-body-sm font-semibold text-accent hover:underline"
+        >
+          Profit and loss report
+          <ChevronRight aria-hidden className="h-4 w-4" />
+        </Link>
+      }
+    >
       <StatTile
+        icon={FileText}
         label="Sales"
-        value={formatMoney(sales.monthTotal, currency)}
+        value={<MoneyText value={sales.monthTotal} currency={currency} />}
+        change={{
+          percent: comparison.month.salesChange,
+          caption: `vs ${formatDayRange(comparison.month.from, comparison.month.to)}`,
+        }}
         detail={countOf(sales.monthCount, 'invoice')}
         to={reportPath('sales-daily', monthStart, today)}
       />
       <StatTile
+        icon={TrendingUp}
+        tint="emerald"
         label="Gross profit"
-        value={formatMoney(profit.month.grossProfit, currency)}
-        tone={lossTone(profit.month.grossProfit)}
-        detail={`Goods cost ${formatMoney(profit.month.costOfGoodsSold, currency)}`}
-        to={reportPath('profit-summary', monthStart, today)}
+        value={<MoneyText value={month.grossProfit} currency={currency} />}
+        tone={Number(month.grossProfit) < 0 ? 'danger' : 'default'}
+        meter={{
+          percent: month.grossMargin,
+          tint: 'emerald',
+          caption:
+            month.grossMargin === null
+              ? `Goods cost ${formatMoney(month.costOfGoodsSold, currency)}`
+              : `${formatPercent(month.grossMargin)} margin, goods cost ${formatMoney(month.costOfGoodsSold, currency)}`,
+        }}
+        to={pnl}
       />
       <StatTile
+        icon={Receipt}
+        tint="amber"
         label="Expenses"
-        value={formatMoney(profit.month.expenses, currency)}
-        detail={`${profit.month.expenseCount} recorded`}
+        value={<MoneyText value={month.expenses} currency={currency} />}
+        meter={{
+          percent: month.expenseShare,
+          tint: 'amber',
+          caption:
+            month.expenseShare === null
+              ? `${month.expenseCount} recorded`
+              : `${formatPercent(month.expenseShare)} of sales, ${month.expenseCount} recorded`,
+        }}
         to="/expenses"
       />
       <StatTile
+        icon={CircleDollarSign}
+        tint={Number(month.netProfit) < 0 ? 'rose' : 'emerald'}
         label="Net profit"
-        value={formatMoney(profit.month.netProfit, currency)}
-        tone={lossTone(profit.month.netProfit)}
-        detail="Gross profit less expenses"
-        to={reportPath('profit-summary', monthStart, today)}
+        value={<MoneyText value={month.netProfit} currency={currency} />}
+        tone={profitTone(month.netProfit)}
+        meter={{
+          percent: month.netMargin,
+          tint: 'emerald',
+          caption:
+            month.netMargin === null
+              ? 'Gross profit less expenses'
+              : `${formatPercent(month.netMargin)} margin after all costs`,
+        }}
+        to={pnl}
       />
     </StatGrid>
   );
 }
 
+const ROW_TINTS: Record<FigureTint, string> = {
+  indigo: 'bg-info-surface text-info',
+  emerald: 'bg-success-surface text-success',
+  amber: 'bg-warning-surface text-warning',
+  rose: 'bg-danger-surface text-danger',
+};
+
+/**
+ * One line of a panel list: an icon or avatar, a label over a note, and a value
+ * at the right. When it leads somewhere, its label is a link stretched over the
+ * whole row. `data-slot="row"` names the row for the tests that read one.
+ */
+function PanelRow({
+  icon: Icon,
+  tint = 'indigo',
+  avatar,
+  label,
+  note,
+  value,
+  to,
+}: {
+  icon?: LucideIcon;
+  tint?: FigureTint;
+  avatar?: ReactNode;
+  label: string;
+  note: ReactNode;
+  value: ReactNode;
+  to?: string;
+}) {
+  return (
+    <div
+      data-slot="row"
+      className="relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-t border-line-subtle px-5 py-3 transition-colors first:border-t-0 hover:bg-surface-sunken"
+    >
+      {avatar ??
+        (Icon && (
+          <span aria-hidden className={cn('grid h-9 w-9 place-items-center rounded-control', ROW_TINTS[tint])}>
+            <Icon className="h-[1.125rem] w-[1.125rem]" strokeWidth={1.9} />
+          </span>
+        ))}
+      <span className="min-w-0">
+        <span className="block truncate text-body-sm font-semibold text-ink">
+          {to ? (
+            <Link to={to} className="focus-inset rounded-sm after:absolute after:inset-0">
+              {label}
+            </Link>
+          ) : (
+            label
+          )}
+        </span>
+        <span className="block truncate text-caption text-ink-muted">{note}</span>
+      </span>
+      <span className="flex items-center gap-2 text-right">{value}</span>
+    </div>
+  );
+}
+
 /** Positions rather than flows: what is owed each way, and what is running short. */
-function BalancesStrip({ data }: { data: DashboardSummary }) {
-  const { currency, receivables, payables, stock } = data;
+function BalancesPanel({ data }: { data: DashboardSummary }) {
+  const headingId = useId();
+  const { currency, receivables, payables, lowStockProducts } = data;
 
   return (
-    <StatGrid title="Balances and stock">
-      <StatTile
+    <Card role="region" aria-labelledby={headingId} className="overflow-hidden">
+      <div className="flex items-center justify-between gap-3 border-b border-line-subtle px-5 py-3.5">
+        <h2 id={headingId} className="text-[0.9375rem] font-bold tracking-tight">
+          Balances
+        </h2>
+        <PanelLink to="/payments">Payments</PanelLink>
+      </div>
+      <PanelRow
+        icon={Users}
         label="Customers owe"
-        value={formatMoney(receivables.total, currency)}
-        detail={countOf(receivables.parties, 'customer')}
+        note={
+          receivables.over90 > 0
+            ? `${countOf(receivables.parties, 'customer')}, ${receivables.over90} over 90 days`
+            : countOf(receivables.parties, 'customer')
+        }
+        value={<Amount value={receivables.total} currency={currency} />}
         to="/payments"
       />
-      <StatTile
+      <PanelRow
+        icon={Truck}
         label="Owed to suppliers"
-        value={formatMoney(payables.total, currency)}
-        detail={countOf(payables.parties, 'supplier')}
+        note={countOf(payables.parties, 'supplier')}
+        value={<Amount value={payables.total} currency={currency} />}
         to="/payments"
       />
-      <StatTile
-        label="Low stock"
-        value={stock.lowStock}
-        detail="At or below the minimum"
-        tone={stock.lowStock > 0 ? 'warning' : 'default'}
-        to="/stock"
-      />
-      <StatTile
-        label="Out of stock"
-        value={stock.outOfStock}
-        detail="Nothing left to sell"
-        tone={stock.outOfStock > 0 ? 'danger' : 'default'}
-        to="/stock"
-      />
-    </StatGrid>
+
+      <div className="flex items-center justify-between border-t border-line-subtle px-5 pb-1.5 pt-3">
+        <h3 className="text-xs font-semibold text-ink-muted">Stock alerts</h3>
+        {lowStockProducts.length > 0 && (
+          <span className="rounded-full bg-warning-surface px-2 text-xs font-bold text-warning">
+            {lowStockProducts.length}
+          </span>
+        )}
+      </div>
+      {lowStockProducts.length === 0 ? (
+        <div className="px-5 pb-4">
+          <EmptyState compact title="Everything is stocked" description="No product is below its low-stock threshold." />
+        </div>
+      ) : (
+        lowStockProducts.map((product) => {
+          const out = product.status === 'OUT_OF_STOCK';
+          return (
+            <PanelRow
+              key={product.productId}
+              icon={out ? CircleX : TriangleAlert}
+              tint={out ? 'rose' : 'amber'}
+              label={product.name}
+              note={
+                out
+                  ? `None left, minimum ${formatQuantity(product.threshold)}`
+                  : `${formatQuantity(product.currentStock)} ${product.unit} left, minimum ${formatQuantity(product.threshold)}`
+              }
+              value={<Badge tone={out ? 'danger' : 'warning'}>{out ? 'Out of stock' : 'Low stock'}</Badge>}
+              to="/stock"
+            />
+          );
+        })
+      )}
+    </Card>
+  );
+}
+
+/** A list amount: the rupees leading, at list size. */
+function Amount({ value, currency }: { value: string; currency: string }) {
+  return (
+    <span className="text-[0.9375rem] font-bold tracking-tight text-ink tabular">
+      <MoneyText value={value} currency={currency} />
+    </span>
+  );
+}
+
+type RecentInvoice = DashboardSummary['recentInvoices'][number];
+
+function RecentInvoicesPanel({ invoices, currency }: { invoices: RecentInvoice[]; currency: string }) {
+  const headingId = useId();
+
+  return (
+    <Card role="region" aria-labelledby={headingId} className="overflow-hidden">
+      <div className="flex items-center justify-between gap-3 border-b border-line-subtle px-5 py-3.5">
+        <h2 id={headingId} className="text-[0.9375rem] font-bold tracking-tight">
+          Recent invoices
+        </h2>
+        <PanelLink to="/sales-invoices">View all</PanelLink>
+      </div>
+      {invoices.length === 0 ? (
+        <div className="px-5 py-4">
+          <EmptyState compact title="No invoices yet" description="Your most recent sales will appear here." />
+        </div>
+      ) : (
+        invoices.map((invoice) => {
+          const tag = paymentTag(invoice);
+          return (
+            <PanelRow
+              key={invoice.id}
+              avatar={<InitialsAvatar name={invoice.customerName} />}
+              label={invoice.customerName}
+              note={`${invoice.invoiceNumber}, ${formatDate(invoice.date)}`}
+              value={
+                <>
+                  <Badge tone={tag.tone}>{tag.label}</Badge>
+                  <span className="min-w-[7.5rem]">
+                    <Amount value={invoice.total} currency={currency} />
+                  </span>
+                </>
+              }
+              to={`/sales-invoices/${invoice.id}`}
+            />
+          );
+        })
+      )}
+    </Card>
+  );
+}
+
+type TopProduct = DashboardCharts['topProducts'][number];
+
+/** The best sellers as a ranked list, each bar drawn against the first. */
+function TopProductsList({ products, currency }: { products: TopProduct[]; currency: string }) {
+  const leader = Number(products[0]?.revenue ?? 0) || 1;
+
+  return (
+    <ol>
+      {products.map((product) => (
+        <li key={product.productId} className="border-t border-line-subtle px-5 py-3 first:border-t-0">
+          <span className="flex items-baseline justify-between gap-3 text-body-sm">
+            <span className="min-w-0 truncate font-semibold text-ink">{product.name}</span>
+            <span className="shrink-0 font-bold text-ink tabular">{formatMoney(product.revenue, currency)}</span>
+          </span>
+          <span className="block text-caption text-ink-muted">{formatQuantity(product.quantity)} sold</span>
+          <span aria-hidden className="mt-2 block h-2 overflow-hidden rounded-full bg-line-subtle">
+            <span
+              className="block h-full rounded-full bg-gradient-to-r from-chart-bar-strong/70 to-chart-bar-strong"
+              style={{ width: `${Math.max(2, (Number(product.revenue) / leader) * 100)}%` }}
+            />
+          </span>
+        </li>
+      ))}
+    </ol>
   );
 }
 
 /**
  * One chart on the dashboard: its card, and the loading, failure and empty
  * states every chart shares. All charts read one query, so they load and fail
- * together; each decides for itself what "nothing to show" means.
+ * together; each decides for itself what "nothing to show" means. `flush` drops
+ * the body padding for content that draws its own rows.
  */
 function ChartCard({
   title,
@@ -460,6 +642,7 @@ function ChartCard({
   loadingLabel,
   isEmpty,
   empty,
+  flush = false,
   className,
   children,
 }: {
@@ -470,19 +653,24 @@ function ChartCard({
   loadingLabel: string;
   isEmpty: (data: DashboardCharts) => boolean;
   empty: { title: string; description: string };
+  flush?: boolean;
   className?: string;
   children: (data: DashboardCharts) => ReactNode;
 }) {
   let body: ReactNode;
+  let padded = true;
   if (charts.isPending) body = <LoadingState label={loadingLabel} />;
   else if (charts.isError) body = <ErrorState message={charts.error.message} onRetry={() => void charts.refetch()} />;
   else if (isEmpty(charts.data)) body = <EmptyState compact title={empty.title} description={empty.description} />;
-  else body = children(charts.data);
+  else {
+    body = children(charts.data);
+    padded = !flush;
+  }
 
   return (
-    <Card className={className}>
+    <Card className={cn('overflow-hidden', className)}>
       <CardHeader title={title} description={description} actions={actions} />
-      <CardBody>{body}</CardBody>
+      <CardBody className={cn(!padded && 'p-0')}>{body}</CardBody>
     </Card>
   );
 }
@@ -491,132 +679,10 @@ function PanelLink({ to, children }: { to: string; children: ReactNode }) {
   return (
     <Link
       to={to}
-      className="text-caption font-semibold text-ink-muted underline-offset-2 transition-colors hover:text-ink hover:underline"
+      className="inline-flex items-center gap-0.5 rounded-sm text-body-sm font-semibold text-accent hover:underline"
     >
       {children}
+      <ChevronRight aria-hidden className="h-4 w-4" />
     </Link>
-  );
-}
-
-type RecentInvoice = DashboardSummary['recentInvoices'][number];
-
-function RecentInvoicesCard({ invoices, currency }: { invoices: RecentInvoice[]; currency: string }) {
-  const columns: Column<RecentInvoice>[] = [
-    {
-      key: 'invoice',
-      header: 'Invoice',
-      render: (invoice) => (
-        <>
-          <Link
-            to={`/sales-invoices/${invoice.id}`}
-            className="font-mono text-caption font-medium underline-offset-2 hover:underline"
-          >
-            {invoice.invoiceNumber}
-          </Link>
-          <span className="block text-caption text-ink-muted">{formatDate(invoice.date)}</span>
-        </>
-      ),
-    },
-    {
-      key: 'customer',
-      header: 'Customer',
-      render: (invoice) => (
-        <>
-          <span className="block">{invoice.customerName}</span>
-          {invoice.status === 'CANCELLED' && <Badge tone="danger">Cancelled</Badge>}
-        </>
-      ),
-    },
-    {
-      key: 'total',
-      header: 'Total',
-      align: 'right',
-      render: (invoice) => (
-        <>
-          <span className="block font-medium">{formatMoney(invoice.total, currency)}</span>
-          {Number(invoice.creditAmount) > 0 && (
-            <span className="block text-caption text-warning">
-              {formatMoney(invoice.creditAmount, currency)} on credit
-            </span>
-          )}
-        </>
-      ),
-    },
-  ];
-
-  return (
-    <Card>
-      <CardHeader title="Recent invoices" actions={<PanelLink to="/sales-invoices">View all</PanelLink>} />
-      <DataTable
-        columns={columns}
-        rows={invoices}
-        rowKey={(invoice) => invoice.id}
-        density="compact"
-        scrollLabel="Recent invoices, scrollable"
-        empty={{
-          title: 'No invoices yet',
-          description: 'Your most recent sales will appear here.',
-        }}
-      />
-    </Card>
-  );
-}
-
-type LowStockProduct = DashboardSummary['lowStockProducts'][number];
-
-function LowStockCard({ products }: { products: LowStockProduct[] }) {
-  const columns: Column<LowStockProduct>[] = [
-    {
-      key: 'product',
-      header: 'Product',
-      render: (product) => (
-        <>
-          <span className="block font-medium">{product.name}</span>
-          <span className="block font-mono text-caption text-ink-muted">{product.sku}</span>
-        </>
-      ),
-    },
-    {
-      key: 'onHand',
-      header: 'On hand',
-      align: 'right',
-      render: (product) => (
-        <>
-          {formatQuantity(product.currentStock)} <span className="text-caption text-ink-muted">{product.unit}</span>
-          <span className="block text-caption text-ink-muted">min {formatQuantity(product.threshold)}</span>
-        </>
-      ),
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      // The badge carries a text label, so status is never conveyed by colour alone.
-      render: (product) => (
-        <Badge tone={product.status === 'OUT_OF_STOCK' ? 'danger' : 'warning'}>
-          {product.status === 'OUT_OF_STOCK' ? 'Out of stock' : 'Low stock'}
-        </Badge>
-      ),
-    },
-  ];
-
-  return (
-    <Card>
-      <CardHeader
-        title="Needs restocking"
-        description="Products at or below their threshold."
-        actions={<PanelLink to="/stock">Stock</PanelLink>}
-      />
-      <DataTable
-        columns={columns}
-        rows={products}
-        rowKey={(product) => product.productId}
-        density="compact"
-        scrollLabel="Products needing restock, scrollable"
-        empty={{
-          title: 'Everything is stocked',
-          description: 'No product is below its low-stock threshold.',
-        }}
-      />
-    </Card>
   );
 }
