@@ -6,7 +6,7 @@ import { Button } from './button';
 import { FigureStrip } from './figure-strip';
 import { FigureCellSkeleton } from './skeleton';
 import { StatTile } from './stat-tile';
-import type { StatTone } from './stat-tile';
+import type { FigureTint, StatTileProps, StatTone } from './stat-tile';
 import { stripColumns } from './strip-layout';
 
 /**
@@ -45,20 +45,15 @@ export interface KpiCardProps {
   tone?: KpiTone;
   /** Set by the band, which knows how many cards share the row. */
   size?: KpiSize;
+  icon?: StatTileProps['icon'];
+  tint?: FigureTint;
+  change?: StatTileProps['change'];
+  meter?: StatTileProps['meter'];
   className?: string;
 }
 
-export function KpiCard({ label, value, detail, tone = 'default', size = 'regular', className }: KpiCardProps) {
-  return (
-    <StatTile
-      label={label}
-      value={value}
-      detail={detail}
-      tone={tone}
-      emphasis={size === 'hero' ? 'hero' : 'primary'}
-      className={className}
-    />
-  );
+export function KpiCard({ size = 'regular', tone = 'default', ...figure }: KpiCardProps) {
+  return <StatTile {...figure} tone={tone} emphasis={size === 'hero' ? 'hero' : 'primary'} />;
 }
 
 /**
@@ -114,25 +109,31 @@ export function KpiBand({
   const cards = Children.toArray(children).filter(isValidElement) as ReactElement<KpiCardProps>[];
   const layout = layoutFor(cards.length);
 
+  // Announced politely: the scope changes under the user's hands as they pick
+  // filters, and the figures change with it, so the words are worth speaking.
+  // A live region but deliberately not `role="status"`. Screens already own that
+  // role for their own confirmations ("Stock recorded"), and two of them on one
+  // page leave a screen reader — and any test asking for *the* status — with
+  // nothing to say which is which.
+  const caption =
+    scope && scope.length > 0 ? (
+      <p aria-live="polite" className="text-caption text-ink-muted">
+        <span>Showing</span>{' '}
+        {scope.map((part, index) => (
+          <Fragment key={part}>
+            {index > 0 && ', '}
+            <span className="font-semibold text-ink">{part}</span>
+          </Fragment>
+        ))}
+      </p>
+    ) : null;
+
+  // Inside the panel, the caption heads the figures it describes.
+  const header = caption ? <div className="border-b border-line-subtle px-5 py-3">{caption}</div> : undefined;
+
   return (
     <section aria-label={label} aria-busy={isPending || isRefreshing} className={cn('mb-6', className)}>
-      {scope && scope.length > 0 && (
-        // Announced politely: the scope changes under the user's hands as they pick
-        // filters, and the figures change with it, so the words are worth speaking.
-        // A live region but deliberately not `role="status"`. Screens already own that
-        // role for their own confirmations ("Stock recorded"), and two of them on one
-        // page leave a screen reader — and any test asking for *the* status — with
-        // nothing to say which is which.
-        <p aria-live="polite" className="mb-2 text-caption text-ink-muted">
-          <span>Showing</span>{' '}
-          {scope.map((part, index) => (
-            <Fragment key={part}>
-              {index > 0 && ', '}
-              <span className="font-medium text-ink">{part}</span>
-            </Fragment>
-          ))}
-        </p>
-      )}
+      {isError && caption && <div className="mb-2">{caption}</div>}
 
       {isError ? (
         <div
@@ -153,7 +154,7 @@ export function KpiBand({
           <span aria-live="polite" className="sr-only">
             Loading figures…
           </span>
-          <FigureStrip aria-hidden columns={layout.columns}>
+          <FigureStrip columns={layout.columns} header={header}>
             {cards.map((_, index) => (
               <FigureCellSkeleton key={index} className={layout.span(index)} />
             ))}
@@ -162,6 +163,7 @@ export function KpiBand({
       ) : (
         <FigureStrip
           columns={layout.columns}
+          header={header}
           // The old figures stay up while a new filter's answer loads, dimmed so
           // they are not mistaken for it.
           className={cn('transition-opacity duration-200', isRefreshing && 'opacity-60')}

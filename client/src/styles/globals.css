@@ -703,11 +703,11 @@
   }
 
   .kpi-value {
-    font-size: clamp(1.0625rem, 8.5cqw, 1.5rem);
+    font-size: clamp(1.0625rem, 8.5cqw, 1.4375rem);
   }
 
   .kpi-value-hero {
-    font-size: clamp(1.25rem, 8.5cqw, 1.875rem);
+    font-size: clamp(1.25rem, 9cqw, 1.625rem);
   }
 
   /* Skip link. Transform rather than `sr-only`/`not-sr-only`, which would

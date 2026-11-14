@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
+import { Wallet } from 'lucide-react';
 import { renderWithProviders } from '@/test/render';
 import { StatGrid, StatTile } from './stat-tile';
 
@@ -49,6 +50,30 @@ describe('StatTile', () => {
 
     expect(screen.getByText('3')).toHaveClass('text-h3', 'text-warning');
   });
+
+  it('puts an icon chip beside the label without breaking the label-to-figure lookup', () => {
+    renderPlain(<StatTile icon={Wallet} tint="emerald" label="Received" value="Rs 9.00" />);
+
+    const tile = screen.getByText('Received').closest('div') as HTMLElement;
+    expect(tile).toHaveAttribute('data-slot', 'card');
+    expect(tile.querySelector('svg')).not.toBeNull();
+    expect(within(tile).getByText('Rs 9.00')).toBeInTheDocument();
+  });
+
+  it('shows how the figure moved and a meter for its share', () => {
+    renderPlain(
+      <StatTile
+        label="Gross profit"
+        value="Rs 1.00"
+        change={{ percent: '12.0', caption: 'vs last Saturday' }}
+        meter={{ percent: '25.2', tint: 'emerald', caption: '25.2% margin' }}
+      />,
+    );
+
+    expect(screen.getByText('12%')).toBeInTheDocument();
+    expect(screen.getByText('vs last Saturday')).toBeInTheDocument();
+    expect(screen.getByText('25.2% margin')).toBeInTheDocument();
+  });
 });
 
 describe('StatGrid', () => {
@@ -85,5 +110,17 @@ describe('StatGrid', () => {
     // Two figures, so two columns: the absent one leaves no empty slot.
     expect(container.querySelector('.grid')).toHaveClass('grid-cols-2');
     expect(container.querySelector('.grid')).not.toHaveClass('sm:grid-cols-3');
+  });
+
+  it('names a titled strip in its own header, with its note beside the title', () => {
+    renderPlain(
+      <StatGrid title="This month" meta="1 to 14 Nov">
+        <StatTile label="Sales" value="Rs 1.00" />
+      </StatGrid>,
+    );
+
+    const region = screen.getByRole('region', { name: 'This month' });
+    expect(within(region).getByText('1 to 14 Nov')).toBeInTheDocument();
+    expect(within(region).getByText('Sales')).toBeInTheDocument();
   });
 });

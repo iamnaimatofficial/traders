@@ -1,8 +1,9 @@
-import type { HTMLAttributes } from 'react';
+import type { HTMLAttributes, ReactNode } from 'react';
 import { cn } from '@/lib/cn';
 
 /**
- * The frame a row of figures sits in: one border, hairlines between the cells.
+ * The raised panel a row of figures sits in: one border and a soft shadow,
+ * hairlines between the cells.
  *
  * Each cell draws only its own top and left hairline (`border-l border-t`).
  * The inner grid is pulled out by a pixel on every side, so the outermost of
@@ -15,15 +16,22 @@ import { cn } from '@/lib/cn';
  */
 export function FigureStrip({
   columns,
+  header,
   className,
   children,
   ...props
 }: HTMLAttributes<HTMLDivElement> & {
   /** Grid column classes, normally from `stripColumns`. */
   columns: string;
+  /** A header row inside the panel, above the figures. */
+  header?: ReactNode;
 }) {
   return (
-    <div className={cn('overflow-hidden rounded-lg border border-line bg-surface', className)} {...props}>
+    <div
+      className={cn('overflow-hidden rounded-panel border border-line bg-surface shadow-panel', className)}
+      {...props}
+    >
+      {header}
       <div className={cn('-m-px grid', columns)}>{children}</div>
     </div>
   );
