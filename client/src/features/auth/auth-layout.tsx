@@ -10,8 +10,9 @@ import { ThemeToggle } from '@/components/ui/theme-toggle';
  * and the form sits where the eye lands at every screen size — the same layout
  * on a phone as on the counter's monitor, so there is one thing to learn.
  *
- * The mark uses the brand pair (`bg-brand` on `text-brand-ink`), contrast-checked
- * in both themes, so it holds on the canvas whether the page is light or dark.
+ * The mark is the sidebar's emerald "NT" tile with navy ink, the pairing
+ * `--accent-solid-ink` exists for, so it reads on the canvas in either theme.
+ * The form sits on a raised panel, like every panel inside the app.
  */
 export function AuthLayout({
   title,
@@ -35,7 +36,7 @@ export function AuthLayout({
       <div className="flex flex-1 items-center justify-center py-10">
         <div className="w-full max-w-md">
           <div className="mb-6 flex items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg bg-brand text-brand-ink">
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-control bg-gradient-to-br from-sidebar-marker to-sidebar-brand text-accent-solid-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.5),0_6px_14px_-4px_hsl(var(--sidebar-brand)/0.55)]">
               <Store aria-hidden className="h-5 w-5" />
             </span>
             <span className="min-w-0">
@@ -44,7 +45,7 @@ export function AuthLayout({
             </span>
           </div>
 
-          <div className="rounded-lg border border-line bg-surface p-6 sm:p-8">
+          <div className="rounded-panel border border-line bg-surface p-6 shadow-panel sm:p-8">
             <h1 className="text-h1 text-balance">{title}</h1>
             <p className="mt-2 text-body text-ink-muted">{subtitle}</p>
             {children}
