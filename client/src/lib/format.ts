@@ -6,23 +6,82 @@
  * here recomputes a total, and no display value is ever sent back as input.
  */
 
+/** One formatter per currency: building an `Intl.NumberFormat` is far costlier than using one. */
+const moneyFormatters = new Map<string, Intl.NumberFormat>();
+
+function moneyFormatter(currency: string): Intl.NumberFormat {
+  let formatter = moneyFormatters.get(currency);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat('en-PK', {
+      style: 'currency',
+      currency,
+      currencyDisplay: 'narrowSymbol',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    moneyFormatters.set(currency, formatter);
+  }
+  return formatter;
+}
+
+/** A server decimal as a finite number, or null when there is nothing to show. */
+function amountOf(value: string | number | null | undefined): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const amount = typeof value === 'string' ? Number(value) : value;
+  return Number.isFinite(amount) ? amount : null;
+}
+
 /** Formats a server decimal string as currency, without re-deriving the amount. */
 export function formatMoney(value: string | number | null | undefined, currency = 'PKR'): string {
-  if (value === null || value === undefined || value === '') return '—';
-  const amount = typeof value === 'string' ? Number(value) : value;
-  if (!Number.isFinite(amount)) return '—';
+  const amount = amountOf(value);
+  if (amount === null) return '—';
 
-  return new Intl.NumberFormat('en-PK', {
-    style: 'currency',
-    currency,
-    currencyDisplay: 'narrowSymbol',
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
-  })
-    .format(amount)
-    // Intl may fall back to the ISO code for less common currencies; a plain
-    // prefix reads better than "PKR 1,200.00 PKR".
-    .replace(/\u00a0/g, ' ');
+  return (
+    moneyFormatter(currency)
+      .format(amount)
+      // Intl may fall back to the ISO code for less common currencies; a plain
+      // prefix reads better than "PKR 1,200.00 PKR".
+      .replace(/ /g, ' ')
+  );
+}
+
+/** The pieces of a formatted amount: what `MoneyText` sets at different sizes. */
+export interface MoneyParts {
+  sign: string;
+  /** The currency symbol, "Rs". */
+  prefix: string;
+  /** The rupees, with their grouping commas. */
+  whole: string;
+  /** The decimal point and the paisa. */
+  fraction: string;
+}
+
+/**
+ * An amount split by the same formatter `formatMoney` uses, so the two can
+ * never disagree on a digit. Built from `formatToParts` rather than by cutting
+ * up a formatted string, which would break on any locale that orders the parts
+ * differently. Spaces between the pieces are dropped; the layout draws them.
+ */
+export function moneyParts(value: string | number | null | undefined, currency = 'PKR'): MoneyParts | null {
+  const amount = amountOf(value);
+  if (amount === null) return null;
+
+  const parts: MoneyParts = { sign: '', prefix: '', whole: '', fraction: '' };
+  for (const part of moneyFormatter(currency).formatToParts(amount)) {
+    if (part.type === 'minusSign') parts.sign += part.value;
+    else if (part.type === 'currency') parts.prefix += part.value;
+    else if (part.type === 'integer' || part.type === 'group') parts.whole += part.value;
+    else if (part.type === 'decimal' || part.type === 'fraction') parts.fraction += part.value;
+  }
+  return parts;
+}
+
+/**
+ * A percentage change from the server ("12.0", "-4.3") as a chip shows it:
+ * "12%", "4.3%". The sign is dropped because the chip's arrow carries it.
+ */
+export function formatChange(percent: string): string {
+  return `${Number(Math.abs(Number(percent)).toFixed(1))}%`;
 }
 
 /** Formats a quantity, trimming trailing zeros from the 3-decimal storage format. */

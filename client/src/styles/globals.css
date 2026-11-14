@@ -593,6 +593,23 @@
       radial-gradient(farthest-side at 100% 50%, hsl(0 0% 0% / 0.16), transparent) 100% 0 / 0.75rem 100% no-repeat scroll;
   }
 
+  /* An amount's quieter pieces (see MoneyText): the rupees lead, the "Rs" and
+     the paisa step back in size and weight. */
+  .money-cur {
+    font-size: 0.56em;
+    font-weight: 600;
+    opacity: 0.62;
+    margin-right: 0.2em;
+    letter-spacing: 0;
+  }
+
+  .money-dec {
+    font-size: 0.6em;
+    font-weight: 600;
+    opacity: 0.5;
+    letter-spacing: 0;
+  }
+
   /* The repeated small-label treatment: sentence case, medium weight, subdued.
      Tiny tracked capitals read as a template; a plain label reads as text.
      Retires the ad-hoc `text-[10px]` and `text-[11px]` call sites. */
