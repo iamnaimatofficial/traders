@@ -74,6 +74,11 @@ export default {
           line: 'hsl(var(--info-line))',
         },
 
+        avatar: {
+          violet: 'hsl(var(--avatar-violet))',
+          'violet-surface': 'hsl(var(--avatar-violet-surface))',
+        },
+
         sidebar: {
           DEFAULT: 'hsl(var(--sidebar-surface))',
           surface: 'hsl(var(--sidebar-surface))',

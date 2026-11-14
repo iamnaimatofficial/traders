@@ -13,9 +13,11 @@ import { Callout } from './callout';
  */
 
 const CONTROL_BASE =
-  'w-full rounded-md border border-input bg-card px-3 text-sm text-foreground transition ' +
-  'placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:bg-muted ' +
-  'aria-[invalid=true]:border-destructive';
+  // Sunken at rest, lifting to the surface on focus. The border stays the 3:1
+  // control border: it is what identifies the field.
+  'w-full rounded-control border border-input bg-surface-sunken px-3 text-sm text-ink shadow-sunken transition ' +
+  'placeholder:text-ink-subtle focus:bg-surface disabled:cursor-not-allowed disabled:opacity-60 ' +
+  'aria-[invalid=true]:border-danger';
 
 export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function Input(
   { className, ...props },

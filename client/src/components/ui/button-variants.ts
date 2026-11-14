@@ -16,8 +16,11 @@ const VARIANTS: Record<ButtonVariant, string> = {
   // Hover goes lighter and press goes darker. The previous `brightness-105` on
   // an 11%-lightness navy was imperceptible — there is no headroom to brighten a
   // colour that dark — so both states are now real token steps.
-  primary: 'bg-brand text-brand-ink hover:bg-brand-hover active:bg-brand-active',
-  secondary: 'border border-input bg-surface text-ink hover:bg-surface-sunken',
+  // A lit gradient and a short drop, so the main action reads as something to
+  // press. In dark the brand is emerald, so the same classes give an emerald button.
+  primary:
+    'bg-gradient-to-b from-brand-hover to-brand text-brand-ink shadow-button hover:from-brand hover:to-brand active:to-brand-active',
+  secondary: 'border border-line bg-surface text-ink shadow-xs hover:bg-surface-sunken',
   destructive: 'bg-danger text-white hover:bg-danger-solid',
   ghost: 'text-ink-muted hover:bg-surface-sunken hover:text-ink',
 };
@@ -33,7 +36,7 @@ const SIZES: Record<ButtonSize, string> = {
 };
 
 const BASE =
-  'inline-flex items-center justify-center whitespace-nowrap rounded-md font-semibold transition ' +
+  'inline-flex items-center justify-center whitespace-nowrap rounded-control font-semibold transition ' +
   'disabled:pointer-events-none disabled:opacity-50';
 
 /**

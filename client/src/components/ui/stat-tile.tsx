@@ -113,7 +113,7 @@ export function StatTile({
         // A cell, not a card: `StatGrid` draws the frame, each cell draws only
         // its top and left hairline. `kpi-card` makes the cell a size container
         // so the figure scales with the cell rather than the viewport.
-        'kpi-card min-w-0 rounded-none border-0 border-l border-t',
+        'kpi-card min-w-0 rounded-none border-0 border-l border-t shadow-none',
         to ? 'transition-colors hover:bg-surface-sunken' : CELL_PADDING,
         className,
       )}

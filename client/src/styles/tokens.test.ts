@@ -85,6 +85,7 @@ const TEXT: [string, string][] = [
   ['sidebar-ink-muted', 'sidebar-surface'],
   ['sidebar-ink-subtle', 'sidebar-surface'],
   ['chart-axis', 'surface'],
+  ['avatar-violet', 'avatar-violet-surface'],
 ];
 
 /** Marks that carry meaning on their own — control borders, chart marks, status icons: 3:1. */

@@ -127,6 +127,10 @@
     --info-surface: 231 64% 96%; /* #EDEFFB */
     --info-line: 232 64% 88%;
 
+    /* A fourth avatar tint with no status meaning: a name is not a state. */
+    --avatar-violet: 276 48% 38%;
+    --avatar-violet-surface: 270 60% 95%;
+
     /* -- SIDEBAR (fully scoped) ----------------------------------------- */
     /* Navy in both themes, drawn as a gradient between the two end tokens.
        Named ink tokens keep its contrast measurable rather than composited
@@ -326,6 +330,9 @@
       --info-solid: 234 89% 74%; /* #818CF8 · 6.0:1 */
       --info-surface: 233 41% 20%;
       --info-line: 231 37% 31%;
+
+      --avatar-violet: 270 95% 83%;
+      --avatar-violet-surface: 270 40% 18%;
 
       /* -- SIDEBAR (fully scoped) ----------------------------------------- */
       /* Still navy, a step deeper than in light, so it separates from the
@@ -534,7 +541,7 @@
    * definition asked for. Defaults must always be the weakest rule in the room.
    */
   :where(.data-table) th {
-    @apply whitespace-nowrap border-b border-line px-4 py-3 text-left text-caption font-medium text-ink-muted;
+    @apply whitespace-nowrap border-b border-line-subtle bg-surface-sunken px-4 py-3 text-left text-xs font-semibold text-ink-muted;
   }
 
   :where(.data-table) td {
@@ -553,7 +560,7 @@
   }
 
   :where(.data-table) tbody tr:hover {
-    @apply bg-muted/60;
+    @apply bg-surface-sunken;
   }
 
   /*
