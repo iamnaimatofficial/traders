@@ -41,7 +41,7 @@ export function formatMoney(value: string | number | null | undefined, currency 
       .format(amount)
       // Intl may fall back to the ISO code for less common currencies; a plain
       // prefix reads better than "PKR 1,200.00 PKR".
-      .replace(/ /g, ' ')
+      .replace(/\u00a0/g, ' ')
   );
 }
 
@@ -192,4 +192,9 @@ export function weekdayOfKey(key: string): string {
 export function formatDayRange(fromKey: string, toKey: string): string {
   const month = new Intl.DateTimeFormat('en-GB', { month: 'short' }).format(new Date(`${toKey}T00:00:00`));
   return `${Number(fromKey.slice(8, 10))} to ${Number(toKey.slice(8, 10))} ${month}`;
+}
+
+/** A count with its noun: "1 invoice", "3 invoices". */
+export function countOf(count: number, noun: string): string {
+  return `${count} ${noun}${count === 1 ? '' : 's'}`;
 }

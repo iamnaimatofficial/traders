@@ -29,6 +29,7 @@ import type { FigureTint } from '@/components/ui/stat-tile';
 import { CardSkeleton, StatBandSkeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/cn';
 import {
+  countOf,
   formatDate,
   formatDayRange,
   formatLongDateKey,
@@ -54,7 +55,7 @@ import { PaymentMethodsChart } from './payment-methods-chart';
 import { ReceivablesAgeingChart } from './receivables-ageing-chart';
 import { ExpensesByCategoryChart } from './expenses-by-category-chart';
 import { StockHealthChart } from './stock-health-chart';
-import { TodayPanel, countOf } from './today-panel';
+import { TodayPanel } from './today-panel';
 
 /**
  * The dashboard.

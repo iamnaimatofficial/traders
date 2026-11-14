@@ -5,14 +5,9 @@ import { ArrowDownToLine, Banknote, FileText, TrendingUp } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { ChangeChip, MoneyText } from '@/components/ui/money-text';
 import { cn } from '@/lib/cn';
-import { formatMoney, formatPercent, weekdayOfKey } from '@/lib/format';
+import { countOf, formatMoney, formatPercent, weekdayOfKey } from '@/lib/format';
 import type { DashboardSummary } from './dashboard.api';
 import { Sparkline } from './sparkline';
-
-/** `1 invoice`, `3 invoices`. */
-export function countOf(count: number, noun: string): string {
-  return `${count} ${noun}${count === 1 ? '' : 's'}`;
-}
 
 /**
  * Hairlines between the four figures: two by two below `xl`, one row from it.
