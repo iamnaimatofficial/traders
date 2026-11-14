@@ -230,4 +230,36 @@ describe('InvoicesPage — the totals band', () => {
     expect(await screen.findByText('The figures could not be loaded.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
   });
+
+  it('tags each invoice by how it was paid, beside the customer\'s initials', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/invoices': page([
+        invoice,
+        {
+          ...invoice,
+          id: '33333333-3333-4333-8333-333333333332',
+          invoiceNumber: 'NT-000002',
+          customerName: 'Bilal General Store',
+          paidAmount: '0',
+          creditAmount: '1000',
+        },
+        { ...invoice, id: '33333333-3333-4333-8333-333333333333', invoiceNumber: 'NT-000003', status: 'CANCELLED' as const },
+      ]),
+    });
+    renderPage();
+
+    // 400 of 1000 paid at the counter: part paid.
+    const partPaid = (await screen.findByText('NT-000001')).closest('tr') as HTMLElement;
+    expect(within(partPaid).getByText('Part paid')).toBeInTheDocument();
+    expect(within(partPaid).getByText('AT')).toBeInTheDocument();
+
+    const credit = screen.getByText('NT-000002').closest('tr') as HTMLElement;
+    expect(within(credit).getByText('On credit')).toBeInTheDocument();
+    expect(within(credit).getByText('BG')).toBeInTheDocument();
+
+    const cancelled = screen.getByText('NT-000003').closest('tr') as HTMLElement;
+    expect(within(cancelled).getByText('Cancelled')).toBeInTheDocument();
+  });
 });
+

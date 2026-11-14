@@ -1,17 +1,19 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { Plus } from 'lucide-react';
+import { Ban, Clock, FileText, HandCoins, Plus, Receipt } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
 import { QuickRangeBar } from '@/components/ui/quick-range-bar';
 import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
 import { Button } from '@/components/ui/button';
+import { InitialsAvatar } from '@/components/ui/initials-avatar';
+import { MoneyText } from '@/components/ui/money-text';
 
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
-import { INVOICE_STATUS } from './invoice-status';
+import { paymentTag } from './payment-tag';
 import { useListFilters } from '@/lib/use-list-filters';
 import { LIST_CHIPS, describeRange } from '@/lib/date-ranges';
 import { formatDate, formatMoney, formatShare } from '@/lib/format';
@@ -102,11 +104,11 @@ export function InvoicesPage() {
           {/* Unbreakable: "NT-" over "000009" reads as two different things. */}
           <Link
             to={`/sales-invoices/${row.id}`}
-            className="whitespace-nowrap font-mono font-medium underline-offset-2 hover:underline"
+            className="whitespace-nowrap font-semibold text-ink tabular underline-offset-2 hover:underline"
           >
             {row.invoiceNumber}
           </Link>
-          <span className="block whitespace-nowrap text-xs text-muted-foreground">{formatDate(row.date)}</span>
+          <span className="block whitespace-nowrap text-xs text-ink-muted">{formatDate(row.date)}</span>
         </>
       ),
     },
@@ -114,19 +116,22 @@ export function InvoicesPage() {
       key: 'customer',
       header: 'Customer',
       render: (row) => (
-        <>
-          <span className="block font-medium">{row.customerName}</span>
-          <span className="block text-xs text-muted-foreground">
-            {row.itemCount} item{row.itemCount === 1 ? '' : 's'}
+        <span className="flex items-center gap-3">
+          <InitialsAvatar name={row.customerName} />
+          <span className="min-w-0">
+            <span className="block font-semibold text-ink">{row.customerName}</span>
+            <span className="block text-xs text-ink-muted">
+              {row.itemCount} item{row.itemCount === 1 ? '' : 's'}
+            </span>
           </span>
-        </>
+        </span>
       ),
     },
     {
       key: 'total',
       header: 'Total',
       align: 'right',
-      className: 'tabular whitespace-nowrap',
+      className: 'tabular whitespace-nowrap font-semibold text-ink',
       render: (row) => formatMoney(row.total, currency),
     },
     {
@@ -134,7 +139,7 @@ export function InvoicesPage() {
       priority: 3,
       header: 'Paid',
       align: 'right',
-      className: 'tabular whitespace-nowrap text-muted-foreground',
+      className: 'tabular whitespace-nowrap text-ink-muted',
       render: (row) => formatMoney(row.paidAmount, currency),
     },
     {
@@ -145,15 +150,20 @@ export function InvoicesPage() {
       className: 'tabular whitespace-nowrap',
       render: (row) =>
         Number(row.creditAmount) > 0 ? (
-          <span className="font-medium text-warning">{formatMoney(row.creditAmount, currency)}</span>
+          <span className="font-semibold text-warning">{formatMoney(row.creditAmount, currency)}</span>
         ) : (
-          <span className="text-muted-foreground">—</span>
+          <span className="text-ink-subtle">None</span>
         ),
     },
     {
       key: 'status', align: 'center',
       header: 'Status',
-      render: (row) => <Badge tone={INVOICE_STATUS[row.status].tone}>{INVOICE_STATUS[row.status].label}</Badge>,
+      // How it was paid, read from the invoice: Paid, Part paid, On credit,
+      // Cancelled or Draft. The word carries it; the colour repeats it.
+      render: (row) => {
+        const tag = paymentTag(row);
+        return <Badge tone={tag.tone}>{tag.label}</Badge>;
+      },
     },
     {
       key: 'actions',
@@ -190,26 +200,44 @@ export function InvoicesPage() {
         onRetry={() => void stats.refetch()}
       >
         <KpiCard
+          icon={FileText}
           label="Total sales"
-          value={totals ? formatMoney(totals.sales, currency) : undefined}
+          value={totals ? <MoneyText value={totals.sales} currency={currency} /> : undefined}
           detail={totals ? `${totals.invoices} posted invoice${totals.invoices === 1 ? '' : 's'}` : undefined}
         />
         <KpiCard
+          icon={HandCoins}
+          tint="emerald"
           label="Paid at sale"
-          value={totals ? formatMoney(totals.paidAtSale, currency) : undefined}
-          detail={totals ? `${formatShare(totals.paidAtSale, totals.sales) ?? '—'} of sales` : undefined}
+          value={totals ? <MoneyText value={totals.paidAtSale} currency={currency} /> : undefined}
+          tone={totals ? 'success' : 'default'}
+          meter={
+            totals
+              ? {
+                  // A bar for the share the caption states; the caption is the figure.
+                  percent: Number(totals.sales) > 0 ? String((Number(totals.paidAtSale) / Number(totals.sales)) * 100) : null,
+                  tint: 'emerald',
+                  caption: `${formatShare(totals.paidAtSale, totals.sales) ?? '—'} of sales`,
+                }
+              : undefined
+          }
         />
         <KpiCard
+          icon={Clock}
+          tint="amber"
           label="On credit"
-          value={totals ? formatMoney(totals.onCredit, currency) : undefined}
+          value={totals ? <MoneyText value={totals.onCredit} currency={currency} /> : undefined}
           detail={totals ? `${formatShare(totals.onCredit, totals.sales) ?? '—'} of sales` : undefined}
         />
         <KpiCard
+          icon={Receipt}
           label="Invoices"
           value={totals?.invoices}
           detail={totals ? (totals.average ? `Average ${formatMoney(totals.average, currency)}` : 'Nothing sold yet') : undefined}
         />
         <KpiCard
+          icon={Ban}
+          tint="rose"
           label="Cancelled"
           value={totals?.cancelled.count}
           detail={
