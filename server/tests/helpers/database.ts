@@ -84,9 +84,9 @@ export function migrateTestDatabase(): void {
 export async function resetDatabase(): Promise<void> {
   await prisma.$executeRawUnsafe(`
     TRUNCATE TABLE
-      "CustomerTransaction", "SupplierTransaction", "StockTransaction",
+      "CustomerRecoveryCache", "CustomerTransaction", "SupplierTransaction", "StockTransaction",
       "InvoiceItem", "Invoice", "Payment", "Expense", "ExpenseCategory",
-      "PaymentMethod",
+      "PaymentMethod", "BankAccount", "RecoverySettings",
       "ProductUnit", "Product", "Unit", "Category", "Customer", "CustomerType",
       "UserRoute", "RecoveryArea", "Supplier",
       "Business", "User", "RolePermission", "Role"

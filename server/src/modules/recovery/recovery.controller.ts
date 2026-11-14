@@ -71,3 +71,10 @@ export async function challanPdf(req: Request, res: Response): Promise<void> {
     base64: query.encoding === 'base64',
   });
 }
+
+// --- Attention --------------------------------------------------------------
+
+/** The sidebar's count of customers who need a visit or a warning. */
+export async function attention(_req: Request, res: Response): Promise<void> {
+  ok(res, { count: await service.countRecoveryAttention() });
+}

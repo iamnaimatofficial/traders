@@ -259,7 +259,7 @@ describe('ProductsPage — totals band', () => {
 
     const products = (await screen.findByText('Products', { selector: 'p' })).closest('div') as HTMLElement;
     expect(within(products).getByText('5')).toBeInTheDocument();
-    expect(within(products).getByText('4 active · 1 inactive')).toBeInTheDocument();
+    expect(within(products).getByText('4 active, 1 inactive')).toBeInTheDocument();
 
     const value = screen.getByText('Stock value', { selector: 'p' }).closest('div') as HTMLElement;
     expect(within(value).getByText('Rs 5,800.00')).toBeInTheDocument();

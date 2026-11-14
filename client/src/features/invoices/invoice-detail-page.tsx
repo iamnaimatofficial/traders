@@ -19,6 +19,7 @@ import { ErrorState, LoadingState } from '@/components/ui/states';
 import { formatDate, formatDateTime, formatMoney, formatQuantity } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
+import { bankAccountActivityQueryKey } from '@/features/bank-accounts/bank-accounts.api';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import {
   cancelInvoice,
@@ -320,6 +321,8 @@ function PostDraftDialog({
         queryClient.invalidateQueries({ queryKey: ['credits'] }),
         // Posting writes the payment taken at the counter and the customer's ledger.
         queryClient.invalidateQueries({ queryKey: ['payments'] }),
+        // ...and the totals per bank account, when the money went through one.
+        queryClient.invalidateQueries({ queryKey: bankAccountActivityQueryKey }),
         queryClient.invalidateQueries({ queryKey: ['customers'] }),
       ]);
       onClose();

@@ -16,6 +16,7 @@ import { customerTypesRouter } from './modules/customer-types/customer-type.rout
 import { categoriesRouter } from './modules/categories/category.routes.js';
 import { unitsRouter } from './modules/units/unit.routes.js';
 import { paymentMethodsRouter } from './modules/payment-methods/payment-method.routes.js';
+import { bankAccountsRouter } from './modules/bank-accounts/bank-account.routes.js';
 import { customersRouter } from './modules/customers/customer.routes.js';
 import { productsRouter } from './modules/products/product.routes.js';
 import { suppliersRouter } from './modules/suppliers/supplier.routes.js';
@@ -27,6 +28,8 @@ import { dashboardRouter } from './modules/dashboard/dashboard.routes.js';
 import { reportsRouter } from './modules/reports/report.routes.js';
 import { expenseCategoriesRouter, expensesRouter } from './modules/expenses/expense.routes.js';
 import { recoveryAreasRouter, recoveryRouter } from './modules/recovery/recovery.routes.js';
+import { recoverySettingsRouter } from './modules/recovery/recovery-settings.routes.js';
+import { settingsRouter } from './modules/settings/settings.routes.js';
 import { payrollRouter } from './modules/payroll/payroll.routes.js';
 import { whatsappRouter } from './modules/whatsapp/whatsapp.routes.js';
 
@@ -113,6 +116,7 @@ export function createApp(): Express {
   api.use('/categories', categoriesRouter);
   api.use('/units', unitsRouter);
   api.use('/payment-methods', paymentMethodsRouter);
+  api.use('/bank-accounts', bankAccountsRouter);
   api.use('/customers', customersRouter);
   api.use('/products', productsRouter);
   api.use('/suppliers', suppliersRouter);
@@ -128,6 +132,8 @@ export function createApp(): Express {
   api.use('/payroll', payrollRouter);
   api.use('/whatsapp', whatsappRouter);
   api.use('/recovery', recoveryRouter);
+  api.use('/recovery-settings', recoverySettingsRouter);
+  api.use('/settings', settingsRouter);
   app.use(API_PREFIX, api);
 
   app.use(notFoundHandler);

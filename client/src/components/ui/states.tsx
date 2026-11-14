@@ -56,12 +56,30 @@ export function EmptyState({
   description,
   action,
   className,
+  compact = false,
 }: {
   title?: string;
   description: string;
   action?: ReactNode;
   className?: string;
+  /**
+   * One quiet block instead of a tall centred panel with an icon. For places
+   * where several can be empty at once — a dashboard of charts with no data
+   * would otherwise be a wall of identical boxes. It adds no padding of its
+   * own: it sits in a card body, which already has some.
+   */
+  compact?: boolean;
 }) {
+  if (compact) {
+    return (
+      <div className={className}>
+        <p className="text-body-sm font-medium text-ink">{title}</p>
+        <p className="mt-0.5 text-caption text-ink-muted">{description}</p>
+        {action && <div className="mt-3">{action}</div>}
+      </div>
+    );
+  }
+
   return (
     <Shell className={className}>
       <div>

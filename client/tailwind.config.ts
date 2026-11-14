@@ -74,9 +74,24 @@ export default {
           line: 'hsl(var(--info-line))',
         },
 
+        paper: {
+          DEFAULT: 'hsl(var(--paper))',
+          ink: 'hsl(var(--paper-ink))',
+          muted: 'hsl(var(--paper-muted))',
+          line: 'hsl(var(--paper-line))',
+          warning: 'hsl(var(--paper-warning))',
+          'warning-surface': 'hsl(var(--paper-warning-surface))',
+        },
+        avatar: {
+          violet: 'hsl(var(--avatar-violet))',
+          'violet-surface': 'hsl(var(--avatar-violet-surface))',
+        },
+
         sidebar: {
           DEFAULT: 'hsl(var(--sidebar-surface))',
           surface: 'hsl(var(--sidebar-surface))',
+          'surface-top': 'hsl(var(--sidebar-surface-top))',
+          'surface-bottom': 'hsl(var(--sidebar-surface-bottom))',
           raised: 'hsl(var(--sidebar-raised))',
           hover: 'hsl(var(--sidebar-item-hover))',
           active: 'hsl(var(--sidebar-item-active))',
@@ -86,25 +101,10 @@ export default {
           line: 'hsl(var(--sidebar-line))',
           brand: 'hsl(var(--sidebar-brand))',
           marker: 'hsl(var(--sidebar-marker))',
+          danger: 'hsl(var(--sidebar-danger))',
+          warning: 'hsl(var(--sidebar-warning))',
           focus: 'hsl(var(--sidebar-focus))',
           foreground: 'hsl(var(--sidebar-ink))',
-        },
-
-        /* Identity tints for headline figures. Namespaced as `tint-*` so they
-           cannot clobber Tailwind's own `teal` / `violet` / `rose` scales. */
-        tint: {
-          blue: 'hsl(var(--accent))',
-          'blue-surface': 'hsl(var(--accent-surface))',
-          teal: 'hsl(var(--tint-teal))',
-          'teal-surface': 'hsl(var(--tint-teal-surface))',
-          violet: 'hsl(var(--tint-violet))',
-          'violet-surface': 'hsl(var(--tint-violet-surface))',
-          rose: 'hsl(var(--tint-rose))',
-          'rose-surface': 'hsl(var(--tint-rose-surface))',
-          amber: 'hsl(var(--warning))',
-          'amber-surface': 'hsl(var(--warning-surface))',
-          green: 'hsl(var(--success))',
-          'green-surface': 'hsl(var(--success-surface))',
         },
 
         chart: {
@@ -114,6 +114,8 @@ export default {
           4: 'hsl(var(--chart-4))',
           5: 'hsl(var(--chart-5))',
           profit: 'hsl(var(--chart-profit))',
+          bar: 'hsl(var(--chart-bar))',
+          'bar-strong': 'hsl(var(--chart-bar-strong))',
           grid: 'hsl(var(--chart-grid))',
           axis: 'hsl(var(--chart-axis))',
           surface: 'hsl(var(--chart-surface))',
@@ -143,10 +145,10 @@ export default {
           ink: 'hsl(var(--accent-ink))',
           surface: 'hsl(var(--accent-surface))',
           line: 'hsl(var(--accent-line))',
-          /* The vivid golden fill and the only ink that may sit on it. White on
-             `accent-solid` measures 2.4:1 in light and 2.3:1 in dark — it is
-             never a valid pairing, in either theme, which is why the ink has a
-             token of its own rather than being left to the call site. */
+          /* The vivid emerald fill and the only ink that may sit on it. White
+             on `accent-solid` measures 2.5:1 — never a valid pairing — which is
+             why the ink has a token of its own rather than being left to the
+             call site. */
           solid: 'hsl(var(--accent-solid))',
           'solid-ink': 'hsl(var(--accent-solid-ink))',
           foreground: 'hsl(var(--accent-foreground))',
@@ -181,6 +183,12 @@ export default {
         lg: 'calc(var(--radius) + 2px)',
         xl: 'calc(var(--radius) + 4px)',
         '2xl': 'calc(var(--radius) + 8px)',
+        /* The navy and emerald levels: the Today panel, a panel, and a control
+           or icon chip. Fixed rather than derived from --radius, because each
+           marks a level of the layout, not a step on one scale. */
+        hero: '22px',
+        panel: '18px',
+        control: '11px',
       },
 
       /* Navy-tinted, never pure black: a black shadow over a warm-neutral canvas
@@ -195,6 +203,15 @@ export default {
         xl: '0 8px 12px -6px hsl(var(--shadow-color) / 0.08), 0 18px 32px -10px hsl(var(--shadow-color) / 0.14)',
         '2xl': '0 8px 12px -6px hsl(var(--shadow-color) / 0.10), 0 24px 48px -12px hsl(var(--shadow-color) / 0.20)',
         none: 'none',
+        /* Raised panels: a hairline of contact shadow plus a long, soft fall. */
+        panel: '0 1px 2px hsl(var(--shadow-color) / 0.04), 0 14px 32px -16px hsl(var(--shadow-color) / 0.18)',
+        /* The navy Today panel, the one surface that sits highest. */
+        hero: '0 30px 56px -28px hsl(var(--shadow-color) / 0.7)',
+        /* A primary button: a lit top edge and a short drop, so it reads as pressable. */
+        button:
+          'inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px hsl(var(--shadow-color) / 0.3), 0 10px 20px -10px hsl(var(--shadow-color) / 0.75)',
+        /* Inputs and the search box sit below the surface. */
+        sunken: 'inset 0 1px 2px hsl(var(--shadow-color) / 0.07)',
       },
 
       fontFamily: {

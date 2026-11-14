@@ -18,9 +18,15 @@ export interface Customer {
   openingBalance: string;
   creditLimit: string | null;
   notes: string | null;
+  /** How messages address them, e.g. "Ahmed bhai"; null falls back to the name. */
+  addressAs: string | null;
   active: boolean;
   /** Asked not to be messaged automatically on WhatsApp. Absent on records from before it existed. */
   whatsappOptOut?: boolean;
+  /** Recovery reminders are on hold for this customer. */
+  remindersPaused: boolean;
+  /** When a paused or needs-a-visit customer was last resumed; starts one more round. */
+  remindersResumedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -44,6 +50,7 @@ export interface CreateCustomerPayload {
   openingBalance: string;
   creditLimit: string | null;
   notes: string | null;
+  addressAs: string | null;
   active: boolean;
   whatsappOptOut?: boolean;
 }

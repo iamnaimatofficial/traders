@@ -3,10 +3,12 @@ import { createApp } from './app.js';
 import { assertProductionSafety, env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { connectDatabase, disconnectDatabase } from './config/prisma.js';
+import { recoveryCacheRefresher, startRecoveryCacheRefresher } from './modules/recovery/status-cache.js';
 import { ensureStorageReady } from './modules/storage/storage.service.js';
 import { whatsapp } from './modules/whatsapp/connection.js';
 import { invoiceSweeper, startInvoiceSweeper } from './modules/whatsapp/auto-invoices.js';
-import { reminderScheduler, startReminderScheduler } from './modules/whatsapp/reminders.js';
+import { startThankYouSweeper, thankYouSweeper } from './modules/whatsapp/auto-thanks.js';
+import { ladderSweeper, startLadderSweeper } from './modules/whatsapp/ladder.js';
 import { outboxWorker, startOutboxWorker } from './modules/whatsapp/worker.js';
 
 /**
@@ -38,8 +40,13 @@ async function start(): Promise<void> {
   startOutboxWorker();
   // Queues each new invoice for sending, if automatic sending has been switched on.
   startInvoiceSweeper();
-  // Sends balance reminders on the schedule chosen in Settings, if one is switched on.
-  startReminderScheduler();
+  // Queues a thank-you for each payment a customer makes, if thank-yous have been switched on.
+  startThankYouSweeper();
+  // Queues the recovery reminder ladder for overdue customers, if reminders are switched on.
+  startLadderSweeper();
+  // Keeps the cached recovery statuses fresh for the Credits list. Always on, WhatsApp
+  // or not: the status is shown in the app. Never throws; a failed rebuild is logged.
+  startRecoveryCacheRefresher();
 
   // Socket hygiene behind Nginx. The keep-alive timeout is longer than the
   // proxy's own (60s) so Nginx never reuses a connection Node has just closed,
@@ -69,7 +76,9 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
     // start reconnects by itself. Before the database goes: it releases the lease there.
     // The worker first, so a send under way finishes writing its result before the
     // connection and the database go.
-    await reminderScheduler.stop();
+    await recoveryCacheRefresher.stop();
+    await ladderSweeper.stop();
+    await thankYouSweeper.stop();
     await invoiceSweeper.stop();
     await outboxWorker.stop();
     await whatsapp.stop();

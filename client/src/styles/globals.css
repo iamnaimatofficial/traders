@@ -52,150 +52,125 @@
     color-scheme: light;
 
     /* -- SURFACES ------------------------------------------------------- */
-    /* A soft white rather than a neutral one: a trace of the accent's warmth in
-       the ground stops the golden reading as an unrelated sticker on grey.
-       Ink measures 17.1:1 on it. */
-    --canvas: 40 33% 98%; /* #FCFAF8 */
-    --surface: 0 0% 100%; /* cards, inputs, table body */
-    --surface-sunken: 36 24% 97%; /* wells, hovered rows, disabled fills */
-    --surface-raised: 0 0% 100%; /* dialogs and popovers; differs under dark */
+    /* A cool, faintly blue page under white panels, so a panel reads as a
+       raised sheet rather than a box drawn on the same paper. */
+    --canvas: 223 37% 96%; /* #F2F4F9 */
+    --surface: 0 0% 100%; /* panels, menus, inputs in focus */
+    --surface-sunken: 216 45% 98%; /* #F7F9FC · table headers, sunken inputs, hovered rows */
+    --surface-raised: 0 0% 100%; /* dialogs and popovers */
     --overlay: 229 31% 11%; /* scrim — always used with alpha */
 
     /* -- INK ------------------------------------------------------------ */
-    --ink: 229 31% 11%; /* #131624 · 17.5:1 on surface */
-    --ink-muted: 229 12% 38%; /* 6.87:1 on surface · 6.38:1 on sunken */
-    --ink-subtle: 229 11% 48%; /* 4.77:1 on surface — the AA floor */
+    --ink: 226 41% 10%; /* #0F1424 · 18.3:1 on surface */
+    --ink-muted: 226 15% 46%; /* #646C86 · 5.2:1 on surface, 4.7:1 on canvas */
+    --ink-subtle: 225 14% 47%; /* #676F88 · 5.0:1 on surface, 4.7:1 on sunken */
     --ink-inverse: 0 0% 99%;
 
     /* -- BRAND ---------------------------------------------------------- */
-    /* An 11%-lightness navy has no room to darken, which is why the previous
-       `hover:brightness-105` was invisible. Hover goes lighter, press goes
-       darker: a real, perceptible step in both directions. */
-    --brand: 229 31% 11%; /* 17.5:1 with --brand-ink */
-    --brand-hover: 229 30% 18%; /* 13.8:1 with --brand-ink */
-    --brand-active: 229 33% 8%;
-    --brand-ink: 0 0% 99%;
-    --brand-surface: 229 24% 96%;
+    /* The owner's navy, #131624: the sidebar, the Today panel and the primary
+       action. Hover goes lighter and press darker, both real token steps. */
+    --brand: 229 31% 11%; /* #131624 · 18.0:1 with --brand-ink */
+    --brand-hover: 231 40% 18%; /* #1C2242 */
+    --brand-active: 230 38% 9%; /* #0F1221 */
+    --brand-ink: 0 0% 100%;
+    --brand-surface: 231 64% 96%; /* #EDEFFB */
 
-    /* -- ACCENT (the one chromatic hue) --------------------------------- */
-    /* Golden. The system is navy and soft white; this is the single warm hue
-       that carries action — links, the active nav item, the primary action on
-       the sale screen, the one chart hue.
-
-       Apple's systemOrange (#FF9500) is the reference for the look, but white
-       on it measures 2.2:1, so it cannot carry text or a meaningful mark. The
-       hue is kept and the lightness taken down until white clears 4.5:1; the
-       vivid value survives as `--accent-solid` below, which is only ever used
-       as a fill under navy ink. */
-    --accent: 30 95% 36%; /* #B35C05 · 4.72:1 on surface */
-    --accent-hover: 30 95% 30%; /* 6.29:1 on surface */
-    --accent-active: 30 95% 25%;
-    --accent-ink: 0 0% 100%; /* 4.72:1 on --accent */
-    --accent-surface: 38 100% 97%; /* 4.51:1 with --accent as text */
-    --accent-line: 36 70% 86%;
-    /* The vivid golden, for a filled tile or a chart mark. Navy on it is
-       7.45:1; white on it is 2.4:1 and must never be used. */
-    --accent-solid: 32 100% 50%; /* #FF8800 */
-    --accent-solid-ink: 229 31% 11%;
+    /* -- ACCENT: emerald ------------------------------------------------ */
+    /* Emerald means money coming in: profit, paid, the page you are on, and
+       links. Text uses the deep 700 step so it reads on white; the vivid 500
+       step is `--accent-solid`, only ever a fill under navy ink. */
+    --accent: 163 94% 24%; /* #047857 · 5.5:1 on surface */
+    --accent-hover: 163 88% 20%; /* #065F46 */
+    --accent-active: 164 86% 16%; /* #064E3B */
+    --accent-ink: 0 0% 100%; /* 5.5:1 on --accent */
+    --accent-surface: 152 52% 94%; /* #E6F7EF · 4.9:1 with --accent as text */
+    --accent-line: 154 52% 77%; /* #A7E3C9 */
+    --accent-solid: 160 84% 39%; /* #10B981 */
+    --accent-solid-ink: 229 31% 11%; /* navy on emerald, never white */
 
     /* -- FOCUS ---------------------------------------------------------- */
-    /* Deliberately neither the brand navy nor any line colour. A focus ring
-       sharing a value with the resting border is exactly what made inputs look
-       double-bordered, and a navy ring on the navy sidebar was invisible. The
-       hue is pulled off-brand so "focused" reads as a system state.
-       5.09:1 on --canvas · 3.44:1 on a --brand fill (SC 1.4.11 needs 3:1). */
+    /* Blue, deliberately off the palette, so "focused" never reads as "paid"
+       and a ring never looks like the border it sits on. */
     --focus: 214 92% 46%;
     --focus-halo: 214 92% 46%; /* same hue; alpha applied at the use site */
 
     /* -- LINES ---------------------------------------------------------- */
-    --line-subtle: 229 18% 95%; /* row dividers — decorative only */
-    --line: 229 16% 90%; /* card and panel edges */
-    /* A control border carries meaning (it identifies the control), so it must
-       clear SC 1.4.11's 3:1. The previous value measured ~1.5:1 — a real
-       failure, not a matter of taste. 60% lightness is the accessible floor at
-       this hue; 66% (~2.6:1) is softer but non-conformant. */
-    --line-strong: 229 14% 60%; /* 3.16:1 on --surface */
+    --line-subtle: 218 31% 95%; /* #EEF1F6 · dividers inside a panel — decorative */
+    --line: 222 30% 92%; /* #E3E7F0 · panel edges */
+    /* A control border identifies the control, so it must clear 3:1. */
+    --line-strong: 225 16% 61%; /* #8A92AB · 3.0:1 on surface */
     --line-inverse: 0 0% 100%; /* used with alpha on dark surfaces */
 
-    /* -- STATUS --------------------------------------------------------- */
-    /* Each status is a triple: solid (marks and fills), ink (text), surface
-       (tint). Making the tint a real token rather than an alpha of the ink is
-       what retires the old /10-versus-/12 inconsistency. */
-    --danger: 2 66% 40%; /* 6.98:1 on surface */
-    --danger-solid: 2 62% 47%; /* 5.53:1 — icons, chart marks */
-    --danger-surface: 2 78% 96%; /* 6.16:1 with --danger as text */
-    --danger-line: 2 60% 88%;
+    /* -- STATUS: the meaning colours ------------------------------------ */
+    /* Each is a triple: ink for text, solid for marks, surface for the tint.
+       Emerald is money in and paid; amber is money out, credit and low stock;
+       rose is a loss, a cancellation or empty stock; indigo is a neutral
+       figure — a balance, a count, a part payment. */
+    --success: 163 94% 24%; /* #047857 · 5.5:1 on surface, 4.9:1 on its tint */
+    --success-solid: 161 94% 30%; /* #059669 · 3.8:1 */
+    --success-surface: 152 52% 94%; /* #E6F7EF */
+    --success-line: 154 52% 77%;
 
-    --success: 152 56% 25%; /* 7.17:1 on surface */
-    --success-solid: 152 52% 30%; /* 5.68:1 */
-    --success-surface: 152 45% 95%; /* 6.59:1 with --success as text */
-    --success-line: 152 35% 84%;
+    --danger: 345 83% 41%; /* #BE123C · 6.3:1 on surface, 5.4:1 on its tint */
+    --danger-solid: 347 77% 50%; /* #E11D48 · 4.7:1 */
+    --danger-surface: 347 100% 95%; /* #FFE7EC */
+    --danger-line: 348 87% 88%;
 
-    /* Amber cannot carry white text (2.45:1) — the previous config only got
-       away with `--warning-foreground: 99%` because its warning was a muddy
-       brown rather than a real amber. Split: ink for text, solid for the mark,
-       and navy rather than white as the ink *on* the amber. The hue sits at 45–48°
-       rather than 30° so a warning never reads as the golden accent. */
-    --warning: 45 95% 28%; /* 5.10:1 on surface */
-    --warning-solid: 48 96% 50%; /* true amber · 11.40:1 with --ink on it */
-    --warning-surface: 48 100% 95%; /* 4.87:1 with --warning as text */
-    --warning-line: 46 70% 80%;
+    --warning: 26 90% 37%; /* #B45309 · 5.0:1 on surface, 4.6:1 on its tint */
+    --warning-solid: 32 95% 44%; /* #D97706 · 3.2:1 */
+    --warning-surface: 39 94% 94%; /* #FEF3DF */
+    --warning-line: 39 86% 80%;
     --warning-solid-ink: 229 31% 11%;
 
-    /* Information stays blue. It was the accent family; the accent is golden now,
-       and a golden "info" would be indistinguishable from a warning. */
-    --info: 230 54% 45%;
-    --info-solid: 230 54% 45%;
-    --info-surface: 230 54% 96%;
-    --info-line: 230 40% 87%;
+    --info: 234 45% 45%; /* #3F4AA6 indigo · 7.7:1 on surface, 6.7:1 on its tint */
+    --info-solid: 235 61% 57%; /* #4F5BD5 · 5.5:1 */
+    --info-surface: 231 64% 96%; /* #EDEFFB */
+    --info-line: 232 64% 88%;
 
-    /* -- IDENTITY TINTS ------------------------------------------------- */
-    /* For headline figures, where colour distinguishes one metric from the next
-       rather than reporting a state. Deliberately separate from the status
-       tokens above: a KPI tinted teal is not "healthy", it is just the
-       receivables tile, and the two meanings must not share a palette.
-       Every ink value clears 4.5:1 on its own surface. */
-    --tint-teal: 190 72% 26%; /* 6.94:1 on --tint-teal-surface */
-    --tint-teal-surface: 190 55% 95%;
-    --tint-violet: 265 48% 45%; /* 6.52:1 on --tint-violet-surface */
-    --tint-violet-surface: 265 60% 96%;
-    --tint-rose: 340 60% 38%; /* 6.83:1 on --tint-rose-surface */
-    --tint-rose-surface: 340 65% 96%;
+    /* A fourth avatar tint with no status meaning: a name is not a state. */
+    --avatar-violet: 276 48% 38%;
+    --avatar-violet-surface: 270 60% 95%;
 
     /* -- SIDEBAR (fully scoped) ----------------------------------------- */
-    /* Replaces every raw `bg-white/15`, `opacity-65` and `border-white/10`.
-       Opacity on text is the specific thing that makes a navy sidebar
-       unmeasurable in a contrast audit; named ink tokens are measurable.
-       Ratios below are against --sidebar-surface. */
+    /* Navy in both themes, drawn as a gradient between the two end tokens.
+       Named ink tokens keep its contrast measurable rather than composited
+       from opacity. */
     --sidebar-surface: 229 31% 11%;
-    --sidebar-raised: 229 28% 15%;
-    --sidebar-item-hover: 229 27% 16%;
-    --sidebar-item-active: 229 26% 20%;
-    --sidebar-ink: 0 0% 99%; /* 17.5:1 — active items, user name */
-    --sidebar-ink-muted: 229 18% 72%; /* 8.26:1 — idle nav labels */
-    --sidebar-ink-subtle: 229 16% 58%; /* 5.18:1 — group labels */
-    --sidebar-line: 229 22% 22%;
-    --sidebar-brand: 32 100% 50%; /* the golden tile on navy — 7.45:1 with --ink */
-    --sidebar-marker: 214 90% 66%; /* active-item indicator */
-    --sidebar-focus: 210 96% 72%; /* 8.49:1 — fixes the invisible navy ring */
+    --sidebar-surface-top: 231 36% 15%; /* #181C33 */
+    --sidebar-surface-bottom: 229 36% 9%; /* #0F1220 */
+    --sidebar-raised: 232 39% 18%;
+    --sidebar-item-hover: 230 36% 16%;
+    --sidebar-item-active: 229 31% 21%;
+    --sidebar-ink: 0 0% 100%;
+    --sidebar-ink-muted: 228 26% 78%; /* #B9BFD6 · 9.8:1 — idle items */
+    --sidebar-ink-subtle: 228 21% 62%; /* #8A92B2 · 5.9:1 — group names */
+    --sidebar-line: 230 29% 21%;
+    --sidebar-brand: 160 84% 39%; /* the emerald NT mark, navy ink on it */
+    --sidebar-marker: 158 64% 52%; /* #34D399 · the active page's bar, profit on navy */
+    --sidebar-danger: 351 95% 71%; /* #FB7185 · a loss on navy */
+    --sidebar-warning: 43 96% 56%; /* #FBBF24 · a caution on navy */
+
+    /* Paper: the invoice preview prints on white in either theme, so these are
+       set once here and the dark palette leaves them alone. */
+    --paper: 0 0% 100%;
+    --paper-ink: 226 41% 10%; /* #0F1424 */
+    --paper-muted: 226 15% 42%; /* 6:1 on white */
+    --paper-line: 220 26% 90%;
+    --paper-warning: 26 90% 33%; /* 5.2:1 on its tint */
+    --paper-warning-surface: 39 92% 93%;
+    --sidebar-focus: 210 96% 72%;
 
     /* -- CHARTS --------------------------------------------------------- */
-    /* Chart hues live apart from UI hues so they can be retuned without moving
-       a button. --chart-1 is the accent: one hue per single-measure chart is a
-       deliberate rule. Grid and axis are never the series colour. */
-    --chart-1: 30 95% 36%; /* follows the accent */
+    /* Sales are drawn in a navy tint with today's bar in solid navy, and
+       profit in emerald. --chart-1 is the hue for a chart with one measure. */
+    --chart-1: 233 38% 50%; /* #4F5BB0 · 6.1:1 */
     --chart-2: 190 68% 34%;
     --chart-3: 36 92% 48%;
     --chart-4: 340 58% 48%;
     --chart-5: 152 52% 30%;
-    /* The one two-series chart on the dashboard (revenue vs. profit) needs a
-       second hue that actually separates from --chart-1 for a colour-blind
-       reader, not just a normal one. Validated as a pair with the palette
-       validator (`node scripts/validate_palette.js "#3549b1,#008300"`):
-       CVD ΔE 27.9 (deutan), normal-vision ΔE 32.0, contrast 5.7:1 — clears
-       every gate. --chart-2..5 were not: their chroma reads as near-grey, so
-       they stay reserved rather than pressed into a pairing that would fail. */
-    --chart-profit: 120 100% 26%;
+    --chart-bar: 223 33% 88%; /* #D5DBEA · the other days' sales */
+    --chart-bar-strong: 229 31% 11%; /* today's sales */
+    --chart-profit: 161 94% 30%; /* #059669 · 3.8:1 */
 
     /* An ORDINAL ramp — one hue, four monotone steps — for the one chart whose
        categories are a sequence rather than a set: receivables aged by how long
@@ -221,8 +196,8 @@
     --chart-age-3: 190 70% 32%;
     --chart-age-4: 190 70% 20%;
 
-    --chart-grid: 229 18% 92%;
-    --chart-axis: 229 11% 48%; /* 4.77:1 — 11px tick labels pass AA */
+    --chart-grid: 218 31% 95%;
+    --chart-axis: 226 15% 46%; /* 5.2:1 — 11px tick labels pass AA */
     --chart-surface: 0 0% 100%;
 
     /* -- ELEVATION ------------------------------------------------------ */
@@ -298,132 +273,106 @@
       color-scheme: dark;
 
       /* -- SURFACES ------------------------------------------------------- */
-      /* The navy family is kept, taken down to near-black. Separation between
-         canvas and surface is only 1.14:1 by design — on a dark ground, elevation
-         reads through the border and shadow, and pushing the cards lighter to
-         force a visible step is what makes a dark theme look grey and washed. */
-      --canvas: 229 30% 7%; /* #0C0E17 · ink measures 17.5:1 */
-      --surface: 229 23% 13%; /* cards, inputs, table body */
-      --surface-sunken: 229 27% 10%; /* wells, hovered rows, disabled fills */
-      --surface-raised: 229 20% 17%; /* dialogs and popovers — lighter than light */
+      /* Navy taken down to near-black. Panels sit a step above the page and
+         read as raised through their border and shadow, not through a grey
+         lift that would wash the theme out. */
+      --canvas: 227 41% 7%; /* #0A0D18 */
+      --surface: 227 39% 12%; /* #121729 · panels, menus, inputs */
+      --surface-sunken: 227 38% 15%; /* #171D33 · table headers, hovered rows, inputs */
+      --surface-raised: 228 37% 16%; /* dialogs and popovers */
       --overlay: 229 45% 3%; /* scrim — always used with alpha */
 
       /* -- INK ------------------------------------------------------------ */
-      /* Not pure white: #FFF on a near-black ground haloes badly at 11px, which
-         is the size the table figures are set at. */
-      --ink: 229 18% 96%; /* #F3F4F7 · 15.37:1 on surface */
-      --ink-muted: 229 12% 72%; /* 8.01:1 on surface · 8.61:1 on sunken */
-      --ink-subtle: 229 11% 62%; /* 5.83:1 on surface · 5.18:1 on raised */
+      /* Not pure white: #FFF on a near-black ground haloes at small sizes. */
+      --ink: 225 43% 95%; /* #EBEEF7 · 15.3:1 on surface */
+      --ink-muted: 227 20% 63%; /* #8E96B4 · 6.1:1 on surface */
+      --ink-subtle: 227 18% 60%; /* #858DAB · 5.4:1 on surface, 5.1:1 on sunken */
       --ink-inverse: 229 31% 11%;
 
       /* -- BRAND ---------------------------------------------------------- */
-      /* The brand inverts. Navy-on-navy has nowhere to go, so the brand fill
-         becomes a light chip carrying navy ink — the same relationship as light,
-         read the other way up. Hover still goes lighter, press still goes darker. */
-      --brand: 229 18% 92%; /* 14.59:1 with --brand-ink */
-      --brand-hover: 229 18% 97%;
-      --brand-active: 229 18% 84%;
-      --brand-ink: 229 31% 11%;
-      --brand-surface: 229 22% 18%;
+      /* A navy button vanishes on a navy-black page, so in dark the primary
+         action turns emerald with deep green ink. */
+      --brand: 158 64% 52%; /* #34D399 · 8.4:1 with --brand-ink */
+      --brand-hover: 156 72% 67%; /* #6EE7B7 */
+      --brand-active: 160 84% 39%; /* #10B981 */
+      --brand-ink: 159 81% 8%; /* #04261A */
+      --brand-surface: 162 47% 11%;
 
-      /* -- ACCENT (the one chromatic hue) --------------------------------- */
-      /* Still golden — the accent is the identity and must not change hue with
-         the theme. Light mode had to darken Apple's systemOrange to carry white
-         text; dark mode has the opposite problem and the opposite fix, so the
-         value goes *up* in lightness and the vivid hue returns. This is close to
-         Apple's own dark systemOrange (#FF9F0A). */
-      --accent: 36 100% 58%; /* #FFA929 · 8.82:1 on surface */
-      --accent-hover: 36 100% 66%; /* 9.98:1 */
-      --accent-active: 36 100% 50%; /* 7.90:1 */
-      --accent-ink: 229 31% 11%; /* navy on golden — 9.31:1 */
-      --accent-surface: 34 50% 16%; /* 6.99:1 with --accent as text */
-      --accent-line: 34 40% 26%;
-      /* The filled tile. Unchanged in intent from light: navy ink on a vivid
-         golden, never white. */
-      --accent-solid: 32 100% 55%;
-      --accent-solid-ink: 229 31% 11%; /* 8.07:1 */
+      /* -- ACCENT: emerald ------------------------------------------------ */
+      --accent: 158 64% 52%; /* #34D399 · 9.3:1 on surface */
+      --accent-hover: 156 72% 67%;
+      --accent-active: 160 84% 39%;
+      --accent-ink: 159 81% 8%; /* 8.4:1 on --accent */
+      --accent-surface: 162 47% 11%; /* 8.0:1 with --accent as text */
+      --accent-line: 158 43% 21%;
+      --accent-solid: 158 64% 52%;
+      --accent-solid-ink: 159 81% 8%;
 
       /* -- FOCUS ---------------------------------------------------------- */
-      /* Off-brand for the same reason as light: a ring that shares a value with
-         the resting border reads as a double border, not as a state.
-         6.76:1 on --surface · 6.39:1 on the sidebar. */
       --focus: 210 96% 66%;
       --focus-halo: 210 96% 66%;
 
       /* -- LINES ---------------------------------------------------------- */
-      --line-subtle: 229 18% 17%; /* row dividers — decorative only */
-      --line: 229 16% 21%; /* card and panel edges */
-      /* 3:1 is a hard floor here, exactly as in light. 42% lightness measures
-         2.80:1 and fails; 46% is the accessible floor at this hue. */
-      --line-strong: 229 14% 46%; /* 3.22:1 on --surface */
+      --line-subtle: 226 36% 17%; /* #1C233B · dividers inside a panel */
+      --line: 228 33% 21%; /* #232A46 · panel edges */
+      --line-strong: 229 20% 46%; /* #5D668C · 3.2:1 on surface */
       --line-inverse: 229 31% 11%; /* used with alpha on light fills */
 
-      /* -- STATUS --------------------------------------------------------- */
-      /* The triple survives the swap: ink for text, solid for marks, surface for
-         the tint. On dark the ink is the light end and the tint is a deep wash,
-         which is the inverse of light and keeps every pairing measurable. */
-      --danger: 2 85% 72%; /* 6.58:1 on surface · 6.15:1 on its tint */
-      --danger-solid: 2 72% 58%; /* 4.29:1 — icons, chart marks */
-      --danger-surface: 2 45% 16%;
-      --danger-line: 2 35% 30%;
+      /* -- STATUS: the meaning colours ------------------------------------ */
+      /* The triple survives the swap: on dark the ink is the light end and the
+         tint a deep wash, which keeps every pairing measurable. */
+      --success: 158 64% 52%; /* #34D399 · 9.3:1 on surface */
+      --success-solid: 160 84% 39%; /* #10B981 · 7.0:1 */
+      --success-surface: 168 45% 13%;
+      --success-line: 158 43% 21%;
 
-      --success: 152 55% 62%; /* 9.21:1 on surface · 7.91:1 on its tint */
-      --success-solid: 152 50% 45%; /* 5.91:1 */
-      --success-surface: 152 38% 13%;
-      --success-line: 152 26% 26%;
+      --danger: 351 95% 71%; /* #FB7185 · 6.6:1 on surface */
+      --danger-solid: 350 89% 60%; /* #F43F5E · 4.8:1 */
+      --danger-surface: 320 36% 15%;
+      --danger-line: 329 38% 22%;
 
-      /* Held at hue 46–48, away from the accent's 32–36, for the same reason as
-         light: a warning must never be mistaken for the golden action colour.
-         The old scaffold had this at 36–38 — indistinguishable from the accent. */
-      --warning: 48 92% 62%; /* 11.64:1 on surface */
-      --warning-solid: 48 96% 55%; /* true amber · 11.20:1 on surface */
-      --warning-surface: 46 45% 14%; /* 9.53:1 with --warning as text */
-      --warning-line: 46 32% 28%;
+      --warning: 43 96% 56%; /* #FBBF24 · 10.7:1 on surface */
+      --warning-solid: 38 92% 50%; /* #F59E0B · 8.3:1 */
+      --warning-surface: 46 31% 14%;
+      --warning-line: 43 47% 20%;
       --warning-solid-ink: 229 31% 11%; /* navy on amber, never white */
 
-      /* Information stays blue and stays distinct from the golden accent. */
-      --info: 220 85% 74%; /* 7.29:1 on surface */
-      --info-solid: 220 75% 62%; /* 4.79:1 */
-      --info-surface: 222 45% 18%; /* 6.47:1 with --info as text */
-      --info-line: 222 35% 30%;
+      --info: 230 94% 82%; /* #A5B4FC · 8.9:1 on surface */
+      --info-solid: 234 89% 74%; /* #818CF8 · 6.0:1 */
+      --info-surface: 233 41% 20%;
+      --info-line: 231 37% 31%;
 
-      /* -- IDENTITY TINTS ------------------------------------------------- */
-      /* Same contract as light: these say *which metric*, never *what state*.
-         Each ink clears 4.5:1 on its own tint surface. */
-      --tint-teal: 186 70% 60%; /* 7.55:1 on --tint-teal-surface */
-      --tint-teal-surface: 190 45% 15%;
-      --tint-violet: 265 75% 76%; /* 6.26:1 on --tint-violet-surface */
-      --tint-violet-surface: 265 40% 19%;
-      --tint-rose: 340 80% 72%; /* 5.84:1 on --tint-rose-surface */
-      --tint-rose-surface: 340 40% 18%;
+      --avatar-violet: 270 95% 83%;
+      --avatar-violet-surface: 270 40% 18%;
 
       /* -- SIDEBAR (fully scoped) ----------------------------------------- */
-      /* The sidebar is navy in both themes, so under dark it is the one surface
-         that barely moves. It separates from the canvas by going *lighter*,
-         inverting the light theme's relationship, and keeps its named ink tokens
-         so the contrast stays measurable rather than composited from opacity. */
-      --sidebar-surface: 229 22% 15%;
-      --sidebar-raised: 229 20% 19%;
-      --sidebar-item-hover: 229 20% 20%;
-      --sidebar-item-active: 229 20% 25%;
-      --sidebar-ink: 229 18% 96%; /* 14.53:1 on --sidebar-surface */
-      --sidebar-ink-muted: 229 14% 74%; /* 8.00:1 — idle nav labels */
-      --sidebar-ink-subtle: 229 12% 62%; /* 5.50:1 — group labels */
-      --sidebar-line: 229 20% 26%;
-      --sidebar-brand: 32 100% 55%; /* the golden tile stays golden */
-      --sidebar-marker: 36 100% 58%; /* active-item indicator follows the accent */
+      /* Still navy, a step deeper than in light, so it separates from the
+         near-black page by its gradient and edge. */
+      --sidebar-surface: 231 39% 10%;
+      --sidebar-surface-top: 230 39% 12%; /* #121629 */
+      --sidebar-surface-bottom: 231 42% 9%; /* #0D1020 */
+      --sidebar-raised: 230 37% 15%;
+      --sidebar-item-hover: 229 36% 15%;
+      --sidebar-item-active: 229 32% 20%;
+      --sidebar-ink: 0 0% 100%;
+      --sidebar-ink-muted: 228 26% 78%; /* 10.2:1 */
+      --sidebar-ink-subtle: 228 21% 62%; /* 6.1:1 */
+      --sidebar-line: 229 32% 20%;
+      --sidebar-brand: 160 84% 39%;
+      --sidebar-marker: 158 64% 52%;
+      --sidebar-danger: 351 95% 71%;
+      --sidebar-warning: 43 96% 56%;
       --sidebar-focus: 210 96% 70%;
 
       /* -- CHARTS --------------------------------------------------------- */
-      /* Chart hues brighten so a 1px line survives on a dark ground; the pairing
-         rule is unchanged. --chart-1 follows the accent, and --chart-profit stays
-         the green that was validated against it for colour-blind separation. */
-      --chart-1: 36 100% 58%; /* follows the accent */
+      --chart-1: 232 52% 66%; /* #7C88D6 · 5.4:1 */
       --chart-2: 186 70% 55%;
       --chart-3: 42 95% 62%;
       --chart-4: 340 80% 70%;
       --chart-5: 152 55% 58%;
-      --chart-profit: 140 65% 55%; /* lightened from the light theme's #008300 */
+      --chart-bar: 227 33% 25%; /* #2A3354 */
+      --chart-bar-strong: 231 32% 44%; /* #4C5794 · today's sales */
+      --chart-profit: 158 64% 52%; /* #34D399 · 9.3:1 */
 
       /* The ordinal ramp with its anchor flipped: on a dark ground the far end
          of a sequence has to get *lighter* to stay the most prominent step, so
@@ -439,9 +388,9 @@
       --chart-age-3: 190 62% 54%;
       --chart-age-4: 190 62% 66%;
 
-      --chart-grid: 229 18% 20%;
-      --chart-axis: 229 11% 62%; /* 5.83:1 — 11px tick labels pass AA */
-      --chart-surface: 229 23% 13%;
+      --chart-grid: 226 36% 17%;
+      --chart-axis: 227 20% 63%; /* 6.1:1 — 11px tick labels pass AA */
+      --chart-surface: 227 39% 12%;
 
       /* -- ELEVATION ------------------------------------------------------ */
       /* Pure black, not navy: a coloured shadow on a dark ground reads as a glow. */
@@ -470,6 +419,9 @@
 
   body {
     @apply bg-background text-foreground antialiased;
+    /* Switching theme fades the page rather than flashing it. The global
+       reduced-motion rule below cancels this for anyone who asks. */
+    transition: background-color 200ms, color 200ms;
     /* Live now that Inter is actually loaded; these were inert against
        system-ui. cv02/03/04 open the 4, 6 and 9, and ss01 disambiguates 1/l/I.
        In an invoicing app a misread digit is the costliest rendering bug there
@@ -602,11 +554,11 @@
    * definition asked for. Defaults must always be the weakest rule in the room.
    */
   :where(.data-table) th {
-    @apply whitespace-nowrap border-b border-border px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider text-muted-foreground;
+    @apply whitespace-nowrap border-b border-line-subtle bg-surface-sunken px-4 py-3 text-left text-xs font-semibold text-ink-muted;
   }
 
   :where(.data-table) td {
-    @apply border-b border-border/60 px-4 py-3 align-middle;
+    @apply border-b border-line-subtle px-4 py-3 align-middle;
   }
 
   :where(.data-table) tbody tr:last-child td {
@@ -621,7 +573,7 @@
   }
 
   :where(.data-table) tbody tr:hover {
-    @apply bg-muted/60;
+    @apply bg-surface-sunken;
   }
 
   /*
@@ -661,10 +613,46 @@
       radial-gradient(farthest-side at 100% 50%, hsl(0 0% 0% / 0.16), transparent) 100% 0 / 0.75rem 100% no-repeat scroll;
   }
 
-  /* The repeated label treatment: uppercase, tracked, subdued. Retires the
-     ad-hoc `text-[10px]` and `text-[11px]` call sites. */
+  /* The Today panel: navy in both themes (the sidebar's tokens, never --brand,
+     which turns emerald in dark), lit by one soft emerald light in its corner.
+     The only gradient-lit surface in the app. */
+  .today-panel {
+    background:
+      radial-gradient(640px 260px at 92% -30%, hsl(var(--sidebar-marker) / 0.2), transparent 62%),
+      linear-gradient(135deg, hsl(var(--sidebar-surface-top)), hsl(var(--sidebar-surface)) 58%, hsl(var(--sidebar-surface-bottom)));
+    box-shadow:
+      inset 0 0 0 1px rgb(255 255 255 / 0.05),
+      inset 0 1px 0 rgb(255 255 255 / 0.09),
+      0 30px 56px -28px hsl(var(--shadow-color) / 0.7);
+  }
+
+  /* Today's figures: sized against their own cell, like .kpi-value, a step larger. */
+  .today-value {
+    font-size: clamp(1.375rem, 10cqw, 1.875rem);
+  }
+
+  /* An amount's quieter pieces (see MoneyText): the rupees lead, the "Rs" and
+     the paisa step back in size and weight. */
+  .money-cur {
+    font-size: 0.56em;
+    font-weight: 600;
+    opacity: 0.62;
+    margin-right: 0.2em;
+    letter-spacing: 0;
+  }
+
+  .money-dec {
+    font-size: 0.6em;
+    font-weight: 600;
+    opacity: 0.5;
+    letter-spacing: 0;
+  }
+
+  /* The repeated small-label treatment: sentence case, medium weight, subdued.
+     Tiny tracked capitals read as a template; a plain label reads as text.
+     Retires the ad-hoc `text-[10px]` and `text-[11px]` call sites. */
   .overline {
-    @apply text-overline uppercase text-ink-subtle;
+    @apply text-caption font-medium text-ink-subtle;
   }
 
   /* Focus opt-outs. Both are rare and both must carry a reason at the call
@@ -746,11 +734,11 @@
   }
 
   .kpi-value {
-    font-size: clamp(1.0625rem, 8.5cqw, 1.5rem);
+    font-size: clamp(1.0625rem, 8.5cqw, 1.4375rem);
   }
 
   .kpi-value-hero {
-    font-size: clamp(1.25rem, 8.5cqw, 1.875rem);
+    font-size: clamp(1.25rem, 9cqw, 1.625rem);
   }
 
   /* Skip link. Transform rather than `sr-only`/`not-sr-only`, which would
@@ -773,5 +761,16 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/*
+ * Beside the settings menu a table has about 270px less room than the window
+ * suggests, so in Settings the columns that normally appear from `xl` wait until
+ * `2xl`. Below that they hide, as they already do on any screen narrower than `xl`.
+ */
+@media (max-width: 1535.98px) {
+  [data-settings-content] [data-priority='3'] {
+    display: none;
   }
 }

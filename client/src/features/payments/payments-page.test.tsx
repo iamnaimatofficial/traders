@@ -1,11 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import type { QueryClient } from '@tanstack/react-query';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@/test/render';
+import { PERMISSIONS } from '@/features/auth/permissions';
 import { administrator, staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub, StubResponse } from '@/test/api-mock';
 import { toIsoDate } from '@/lib/date-ranges';
+import { BankAccountsPage } from '@/features/bank-accounts/bank-accounts-page';
+import { activeBankAccountsQueryKey } from '@/features/bank-accounts/use-bank-accounts';
+import { activePaymentMethodsQueryKey } from '@/features/payment-methods/use-payment-methods';
 import { PaymentsPage } from './payments-page';
 
 let stub: FetchStub | undefined;
@@ -121,7 +126,8 @@ describe('PaymentsPage — customer credits', () => {
     renderWithProviders(<PaymentsPage />, { user: admin });
 
     const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
-    expect(within(row).getByText('—')).toBeInTheDocument();
+    // The first cell: the recovery columns have dashes of their own.
+    expect(within(within(row).getAllByRole('cell')[0] as HTMLElement).getByText('—')).toBeInTheDocument();
     // No round, so no chip — an empty one would read as a round called nothing.
     expect(within(row).queryByText('Iqbal Town')).not.toBeInTheDocument();
   });
@@ -305,6 +311,347 @@ describe('PaymentsPage — customer credits', () => {
   });
 });
 
+describe('PaymentsPage — choosing the bank account', () => {
+  const MEEZAN = '51111111-1111-4111-8111-111111111111';
+  const HABIB = '52222222-2222-4222-8222-222222222222';
+
+  const bankAccount = (id: string, bankName: string, accountNumber: string, isDefault: boolean) => ({
+    id,
+    bankName,
+    accountTitle: 'Naimat Traders',
+    accountNumber,
+    iban: null,
+    isDefault,
+    active: true,
+    createdAt: '2026-08-01T09:00:00.000Z',
+    updatedAt: '2026-08-01T09:00:00.000Z',
+  });
+
+  const methodList = (rows: { name: string; isCash: boolean }[]): StubResponse => ({
+    status: 200,
+    body: {
+      data: rows.map((row) => ({ id: `m-${row.name}`, ...row, active: true, usageCount: 0 })),
+      meta: { total: rows.length, page: 1, pageSize: 100, pageCount: 1 },
+    },
+  });
+
+  const BANKING = {
+    ...BASE,
+    'GET /api/payment-methods': methodList([
+      { name: 'Cash', isCash: true },
+      { name: 'Bank', isCash: false },
+    ]),
+    // Server order: the default first.
+    'GET /api/bank-accounts': dataResponse([
+      bankAccount(MEEZAN, 'Meezan Bank', '0123456789', true),
+      bankAccount(HABIB, 'Habib Bank', '9876543210', false),
+    ]),
+    'POST /api/payments': dataResponse(
+      { payment: { id: 'p1' }, balanceBefore: '10000', balanceAfter: '7500', leavesAdvance: false, replayed: false },
+      201,
+    ),
+  };
+
+  const bankAccountField = () => screen.queryByLabelText(/^bank account$/i);
+  const postedPayment = () => stub?.calls.find((call) => call.key === 'POST /api/payments')?.body as Record<string, unknown>;
+
+  /** The client of the page the last `openReceive` rendered, so a test can make a query refetch. */
+  let pageClient: QueryClient;
+
+  /** Opens the receive-payment dialog on the customer tab and waits for the method to settle on Cash. */
+  async function openReceive() {
+    pageClient = renderWithProviders(<PaymentsPage />, { user: admin }).queryClient;
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: /receive/i }));
+    const method = await screen.findByLabelText(/^payment method$/i);
+    await waitFor(() => expect(method).toHaveValue('Cash'));
+    return method;
+  }
+
+  it('receive payment: picking Bank shows the account picker with the default, and it is sent', async () => {
+    const requestId = stubRandomUuid();
+    stub = stubFetch({ ...BANKING });
+    const method = await openReceive();
+
+    // Cash never goes into an account, so nothing is asked while the method is Cash.
+    expect(bankAccountField()).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(method, 'Bank');
+
+    const account = await screen.findByLabelText(/^bank account$/i);
+    expect(account.tagName).toBe('SELECT');
+    await waitFor(() => expect(account).toHaveValue(MEEZAN));
+    expect(within(account).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Meezan Bank · 0123456789 (default)',
+      'Habib Bank · 9876543210',
+    ]);
+
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '2500');
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+
+    await waitFor(() => {
+      expect(postedPayment()).toEqual({
+        partyType: 'CUSTOMER',
+        customerId: CUSTOMER_ID,
+        amount: '2500',
+        paymentMethod: 'Bank',
+        bankAccountId: MEEZAN,
+        reference: null,
+        notes: null,
+        clientRequestId: requestId,
+      });
+    });
+  });
+
+  it('receive payment: sends the account chosen instead of the default', async () => {
+    stubRandomUuid();
+    stub = stubFetch({ ...BANKING });
+    const method = await openReceive();
+
+    await userEvent.selectOptions(method, 'Bank');
+    const account = await screen.findByLabelText(/^bank account$/i);
+    await waitFor(() => expect(account).toHaveValue(MEEZAN));
+    await userEvent.selectOptions(account, HABIB);
+
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '100');
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+
+    await waitFor(() => expect(postedPayment()).toMatchObject({ paymentMethod: 'Bank', bankAccountId: HABIB }));
+  });
+
+  it('receive payment: switching back to Cash hides the picker and sends no account', async () => {
+    stubRandomUuid();
+    stub = stubFetch({ ...BANKING });
+    const method = await openReceive();
+
+    await userEvent.selectOptions(method, 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+
+    await userEvent.selectOptions(method, 'Cash');
+    await waitFor(() => expect(bankAccountField()).not.toBeInTheDocument());
+
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '2500');
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+
+    await waitFor(() => expect(postedPayment()).toMatchObject({ paymentMethod: 'Cash' }));
+    expect(postedPayment()).not.toHaveProperty('bankAccountId');
+  });
+
+  it('receive payment: drops the account when the method list arrives late and turns out to flag the method as cash', async () => {
+    stubRandomUuid();
+    // This shop counts "Bank" as cash. Until the method list lands the form only has
+    // its fallback (Cash, Bank, Other), in which Bank is not cash — so the picker
+    // appears and chooses an account, and then the list arrives and says otherwise.
+    stub = stubFetch({
+      ...BANKING,
+      'GET /api/payment-methods': methodList([
+        { name: 'Cash', isCash: true },
+        { name: 'Bank', isCash: true },
+      ]),
+    });
+    const answerFetch = globalThis.fetch;
+    let releaseMethods!: () => void;
+    const methodsHeld = new Promise<void>((resolve) => {
+      releaseMethods = resolve;
+    });
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes('/api/payment-methods')) await methodsHeld;
+      return answerFetch(input, init);
+    });
+
+    const method = await openReceive();
+    await userEvent.selectOptions(method, 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+
+    releaseMethods();
+    await waitFor(() => expect(bankAccountField()).not.toBeInTheDocument());
+
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '2500');
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+
+    // Hiding the picker is not enough: the account it chose must not travel with a cash payment.
+    await waitFor(() => expect(postedPayment()).toMatchObject({ paymentMethod: 'Bank' }));
+    expect(postedPayment()).not.toHaveProperty('bankAccountId');
+  });
+
+  it('receive payment: shows no picker when the shop has no bank accounts', async () => {
+    stubRandomUuid();
+    stub = stubFetch({ ...BANKING, 'GET /api/bank-accounts': dataResponse([]) });
+    const method = await openReceive();
+
+    await userEvent.selectOptions(method, 'Bank');
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '100');
+
+    expect(bankAccountField()).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+    await waitFor(() => expect(postedPayment()).toMatchObject({ paymentMethod: 'Bank' }));
+    expect(postedPayment()).not.toHaveProperty('bankAccountId');
+  });
+
+  it('receive payment: shows the server’s refusal of the account beside the picker', async () => {
+    stubRandomUuid();
+    stub = stubFetch({
+      ...BANKING,
+      'POST /api/payments': errorResponse(422, 'VALIDATION_ERROR', 'Check the highlighted fields.', {
+        bankAccountId: ['Choose an active bank account.'],
+      }),
+    });
+    const method = await openReceive();
+
+    await userEvent.selectOptions(method, 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '100');
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+
+    expect(await screen.findByText('Choose an active bank account.')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^bank account$/i)).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('receive payment: sends no account once the picker has gone because the last account was closed', async () => {
+    stubRandomUuid();
+    let rows: unknown[] = [bankAccount(MEEZAN, 'Meezan Bank', '0123456789', true)];
+    stub = stubFetch({ ...BANKING, 'GET /api/bank-accounts': () => dataResponse(rows) });
+    const method = await openReceive();
+
+    await userEvent.selectOptions(method, 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '2500');
+
+    // Someone closes the shop's only account while the dialog is open, and the list is read again.
+    rows = [];
+    await act(() => pageClient.invalidateQueries({ queryKey: activeBankAccountsQueryKey }));
+    await waitFor(() => expect(bankAccountField()).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+
+    // The field is no longer on screen, so a refusal of it could not be shown or fixed.
+    await waitFor(() => expect(postedPayment()).toMatchObject({ paymentMethod: 'Bank', amount: '2500' }));
+    expect(postedPayment()).not.toHaveProperty('bankAccountId');
+  });
+
+  it('receive payment: sends no account once the method has stopped being one the shop offers', async () => {
+    stubRandomUuid();
+    let methods = methodList([
+      { name: 'Cash', isCash: true },
+      { name: 'Bank', isCash: false },
+    ]);
+    stub = stubFetch({ ...BANKING, 'GET /api/payment-methods': () => methods });
+    const method = await openReceive();
+
+    await userEvent.selectOptions(method, 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '2500');
+
+    // "Bank" is retired from the shop's methods while the dialog is open.
+    methods = methodList([{ name: 'Cash', isCash: true }]);
+    await act(() => pageClient.invalidateQueries({ queryKey: activePaymentMethodsQueryKey }));
+    await waitFor(() => expect(bankAccountField()).not.toBeInTheDocument());
+
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+
+    await waitFor(() => expect(postedPayment()).toMatchObject({ amount: '2500' }));
+    expect(postedPayment()).not.toHaveProperty('bankAccountId');
+  });
+
+  it('receive payment: a refusal of the account refreshes the list, so a closed account stops being offered', async () => {
+    stubRandomUuid();
+    let rows: unknown[] = [
+      bankAccount(MEEZAN, 'Meezan Bank', '0123456789', true),
+      bankAccount(HABIB, 'Habib Bank', '9876543210', false),
+    ];
+    stub = stubFetch({
+      ...BANKING,
+      'GET /api/bank-accounts': () => dataResponse(rows),
+      // Meezan was closed by someone else after the list was read, so the server refuses it.
+      'POST /api/payments': () => {
+        rows = [bankAccount(HABIB, 'Habib Bank', '9876543210', true)];
+        return errorResponse(422, 'VALIDATION_ERROR', 'Check the highlighted fields.', {
+          bankAccountId: ['Choose an active bank account.'],
+        });
+      },
+    });
+    const method = await openReceive();
+    const accountReads = () => stub?.calls.filter((call) => call.key === 'GET /api/bank-accounts').length;
+
+    await userEvent.selectOptions(method, 'Bank');
+    const account = await screen.findByLabelText(/^bank account$/i);
+    await waitFor(() => expect(account).toHaveValue(MEEZAN));
+    expect(accountReads()).toBe(1);
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '100');
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+
+    // The list is read again, and the picker now offers only what is open — starting on it.
+    await waitFor(() => expect(accountReads()).toBe(2));
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(HABIB));
+    expect(screen.queryByRole('option', { name: /meezan/i })).not.toBeInTheDocument();
+  });
+
+  it('receive payment: a payment taken refreshes the bank accounts page’s totals', async () => {
+    stubRandomUuid();
+    let summaryReads = 0;
+    stub = stubFetch({
+      ...BANKING,
+      'GET /api/bank-accounts/summary': () => {
+        summaryReads += 1;
+        return dataResponse([]);
+      },
+    });
+    // The page is mounted beside the dialog only so a refetch can be seen: in the app it
+    // is the cached copy that goes stale, and is read again the next time it is opened.
+    renderWithProviders(
+      <>
+        <PaymentsPage />
+        <BankAccountsPage />
+      </>,
+      { user: admin },
+    );
+    await waitFor(() => expect(summaryReads).toBe(1));
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: /receive/i }));
+    const method = await screen.findByLabelText(/^payment method$/i);
+    await waitFor(() => expect(method).toHaveValue('Cash'));
+    await userEvent.selectOptions(method, 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '2500');
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+
+    await waitFor(() => expect(summaryReads).toBe(2));
+  });
+
+  it('pay supplier: the same picker is in the supplier payment dialog, and the account is sent', async () => {
+    const requestId = stubRandomUuid();
+    stub = stubFetch({ ...BANKING });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('tab', { name: /supplier credits/i }));
+    const row = (await screen.findByText('Metro Wholesale')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: /^pay$/i }));
+    const method = await screen.findByLabelText(/^payment method$/i);
+    await waitFor(() => expect(method).toHaveValue('Cash'));
+    expect(bankAccountField()).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(method, 'Bank');
+    await waitFor(() => expect(screen.getByLabelText(/^bank account$/i)).toHaveValue(MEEZAN));
+    await userEvent.type(screen.getByLabelText(/^amount$/i), '15000');
+    await userEvent.click(screen.getByRole('button', { name: /record payment/i }));
+
+    await waitFor(() => {
+      expect(postedPayment()).toEqual({
+        partyType: 'SUPPLIER',
+        supplierId: SUPPLIER_ID,
+        amount: '15000',
+        paymentMethod: 'Bank',
+        bankAccountId: MEEZAN,
+        reference: null,
+        notes: null,
+        clientRequestId: requestId,
+      });
+    });
+  });
+});
+
 describe('PaymentsPage — credit totals', () => {
   it('says what the receivable covers, and follows the route chosen', async () => {
     stub = stubFetch({ ...BASE });
@@ -460,6 +807,56 @@ describe('PaymentsPage — payment log', () => {
     const supplierRow = screen.getByText('Metro Wholesale').closest('tr') as HTMLElement;
     expect(within(supplierRow).getByText('Paid to supplier')).toBeInTheDocument();
   });
+
+  it('payment log shows the Account column, with — when empty', async () => {
+    const logged = (id: string, partyName: string, paymentMethod: string, bankAccountLabel: string | null) => ({
+      id,
+      partyType: 'CUSTOMER',
+      partyId: CUSTOMER_ID,
+      partyName,
+      areaName: null,
+      amount: '2500',
+      date: '2026-09-02T10:00:00.000Z',
+      paymentMethod,
+      reference: 'REF-1',
+      notes: null,
+      createdByName: 'Owner',
+      createdAt: '2026-09-02T10:00:00.000Z',
+      bankAccountId: bankAccountLabel === null ? null : 'acc-1',
+      bankAccountLabel,
+    });
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/payments': {
+        status: 200,
+        body: {
+          data: [
+            logged('p1', 'Ali Traders', 'Bank', 'Meezan Bank · 0123456789'),
+            logged('p2', 'Walk-in Customer', 'Cash', null),
+          ],
+          meta: { total: 2, page: 1, pageSize: 15, pageCount: 1 },
+        },
+      },
+    });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('tab', { name: /payment log/i }));
+    await screen.findByText('Ali Traders');
+
+    // Right after Method, before Reference.
+    const headers = screen.getAllByRole('columnheader').map((header) => header.textContent);
+    expect(headers.slice(headers.indexOf('Method'), headers.indexOf('Method') + 3)).toEqual([
+      'Method',
+      'Account',
+      'Reference',
+    ]);
+
+    const bankRow = screen.getByText('Ali Traders').closest('tr') as HTMLElement;
+    const cashRow = screen.getByText('Walk-in Customer').closest('tr') as HTMLElement;
+    const accountIndex = headers.indexOf('Account');
+    expect(within(bankRow).getAllByRole('cell')[accountIndex]).toHaveTextContent('Meezan Bank · 0123456789');
+    expect(within(cashRow).getAllByRole('cell')[accountIndex]).toHaveTextContent('—');
+  });
 });
 
 describe('PaymentsPage — payment log totals', () => {
@@ -534,7 +931,7 @@ describe('PaymentsPage — payment log totals', () => {
 
     const method = screen.getByText('Top method', { selector: 'p' }).closest('div') as HTMLElement;
     expect(within(method).getByText('Cash')).toBeInTheDocument();
-    expect(within(method).getByText('Rs 3,000.00 · 86% of collected')).toBeInTheDocument();
+    expect(within(method).getByText('Rs 3,000.00 (86% of collected)')).toBeInTheDocument();
   });
 
   it('shows a net outflow in a warning colour rather than as a plain figure', async () => {
@@ -545,7 +942,8 @@ describe('PaymentsPage — payment log totals', () => {
     await openLog();
 
     const net = screen.getByText('Net cash flow', { selector: 'p' }).closest('div') as HTMLElement;
-    expect(within(net).getByText(/800\.00/)).toHaveClass('text-danger');
+    // The colour sits on the figure; the amount inside it is set in pieces.
+    expect(within(net).getByText(/800\.00/).closest('p')).toHaveClass('text-danger');
   });
 
   it('says there were no receipts instead of showing an average of nothing', async () => {
@@ -727,5 +1125,186 @@ describe('PaymentsPage — payment log export', () => {
     await userEvent.selectOptions(screen.getByLabelText(/filter by party kind/i), 'SUPPLIER');
 
     await waitFor(() => expect(href()).toContain('partyType=SUPPLIER'));
+  });
+});
+
+describe('PaymentsPage — recovery', () => {
+  const lateRecovery = { status: 'LATE', overdueAmount: '8000.00', dueDate: '2026-10-08', daysLate: 10, paused: false };
+  const lateAli = { ...ali, recovery: lateRecovery };
+  const customers = (rows: unknown[]) => outstanding(rows, customerSummary);
+  const lastCustomerCall = () => stub?.calls.filter((c) => c.key === 'GET /api/credits/customers').at(-1);
+
+  const pauseUrl = `POST /api/customers/${CUSTOMER_ID}/reminders/pause`;
+  const resumeUrl = `POST /api/customers/${CUSTOMER_ID}/reminders/resume`;
+  const reminderResult = (paused: boolean) => dataResponse({ remindersPaused: paused, remindersResumedAt: null });
+
+  it('shows Overdue, Due date and Days late columns and the status badge on customer rows only', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/credits/customers': customers([lateAli]),
+      'GET /api/credits/suppliers': outstanding([{ ...metro, recovery: null }], supplierSummary),
+    });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    for (const name of ['Overdue', 'Due date', 'Days late']) {
+      expect(screen.getByRole('columnheader', { name })).toBeInTheDocument();
+    }
+    expect(within(row).getByText('Late')).toBeInTheDocument();
+    expect(within(row).getByText(/8,000\.00/)).toBeInTheDocument();
+    expect(within(row).getByText(/^08.Oct.2026$/)).toBeInTheDocument();
+    expect(within(row).getByText('10')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('tab', { name: /supplier credits/i }));
+    await screen.findByText('Metro Wholesale');
+    for (const name of ['Overdue', 'Due date', 'Days late']) {
+      expect(screen.queryByRole('columnheader', { name })).not.toBeInTheDocument();
+    }
+    expect(screen.queryByLabelText('Recovery')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Sort')).not.toBeInTheDocument();
+    expect(screen.queryByText('Late')).not.toBeInTheDocument();
+  });
+
+  it('shows no badge and no overdue figures for a customer with nothing overdue', async () => {
+    const clear = { status: 'CLEAR', overdueAmount: '0.00', dueDate: null, daysLate: 0, paused: false };
+    stub = stubFetch({ ...BASE, 'GET /api/credits/customers': customers([{ ...ali, recovery: clear }]) });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    expect(within(row).queryByText('Late')).not.toBeInTheDocument();
+    expect(within(row).queryByText('Paused')).not.toBeInTheDocument();
+    expect(within(row).queryByText(/^Rs\s?0\.00$/)).not.toBeInTheDocument();
+  });
+
+  it('sends recovery and sort from the new filters and resets to page 1', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/credits/customers': {
+        status: 200,
+        body: {
+          data: [lateAli],
+          meta: { total: 30, page: 1, pageSize: 15, pageCount: 2, summary: customerSummary },
+        },
+      },
+    });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+    await screen.findByText('Ali Traders');
+
+    const recovery = screen.getByLabelText('Recovery');
+    const sort = screen.getByLabelText('Sort');
+    expect(within(recovery).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'All owing',
+      'Late',
+      'Warning',
+      'Needs a visit',
+      'Paused',
+    ]);
+    expect(within(sort).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Biggest balance',
+      'Most days late',
+    ]);
+    expect(lastCustomerCall()?.url).toContain('recovery=all');
+    expect(lastCustomerCall()?.url).toContain('sort=balance');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(lastCustomerCall()?.url).toContain('page=2'));
+
+    await userEvent.selectOptions(recovery, 'needs_visit');
+    await waitFor(() => {
+      expect(lastCustomerCall()?.url).toContain('recovery=needs_visit');
+      expect(lastCustomerCall()?.url).toContain('page=1');
+    });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => expect(lastCustomerCall()?.url).toContain('page=2'));
+
+    await userEvent.selectOptions(sort, 'daysLate');
+    await waitFor(() => {
+      expect(lastCustomerCall()?.url).toContain('sort=daysLate');
+      expect(lastCustomerCall()?.url).toContain('recovery=needs_visit');
+      expect(lastCustomerCall()?.url).toContain('page=1');
+    });
+  });
+
+  it('offers Pause/Resume in the credits row actions with customers.manage', async () => {
+    const pausedAli = { ...lateAli, recovery: { ...lateRecovery, paused: true } };
+    const visitAli = { ...lateAli, recovery: { ...lateRecovery, status: 'NEEDS_VISIT' } };
+    const clearAli = { ...ali, recovery: { ...lateRecovery, status: 'CLEAR', overdueAmount: '0.00', dueDate: null } };
+    const notDueAli = { ...ali, recovery: { ...lateRecovery, status: 'NOT_DUE', overdueAmount: '0.00' } };
+    const rows = [
+      lateAli,
+      { ...pausedAli, partyId: 'p-paused', name: 'Paused Pervez' },
+      { ...visitAli, partyId: 'p-visit', name: 'Visit Vaseem' },
+      { ...clearAli, partyId: 'p-clear', name: 'Clear Chand' },
+      { ...notDueAli, partyId: 'p-notdue', name: 'Fresh Farid' },
+    ];
+    stub = stubFetch({ ...BASE, 'GET /api/credits/customers': customers(rows) });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    const rowOf = async (name: string) => (await screen.findByText(name)).closest('tr') as HTMLElement;
+    const late = await rowOf('Ali Traders');
+    expect(within(late).getByRole('button', { name: 'Pause reminders for Ali Traders' })).toBeInTheDocument();
+    expect(within(late).queryByRole('button', { name: /^resume/i })).not.toBeInTheDocument();
+
+    const paused = await rowOf('Paused Pervez');
+    expect(within(paused).getByText('Paused')).toBeInTheDocument();
+    expect(within(paused).getByRole('button', { name: 'Resume reminders for Paused Pervez' })).toBeInTheDocument();
+    expect(within(paused).queryByRole('button', { name: /^pause/i })).not.toBeInTheDocument();
+
+    const visit = await rowOf('Visit Vaseem');
+    expect(within(visit).getByText('Needs a visit')).toBeInTheDocument();
+    expect(within(visit).getByRole('button', { name: 'Resume reminders for Visit Vaseem' })).toBeInTheDocument();
+
+    // Nothing is overdue, so there is nothing to pause or resume.
+    const clear = await rowOf('Clear Chand');
+    expect(within(clear).queryByRole('button', { name: /reminders/i })).not.toBeInTheDocument();
+    // Not due yet can still be paused, ahead of the first reminder.
+    const notDue = await rowOf('Fresh Farid');
+    expect(within(notDue).getByRole('button', { name: 'Pause reminders for Fresh Farid' })).toBeInTheDocument();
+  });
+
+  it('hides Pause/Resume without customers.manage', async () => {
+    const viewer = staffUser({ permissions: [PERMISSIONS.CREDITS_VIEW, PERMISSIONS.PAYMENTS_VIEW] });
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/auth/me': dataResponse(viewer),
+      'GET /api/credits/customers': customers([lateAli]),
+    });
+    renderWithProviders(<PaymentsPage />, { user: viewer });
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    expect(within(row).getByText('Late')).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: /reminders/i })).not.toBeInTheDocument();
+  });
+
+  it('pauses from the row, then reloads the list', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/credits/customers': customers([lateAli]),
+      [pauseUrl]: reminderResult(true),
+    });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Pause reminders for Ali Traders' }));
+
+    await waitFor(() => expect(stub?.calls.some((c) => c.key === pauseUrl)).toBe(true));
+    // ['credits'] is invalidated, so the open list is asked for again.
+    await waitFor(() =>
+      expect(stub?.calls.filter((c) => c.key === 'GET /api/credits/customers').length).toBeGreaterThan(1),
+    );
+  });
+
+  it('resumes from the row', async () => {
+    const pausedAli = { ...lateAli, recovery: { ...lateRecovery, paused: true } };
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/credits/customers': customers([pausedAli]),
+      [resumeUrl]: reminderResult(false),
+    });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Resume reminders for Ali Traders' }));
+
+    await waitFor(() => expect(stub?.calls.some((c) => c.key === resumeUrl)).toBe(true));
   });
 });

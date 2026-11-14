@@ -5,6 +5,8 @@ import { logger } from '../../config/logger.js';
 import { notFound, unprocessable } from '../../utils/app-error.js';
 import { activeFilter, searchFilter, skipFor } from '../../utils/query.js';
 import { isPositive, optionalDecimalToString, decimalToString, toDecimal, toOptionalDecimal } from '../../utils/numeric.js';
+import { refreshRecoveryFor } from '../recovery/status-cache.js';
+import { getRecoveryStatuses } from '../recovery/status.store.js';
 import { routeScopeFor } from '../roles/route-scope.js';
 import { formatCustomerCode } from './customer.code.js';
 import type {
@@ -30,6 +32,7 @@ const customerSelect = {
   name: true,
   phone: true,
   address: true,
+  addressAs: true,
   typeId: true,
   areaId: true,
   openingBalance: true,
@@ -37,6 +40,8 @@ const customerSelect = {
   notes: true,
   active: true,
   whatsappOptOut: true,
+  remindersPaused: true,
+  remindersResumedAt: true,
   createdAt: true,
   updatedAt: true,
   type: { select: { id: true, name: true, active: true } },
@@ -52,6 +57,8 @@ export interface CustomerView {
   name: string;
   phone: string | null;
   address: string | null;
+  /** How reminders address this customer, e.g. "Haji Sahib"; the name is used when empty. */
+  addressAs: string | null;
   typeId: string;
   type: { id: string; name: string; active: boolean };
   /** The recovery round this customer sits on; null when no round covers them. */
@@ -64,6 +71,10 @@ export interface CustomerView {
   active: boolean;
   /** Asked not to be messaged automatically on WhatsApp. */
   whatsappOptOut: boolean;
+  /** Payment reminders are paused by hand. */
+  remindersPaused: boolean;
+  /** When reminders were last resumed for a customer who needed a visit; null otherwise. */
+  remindersResumedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -317,6 +328,7 @@ export async function createCustomer(input: CreateCustomerInput, actor: Actor): 
         name: input.name,
         phone: input.phone ?? null,
         address: input.address ?? null,
+        addressAs: input.addressAs ?? null,
         typeId: input.typeId,
         areaId: input.areaId ?? null,
         openingBalance: toDecimal(input.openingBalance),
@@ -390,6 +402,7 @@ export async function updateCustomer(
       ...(input.name === undefined ? {} : { name: input.name }),
       ...(input.phone === undefined ? {} : { phone: input.phone }),
       ...(input.address === undefined ? {} : { address: input.address }),
+      ...(input.addressAs === undefined ? {} : { addressAs: input.addressAs }),
       ...(input.typeId === undefined ? {} : { typeId: input.typeId }),
       ...(input.areaId === undefined ? {} : { areaId: input.areaId }),
       ...(input.creditLimit === undefined ? {} : { creditLimit: toOptionalDecimal(input.creditLimit) }),
@@ -402,4 +415,42 @@ export async function updateCustomer(
 
   logger.info({ customerId: row.id, by: actor.id }, 'Customer updated');
   return toView(row);
+}
+
+export interface ReminderPauseView {
+  remindersPaused: boolean;
+  remindersResumedAt: Date | null;
+}
+
+/**
+ * Pauses or resumes a customer's payment reminders.
+ *
+ * Resuming a customer who needs a visit stamps `remindersResumedAt`, which starts
+ * a fresh, shorter ladder from today; for anyone else it only lifts the pause. The
+ * status is read before the write, since the write changes what it says. The
+ * status cache is refreshed for the customer straight away so lists agree.
+ *
+ * A customer on somebody else's round is "not found", as everywhere else.
+ */
+export async function setRemindersPaused(id: string, paused: boolean, actor: Actor): Promise<ReminderPauseView> {
+  const existing = await prisma.customer.findUnique({ where: { id }, select: { areaId: true } });
+  const scope = await routeScopeFor(actor);
+  if (!existing || (scope && (existing.areaId === null || !scope.includes(existing.areaId)))) {
+    throw notFound('That customer was not found.');
+  }
+
+  const now = new Date();
+  const status = paused ? undefined : (await getRecoveryStatuses({ customerIds: [id], now })).get(id);
+  const row = await prisma.customer.update({
+    where: { id },
+    data: {
+      remindersPaused: paused,
+      ...(status?.status === 'NEEDS_VISIT' ? { remindersResumedAt: now } : {}),
+    },
+    select: { remindersPaused: true, remindersResumedAt: true },
+  });
+  await refreshRecoveryFor([id], now);
+
+  logger.info({ customerId: id, paused, by: actor.id }, paused ? 'Customer reminders paused' : 'Customer reminders resumed');
+  return row;
 }

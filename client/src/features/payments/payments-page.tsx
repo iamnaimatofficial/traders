@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
+  ArrowDownToLine,
   ArrowLeftRight,
+  ArrowUpFromLine,
   BellRing,
   BookOpen,
   Calculator,
@@ -9,9 +11,10 @@ import {
   FileText,
   HandCoins,
   Landmark,
+  Pause,
   PiggyBank,
+  Play,
   SlidersHorizontal,
-  Truck,
   UserCheck,
   Users,
   Wallet,
@@ -31,12 +34,15 @@ import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { useListFilters } from '@/lib/use-list-filters';
 import { RouteFilter } from '@/features/recovery/route-filter';
+import { RecoveryStatusBadge } from '@/features/recovery/recovery-status-badge';
+import { reminderAction, usePauseReminders } from '@/features/recovery/use-pause-reminders';
 import { useRouteLabel } from '@/features/recovery/use-route-label';
 import { QuickRangeBar } from '@/components/ui/quick-range-bar';
 import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
+import { MoneyText } from '@/components/ui/money-text';
 import { ExportButtons } from '@/components/ui/export-buttons';
 import { LIST_CHIPS, describeRange } from '@/lib/date-ranges';
-import { formatDate, formatMoney, formatShare } from '@/lib/format';
+import { formatDate, formatDateKey, formatMoney, formatShare } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
@@ -51,11 +57,11 @@ import {
 import type {
   OutstandingQuery,
   OutstandingRow,
-  Payment,
   PartyType,
   PaymentScope,
   PaymentsQuery,
 } from './payments.api';
+import { paymentLogColumns } from './payment-log-columns';
 import { PaymentDialog } from './payment-dialog';
 import { AdjustmentDialog } from './adjustment-dialog';
 
@@ -99,11 +105,15 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
   const { can } = useSession();
   const isCustomer = partyType === 'CUSTOMER';
   const canAdjust = can(PERMISSIONS.CREDITS_ADJUST);
+  const canPauseReminders = isCustomer && can(PERMISSIONS.CUSTOMERS_MANAGE);
+  const reminders = usePauseReminders();
 
   const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({
     balance: 'owing' as OutstandingQuery['balance'],
     status: 'active' as OutstandingQuery['status'],
     areaId: 'all',
+    recovery: 'all' as OutstandingQuery['recovery'],
+    sort: 'balance' as OutstandingQuery['sort'],
   });
 
   const [paymentFor, setPaymentFor] = useState<OutstandingRow | null>(null);
@@ -118,6 +128,10 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
     // Suppliers have no rounds. Pinned to `all` rather than left at whatever
     // the customer tab was on, so switching tabs cannot hide half the book.
     areaId: isCustomer ? filters.areaId : 'all',
+    // Recovery is a customer's: pinned for suppliers, like the route, so a choice made
+    // on the customer tab cannot follow the user across.
+    recovery: isCustomer ? filters.recovery : 'all',
+    sort: isCustomer ? filters.sort : 'balance',
     page,
     pageSize: PAGE_SIZE,
   };
@@ -149,6 +163,9 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
               </span>
             )}
             {!row.active && <span className="ml-2 text-xs text-muted-foreground">(inactive)</span>}
+            {row.recovery && (
+              <RecoveryStatusBadge status={row.recovery.status} paused={row.recovery.paused} className="ml-2" />
+            )}
           </span>
           {/* Contact and address on one line beneath the name. A balance list is
               read to decide who to go and see, and the name alone does not say
@@ -176,6 +193,36 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
     },
     ...(isCustomer
       ? [
+          {
+            key: 'overdue',
+            header: 'Overdue',
+            align: 'right' as const,
+            className: 'tabular whitespace-nowrap',
+            render: (row: OutstandingRow) =>
+              row.recovery && Number(row.recovery.overdueAmount) > 0 ? (
+                <span className="font-medium">{formatMoney(row.recovery.overdueAmount, currency)}</span>
+              ) : (
+                <span className="text-muted-foreground">—</span>
+              ),
+          },
+          {
+            key: 'dueDate',
+            header: 'Due date',
+            className: 'whitespace-nowrap text-muted-foreground',
+            render: (row: OutstandingRow) => formatDateKey(row.recovery?.dueDate),
+          },
+          {
+            key: 'daysLate',
+            header: 'Days late',
+            align: 'right' as const,
+            className: 'tabular whitespace-nowrap',
+            render: (row: OutstandingRow) =>
+              row.recovery && row.recovery.daysLate > 0 ? (
+                row.recovery.daysLate
+              ) : (
+                <span className="text-muted-foreground">—</span>
+              ),
+          },
           {
             key: 'creditLimit',
             header: 'Credit limit',
@@ -208,6 +255,7 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
               Adjust
             </Button>
           )}
+          {canPauseReminders && row.active && <ReminderToggle row={row} reminders={reminders} />}
           {canPay && row.active && (
             <Button size="sm" variant="ghost" onClick={() => setPaymentFor(row)}>
               <HandCoins aria-hidden className="h-3.5 w-3.5" />
@@ -242,32 +290,32 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
         onRetry={() => void outstanding.refetch()}
       >
         <KpiCard
-          label={isCustomer ? 'Total receivable' : 'Total payable'}
-          value={summary ? formatMoney(summary.totalOutstanding, currency) : undefined}
-          detail={isCustomer ? 'Across customers who owe' : 'Across suppliers who are owed'}
           icon={Wallet}
-          accent="accent"
+          tint="amber"
+          label={isCustomer ? 'Total receivable' : 'Total payable'}
+          value={summary ? <MoneyText value={summary.totalOutstanding} currency={currency} /> : undefined}
+          detail={isCustomer ? 'Across customers who owe' : 'Across suppliers who are owed'}
         />
         <KpiCard
+          icon={Users}
+          tint="indigo"
           label={isCustomer ? 'Customers owing' : 'Suppliers owed'}
           value={summary ? String(summary.partiesOwing) : undefined}
           detail={isCustomer ? 'With a balance to collect' : 'With a balance to pay'}
-          icon={Users}
-          accent="violet"
         />
         <KpiCard
-          label="Advances held"
-          value={summary ? formatMoney(summary.totalAdvance, currency) : undefined}
-          detail={isCustomer ? 'Paid ahead of invoices' : 'Paid ahead of delivery'}
           icon={PiggyBank}
-          accent="green"
+          tint="indigo"
+          label="Advances held"
+          value={summary ? <MoneyText value={summary.totalAdvance} currency={currency} /> : undefined}
+          detail={isCustomer ? 'Paid ahead of invoices' : 'Paid ahead of delivery'}
         />
         <KpiCard
+          icon={UserCheck}
+          tint="indigo"
           label={isCustomer ? 'Customers in advance' : 'Suppliers in advance'}
           value={summary ? String(summary.partiesInAdvance) : undefined}
           detail={isCustomer ? 'Holding a credit balance' : 'Holding a prepayment'}
-          icon={UserCheck}
-          accent="teal"
         />
       </KpiBand>
 
@@ -309,6 +357,31 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
         >
           {/* Only customers sit on a route. */}
           {isCustomer && <RouteFilter value={filters.areaId} onChange={(next) => setFilter('areaId', next)} />}
+
+          {isCustomer && (
+            <>
+              <FilterSelect
+                label="Recovery"
+                value={filters.recovery}
+                onChange={(event) => setFilter('recovery', event.target.value as OutstandingQuery['recovery'])}
+              >
+                <option value="all">All owing</option>
+                <option value="late">Late</option>
+                <option value="warning">Warning</option>
+                <option value="needs_visit">Needs a visit</option>
+                <option value="paused">Paused</option>
+              </FilterSelect>
+
+              <FilterSelect
+                label="Sort"
+                value={filters.sort}
+                onChange={(event) => setFilter('sort', event.target.value as OutstandingQuery['sort'])}
+              >
+                <option value="balance">Biggest balance</option>
+                <option value="daysLate">Most days late</option>
+              </FilterSelect>
+            </>
+          )}
 
           <FilterSelect
             label="Filter by balance"
@@ -389,6 +462,32 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
   );
 }
 
+/**
+ * Pause or resume a customer's recovery reminders, as an icon beside the row's other actions.
+ * Which of the two is offered, and whether either is, follows the customer's recovery status.
+ */
+function ReminderToggle({ row, reminders }: { row: OutstandingRow; reminders: ReturnType<typeof usePauseReminders> }) {
+  const action = reminderAction(row.recovery);
+  if (!action) return null;
+
+  const resuming = action === 'resume';
+  const label = `${resuming ? 'Resume' : 'Pause'} reminders for ${row.name}`;
+  const Icon = resuming ? Play : Pause;
+
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      aria-label={label}
+      title={resuming ? 'Resume reminders' : 'Pause reminders'}
+      disabled={reminders.isPending}
+      onClick={() => (resuming ? reminders.resume(row.partyId) : reminders.pause(row.partyId))}
+    >
+      <Icon aria-hidden className="h-3.5 w-3.5" />
+    </Button>
+  );
+}
+
 function PaymentLogPanel({ currency }: { currency: string }) {
   const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({
     partyType: 'all' as PaymentsQuery['partyType'],
@@ -438,60 +537,7 @@ function PaymentLogPanel({ currency }: { currency: string }) {
   const totals = stats.data;
   const netValue = Number(totals?.net ?? 0);
 
-  const columns: Column<Payment>[] = [
-    {
-      key: 'party',
-      header: 'Party',
-      render: (row) => (
-        <>
-          <span className="block font-medium">
-            {row.partyName}
-            {/* Which round the customer is on — what makes a route-filtered log
-                legible rather than a list of payments with no sign why they are
-                the ones shown. Same chip the credits list uses. */}
-            {row.areaName && (
-              <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs font-normal text-muted-foreground">
-                {row.areaName}
-              </span>
-            )}
-          </span>
-          <span className="block text-xs text-muted-foreground">
-            {row.partyType === 'CUSTOMER' ? 'Received from customer' : 'Paid to supplier'}
-          </span>
-        </>
-      ),
-    },
-    {
-      key: 'amount',
-      header: 'Amount',
-      align: 'right',
-      // Money stays on one line: "Rs" on one row and the figure on the next is not
-      // a number anyone can scan down a column. The table scrolls sideways instead.
-      className: 'tabular whitespace-nowrap',
-      render: (row) => <span className="font-semibold">{formatMoney(row.amount, currency)}</span>,
-    },
-    {
-      key: 'paymentMethod',
-      header: 'Method',
-      render: (row) => row.paymentMethod,
-    },
-    {
-      key: 'reference',
-      header: 'Reference',
-      render: (row) => row.reference ?? <span className="text-muted-foreground">—</span>,
-    },
-    {
-      key: 'date',
-      header: 'Date',
-      className: 'whitespace-nowrap',
-      render: (row) => (
-        <>
-          <span className="block">{formatDate(row.date)}</span>
-          <span className="block text-xs text-muted-foreground">{row.createdByName}</span>
-        </>
-      ),
-    },
-  ];
+  const columns = paymentLogColumns(currency);
 
   return (
     <>
@@ -504,15 +550,17 @@ function PaymentLogPanel({ currency }: { currency: string }) {
         onRetry={() => void stats.refetch()}
       >
         <KpiCard
+          icon={ArrowDownToLine}
+          tint="emerald"
           label="Collected"
-          value={totals ? formatMoney(totals.collected, currency) : undefined}
+          value={totals ? <MoneyText value={totals.collected} currency={currency} /> : undefined}
           detail={totals ? `${totals.receipts} receipt${totals.receipts === 1 ? '' : 's'} from customers` : undefined}
-          icon={HandCoins}
-          accent="green"
         />
         <KpiCard
+          icon={ArrowUpFromLine}
+          tint="amber"
           label="Paid to suppliers"
-          value={totals ? formatMoney(totals.paidOut, currency) : undefined}
+          value={totals ? <MoneyText value={totals.paidOut} currency={currency} /> : undefined}
           detail={
             totals
               ? filters.areaId !== 'all'
@@ -522,38 +570,36 @@ function PaymentLogPanel({ currency }: { currency: string }) {
                 : `${totals.payments} payment${totals.payments === 1 ? '' : 's'} out`
               : undefined
           }
-          icon={Truck}
-          accent="accent"
         />
         <KpiCard
-          label="Net cash flow"
-          value={totals ? formatMoney(totals.net, currency) : undefined}
-          detail={totals ? 'Collected less paid out' : undefined}
           icon={ArrowLeftRight}
-          accent="teal"
+          tint="indigo"
+          label="Net cash flow"
+          value={totals ? <MoneyText value={totals.net} currency={currency} /> : undefined}
+          detail={totals ? 'Collected less paid out' : undefined}
           tone={totals && netValue < 0 ? 'danger' : 'default'}
         />
         <KpiCard
+          icon={Calculator}
+          tint="indigo"
           label="Average receipt"
-          value={totals ? (totals.averageReceipt ? formatMoney(totals.averageReceipt, currency) : '—') : undefined}
+          value={totals ? (totals.averageReceipt ? <MoneyText value={totals.averageReceipt} currency={currency} /> : '—') : undefined}
           detail={
             totals ? (totals.largestReceipt ? `Largest ${formatMoney(totals.largestReceipt, currency)}` : 'No receipts') : undefined
           }
-          icon={Calculator}
-          accent="violet"
         />
         <KpiCard
+          icon={Landmark}
+          tint="indigo"
           label="Top method"
           value={totals ? (totals.topMethod ? totals.topMethod.method : '—') : undefined}
           detail={
             totals
               ? totals.topMethod
-                ? `${formatMoney(totals.topMethod.total, currency)} · ${formatShare(totals.topMethod.total, totals.collected) ?? '—'} of collected`
+                ? `${formatMoney(totals.topMethod.total, currency)} (${formatShare(totals.topMethod.total, totals.collected) ?? '—'} of collected)`
                 : 'Nothing collected'
               : undefined
           }
-          icon={Landmark}
-          accent="amber"
         />
       </KpiBand>
 

@@ -393,3 +393,12 @@ export async function buildRecoveryChallan(query: RecoveryChallanQuery, actor: A
     filename: filenameFor(sheets, booker?.name ?? null),
   };
 }
+
+/**
+ * How many customers the Recovery screen should be opened for: those whose
+ * cached status is Warning or Needs a visit. Late alone is too common to put a
+ * number on. Read from the status cache, so it is one indexed count.
+ */
+export async function countRecoveryAttention(): Promise<number> {
+  return prisma.customerRecoveryCache.count({ where: { status: { in: ['WARNING', 'NEEDS_VISIT'] } } });
+}

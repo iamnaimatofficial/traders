@@ -1,37 +1,42 @@
 import type { ReactNode } from 'react';
 import { Plus } from 'lucide-react';
-import { Card, CardHeader } from './card';
+import type { LucideIcon } from 'lucide-react';
+import { countOf } from '@/lib/format';
+import type { PaginationMeta } from '@/lib/api';
 import { Button } from './button';
+import { Card, CardHeader } from './card';
 import { DataTable } from './data-table';
 import type { Column } from './data-table';
+import { InitialsAvatar } from './initials-avatar';
 import { ListToolbar } from './list-toolbar';
-import { FilterSelect } from './toolbar';
-import type { PaginationMeta } from '@/lib/api';
+import { SegmentedControl } from './segmented-control';
 
 /**
  * The card used by the settings reference lists — product categories, customer
- * types, and anything of that shape added later.
+ * types, units, expense categories, payment methods, recovery areas, and anything
+ * of that shape added later.
  *
- * These panels were two files with the same 64-line body and different nouns.
- * What is extracted here is deliberately only the *shell*: the card, its header,
+ * What is shared here is deliberately only the *shell*: the card, its header,
  * the search-and-status toolbar, the table and the empty copy. Each panel keeps
  * its own `columns` and its own form dialog, because those are the parts that
  * genuinely differ — a schema-driven generic panel would have to model field
  * types, validation and partial-update diffing, which is a great deal of
- * machinery to avoid writing two small forms.
+ * machinery to avoid writing small forms.
  *
- * The seven strings that a reference list repeats — the search label and
- * placeholder, the loading label, the pagination unit, the scroll-region name
- * and the two empty-state titles — are derived from `nouns` rather than passed,
- * so a new panel cannot word them inconsistently. Only the plural is needed:
- * every derived string is about the collection, and the two places that name a
- * single record (`addLabel`, `emptyDescription`) are passed because neither is
- * derivable — the customer-type panel's button says "Add type", not
- * "Add customer type".
+ * The strings a reference list repeats — the search label and placeholder, the
+ * loading label, the pagination unit, the scroll-region name, the empty-state
+ * titles and the count — are derived from `nouns` and `noun` rather than passed,
+ * so a new panel cannot word them inconsistently. `addLabel` and
+ * `emptyDescription` are passed because neither is derivable — the
+ * customer-type panel's button says "Add type", not "Add customer type".
  */
 export interface ReferenceListCardProps<T, S extends string> {
   /** Lower-case plural of what the list holds, e.g. `categories`. */
   nouns: string;
+  /** Lower-case singular, for a count of one: "1 category". */
+  noun: string;
+  /** The section's icon, shown in the indigo of the settings lists. */
+  icon: LucideIcon;
   title: string;
   description: string;
   /** Wording of the add control, e.g. `Add category`. Not derived: the customer-type panel says "Add type". */
@@ -60,10 +65,34 @@ export interface ReferenceListCardProps<T, S extends string> {
   children?: ReactNode;
 }
 
+const STATUS_OPTIONS = [
+  { value: 'all', label: 'All' },
+  { value: 'active', label: 'Active' },
+  { value: 'inactive', label: 'Inactive' },
+];
+
 const sentenceCase = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
+
+/**
+ * A list row's first cell: the record's initials on a tint chosen from its name,
+ * the name, and an optional second line.
+ */
+export function ListNameCell({ name, detail }: { name: string; detail?: ReactNode }) {
+  return (
+    <span className="flex items-center gap-3">
+      <InitialsAvatar name={name} size="sm" />
+      <span className="min-w-0">
+        <span className="block font-medium">{name}</span>
+        {detail && <span className="block text-xs text-muted-foreground">{detail}</span>}
+      </span>
+    </span>
+  );
+}
 
 export function ReferenceListCard<T, S extends string>({
   nouns,
+  noun,
+  icon,
   title,
   description,
   addLabel,
@@ -94,7 +123,20 @@ export function ReferenceListCard<T, S extends string>({
 
   return (
     <Card>
-      <CardHeader title={title} description={description} actions={addButton} />
+      <CardHeader
+        icon={icon}
+        tint="indigo"
+        title={title}
+        description={description}
+        meta={
+          meta && (
+            <span className="rounded-full border border-line bg-surface-sunken px-2.5 py-0.5 text-caption font-semibold tabular text-ink-muted">
+              {countOf(meta.total, noun, nouns)}
+            </span>
+          )
+        }
+        actions={addButton}
+      />
 
       <ListToolbar
         search={search}
@@ -102,15 +144,12 @@ export function ReferenceListCard<T, S extends string>({
         searchLabel={`Search ${nouns}`}
         placeholder={`Search ${nouns}…`}
       >
-        <FilterSelect
+        <SegmentedControl
           label="Filter by status"
-          value={status}
-          onChange={(event) => onStatusChange(event.target.value as S)}
-        >
-          <option value="all">All statuses</option>
-          <option value="active">Active only</option>
-          <option value="inactive">Inactive only</option>
-        </FilterSelect>
+          value={status as string}
+          options={STATUS_OPTIONS}
+          onChange={(value) => onStatusChange(value as S)}
+        />
       </ListToolbar>
 
       <DataTable

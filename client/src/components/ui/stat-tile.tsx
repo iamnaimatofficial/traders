@@ -1,197 +1,58 @@
-// import type { ReactNode } from 'react';
-// import { Link } from 'react-router-dom';
-// import type { LucideIcon } from 'lucide-react';
-// import { cn } from '@/lib/cn';
-// import { Card } from './card';
-
-// /**
-//  * A single headline figure.
-//  *
-//  * One component replaces four near-identical tiles that had drifted apart on
-//  * the dashboard, the payments screen and the stock screen.
-//  *
-//  * ---------------------------------------------------------------------------
-//  * DOM CONTRACT — do not change without checking the screens that assert on it.
-//  *
-//  *   <Card>                        <- the element `closest('div')` resolves to
-//  *     [<Link>]                    <- an <a>; transparent to closest('div')
-//  *       [<span> icon </span>]     <- a <span>; also transparent
-//  *       <p> label </p>            <- MUST be a <p>, and MUST have no <div>
-//  *       <p> value </p>               between it and the Card
-//  *       [<p> detail </p>]
-//  *     [</Link>]
-//  *   </Card>
-//  *
-//  * Three screens find a tile by its label text and then read the value from the
-//  * nearest `div` ancestor, and the stock screen additionally disambiguates its
-//  * tile label from a row badge with `{ selector: 'p' }`. So the label element and
-//  * the absence of an intervening `<div>` are both load-bearing.
-//  *
-//  * The icon variant lays out with a grid on the anchor rather than wrapping the
-//  * text in a container, because a wrapper would either be a `<div>` (breaking the
-//  * lookup) or a `<span>` (which cannot legally contain a `<p>`).
-//  * ---------------------------------------------------------------------------
-//  *
-//  * There is deliberately no `aria-live` on the value. These figures refresh on a
-//  * background refetch the operator is not waiting on, and announcing a bare
-//  * number with no label — which is what a live region on the value alone does —
-//  * is noise rather than information.
-//  */
-
-// export type StatTone = 'default' | 'success' | 'warning' | 'danger' | 'accent';
-
-// const VALUE_TONES: Record<StatTone, string> = {
-//   default: 'text-ink',
-//   success: 'text-success',
-//   warning: 'text-warning',
-//   danger: 'text-danger',
-//   accent: 'text-accent',
-// };
-
-// const ICON_TONES: Record<StatTone, string> = {
-//   default: 'bg-surface-sunken text-ink-muted',
-//   success: 'bg-success-surface text-success',
-//   warning: 'bg-warning-surface text-warning',
-//   danger: 'bg-danger-surface text-danger',
-//   accent: 'bg-accent-surface text-accent',
-// };
-
-// /**
-//  * Identity tints for the icon chip.
-//  *
-//  * Kept separate from `tone` on purpose. `tone` reports a state — a low-stock
-//  * count is amber because something needs attention. `accent` only distinguishes
-//  * one headline figure from its neighbours, so a band of KPIs is scannable
-//  * instead of being six identical grey cards. Nothing is ever encoded by colour
-//  * alone: every tile still carries its label and its figure.
-//  */
-// export type StatAccent = 'blue' | 'teal' | 'violet' | 'rose' | 'amber' | 'green' | 'neutral';
-
-// const ICON_ACCENTS: Record<StatAccent, string> = {
-//   blue: 'bg-tint-blue-surface text-tint-blue',
-//   teal: 'bg-tint-teal-surface text-tint-teal',
-//   violet: 'bg-tint-violet-surface text-tint-violet',
-//   rose: 'bg-tint-rose-surface text-tint-rose',
-//   amber: 'bg-tint-amber-surface text-tint-amber',
-//   green: 'bg-tint-green-surface text-tint-green',
-//   neutral: 'bg-surface-sunken text-ink-muted',
-// };
-
-// export interface StatTileProps {
-//   label: string;
-//   /**
-//    * Already formatted by the caller — this component never touches numbers.
-//    *
-//    * `undefined` renders the em-dash placeholder, which is how every one of these
-//    * tiles showed a figure that had not arrived yet. Handling it here means a
-//    * caller cannot forget, and there is no shared helper function to import.
-//    */
-//   value: ReactNode;
-//   /** Secondary line, e.g. "3 invoices". */
-//   detail?: ReactNode;
-//   icon?: LucideIcon;
-//   tone?: StatTone;
-//   /** Identity colour for the icon chip. Decorative, never a status. */
-//   accent?: StatAccent;
-//   /** `primary` is a money headline; `secondary` is a supporting count. */
-//   emphasis?: 'primary' | 'secondary';
-//   /** Makes the whole tile a link. */
-//   to?: string;
-//   className?: string;
-// }
-
-// export function StatTile({
-//   label,
-//   value,
-//   detail,
-//   icon: Icon,
-//   tone = 'default',
-//   accent,
-//   emphasis = 'primary',
-//   to,
-//   className,
-// }: StatTileProps) {
-//   const body = (
-//     <>
-//       {Icon && (
-//         <span
-//           className={cn(
-//             'row-span-2 grid h-11 w-11 shrink-0 place-items-center self-center rounded-lg',
-//             // An explicit accent wins; otherwise the chip follows the status tone.
-//             accent ? ICON_ACCENTS[accent] : ICON_TONES[tone],
-//           )}
-//         >
-//           <Icon aria-hidden className="h-5 w-5" />
-//         </span>
-//       )}
-//       <p className={cn('overline', Icon && 'col-start-2')}>{label}</p>
-//       <p
-//         className={cn(
-//           'tabular font-semibold',
-//           emphasis === 'primary' ? 'mt-1 text-h1' : 'text-h2',
-//           Icon && 'col-start-2 mt-0',
-//           VALUE_TONES[tone],
-//         )}
-//       >
-//         {value ?? <span className="text-base font-normal text-ink-subtle">—</span>}
-//       </p>
-//       {detail && <p className={cn('mt-1 text-caption text-ink-muted', Icon && 'col-start-2')}>{detail}</p>}
-//     </>
-//   );
-
-//   const layout = Icon ? 'grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3' : 'block';
-
-//   // Without a link the layout goes on the Card itself rather than on an inner
-//   // wrapper: a wrapping <div> would become what `closest('div')` resolves to,
-//   // which is exactly the contract documented above.
-//   return (
-//     <Card
-//       className={cn('px-5 py-4', to ? 'transition hover:border-line-strong' : layout, className)}
-//     >
-//       {to ? (
-//         <Link to={to} className={cn('rounded-md', layout)}>
-//           {body}
-//         </Link>
-//       ) : (
-//         body
-//       )}
-//     </Card>
-//   );
-// }
-
-// /**
-//  * The band a row of tiles sits in.
-//  *
-//  * `md` is included deliberately: the previous grids stepped straight from two
-//  * columns to four, so a 1024px screen — the most common tablet width in a shop —
-//  * showed a two-column band with a large empty region beside it.
-//  */
-// export function StatGrid({ children, className }: { children: ReactNode; className?: string }) {
-//   return <div className={cn('mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4', className)}>{children}</div>;
-// }
-
+import { Children, isValidElement, useId } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import type { LucideIcon } from 'lucide-react';
-import { ArrowUpRight } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { Card } from './card';
+import { FigureStrip } from './figure-strip';
+import { IconChip } from './icon-chip';
+import { ChangeChip } from './money-text';
+import { stripColumns } from './strip-layout';
 
-export type StatTone =
-  | 'default'
-  | 'success'
-  | 'warning'
-  | 'danger'
-  | 'accent';
+/**
+ * Headline figures, laid out like the totals line of a statement.
+ *
+ * A figure is a label, the number and at most one line of detail — no icon
+ * badge, no colour wash, no hover lift. Colour on the number means the number
+ * is a state (a loss, a shortage), never decoration. A band of figures is one
+ * bordered strip with hairlines between its cells rather than a scatter of
+ * floating cards, so a row reads as one statement about one period.
+ *
+ * ---------------------------------------------------------------------------
+ * DOM CONTRACT — screens and their tests depend on it.
+ *
+ *   <Card>                    <- `data-slot="card"`; what `closest('div')` finds
+ *     [<a>]                   <- only when the tile links somewhere
+ *       <p> label </p>        <- a <p>, with no <div> between it and the Card
+ *       <p> value </p>
+ *       [<p> detail </p>]
+ *     [</a>]
+ *   </Card>
+ *
+ * Screens find a tile by its label and read the value from the nearest `div`
+ * ancestor, so a wrapper `div` anywhere inside the Card breaks every one of them.
+ * ---------------------------------------------------------------------------
+ *
+ * There is deliberately no `aria-live` on the value: these figures refresh on
+ * background refetches nobody is waiting on, and announcing a bare number with
+ * no label is noise rather than information.
+ */
 
-export type StatAccent =
-  | 'blue'
-  | 'teal'
-  | 'violet'
-  | 'rose'
-  | 'amber'
-  | 'green'
-  | 'neutral';
+export type StatTone = 'default' | 'success' | 'warning' | 'danger' | 'accent';
+
+/**
+ * `hero` and `primary` size the figure against its own cell (see `.kpi-value`
+ * in globals.css), so a long rupee amount fits a narrow cell and fills a wide
+ * one. `secondary` is a supporting count.
+ */
+export type StatEmphasis = 'hero' | 'primary' | 'secondary';
+
+/**
+ * The meaning colour of a figure's icon chip: emerald for money in and profit,
+ * amber for money out and things to check, rose for losses and empty stock,
+ * indigo for neutral figures.
+ */
+export type FigureTint = 'indigo' | 'emerald' | 'amber' | 'rose';
 
 const VALUE_TONES: Record<StatTone, string> = {
   default: 'text-ink',
@@ -201,81 +62,47 @@ const VALUE_TONES: Record<StatTone, string> = {
   accent: 'text-accent',
 };
 
-const ICON_TONES: Record<StatTone, string> = {
-  default: 'bg-surface-sunken text-ink-muted',
-  success: 'bg-success-surface text-success',
-  warning: 'bg-warning-surface text-warning',
-  danger: 'bg-danger-surface text-danger',
-  accent: 'bg-accent-surface text-accent',
+const VALUE_SIZES: Record<StatEmphasis, string> = {
+  hero: 'kpi-value-hero',
+  primary: 'kpi-value',
+  secondary: 'text-h3',
 };
 
-const ICON_ACCENTS: Record<StatAccent, string> = {
-  blue: 'bg-tint-blue-surface text-tint-blue',
-  teal: 'bg-tint-teal-surface text-tint-teal',
-  violet: 'bg-tint-violet-surface text-tint-violet',
-  rose: 'bg-tint-rose-surface text-tint-rose',
-  amber: 'bg-tint-amber-surface text-tint-amber',
-  green: 'bg-tint-green-surface text-tint-green',
-  neutral: 'bg-surface-sunken text-ink-muted',
+const METER_TINTS: Record<'emerald' | 'amber', string> = {
+  emerald: 'bg-gradient-to-r from-accent-solid to-success-solid',
+  amber: 'bg-warning-solid',
 };
 
-/**
- * The soft wash across the card.
- *
- * A tile with a coloured chip and an otherwise white card reads as a white card
- * with a sticker on it. Carrying a little of the accent across the whole
- * surface is what makes a band of these look like a set rather than six
- * identical boxes — and it stays a *wash*: the tint surfaces are already the
- * palest step of each family, taken here at well under half strength and fading
- * out by the middle of the card, so the figure on top never loses contrast.
- *
- * Nothing is encoded by this. The accent is identity, not status — every tile
- * still carries its own label and its own number.
- */
-const SURFACE_ACCENTS: Record<StatAccent, string> = {
-  blue: 'from-tint-blue-surface/50',
-  teal: 'from-tint-teal-surface/50',
-  violet: 'from-tint-violet-surface/50',
-  rose: 'from-tint-rose-surface/50',
-  amber: 'from-tint-amber-surface/50',
-  green: 'from-tint-green-surface/50',
-  neutral: 'from-surface-sunken/40',
-};
+const CELL_PADDING = 'px-4 py-4 sm:px-5 sm:py-[1.125rem]';
 
-const SURFACE_TONES: Record<StatTone, string> = {
-  default: 'from-surface-sunken/40',
-  success: 'from-success-surface/50',
-  warning: 'from-warning-surface/50',
-  danger: 'from-danger-surface/50',
-  accent: 'from-accent-surface/50',
-};
-
-const GLOW_TONES: Record<StatTone, string> = {
-  default: 'bg-ink-subtle',
-  success: 'bg-success',
-  warning: 'bg-warning',
-  danger: 'bg-danger',
-  accent: 'bg-accent',
-};
-
-const GLOW_ACCENTS: Record<StatAccent, string> = {
-  blue: 'bg-tint-blue',
-  teal: 'bg-tint-teal',
-  violet: 'bg-tint-violet',
-  rose: 'bg-tint-rose',
-  amber: 'bg-tint-amber',
-  green: 'bg-tint-green',
-  neutral: 'bg-ink-subtle',
-};
+/** A server percentage as a bar width: a finite number held to 0–100. */
+function meterWidth(percent: string | null): number {
+  const value = Number(percent);
+  return Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0;
+}
 
 export interface StatTileProps {
   label: string;
+  /**
+   * Already formatted by the caller; this component never touches numbers.
+   * `undefined` renders a dash, so a figure that has not arrived can never be
+   * mistaken for one that is zero.
+   */
   value: ReactNode;
+  /** The line beneath the figure: a count, a share, what it is made of. */
   detail?: ReactNode;
-  icon?: LucideIcon;
+  /** Colours the figure itself. For a state ("a loss"), never for decoration. */
   tone?: StatTone;
-  accent?: StatAccent;
-  emphasis?: 'primary' | 'secondary';
+  emphasis?: StatEmphasis;
+  /** An icon in a tinted chip beside the label. */
+  icon?: LucideIcon;
+  /** The chip's meaning colour; indigo unless the figure is money in, money out or a loss. */
+  tint?: FigureTint;
+  /** How the figure moved against an earlier one; a null `percent` reads "New". */
+  change?: { percent: string | null; caption?: ReactNode };
+  /** A thin bar for a share or a margin, with its caption beneath. */
+  meter?: { percent: string | null; tint: 'emerald' | 'amber'; caption: ReactNode };
+  /** Makes the whole cell a link to the screen behind the figure. */
   to?: string;
   className?: string;
 }
@@ -284,166 +111,80 @@ export function StatTile({
   label,
   value,
   detail,
-  icon: Icon,
   tone = 'default',
-  accent,
   emphasis = 'primary',
+  icon: Icon,
+  tint = 'indigo',
+  change,
+  meter,
   to,
   className,
 }: StatTileProps) {
-  const layout = Icon
-    ? 'grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3'
-    : 'block';
-
-  const iconClassName = accent
-    ? ICON_ACCENTS[accent]
-    : ICON_TONES[tone];
-
-  const glowClassName = accent
-    ? GLOW_ACCENTS[accent]
-    : GLOW_TONES[tone];
-
-  const surfaceClassName = accent
-    ? SURFACE_ACCENTS[accent]
-    : SURFACE_TONES[tone];
+  // With an icon the cell is a two-column grid: the chip beside the label, and
+  // everything after it spanning both columns. A grid rather than a wrapping
+  // row keeps the label and the figure free of any <div> between them and the
+  // cell, which is the lookup the screens' tests rely on.
+  const span = Icon ? 'col-span-2' : undefined;
 
   const body = (
     <>
-      {/* Ambient glow */}
-      <span
-        aria-hidden="true"
-        className={cn(
-          'pointer-events-none absolute -right-16 -top-16',
-          'h-32 w-32 rounded-full blur-3xl',
-          'opacity-[0.035] transition-opacity duration-300',
-          to && 'group-hover:opacity-[0.09]',
-          glowClassName,
-        )}
-      />
-
-      {/* Top highlight */}
-      <span
-        aria-hidden="true"
-        className={cn(
-          'pointer-events-none absolute inset-x-5 top-0 h-px',
-          'bg-gradient-to-r from-transparent via-current to-transparent',
-          'opacity-[0.08]',
-          accent
-            ? ICON_ACCENTS[accent].split(' ')[1]
-            : 'text-ink-subtle',
-        )}
-      />
-
-      {Icon && (
-        <span
-          className={cn(
-            'relative z-10 row-span-2 grid h-11 w-11 shrink-0',
-            'place-items-center self-center rounded-xl',
-            'border border-black/[0.035]',
-            'shadow-[0_1px_2px_rgba(0,0,0,0.04)]',
-            'transition-all duration-300',
-            to && 'group-hover:scale-[1.03] group-hover:shadow-sm',
-            iconClassName,
-          )}
-        >
-          <Icon
-            aria-hidden="true"
-            className="h-[19px] w-[19px] stroke-[1.8]"
-          />
-        </span>
-      )}
-
-      <p
-        className={cn(
-          'relative z-10',
-          'tracking-[0.07em]',
-          Icon && 'col-start-2',
-        )}
-      >
+      {Icon && <IconChip icon={Icon} tint={tint} className="col-start-1 row-start-1" />}
+      <p className={cn('text-body-sm font-medium text-ink-muted', Icon && 'col-start-2 row-start-1 self-center')}>
         {label}
       </p>
-
+      {/* Wraps rather than overflowing: an amount too long for a narrow cell
+          breaks at the space after the currency instead of spilling into the
+          next figure. */}
       <p
         className={cn(
-          'relative z-10 tabular font-semibold tracking-tight',
-          emphasis === 'primary'
-            ? 'mt-1 text-h1'
-            : 'text-h2',
-          Icon && 'col-start-2 mt-0',
+          'break-words font-extrabold tracking-[-0.03em] tabular',
+          Icon ? 'mt-3' : 'mt-1',
+          span,
+          VALUE_SIZES[emphasis],
+          'leading-tight',
           VALUE_TONES[tone],
         )}
       >
-        {value ?? (
-          <span className="text-base font-normal text-ink-subtle">
-            —
-          </span>
-        )}
+        {value ?? <span className="text-base font-normal text-ink-subtle">—</span>}
       </p>
-
-      {detail && (
-        <p
-          className={cn(
-            'relative z-10 mt-1 text-caption text-ink-muted',
-            Icon && 'col-start-2',
-          )}
-        >
-          {detail}
+      {change && (
+        <p className={cn('mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-ink-muted', span)}>
+          <ChangeChip percent={change.percent} />
+          {change.caption}
         </p>
       )}
-
-      {to && (
-        <span
-          aria-hidden="true"
-          className={cn(
-            'absolute right-4 top-4 z-10',
-            'grid h-7 w-7 place-items-center rounded-lg',
-            'bg-surface-sunken/70 text-ink-subtle',
-            'opacity-0 translate-y-0.5',
-            'transition-all duration-200',
-            'group-hover:opacity-100 group-hover:translate-y-0',
-          )}
-        >
-          <ArrowUpRight className="h-3.5 w-3.5" />
-        </span>
+      {meter && (
+        <>
+          <span aria-hidden className={cn('mt-3 block h-1.5 overflow-hidden rounded-full bg-line-subtle', span)}>
+            <span
+              className={cn('block h-full rounded-full', METER_TINTS[meter.tint])}
+              style={{ width: `${meterWidth(meter.percent)}%` }}
+            />
+          </span>
+          <p className={cn('mt-1.5 text-caption text-ink-muted', span)}>{meter.caption}</p>
+        </>
       )}
+      {detail && <p className={cn('mt-1.5 text-caption leading-snug text-ink-muted', span)}>{detail}</p>}
     </>
   );
+
+  const layout = Icon ? 'grid grid-cols-[auto_minmax(0,1fr)] content-start gap-x-2.5' : undefined;
 
   return (
     <Card
       className={cn(
-        'group relative overflow-hidden',
-        'border border-line/70',
-        // The wash runs from the accent's palest step at the top-left out to
-        // the plain surface by the middle, so it is scenery behind the figure
-        // rather than a block the figure has to sit on.
-        'bg-gradient-to-br via-surface to-surface',
-        surfaceClassName,
-        'px-5 py-4',
-        'shadow-[0_1px_2px_rgba(0,0,0,0.025)]',
-        'transition-all duration-200 ease-out',
-        to && [
-          'cursor-pointer',
-          'hover:-translate-y-0.5',
-          'hover:border-line-strong',
-          'hover:shadow-[0_8px_24px_rgba(0,0,0,0.055)]',
-          'active:translate-y-0',
-        ],
-        !to && layout,
+        // A cell, not a card: the strip draws the frame, each cell draws only
+        // its top and left hairline. `kpi-card` makes the cell a size container
+        // so the figure scales with the cell rather than the viewport.
+        'kpi-card min-w-0 rounded-none border-0 border-l border-t border-line-subtle shadow-none',
+        to ? 'transition-colors hover:bg-surface-sunken' : [CELL_PADDING, layout],
         className,
       )}
     >
       {to ? (
-        <Link
-          to={to}
-          className={cn(
-            'relative rounded-md outline-none',
-            layout,
-            'focus-visible:ring-2',
-            'focus-visible:ring-accent/40',
-            'focus-visible:ring-offset-2',
-          )}
-        >
+        // The padding sits on the link so the whole cell is the target. The
+        // focus outline is drawn inset because the strip clips its overflow.
+        <Link to={to} className={cn('focus-inset block h-full', CELL_PADDING, layout)}>
           {body}
         </Link>
       ) : (
@@ -453,27 +194,53 @@ export function StatTile({
   );
 }
 
-export function StatGrid({
-  children,
-  className,
-}: {
+export interface StatGridProps {
   children: ReactNode;
+  /**
+   * Names the period or subject the figures belong to. When given, the strip
+   * becomes a labelled region with its heading in the panel's header row, which
+   * is also how a screen with two "Sales" figures keeps them apart.
+   */
+  title?: string;
+  /** A short note beside the title, such as "1 to 14 Nov". */
+  meta?: string;
+  /** A link or button at the right of the header row. */
+  action?: ReactNode;
   className?: string;
-}) {
-  return (
-    <div
-      className={cn(
-        // `grid-cols-1` rather than letting the single column be implicit: an
-        // implicit column is sized to its content and cannot shrink below it,
-        // so one tile with a long unbroken figure widens the whole page on a
-        // phone. Tailwind's `grid-cols-1` is `repeat(1, minmax(0, 1fr))`.
-        'mb-6 grid grid-cols-1 gap-4',
-        'sm:grid-cols-2',
-        'lg:grid-cols-4',
-        className,
-      )}
-    >
-      {children}
+}
+
+/** The panel a row of `StatTile`s sits in. Columns follow the number of tiles. */
+export function StatGrid({ children, title, meta, action, className }: StatGridProps) {
+  const headingId = useId();
+  const count = Children.toArray(children).filter(isValidElement).length;
+
+  const header = title ? (
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle px-5 py-3.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+        <h2 id={headingId} className="text-[0.9375rem] font-bold tracking-tight text-ink">
+          {title}
+        </h2>
+        {meta && (
+          <span className="rounded-full border border-line bg-surface-sunken px-2.5 py-0.5 text-xs font-semibold text-ink-muted">
+            {meta}
+          </span>
+        )}
+      </div>
+      {action}
     </div>
+  ) : undefined;
+
+  const strip = (
+    <FigureStrip columns={stripColumns(count)} header={header}>
+      {children}
+    </FigureStrip>
+  );
+
+  if (!title) return <div className={cn('mb-6', className)}>{strip}</div>;
+
+  return (
+    <section aria-labelledby={headingId} className={cn('mb-6', className)}>
+      {strip}
+    </section>
   );
 }

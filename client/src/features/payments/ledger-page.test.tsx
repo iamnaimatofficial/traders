@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { Route, Routes } from 'react-router-dom';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@/test/render';
+import { PERMISSIONS } from '@/features/auth/permissions';
 import { administrator, staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub, RouteMap } from '@/test/api-mock';
@@ -277,5 +278,98 @@ describe('LedgerPage — account statement', () => {
     await screen.findByText('Account statement');
     expect(printLink().getAttribute('href')).toContain(`/credits/suppliers/${SUPPLIER_ID}/ledger/export`);
     expect(screen.getByText(/this supplier’s account/i)).toBeInTheDocument();
+  });
+});
+
+describe('LedgerPage — recovery', () => {
+  const detail = {
+    status: 'LATE',
+    overdueAmount: '4000.00',
+    dueDate: '2026-10-08',
+    daysLate: 8,
+    paused: false,
+    clockDate: '2026-10-01',
+    nextReminder: { step: 2, date: '2026-10-16' },
+    maxReminders: 6,
+  };
+  const withRecovery = (recovery: unknown) => ({ ...ledgerBody, recovery });
+  const pauseKey = `POST /api/customers/${CUSTOMER_ID}/reminders/pause`;
+  const resumeKey = `POST /api/customers/${CUSTOMER_ID}/reminders/resume`;
+  const reminderResult = (paused: boolean) => dataResponse({ remindersPaused: paused, remindersResumedAt: null });
+  const viewer = staffUser({ permissions: [PERMISSIONS.CREDITS_VIEW, PERMISSIONS.PAYMENTS_RECEIVE] });
+
+  it('shows the status, overdue amount, due date and next reminder on a customer ledger', async () => {
+    renderLedger(base(withRecovery(detail)));
+
+    expect(await screen.findByText(/^Next reminder: 2 of 6 on 16.Oct.2026$/)).toBeInTheDocument();
+    const status = screen.getByText('Recovery').closest('div') as HTMLElement;
+    expect(within(status).getByText('Late')).toBeInTheDocument();
+    expect(within(screen.getByText('Overdue').closest('div') as HTMLElement).getByText(/4,000\.00/)).toBeInTheDocument();
+    const due = screen.getByText('Due date').closest('div') as HTMLElement;
+    expect(within(due).getByText(/^08.Oct.2026$/)).toBeInTheDocument();
+    expect(within(due).getByText('8 days late')).toBeInTheDocument();
+  });
+
+  it('says why no reminder is coming when the customer is paused or needs a visit', async () => {
+    const first = renderLedger(base(withRecovery({ ...detail, paused: true, nextReminder: null })));
+    expect(await screen.findByText('Reminders are paused.')).toBeInTheDocument();
+    first.unmount();
+    stub?.restore();
+
+    renderLedger(base(withRecovery({ ...detail, status: 'NEEDS_VISIT', nextReminder: null })));
+    expect(await screen.findByText(/All 6 reminders have gone out/)).toBeInTheDocument();
+  });
+
+  it('shows no recovery block when recovery is null (a supplier) or the customer is clear', async () => {
+    const first = renderLedger(base(withRecovery(null)));
+    await screen.findByRole('heading', { name: 'Ali Traders' });
+    expect(screen.queryByText('Recovery')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /reminders/i })).not.toBeInTheDocument();
+    first.unmount();
+    stub?.restore();
+
+    renderLedger(
+      base(withRecovery({ ...detail, status: 'CLEAR', overdueAmount: '0.00', dueDate: null, daysLate: 0, nextReminder: null })),
+    );
+    await screen.findByRole('heading', { name: 'Ali Traders' });
+    expect(screen.queryByText('Recovery')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /reminders/i })).not.toBeInTheDocument();
+  });
+
+  it('pauses and resumes from the ledger page, only with customers.manage', async () => {
+    let current: Record<string, unknown> = detail;
+    renderLedger({
+      ...base(detail),
+      [`GET /api/credits/customers/${CUSTOMER_ID}/ledger`]: () => dataResponse(withRecovery(current)),
+      [pauseKey]: () => {
+        current = { ...detail, paused: true, nextReminder: null };
+        return reminderResult(true);
+      },
+      [resumeKey]: () => {
+        current = detail;
+        return reminderResult(false);
+      },
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Pause reminders' }));
+    await waitFor(() => expect(stub?.calls.some((c) => c.key === pauseKey)).toBe(true));
+
+    // The ledger is read again, so the page now offers the way back.
+    await userEvent.click(await screen.findByRole('button', { name: 'Resume reminders' }));
+    await waitFor(() => expect(stub?.calls.some((c) => c.key === resumeKey)).toBe(true));
+    expect(await screen.findByRole('button', { name: 'Pause reminders' })).toBeInTheDocument();
+  });
+
+  it('offers Resume to a customer who needs a visit', async () => {
+    renderLedger(base(withRecovery({ ...detail, status: 'NEEDS_VISIT', nextReminder: null })));
+    expect(await screen.findByRole('button', { name: 'Resume reminders' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pause reminders' })).not.toBeInTheDocument();
+  });
+
+  it('shows the status to someone without customers.manage, but not the buttons', async () => {
+    renderLedger({ ...base(withRecovery(detail)), 'GET /api/auth/me': dataResponse(viewer) }, { user: viewer });
+
+    expect(await screen.findByText(/^Next reminder: 2 of 6 on 16.Oct.2026$/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /reminders/i })).not.toBeInTheDocument();
   });
 });

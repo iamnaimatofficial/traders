@@ -80,6 +80,8 @@ export interface WhatsAppMessage {
   automatic: boolean;
   /** Why it failed or was skipped, in a sentence. */
   reason: string | null;
+  /** Which step of the reminder ladder this was; null for anything else. The summary already says so. */
+  reminderStep: number | null;
   createdByName: string | null;
   createdAt: string;
   sentAt: string | null;
@@ -147,28 +149,35 @@ export const sendReminderOnWhatsApp = (customerId: string, payload: { phone?: st
 // --- Settings ---------------------------------------------------------------
 
 /** What WhatsApp does on its own, as chosen in Settings. Everything starts off. */
-export type ReminderFrequency = 'DAILY' | 'WEEKLY' | 'MONTHLY';
+export type MessageLanguage = 'ROMAN_URDU' | 'URDU';
+
+/** How each language is named in a picker: the Urdu one in its own script, so it can be found by a reader of it. */
+export const MESSAGE_LANGUAGE_LABELS: Record<MessageLanguage, string> = {
+  ROMAN_URDU: 'Roman Urdu',
+  URDU: 'اردو (Urdu)',
+};
 
 export interface WhatsAppSettings {
   autoSendInvoices: boolean;
   /** When automatic sending was switched on. Only invoices posted after this are sent. */
   autoSendInvoicesSince: string | null;
 
+  /** Switches the reminder ladder on. Its days are set in Settings → Recovery. */
   remindersEnabled: boolean;
-  reminderFrequency: ReminderFrequency;
-  /** 0 = Sunday … 6 = Saturday. Used when weekly. */
-  reminderWeekday: number;
-  /** 1–28. Used when monthly. */
-  reminderMonthDay: number;
-  /** When the reminder schedule was switched on or last changed. */
+  /** When the ladder was switched on. Ladder days before this are never sent. */
   remindersSince: string | null;
+
+  autoSendThankYou: boolean;
+  /** When the thank-you was switched on. Only payments recorded after this are thanked. */
+  autoSendThankYouSince: string | null;
+
+  messageLanguage: MessageLanguage;
+  /** Who signs the messages. Null signs them with the shop's name alone. */
+  senderName: string | null;
 }
 
 export type WhatsAppSettingsChanges = Partial<
-  Pick<
-    WhatsAppSettings,
-    'autoSendInvoices' | 'remindersEnabled' | 'reminderFrequency' | 'reminderWeekday' | 'reminderMonthDay'
-  >
+  Pick<WhatsAppSettings, 'autoSendInvoices' | 'remindersEnabled' | 'autoSendThankYou' | 'messageLanguage' | 'senderName'>
 >;
 
 export const whatsAppSettingsQueryKey = ['whatsapp', 'settings'] as const;
@@ -178,6 +187,20 @@ export const fetchWhatsAppSettings = (signal?: AbortSignal) =>
 
 export const updateWhatsAppSettings = (changes: WhatsAppSettingsChanges) =>
   apiRequest<WhatsAppSettings>('/whatsapp/settings', { method: 'PUT', body: changes });
+
+/** One message a customer can receive, written to an example customer. */
+export interface MessagePreviewItem {
+  group: string;
+  label: string;
+  text: string;
+}
+
+/** Under the settings key. Leave the language out to address every language at once. */
+export const messagePreviewQueryKey = (language?: MessageLanguage) =>
+  [...whatsAppSettingsQueryKey, 'preview', ...(language ? [language] : [])] as const;
+
+export const fetchMessagePreview = (language: MessageLanguage, signal?: AbortSignal) =>
+  apiRequest<MessagePreviewItem[]>('/whatsapp/settings/preview', { signal, query: { language } });
 
 // --- Bulk reminders ---------------------------------------------------------
 

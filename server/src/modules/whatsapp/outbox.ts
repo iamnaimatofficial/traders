@@ -43,6 +43,16 @@ export interface EnqueueInput {
   withStatement?: boolean;
   /** After this it is skipped rather than sent. Leave out for a message that should wait as long as it takes. */
   expiresAt?: Date | null;
+  /** For a recovery-ladder reminder: which step it is. Null for a manual reminder. */
+  reminderStep?: number | null;
+  /** For a thank-you: the payment it thanks for. */
+  paymentId?: string | null;
+  /**
+   * When it is queued, from the caller's clock: its `createdAt`, and the earliest it may
+   * go. Leave out to use the database's clock. A sweeper passes its own, so a rule that
+   * reads "the last 24 hours" back reads the same clock it wrote with.
+   */
+  at?: Date;
   createdBy?: { id: string; name: string } | null;
 }
 
@@ -74,6 +84,9 @@ export async function enqueue(input: EnqueueInput): Promise<EnqueueResult> {
         priority: input.priority ?? 0,
         withStatement: input.withStatement ?? false,
         expiresAt: input.expiresAt ?? null,
+        reminderStep: input.reminderStep ?? null,
+        paymentId: input.paymentId ?? null,
+        ...(input.at ? { createdAt: input.at, nextAttemptAt: input.at } : {}),
       },
     });
     return { message: await prisma.whatsAppMessage.findUniqueOrThrow({ where: { id: message.id }, include: withInvoice }), created: true };
@@ -227,7 +240,8 @@ export async function summarise(dayStart: Date, dayEnd: Date): Promise<Summary> 
 export interface OutboxStore {
   /** Takes the next message that is due, or none. Counts the attempt. */
   claim(now: Date): Promise<Message | null>;
-  markSent(id: string, waMessageId: string | null, now: Date): Promise<void>;
+  /** `templateGroup` is the wording used, kept so the next message of that group uses another version. */
+  markSent(id: string, waMessageId: string | null, now: Date, templateGroup?: string | null): Promise<void>;
   markSkipped(id: string, reason: string): Promise<void>;
   /** Puts it back to wait for another try. */
   markRetry(id: string, reason: string, nextAttemptAt: Date): Promise<void>;
@@ -268,10 +282,10 @@ export const prismaOutbox: OutboxStore = {
     return prisma.whatsAppMessage.findUnique({ where: { id: next.id } });
   },
 
-  async markSent(id, waMessageId, now) {
+  async markSent(id, waMessageId, now, templateGroup = null) {
     await prisma.whatsAppMessage.update({
       where: { id },
-      data: { status: 'SENT', sentAt: now, waMessageId, reason: null, lockedAt: null },
+      data: { status: 'SENT', sentAt: now, waMessageId, reason: null, lockedAt: null, templateGroup },
     });
   },
 

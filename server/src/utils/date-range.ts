@@ -37,16 +37,23 @@ export function assertValidTimeZone(timeZone: string): void {
  *
  * `Intl` is used rather than manual offset arithmetic because it accounts for
  * daylight saving and for zones whose offset has changed historically.
+ *
+ * One formatter per zone is kept: building one costs far more than using it, and
+ * the recovery status calls this for every ledger entry it reads.
  */
-function partsInZone(instant: Date, timeZone: string): { year: number; month: number; day: number } {
-  const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  });
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
 
-  const parts = formatter.formatToParts(instant);
+function dateFormatter(timeZone: string): Intl.DateTimeFormat {
+  let formatter = dateFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' });
+    dateFormatters.set(timeZone, formatter);
+  }
+  return formatter;
+}
+
+function partsInZone(instant: Date, timeZone: string): { year: number; month: number; day: number } {
+  const parts = dateFormatter(timeZone).formatToParts(instant);
   const read = (type: string) => Number(parts.find((part) => part.type === type)?.value);
 
   return { year: read('year'), month: read('month'), day: read('day') };
@@ -95,6 +102,38 @@ export function monthRange(instant: Date, timeZone: string): DateRange {
   const start = startOfDayUtc(year, month, 1, timeZone);
   const end = startOfDayUtc(month === 12 ? year + 1 : year, month === 12 ? 1 : month + 1, 1, timeZone);
   return { start, end };
+}
+
+/**
+ * The local day `offsetDays` from the day containing `instant`, as a UTC
+ * half-open range: `-7` is the same weekday last week. Counted in calendar
+ * days through `startOfDayUtc`, so a day on which the zone changes its offset
+ * is still exactly one day.
+ */
+export function localDayOffset(instant: Date, offsetDays: number, timeZone: string): DateRange {
+  const { year, month, day } = partsInZone(instant, timeZone);
+  return {
+    start: startOfDayUtc(year, month, day + offsetDays, timeZone),
+    end: startOfDayUtc(year, month, day + offsetDays + 1, timeZone),
+  };
+}
+
+/**
+ * The same stretch of last month as the month so far: from its 1st through the
+ * day number of `instant`, capped at that month's last day. On 31 March that
+ * is all of February rather than a date that does not exist.
+ */
+export function previousMonthToDate(instant: Date, timeZone: string): DateRange {
+  const { year, month, day } = partsInZone(instant, timeZone);
+  const previousYear = month === 1 ? year - 1 : year;
+  const previousMonth = month === 1 ? 12 : month - 1;
+  // Day 0 of the following month is the last day of this one.
+  const daysInPreviousMonth = new Date(Date.UTC(previousYear, previousMonth, 0)).getUTCDate();
+
+  return {
+    start: startOfDayUtc(previousYear, previousMonth, 1, timeZone),
+    end: startOfDayUtc(previousYear, previousMonth, Math.min(day, daysInPreviousMonth) + 1, timeZone),
+  };
 }
 
 /**

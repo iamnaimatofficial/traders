@@ -1,0 +1,391 @@
+import { useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { Landmark, Pencil, Plus } from 'lucide-react';
+import { z } from 'zod';
+import { Badge, Card, CardHeader } from '@/components/ui/card';
+import { Field, Input } from '@/components/ui/field';
+import { Button } from '@/components/ui/button';
+import { DataTable } from '@/components/ui/data-table';
+import type { Column } from '@/components/ui/data-table';
+import { FormDialog } from '@/components/ui/form-dialog';
+import { toast } from '@/lib/toast';
+import { useServerErrors } from '@/lib/use-server-errors';
+import {
+  bankAccountsQueryKey,
+  createBankAccount,
+  fetchBankAccounts,
+  updateBankAccount,
+} from './bank-accounts.api';
+import type { BankAccount, BankAccountUpdate } from './bank-accounts.api';
+import { formatIban, isValidIban, normaliseIban } from './iban';
+
+/**
+ * Every account, active or not. The payment forms ask for the active ones under
+ * their own key; this one is under the same root, so a write here refreshes both.
+ */
+const allBankAccountsQueryKey = [...bankAccountsQueryKey, 'all'] as const;
+
+const MUST_CHOOSE_DEFAULT_FIRST = 'Choose another default first.';
+
+/**
+ * The shop's bank accounts, in Settings.
+ *
+ * Unlike the neighbouring reference lists this one is not paged, searched or
+ * filtered: a shop has a handful of accounts, the server returns them all with
+ * the default first, and an inactive one has to stay in view so it can be brought
+ * back.
+ *
+ * The panel is only worth mounting for someone who may change accounts, so
+ * Settings renders it for `business.manage` and not otherwise.
+ */
+export function BankAccountsPanel() {
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState<BankAccount | null>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+
+  const accounts = useQuery({
+    queryKey: allBankAccountsQueryKey,
+    queryFn: ({ signal }) => fetchBankAccounts({}, signal),
+  });
+
+  const openCreate = () => {
+    setEditing(null);
+    setDialogOpen(true);
+  };
+
+  /*
+   * Make default, Deactivate and Reactivate share one mutation, so only one of
+   * them is ever in flight and the buttons can all stand down while it is.
+   */
+  const rowAction = useMutation({
+    mutationFn: ({ account, change }: { account: BankAccount; change: BankAccountUpdate; done: string }) =>
+      updateBankAccount(account.id, change),
+    onSuccess: (_saved, { done }) => toast({ tone: 'success', title: done }),
+    // Not a form, so there is no field to put the reason beside. The server's
+    // wording is the explanation: a stale list can still offer Deactivate on a
+    // default that has since gained a rival, and it says so.
+    onError: (error, { account }) =>
+      toast({ tone: 'danger', title: `${account.bankName} was not changed`, description: error.message }),
+    // Success or refusal, the list may have moved on without this screen knowing.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: bankAccountsQueryKey }),
+  });
+
+  const rows = accounts.data;
+  const busy = rowAction.isPending;
+
+  const columns: Column<BankAccount>[] = [
+    {
+      key: 'account',
+      header: 'Account',
+      render: (row) => (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">{row.bankName}</span>
+            {row.isDefault && <Badge tone="success">Default</Badge>}
+            {!row.active && <Badge>Inactive</Badge>}
+          </div>
+          <div className="text-xs text-muted-foreground">{row.accountTitle}</div>
+        </>
+      ),
+    },
+    {
+      key: 'number',
+      header: 'Number',
+      render: (row) => (
+        <>
+          <div className="tabular">{row.accountNumber}</div>
+          {row.iban && <div className="tabular text-xs text-muted-foreground">{formatIban(row.iban)}</div>}
+        </>
+      ),
+    },
+    {
+      key: 'actions',
+      header: 'Actions',
+      srOnlyHeader: true,
+      align: 'right',
+      render: (row) => {
+        // The server refuses to deactivate the default while another account could
+        // take over, so the button says why instead of failing after the click. A
+        // default that is the only active account is let go: nothing to hand over to.
+        const mustChooseDefaultFirst = row.isDefault && (rows ?? []).some((other) => other.id !== row.id && other.active);
+        const hintId = `bank-account-${row.id}-hint`;
+
+        return (
+          <div className="flex flex-col items-end gap-1">
+            <div className="flex flex-wrap justify-end gap-1">
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  setEditing(row);
+                  setDialogOpen(true);
+                }}
+              >
+                <Pencil aria-hidden className="h-3.5 w-3.5" />
+                Edit
+              </Button>
+
+              {/* An inactive account cannot be the default, so reactivating comes first. */}
+              {!row.isDefault && row.active && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() =>
+                    rowAction.mutate({
+                      account: row,
+                      change: { isDefault: true },
+                      done: `${row.bankName} is now the default`,
+                    })
+                  }
+                >
+                  Make default
+                </Button>
+              )}
+
+              {row.active ? (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy || mustChooseDefaultFirst}
+                  aria-describedby={mustChooseDefaultFirst ? hintId : undefined}
+                  onClick={() =>
+                    rowAction.mutate({
+                      account: row,
+                      change: { active: false },
+                      done: `${row.bankName} deactivated`,
+                    })
+                  }
+                >
+                  Deactivate
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() =>
+                    rowAction.mutate({
+                      account: row,
+                      change: { active: true },
+                      done: `${row.bankName} reactivated`,
+                    })
+                  }
+                >
+                  Reactivate
+                </Button>
+              )}
+            </div>
+
+            {/* Visible text rather than a tooltip: a disabled button takes no focus
+                or hover, so a title on it would be seen by nobody. */}
+            {mustChooseDefaultFirst && (
+              <p id={hintId} className="text-xs text-muted-foreground">
+                {MUST_CHOOSE_DEFAULT_FIRST}
+              </p>
+            )}
+          </div>
+        );
+      },
+    },
+  ];
+
+  const addButton = (
+    <Button size="sm" onClick={openCreate}>
+      <Plus aria-hidden className="h-4 w-4" />
+      Add account
+    </Button>
+  );
+
+  return (
+    <Card>
+      <CardHeader
+        icon={Landmark}
+        title="Bank accounts"
+        description="Where money from non-cash payments goes in and out. The default account is chosen for a payment unless another is picked."
+        actions={addButton}
+      />
+
+      <DataTable
+        columns={columns}
+        rows={rows}
+        rowKey={(row) => row.id}
+        isPending={accounts.isPending}
+        isError={accounts.isError}
+        error={accounts.error}
+        onRetry={() => void accounts.refetch()}
+        loadingLabel="Loading bank accounts…"
+        skeletonRows={3}
+        stickyHeader
+        scrollLabel="Bank accounts, scrollable"
+        unit="bank accounts"
+        empty={{
+          title: 'No bank accounts yet',
+          description: 'Add the accounts your customers pay into, so a bank payment can say where the money went.',
+          action: addButton,
+        }}
+      />
+
+      {dialogOpen && <BankAccountFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} account={editing} />}
+    </Card>
+  );
+}
+
+const formSchema = z.object({
+  bankName: z
+    .string()
+    .trim()
+    .min(1, 'Bank name is required.')
+    .max(80, 'Bank name must be 80 characters or fewer.'),
+  accountTitle: z
+    .string()
+    .trim()
+    .min(1, 'Account title is required.')
+    .max(120, 'Account title must be 120 characters or fewer.'),
+  accountNumber: z
+    .string()
+    .trim()
+    .min(4, 'Account number must be at least 4 characters.')
+    .max(40, 'Account number must be 40 characters or fewer.'),
+  iban: z.string().trim().refine(isValidIban, 'Enter a valid IBAN, for example PK36 SCBL 0000 0011 2345 6702.'),
+});
+
+type FormValues = z.infer<typeof formSchema>;
+const FIELDS = ['bankName', 'accountTitle', 'accountNumber', 'iban'] as const;
+
+const EMPTY_VALUES: FormValues = { bankName: '', accountTitle: '', accountNumber: '', iban: '' };
+
+const valuesOf = (account: BankAccount | null): FormValues =>
+  account
+    ? {
+        bankName: account.bankName,
+        accountTitle: account.accountTitle,
+        accountNumber: account.accountNumber,
+        // Stored without spaces; shown the way it is printed on a cheque book.
+        iban: account.iban ? formatIban(account.iban) : '',
+      }
+    : EMPTY_VALUES;
+
+function BankAccountFormDialog({
+  open,
+  onClose,
+  account,
+}: {
+  open: boolean;
+  onClose: () => void;
+  account: BankAccount | null;
+}) {
+  const queryClient = useQueryClient();
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const form = useForm<FormValues>({
+    resolver: zodResolver(formSchema),
+    defaultValues: valuesOf(account),
+  });
+
+  const { reset } = form;
+  useEffect(() => {
+    if (!open) return;
+    reset(valuesOf(account));
+  }, [open, account, reset]);
+
+  const applyServerErrors = useServerErrors<FormValues>(form.setError, FIELDS);
+
+  const mutation = useMutation({
+    mutationFn: async (values: FormValues) => {
+      if (!account) {
+        return createBankAccount({
+          bankName: values.bankName,
+          accountTitle: values.accountTitle,
+          accountNumber: values.accountNumber,
+          ...(values.iban === '' ? {} : { iban: values.iban }),
+        });
+      }
+
+      // The IBAN is compared as the server will hold it, so regrouping or
+      // re-casing it is not a change. It is sent as typed: the server normalises it.
+      const ibanChanged = normaliseIban(values.iban) !== (account.iban ?? '');
+      const changes: BankAccountUpdate = {
+        ...(values.bankName === account.bankName ? {} : { bankName: values.bankName }),
+        ...(values.accountTitle === account.accountTitle ? {} : { accountTitle: values.accountTitle }),
+        ...(values.accountNumber === account.accountNumber ? {} : { accountNumber: values.accountNumber }),
+        // `null` is how the API clears it.
+        ...(ibanChanged ? { iban: values.iban === '' ? null : values.iban } : {}),
+      };
+      // Trailing spaces and the like leave the form dirty with nothing to send, and
+      // the server answers an empty change with an error.
+      return Object.keys(changes).length === 0 ? account : updateBankAccount(account.id, changes);
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: bankAccountsQueryKey });
+      onClose();
+    },
+    onError: (error) => setFormError(applyServerErrors(error)),
+  });
+
+  return (
+    <FormDialog
+      open={open}
+      onClose={onClose}
+      title={account ? `Edit ${account.bankName} account` : 'Add bank account'}
+      description={
+        account ? 'Payments already recorded keep the account as it was named when they were taken.' : undefined
+      }
+      onSubmit={form.handleSubmit((values) => {
+        setFormError(null);
+        mutation.mutate(values);
+      })}
+      submitLabel={account ? 'Save changes' : 'Create account'}
+      pendingLabel="Saving…"
+      isPending={mutation.isPending}
+      submitDisabled={account !== null && !form.formState.isDirty}
+      formError={formError}
+    >
+      <Field label="Bank name" required error={form.formState.errors.bankName?.message} span="full">
+        {(controlProps) => (
+          <Input {...controlProps} autoComplete="off" placeholder="HBL" {...form.register('bankName')} />
+        )}
+      </Field>
+
+      <Field
+        label="Account title"
+        required
+        description="The name the account is held in."
+        error={form.formState.errors.accountTitle?.message}
+        span="full"
+      >
+        {(controlProps) => (
+          <Input {...controlProps} autoComplete="off" placeholder="Naimat Traders" {...form.register('accountTitle')} />
+        )}
+      </Field>
+
+      {/* No `inputMode="numeric"`: some banks print letters or dashes in the number. */}
+      <Field label="Account number" required error={form.formState.errors.accountNumber?.message} span="full">
+        {(controlProps) => (
+          <Input {...controlProps} autoComplete="off" className="tabular" {...form.register('accountNumber')} />
+        )}
+      </Field>
+
+      <Field
+        label="IBAN"
+        description="Optional. Spaces and capitals do not matter."
+        error={form.formState.errors.iban?.message}
+        span="full"
+      >
+        {(controlProps) => (
+          <Input
+            {...controlProps}
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            className="tabular"
+            placeholder="PK36 SCBL 0000 0011 2345 6702"
+            {...form.register('iban')}
+          />
+        )}
+      </Field>
+    </FormDialog>
+  );
+}

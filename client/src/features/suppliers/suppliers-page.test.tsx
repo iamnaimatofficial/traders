@@ -61,7 +61,7 @@ describe('SuppliersPage — totals band', () => {
 
     const suppliers = (await screen.findByText('Suppliers', { selector: 'p' })).closest('div') as HTMLElement;
     expect(within(suppliers).getByText('4')).toBeInTheDocument();
-    expect(within(suppliers).getByText('3 active · 1 inactive')).toBeInTheDocument();
+    expect(within(suppliers).getByText('3 active, 1 inactive')).toBeInTheDocument();
 
     const payable = screen.getByText('Payable', { selector: 'p' }).closest('div') as HTMLElement;
     expect(within(payable).getByText('Rs 41,000.00')).toBeInTheDocument();

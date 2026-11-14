@@ -3,12 +3,13 @@ import request from 'supertest';
 import { pino } from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
+import { refreshRecoveryCache } from '../../src/modules/recovery/status-cache.js';
 import { InvoiceSweeper, prismaSweepStore } from '../../src/modules/whatsapp/auto-invoices.js';
+import { BULK_PRIORITY } from '../../src/modules/whatsapp/bulk-reminders.js';
+import { LadderSweeper, REMINDER_PRIORITY, prismaLadderStore } from '../../src/modules/whatsapp/ladder.js';
 import { prismaOutbox } from '../../src/modules/whatsapp/outbox.js';
+import type { Message } from '../../src/modules/whatsapp/outbox.js';
 import { renderOutgoing } from '../../src/modules/whatsapp/render.js';
-import { REMINDER_PRIORITY, ReminderScheduler, prismaReminderStore } from '../../src/modules/whatsapp/reminders.js';
-import { getSettings, updateSettings } from '../../src/modules/whatsapp/settings.js';
-import { PERMISSIONS } from '../../src/modules/roles/permissions.js';
 import {
   SKIP_REASON,
   createBusinessRecord,
@@ -24,17 +25,32 @@ import { createCategoryRecord, createCustomerTypeRecord, createProductRecord, cu
 const suite = databaseAvailable ? describe : describe.skip;
 if (!databaseAvailable) console.warn(SKIP_REASON);
 
-const MINUTE = 60_000;
-/** 10:00 shop time on Wed 14 Oct 2026 — inside the sending hours. */
-const MORNING = new Date('2026-10-14T05:00:00Z');
-const SINCE = '2026-09-01T05:00:00.000Z';
+/**
+ * The reminder ladder against the database: what the sweeper queues, and what is
+ * built from it at the moment of sending.
+ *
+ * Every clock is passed in, so nothing here depends on the day the suite runs.
+ * Karachi is UTC+5, so 10:00 there is 05:00Z. Customers are invoiced at 10:00 on
+ * 1 Oct 2026; with the default settings step 1 falls on 9 Oct (day 8) and step 2 on
+ * 16 Oct (day 15).
+ */
 
-suite('WhatsApp balance reminders', () => {
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const INVOICED = new Date('2026-10-01T05:00:00Z');
+/** 10:00 on 8 Oct: day 7, not yet late. */
+const DAY7 = new Date('2026-10-08T05:00:00Z');
+/** 10:00 on 9 Oct: day 8, reminder 1. */
+const DAY8 = new Date('2026-10-09T05:00:00Z');
+/** 10:00 on 16 Oct: day 15, reminder 2. */
+const DAY15 = new Date('2026-10-16T05:00:00Z');
+const SINCE = new Date('2026-09-01T05:00:00Z');
+
+suite('WhatsApp reminder ladder', () => {
   let app: Express;
   let adminId: string;
   let adminCookies: string[];
   let staffCookies: string[];
-  let managerCookies: string[];
   let typeId: string;
 
   beforeAll(() => {
@@ -52,19 +68,20 @@ suite('WhatsApp balance reminders', () => {
     adminId = admin.id;
     adminCookies = await signIn(app, admin);
     staffCookies = await signIn(app, await createTestUser({ role: 'staff' }));
-    const role = await prisma.role.create({
-      data: { slug: 'sender-only', name: 'sender-only', permissions: { create: [{ permission: PERMISSIONS.WHATSAPP_SEND }] } },
-    });
-    managerCookies = await signIn(app, await createTestUser({ roleId: role.id }));
     typeId = (await createCustomerTypeRecord({ name: 'Regular' })).id;
   });
 
-  /** A customer, owing `owes` (a positive ledger entry), unless it is zero. */
-  const customer = async (
-    name: string,
-    owes: string,
-    extra: { phone?: string | null; active?: boolean; whatsappOptOut?: boolean } = {},
-  ) => {
+  interface CustomerExtra {
+    phone?: string | null;
+    active?: boolean;
+    whatsappOptOut?: boolean;
+    remindersPaused?: boolean;
+    addressAs?: string | null;
+    areaId?: string | null;
+  }
+
+  /** A customer invoiced `owes` at 10:00 on 1 Oct, unless it is zero. */
+  const customer = async (name: string, owes = '1000', extra: CustomerExtra = {}) => {
     const created = await prisma.customer.create({
       data: {
         code: customerCodeFixture(),
@@ -73,280 +90,331 @@ suite('WhatsApp balance reminders', () => {
         phone: extra.phone === undefined ? '0300-1234567' : extra.phone,
         active: extra.active ?? true,
         whatsappOptOut: extra.whatsappOptOut ?? false,
+        remindersPaused: extra.remindersPaused ?? false,
+        addressAs: extra.addressAs ?? null,
+        areaId: extra.areaId ?? null,
       },
     });
-    if (Number(owes) !== 0) {
-      await prisma.customerTransaction.create({
-        data: { customerId: created.id, type: 'INVOICE', amount: owes, createdById: adminId },
-      });
-    }
+    if (Number(owes) !== 0) await entry(created.id, 'INVOICE', owes, INVOICED);
     return created;
   };
 
-  const turnOn = (overrides: Record<string, unknown> = {}) =>
-    prisma.whatsAppSettings.upsert({
-      where: { id: 1 },
-      create: { id: 1, remindersEnabled: true, reminderFrequency: 'DAILY', remindersSince: new Date(SINCE), ...overrides },
-      update: { remindersEnabled: true, reminderFrequency: 'DAILY', remindersSince: new Date(SINCE), ...overrides },
-    });
+  const entry = (customerId: string, type: 'INVOICE' | 'PAYMENT', amount: string, createdAt: Date) =>
+    prisma.customerTransaction.create({ data: { customerId, type, amount, createdById: adminId, createdAt } });
 
-  const schedulerAt = (now: Date, connected = true) =>
-    new ReminderScheduler({
-      store: prismaReminderStore,
+  const turnOn = (overrides: { messageLanguage?: 'ROMAN_URDU' | 'URDU'; senderName?: string | null } = {}) => {
+    const data = { remindersEnabled: true, remindersSince: SINCE, senderName: 'Naimat', ...overrides };
+    return prisma.whatsAppSettings.upsert({ where: { id: 1 }, create: { id: 1, ...data }, update: data });
+  };
+
+  const sweeperAt = (now: Date, connected = true) =>
+    new LadderSweeper({
+      store: prismaLadderStore,
       connection: { isConnected: () => connected },
       logger: pino({ level: 'silent' }) as never,
       now: () => now,
     });
 
-  const rows = () => prisma.whatsAppMessage.findMany({ orderBy: { createdAt: 'asc' } });
+  /** What the running app does: the cache is fresh, then the sweeper runs. */
+  const sweep = async (now: Date) => {
+    await refreshRecoveryCache(now);
+    return sweeperAt(now).sweep();
+  };
 
-  describe('who is reminded', () => {
-    it('only customers who owe money', async () => {
-      await customer('Owes', '500');
-      await customer('Settled', '0');
-      const advance = await customer('Advance', '0');
-      await prisma.customerTransaction.create({ data: { customerId: advance.id, type: 'PAYMENT', amount: '-300', createdById: adminId } });
-      const netZero = await customer('Net zero', '400');
-      await prisma.customerTransaction.create({ data: { customerId: netZero.id, type: 'PAYMENT', amount: '-400', createdById: adminId } });
+  const rows = () => prisma.whatsAppMessage.findMany({ orderBy: [{ createdAt: 'asc' }, { priority: 'asc' }] });
+  const ladderRow = async (customerId: string): Promise<Message> =>
+    prisma.whatsAppMessage.findFirstOrThrow({ where: { customerId, reminderStep: { not: null } } });
 
-      const debtors = await prismaReminderStore.debtors('D2026-10-14', 100);
+  const textOf = async (message: Message, now: Date) => {
+    const out = await renderOutgoing(message, now);
+    if (out.type !== 'text') throw new Error(`Expected text, got ${JSON.stringify(out)}`);
+    return out;
+  };
 
-      expect(debtors.map((item) => item.name)).toEqual(['Owes']);
-    });
-
-    it('not inactive customers, ones with no number, or ones marked "don’t message"', async () => {
-      await customer('Included', '500');
-      await customer('Inactive', '500', { active: false });
-      await customer('No phone', '500', { phone: null });
-      await customer('Blank phone', '500', { phone: '   ' });
-      await customer('Opted out', '500', { whatsappOptOut: true });
-
-      const debtors = await prismaReminderStore.debtors('D2026-10-14', 100);
-
-      expect(debtors.map((item) => item.name)).toEqual(['Included']);
-    });
-
-    it('the biggest balance first, so a daily cap runs out on the small ones', async () => {
-      await customer('Small', '100');
-      await customer('Large', '9000');
-      await customer('Medium', '2500');
-
-      const debtors = await prismaReminderStore.debtors('D2026-10-14', 100);
-
-      expect(debtors.map((item) => item.name)).toEqual(['Large', 'Medium', 'Small']);
-    });
-
-    it('counts the balance across every ledger entry, not any one of them', async () => {
-      const split = await customer('Split', '1000');
-      await prisma.customerTransaction.create({ data: { customerId: split.id, type: 'INVOICE', amount: '500', createdById: adminId } });
-      await prisma.customerTransaction.create({ data: { customerId: split.id, type: 'PAYMENT', amount: '-1400', createdById: adminId } });
-
-      expect((await prismaReminderStore.debtors('D2026-10-14', 100)).map((item) => item.name)).toEqual(['Split']);
-    });
-
-    it('takes a bounded batch', async () => {
-      for (let i = 0; i < 5; i += 1) await customer(`C${i}`, String(100 + i));
-
-      expect(await prismaReminderStore.debtors('D2026-10-14', 3)).toHaveLength(3);
-    });
-  });
-
-  describe('sweeping', () => {
-    it('queues one low-priority, automatic reminder per customer who owes, set to expire at the end of the day', async () => {
-      const ali = await customer('Ali', '500');
-      await customer('Bilal', '300');
+  describe('queuing', () => {
+    it('queues reminder 1 on day 8 and is idempotent across sweeps and restarts', async () => {
+      const ali = await customer('Ali');
       await turnOn();
 
-      expect(await schedulerAt(MORNING).sweep()).toEqual({ queued: 2, skipped: 0 });
+      expect(await sweep(DAY7)).toEqual({ queued: 0, skipped: 0, waiting: 0 });
+      const sweeper = sweeperAt(DAY8);
+      await refreshRecoveryCache(DAY8);
+      expect(await sweeper.sweep()).toEqual({ queued: 1, skipped: 0, waiting: 0 });
 
-      const stored = await rows();
-      expect(stored).toHaveLength(2);
-      const forAli = stored.find((row) => row.customerId === ali.id)!;
-      expect(forAli).toMatchObject({
+      const [row] = await rows();
+      expect(row).toMatchObject({
         kind: 'REMINDER',
         status: 'QUEUED',
         automatic: true,
         priority: REMINDER_PRIORITY,
+        reminderStep: 1,
         withStatement: false,
-        rangeFrom: null,
-        dedupeKey: `reminder:${ali.id}:D2026-10-14`,
-        createdByName: 'Automatic',
-        toPhone: '0300-1234567',
-      });
-      expect(forAli.expiresAt).toEqual(new Date('2026-10-14T19:00:00Z'));
-    });
-
-    it('never reminds the same customer twice in a period, however often it sweeps', async () => {
-      await customer('Ali', '500');
-      await turnOn();
-      const scheduler = schedulerAt(MORNING);
-
-      await scheduler.sweep();
-      expect(await scheduler.sweep()).toEqual({ queued: 0, skipped: 0 });
-      await scheduler.sweep();
-
-      expect(await rows()).toHaveLength(1);
-    });
-
-    it('does not remind again after a restart — the keys are in the database, not in memory', async () => {
-      await customer('Ali', '500');
-      await turnOn();
-      await schedulerAt(MORNING).sweep();
-
-      expect(await schedulerAt(new Date(MORNING.getTime() + 3 * 60 * MINUTE)).sweep()).toEqual({ queued: 0, skipped: 0 });
-      expect(await rows()).toHaveLength(1);
-    });
-
-    it('reminds again the next day, because that is a new period', async () => {
-      await customer('Ali', '500');
-      await turnOn();
-      await schedulerAt(MORNING).sweep();
-
-      await schedulerAt(new Date(MORNING.getTime() + 24 * 60 * MINUTE)).sweep();
-
-      expect((await rows()).map((row) => row.dedupeKey?.split(':')[2])).toEqual(['D2026-10-14', 'D2026-10-15']);
-    });
-
-    it('catches up customers who became eligible later the same day', async () => {
-      await customer('Ali', '500');
-      await turnOn();
-      await schedulerAt(MORNING).sweep();
-
-      await customer('Late debtor', '700');
-      expect(await schedulerAt(new Date(MORNING.getTime() + 2 * 60 * MINUTE)).sweep()).toEqual({ queued: 1, skipped: 0 });
-    });
-
-    it('attaches a statement of the last 90 days to a weekly reminder', async () => {
-      const ali = await customer('Ali', '500');
-      await turnOn({ reminderFrequency: 'WEEKLY', reminderWeekday: 3 }); // Wednesday
-
-      await schedulerAt(MORNING).sweep();
-
-      const [row] = await rows();
-      expect(row).toMatchObject({
         customerId: ali.id,
-        withStatement: true,
-        rangeFrom: '2026-07-16',
-        rangeTo: null,
-        dedupeKey: `reminder:${ali.id}:W2026-10-12`,
+        recipientName: 'Ali',
+        toPhone: '0300-1234567',
+        createdByName: 'Automatic',
+        dedupeKey: `ladder:${ali.id}:2026-10-01:1`,
+        createdAt: DAY8,
+        nextAttemptAt: DAY8,
       });
-      expect(row?.expiresAt).toEqual(new Date('2026-10-17T19:00:00Z'));
+      // The start of 12 Oct in Karachi: the step's date plus three days.
+      expect(row?.expiresAt).toEqual(new Date('2026-10-11T19:00:00Z'));
+
+      expect(await sweeper.sweep()).toEqual({ queued: 0, skipped: 0, waiting: 0 });
+      // A restart: a new sweeper, later the same day and the next. The keys are in the database.
+      expect(await sweep(new Date(DAY8.getTime() + 3 * HOUR))).toEqual({ queued: 0, skipped: 0, waiting: 0 });
+      expect(await sweep(new Date(DAY8.getTime() + 25 * HOUR))).toEqual({ queued: 0, skipped: 0, waiting: 0 });
+      expect(await rows()).toHaveLength(1);
     });
 
-    it('does nothing when it is off, disconnected, outside the hours, or not the day', async () => {
-      await customer('Ali', '500');
-
-      expect(await schedulerAt(MORNING).sweep()).toEqual({ queued: 0, skipped: 0 });
-
+    it('counts a manual bulk reminder towards the 24-hour gap', async () => {
+      const ali = await customer('Ali');
+      const bilal = await customer('Bilal');
       await turnOn();
-      expect(await schedulerAt(MORNING, false).sweep()).toEqual({ queued: 0, skipped: 0 });
-      expect(await schedulerAt(new Date('2026-10-14T17:00:00Z')).sweep()).toEqual({ queued: 0, skipped: 0 }); // 10pm
-      await turnOn({ reminderFrequency: 'WEEKLY', reminderWeekday: 6 }); // Saturday; today is Wednesday
-      expect(await schedulerAt(MORNING).sweep()).toEqual({ queued: 0, skipped: 0 });
+      const manual = { kind: 'REMINDER' as const, toPhone: '0300-1234567', priority: BULK_PRIORITY, createdAt: new Date(DAY8.getTime() - 2 * HOUR) };
+      await prisma.whatsAppMessage.create({ data: { ...manual, customerId: ali.id } });
+      // A withdrawn reminder never reached the customer, so it does not count.
+      await prisma.whatsAppMessage.create({ data: { ...manual, customerId: bilal.id, status: 'CANCELLED' } });
 
-      expect(await rows()).toHaveLength(0);
+      expect(await sweep(DAY8)).toEqual({ queued: 1, skipped: 0, waiting: 1 });
+      expect((await rows()).filter((row) => row.reminderStep === 1).map((row) => row.customerId)).toEqual([bilal.id]);
+
+      // A day later the gap has passed, and Ali's step 1 is still due.
+      expect(await sweep(new Date(DAY8.getTime() + 23 * HOUR))).toEqual({ queued: 1, skipped: 0, waiting: 0 });
+      expect(await ladderRow(ali.id)).toMatchObject({ reminderStep: 1, dedupeKey: `ladder:${ali.id}:2026-10-01:1` });
     });
 
-    it('does not remind a customer who has since been marked "don’t message"', async () => {
-      const ali = await customer('Ali', '500');
+    it('leaves out inactive, opted-out, paused and phoneless customers, and those not yet late', async () => {
+      await customer('Included');
+      await customer('Inactive', '1000', { active: false });
+      await customer('Opted out', '1000', { whatsappOptOut: true });
+      await customer('Paused', '1000', { remindersPaused: true });
+      await customer('No phone', '1000', { phone: null });
+      await customer('Blank phone', '1000', { phone: '   ' });
+      const fresh = await customer('Fresh', '0');
+      await entry(fresh.id, 'INVOICE', '1000', DAY7);
       await turnOn();
-      await prisma.customer.update({ where: { id: ali.id }, data: { whatsappOptOut: true } });
 
-      expect(await schedulerAt(MORNING).sweep()).toEqual({ queued: 0, skipped: 0 });
+      expect(await sweep(DAY8)).toEqual({ queued: 1, skipped: 0, waiting: 0 });
+      expect((await rows()).map((row) => row.recipientName)).toEqual(['Included']);
     });
 
-    it('shows a bad number as skipped once, and does not repeat it every day', async () => {
-      await customer('Landline', '500', { phone: '042 35123456' });
+    it('records a number that cannot be messaged once, and tries again once it is corrected', async () => {
+      const landline = await customer('Landline', '1000', { phone: '042 35123456' });
       await turnOn();
 
-      expect(await schedulerAt(MORNING).sweep()).toEqual({ queued: 0, skipped: 1 });
-      const nextDay = new Date(MORNING.getTime() + 24 * 60 * MINUTE);
-      expect(await schedulerAt(nextDay).sweep()).toEqual({ queued: 0, skipped: 0 });
-
-      const stored = await rows();
-      expect(stored).toHaveLength(1);
-      expect(stored[0]).toMatchObject({ status: 'SKIPPED', automatic: true });
-      expect(stored[0]?.reason).toMatch(/landline/i);
-    });
-
-    it('tries again once the number is corrected', async () => {
-      const landline = await customer('Landline', '500', { phone: '042 35123456' });
-      await turnOn();
-      await schedulerAt(MORNING).sweep();
+      expect(await sweep(DAY8)).toEqual({ queued: 0, skipped: 1, waiting: 0 });
+      expect(await sweep(new Date(DAY8.getTime() + HOUR))).toEqual({ queued: 0, skipped: 0, waiting: 0 });
+      const [skipped] = await rows();
+      expect(skipped).toMatchObject({ status: 'SKIPPED', automatic: true, dedupeKey: `reminder-number:${landline.id}:042 35123456` });
+      expect(skipped?.reason).toMatch(/landline/i);
 
       await prisma.customer.update({ where: { id: landline.id }, data: { phone: '0300-7654321' } });
-
-      expect(await schedulerAt(MORNING).sweep()).toEqual({ queued: 1, skipped: 0 });
-    });
-  });
-
-  describe('the queue', () => {
-    it('sends a person’s message, and a new invoice, ahead of a queue of scheduled reminders', async () => {
-      for (let i = 0; i < 3; i += 1) await customer(`Debtor ${i}`, String(100 + i));
-      await turnOn();
-      await schedulerAt(MORNING).sweep();
-      // Queued *after* the reminders, but a person is waiting on it.
-      const typed = await prisma.whatsAppMessage.create({ data: { toPhone: '0300-1234567', body: 'urgent' } });
-
-      const claimed = await prismaOutbox.claim(new Date());
-
-      expect(claimed?.id).toBe(typed.id);
+      expect(await sweep(new Date(DAY8.getTime() + 2 * HOUR))).toEqual({ queued: 1, skipped: 0, waiting: 0 });
     });
 
-    it('among reminders themselves, goes in the order they were queued', async () => {
-      await customer('Big', '9000');
-      await customer('Small', '10');
+    it('does nothing while switched off or disconnected', async () => {
+      await customer('Ali');
+      await refreshRecoveryCache(DAY8);
+
+      expect(await sweeperAt(DAY8).sweep()).toEqual({ queued: 0, skipped: 0, waiting: 0 });
       await turnOn();
-      await schedulerAt(MORNING).sweep();
-
-      const first = await prismaOutbox.claim(new Date());
-
-      expect(first?.recipientName).toBe('Big');
+      expect(await sweeperAt(DAY8, false).sweep()).toEqual({ queued: 0, skipped: 0, waiting: 0 });
+      expect(await rows()).toHaveLength(0);
     });
   });
 
   describe('what is sent', () => {
-    it('a daily reminder is text, with the balance and the shop', async () => {
-      const ali = await customer('Ali', '500');
+    it('renders reminder 1 in Roman Urdu with addressAs, the overdue amount, the due date and the signature', async () => {
+      const ali = await customer('Ali Traders', '12500', { addressAs: 'Ali bhai' });
+      // Bought again yesterday: part of the balance, not yet overdue.
+      await entry(ali.id, 'INVOICE', '3000', DAY7);
       await turnOn();
-      await schedulerAt(MORNING).sweep();
-      const [row] = await rows();
+      await sweep(DAY8);
 
-      const out = await renderOutgoing(row!);
+      const out = await textOf(await ladderRow(ali.id), DAY8);
 
-      expect(out.type).toBe('text');
-      if (out.type !== 'text') return;
-      expect(out.text).toContain('Ali');
-      expect(out.text).toContain('Naimat Traders');
-      expect(out.text).toContain('PKR 500.00');
-      expect(ali.id).toBe(row?.customerId);
+      expect(out).toEqual({
+        type: 'text',
+        templateGroup: 'reminder1',
+        text:
+          'Assalam o Alaikum Ali bhai, kaise hain aap? Bas yaad dilana tha ke aap ka Rs 12,500 ka hisaab 8 October se baqi hai. ' +
+          'Jab sahulat ho, ada kar dijiye ga. Agar bhej chuke hain to bata dijiye, hum check kar lete hain. Shukriya\n' +
+          '— Naimat, Naimat Traders',
+      });
     });
 
-    it('a weekly reminder is one message: the statement PDF, captioned with the reminder', async () => {
-      await customer('Ali', '500');
-      await turnOn({ reminderFrequency: 'WEEKLY', reminderWeekday: 3 });
-      await schedulerAt(MORNING).sweep();
-      const [row] = await rows();
+    it('uses the short wording for every step of a resumed round', async () => {
+      // Invoiced 1 Oct: Needs a visit from 2 Nov (day 32), resumed on 5 Nov.
+      const ali = await customer('Ali');
+      await prisma.customer.update({ where: { id: ali.id }, data: { remindersResumedAt: new Date('2026-11-05T04:00:00Z') } });
+      const RESUMED = new Date('2026-11-05T05:00:00Z');
+      await turnOn();
+      await sweep(RESUMED);
 
-      const out = await renderOutgoing(row!);
-
-      expect(out.type).toBe('document');
-      if (out.type !== 'document') return;
-      expect(out.buffer.subarray(0, 5).toString()).toBe('%PDF-');
-      expect(out.fileName).toMatch(/\.pdf$/);
-      expect(out.caption).toContain('Ali');
-      expect(out.caption).toContain('PKR 500.00');
-      expect(out.caption).toMatch(/statement is attached/i);
+      const row = await ladderRow(ali.id);
+      expect(row.reminderStep).toBe(1);
+      expect(await textOf(row, RESUMED)).toEqual({
+        type: 'text',
+        templateGroup: 'reminderShort',
+        text: 'Ali, Rs 1,000 abhi tak baqi hain. Aaj kal mein ada kar dein to bohat meherbani hogi.\n— Naimat',
+      });
     });
 
-    it('is dropped at the moment of sending if the customer has paid in the meantime', async () => {
-      const ali = await customer('Ali', '500');
-      await turnOn();
-      await schedulerAt(MORNING).sweep();
-      const [row] = await rows();
-      await prisma.customerTransaction.create({ data: { customerId: ali.id, type: 'PAYMENT', amount: '-500', createdById: adminId } });
+    it('renders reminder 2 with the booker of the latest invoice, else the area booker, else the no-booker line', async () => {
+      const area = await prisma.recoveryArea.create({ data: { name: 'Iqbal Town', routeDay: 'MONDAY' } });
+      const person = async (name: string) => {
+        const user = await createTestUser({ role: 'staff' });
+        return prisma.user.update({ where: { id: user.id }, data: { name } });
+      };
+      const [older, latest, first, second] = [await person('Kashif'), await person('Bilal'), await person('Imran'), await person('Zahid')];
+      await prisma.userRoute.create({ data: { userId: second.id, areaId: area.id, assignedAt: new Date('2026-06-01T00:00:00Z') } });
+      await prisma.userRoute.create({ data: { userId: first.id, areaId: area.id, assignedAt: new Date('2026-05-01T00:00:00Z') } });
 
-      expect(await renderOutgoing(row!)).toMatchObject({ type: 'skip', reason: 'The customer has no balance to remind about.' });
+      const ali = await customer('Ali', '1000', { areaId: area.id });
+      const invoice = (number: string, bookerId: string | null, date: Date) =>
+        prisma.invoice.create({
+          data: { invoiceNumber: number, customerId: ali.id, subtotal: '500', total: '500', createdById: adminId, orderBookerId: bookerId, date },
+        });
+      await invoice('NT-1', older.id, new Date('2026-09-20T05:00:00Z'));
+      await invoice('NT-2', latest.id, new Date('2026-09-25T05:00:00Z'));
+      // Not booked on a round: passed over.
+      await invoice('NT-3', null, new Date('2026-09-28T05:00:00Z'));
+      await turnOn();
+      await sweep(DAY15);
+      const row = await ladderRow(ali.id);
+      expect(row.reminderStep).toBe(2);
+
+      const withInvoiceBooker = await textOf(row, DAY15);
+      expect(withInvoiceBooker.templateGroup).toBe('reminder2');
+      expect(withInvoiceBooker.text).toContain('Hamare numainde Bilal is hafte aap ke paas aayenge');
+
+      await prisma.invoice.deleteMany({ where: { customerId: ali.id } });
+      expect((await textOf(row, DAY15)).text).toContain('Hamare numainde Imran is hafte');
+
+      await prisma.userRoute.deleteMany({});
+      expect((await textOf(row, DAY15)).text).toBe(
+        'Assalam o Alaikum Ali, aap ka Rs 1,000 ka payment kaafi din se ruka hua hai. Hamara numainda jald aap se raabta karega. ' +
+          'Koi masla ho to mujhe bata dein, mil kar hal nikal lete hain.\n— Naimat',
+      );
+    });
+
+    it('renders in Urdu when the setting is Urdu', async () => {
+      const ali = await customer('Ali', '12500', { addressAs: 'علی بھائی' });
+      await turnOn({ messageLanguage: 'URDU' });
+      await sweep(DAY8);
+
+      const out = await textOf(await ladderRow(ali.id), DAY8);
+
+      expect(out.text).toBe(
+        'السلام علیکم علی بھائی، کیسے ہیں آپ؟ بس یاد دلانا تھا کہ آپ کا 12,500 روپے کا حساب 8 اکتوبر سے باقی ہے۔ ' +
+          'جب سہولت ہو، ادا کر دیجیے گا۔ اگر بھیج چکے ہیں تو بتا دیجیے، ہم چیک کر لیتے ہیں۔ شکریہ\n— Naimat, Naimat Traders',
+      );
+    });
+
+    it('rotates: the second reminder-1 text to a customer is version b', async () => {
+      const ali = await customer('Ali');
+      const other = await customer('Other');
+      await turnOn();
+      // Sent on an earlier ladder, well outside the 24-hour gap.
+      const sent = {
+        kind: 'REMINDER' as const,
+        toPhone: '0300-1234567',
+        status: 'SENT' as const,
+        templateGroup: 'reminder1',
+        createdAt: new Date('2026-08-10T05:00:00Z'),
+      };
+      await prisma.whatsAppMessage.create({ data: { ...sent, customerId: ali.id } });
+      // Another group, or another customer, does not move Ali's rotation.
+      await prisma.whatsAppMessage.create({ data: { ...sent, customerId: ali.id, templateGroup: 'reminderShort' } });
+      await prisma.whatsAppMessage.create({ data: { ...sent, customerId: other.id } });
+      await prisma.whatsAppMessage.create({ data: { ...sent, customerId: other.id } });
+      await sweep(DAY8);
+
+      expect((await textOf(await ladderRow(ali.id), DAY8)).text).toMatch(/^Assalam o Alaikum Ali, umeed hai sab khairiyat hai\./);
+    });
+
+    it('skips at send time when the customer has paid, been paused, opted out or been deactivated, with a reason', async () => {
+      const paid = await customer('Paid');
+      const paused = await customer('Paused');
+      const optedOut = await customer('Opted out');
+      const inactive = await customer('Inactive');
+      await turnOn();
+      expect(await sweep(DAY8)).toMatchObject({ queued: 4 });
+
+      await entry(paid.id, 'PAYMENT', '-1000', new Date(DAY8.getTime() + HOUR));
+      await prisma.customer.update({ where: { id: paused.id }, data: { remindersPaused: true } });
+      await prisma.customer.update({ where: { id: optedOut.id }, data: { whatsappOptOut: true } });
+      await prisma.customer.update({ where: { id: inactive.id }, data: { active: false } });
+      const later = new Date(DAY8.getTime() + 2 * HOUR);
+
+      expect(await renderOutgoing(await ladderRow(paid.id), later)).toEqual({
+        type: 'skip',
+        reason: 'The customer has paid since this reminder was queued.',
+      });
+      expect(await renderOutgoing(await ladderRow(paused.id), later)).toEqual({ type: 'skip', reason: 'Reminders are paused for this customer.' });
+      expect(await renderOutgoing(await ladderRow(optedOut.id), later)).toEqual({
+        type: 'skip',
+        reason: 'The customer is marked “Don’t message”.',
+      });
+      expect(await renderOutgoing(await ladderRow(inactive.id), later)).toEqual({ type: 'skip', reason: 'The customer is inactive.' });
+    });
+
+    it('renders a manual reminder with the short wording and the full balance, still attaching the statement when asked', async () => {
+      const ali = await customer('Ali', '1000', { addressAs: 'Ali bhai' });
+      await entry(ali.id, 'INVOICE', '3000', DAY7);
+      const settled = await customer('Settled', '0');
+      await turnOn();
+      const manual = { kind: 'REMINDER' as const, toPhone: '0300-1234567', priority: BULK_PRIORITY };
+      const textRow = await prisma.whatsAppMessage.create({ data: { ...manual, customerId: ali.id } });
+      const statementRow = await prisma.whatsAppMessage.create({
+        data: { ...manual, customerId: ali.id, withStatement: true, rangeFrom: '2026-07-01' },
+      });
+      const expected = 'Ali bhai, Rs 4,000 abhi tak baqi hain. Aaj kal mein ada kar dein to bohat meherbani hogi.\n— Naimat';
+
+      expect(await renderOutgoing(textRow, DAY8)).toEqual({ type: 'text', text: expected, templateGroup: 'reminderShort' });
+
+      const withStatement = await renderOutgoing(statementRow, DAY8);
+      expect(withStatement.type).toBe('document');
+      if (withStatement.type !== 'document') return;
+      expect(withStatement.buffer.subarray(0, 5).toString()).toBe('%PDF-');
+      expect(withStatement.fileName).toMatch(/\.pdf$/);
+      expect(withStatement).toMatchObject({ caption: expected, templateGroup: 'reminderShort' });
+
+      const nothingOwed = await prisma.whatsAppMessage.create({ data: { ...manual, customerId: settled.id } });
+      expect(await renderOutgoing(nothingOwed, DAY8)).toEqual({ type: 'skip', reason: 'The customer has no balance to remind about.' });
+    });
+  });
+
+  describe('the delivery log', () => {
+    it('shows "Reminder 2 of 6" in the message log', async () => {
+      await customer('Ali');
+      await turnOn();
+      await sweep(DAY15);
+
+      const list = await request(app).get('/api/whatsapp/messages').set('Cookie', adminCookies).expect(200);
+
+      expect(list.body.data[0]).toMatchObject({ kind: 'REMINDER', summary: 'Reminder 2 of 6', reminderStep: 2, automatic: true });
+    });
+  });
+
+  describe('the queue', () => {
+    it('sends a person’s message and a new invoice ahead of queued ladder reminders', async () => {
+      for (let i = 0; i < 3; i += 1) await customer(`Debtor ${i}`, String(1000 + i));
+      await turnOn();
+      await sweep(DAY8);
+      // Queued *after* the reminders, but a person, or a customer at the till, is waiting on them.
+      const typed = await prisma.whatsAppMessage.create({ data: { toPhone: '0300-1234567', body: 'urgent', nextAttemptAt: DAY8 } });
+      const invoice = await prisma.whatsAppMessage.create({
+        data: { kind: 'INVOICE', toPhone: '0300-1234567', automatic: true, nextAttemptAt: DAY8 },
+      });
+
+      const claimed: (string | undefined)[] = [];
+      for (let i = 0; i < 3; i += 1) claimed.push((await prismaOutbox.claim(new Date(DAY8.getTime() + MINUTE)))?.id);
+
+      expect(claimed.slice(0, 2).sort()).toEqual([typed.id, invoice.id].sort());
+      const third = await prisma.whatsAppMessage.findUniqueOrThrow({ where: { id: claimed[2]! } });
+      expect(third).toMatchObject({ kind: 'REMINDER', priority: REMINDER_PRIORITY });
     });
   });
 
@@ -398,105 +466,6 @@ suite('WhatsApp balance reminders', () => {
         .expect(201);
 
       expect(created.body.data.whatsappOptOut).toBe(false);
-    });
-  });
-
-  describe('the settings', () => {
-    const now = new Date('2026-10-14T07:00:00Z');
-    const later = new Date('2026-10-14T12:00:00Z');
-
-    it('start with reminders off, weekly on Saturday, monthly on the 1st', async () => {
-      expect(await getSettings()).toMatchObject({
-        remindersEnabled: false,
-        reminderFrequency: 'WEEKLY',
-        reminderWeekday: 6,
-        reminderMonthDay: 1,
-        remindersSince: null,
-      });
-    });
-
-    it('start the clock when switched on, and clear it when switched off', async () => {
-      const on = await updateSettings({ remindersEnabled: true }, { name: 'Owner' }, now);
-      expect(on).toMatchObject({ remindersEnabled: true, remindersSince: now.toISOString() });
-
-      const off = await updateSettings({ remindersEnabled: false }, { name: 'Owner' }, later);
-      expect(off).toMatchObject({ remindersEnabled: false, remindersSince: null });
-    });
-
-    it('keep the start when "on" is saved again', async () => {
-      await updateSettings({ remindersEnabled: true }, { name: 'Owner' }, now);
-
-      const again = await updateSettings({ remindersEnabled: true }, { name: 'Owner' }, later);
-
-      expect(again.remindersSince).toBe(now.toISOString());
-    });
-
-    it('restart the clock when the schedule itself changes, so nothing is sent for days already gone', async () => {
-      await updateSettings({ remindersEnabled: true }, { name: 'Owner' }, now);
-
-      const changed = await updateSettings({ reminderFrequency: 'DAILY' }, { name: 'Owner' }, later);
-      expect(changed).toMatchObject({ reminderFrequency: 'DAILY', remindersSince: later.toISOString() });
-
-      const day = await updateSettings({ reminderWeekday: 2 }, { name: 'Owner' }, new Date('2026-10-14T13:00:00Z'));
-      expect(day.remindersSince).toBe('2026-10-14T13:00:00.000Z');
-    });
-
-    it('do not touch the clock when a value is saved unchanged, or while switched off', async () => {
-      await updateSettings({ remindersEnabled: true, reminderFrequency: 'WEEKLY' }, { name: 'Owner' }, now);
-
-      const same = await updateSettings({ reminderFrequency: 'WEEKLY' }, { name: 'Owner' }, later);
-      expect(same.remindersSince).toBe(now.toISOString());
-
-      await updateSettings({ remindersEnabled: false }, { name: 'Owner' }, later);
-      const whileOff = await updateSettings({ reminderFrequency: 'MONTHLY' }, { name: 'Owner' }, later);
-      expect(whileOff).toMatchObject({ reminderFrequency: 'MONTHLY', remindersSince: null });
-    });
-
-    it('leave the invoice setting alone when only reminders change, and vice versa', async () => {
-      await updateSettings({ autoSendInvoices: true }, { name: 'Owner' }, now);
-      await updateSettings({ remindersEnabled: true }, { name: 'Owner' }, later);
-
-      const settings = await getSettings();
-
-      expect(settings).toMatchObject({ autoSendInvoices: true, autoSendInvoicesSince: now.toISOString(), remindersEnabled: true });
-    });
-  });
-
-  describe('PUT /api/whatsapp/settings', () => {
-    const put = (body: object, cookies = adminCookies) => request(app).put('/api/whatsapp/settings').set('Cookie', cookies).send(body);
-
-    it('saves the schedule', async () => {
-      const response = await put({ remindersEnabled: true, reminderFrequency: 'MONTHLY', reminderMonthDay: 10 }).expect(200);
-
-      expect(response.body.data).toMatchObject({ remindersEnabled: true, reminderFrequency: 'MONTHLY', reminderMonthDay: 10 });
-      expect(response.body.data.remindersSince).toBeTruthy();
-    });
-
-    it('refuses values that cannot be a day', async () => {
-      await put({ reminderWeekday: 7 }).expect(422);
-      await put({ reminderWeekday: -1 }).expect(422);
-      await put({ reminderMonthDay: 0 }).expect(422);
-      await put({ reminderMonthDay: 29 }).expect(422);
-      await put({ reminderMonthDay: 1.5 }).expect(422);
-      await put({ reminderFrequency: 'HOURLY' }).expect(422);
-      await put({ remindersEnabled: 'yes' }).expect(422);
-    });
-
-    it('stays the manager’s alone', async () => {
-      await put({ remindersEnabled: true }, staffCookies).expect(403);
-      await put({ remindersEnabled: true }, managerCookies).expect(403);
-    });
-  });
-
-  describe('the delivery log', () => {
-    it('names a reminder with a statement as such', async () => {
-      await customer('Ali', '500');
-      await turnOn({ reminderFrequency: 'WEEKLY', reminderWeekday: 3 });
-      await schedulerAt(MORNING).sweep();
-
-      const list = await request(app).get('/api/whatsapp/messages').set('Cookie', adminCookies).expect(200);
-
-      expect(list.body.data[0]).toMatchObject({ kind: 'REMINDER', summary: 'Balance reminder with statement', automatic: true });
     });
   });
 });

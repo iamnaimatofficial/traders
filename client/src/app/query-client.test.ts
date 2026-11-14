@@ -3,6 +3,7 @@ import { createQueryClient } from './query-client';
 import { ApiError } from '@/lib/api';
 import { sessionQueryKey } from '@/features/auth/auth.api';
 import { clearSessionEnd, takeSessionEnd } from '@/features/auth/session-expiry';
+import { settingsSummaryQueryKey } from '@/features/settings/settings.api';
 import { administrator } from '@/test/session';
 
 /**
@@ -89,5 +90,18 @@ describe('createQueryClient session handling', () => {
     // working session.
     expect(client.getQueryData(sessionQueryKey)).toEqual(signedIn);
     expect(takeSessionEnd()).toBeNull();
+  });
+});
+
+describe('createQueryClient settings counts', () => {
+  it('marks the settings counts stale after a successful change', async () => {
+    const client = createQueryClient();
+    client.setQueryData(settingsSummaryQueryKey, { units: 12 });
+
+    await client.getMutationCache().build(client, { mutationFn: () => Promise.resolve('saved') }).execute(undefined);
+
+    // Stale rather than refetched: the counts are only asked for again while
+    // Settings is on screen.
+    expect(client.getQueryState(settingsSummaryQueryKey)?.isInvalidated).toBe(true);
   });
 });

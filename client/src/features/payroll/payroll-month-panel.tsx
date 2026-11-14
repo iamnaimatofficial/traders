@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { CheckCircle2, FilePlus2, HandCoins, Pencil, Users, Wallet } from 'lucide-react';
+import { Banknote, CircleCheck, Clock, FilePlus2, HandCoins, Pencil, Users } from 'lucide-react';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { Input } from '@/components/ui/field';
 import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
+import { MoneyText } from '@/components/ui/money-text';
 import { formatMoney } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
@@ -202,31 +203,31 @@ export function PayrollMonthPanel() {
         onRetry={() => void payroll.refetch()}
       >
         <KpiCard
+          icon={Users}
+          tint="indigo"
           label="Employees"
           value={summary?.employees}
-          detail={summary ? `${summary.withPayslip} with a payslip · ${summary.awaitingPayslip} waiting` : undefined}
-          icon={Users}
-          accent="teal"
+          detail={summary ? `${summary.withPayslip} with a payslip, ${summary.awaitingPayslip} waiting` : undefined}
         />
         <KpiCard
+          icon={Banknote}
+          tint="indigo"
           label="Net payroll"
-          value={summary ? formatMoney(summary.totalNet, currency) : undefined}
+          value={summary ? <MoneyText value={summary.totalNet} currency={currency} /> : undefined}
           detail="across this month’s payslips"
-          icon={Wallet}
-          accent="accent"
         />
         <KpiCard
+          icon={CircleCheck}
+          tint="emerald"
           label="Paid"
-          value={summary ? formatMoney(summary.paidNet, currency) : undefined}
-          icon={CheckCircle2}
-          accent="green"
+          value={summary ? <MoneyText value={summary.paidNet} currency={currency} /> : undefined}
         />
         <KpiCard
+          icon={Clock}
+          tint="amber"
           label="Unpaid"
-          value={summary ? formatMoney(summary.unpaidNet, currency) : undefined}
+          value={summary ? <MoneyText value={summary.unpaidNet} currency={currency} /> : undefined}
           detail={summary && Number(summary.unpaidNet) > 0 ? 'still to be paid' : undefined}
-          icon={HandCoins}
-          accent="amber"
         />
       </KpiBand>
 

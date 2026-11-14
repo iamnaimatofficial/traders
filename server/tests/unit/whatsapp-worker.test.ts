@@ -46,6 +46,9 @@ function message(overrides: Partial<Message> = {}): Message {
     automatic: false,
     priority: 0,
     withStatement: false,
+    reminderStep: null,
+    paymentId: null,
+    templateGroup: null,
     expiresAt: null,
     createdAt: new Date(NOON.getTime() - 60_000),
     updatedAt: new Date(NOON.getTime() - 60_000),
@@ -74,8 +77,8 @@ class MemoryStore implements OutboxStore {
     next.attempts += 1;
     return { ...next };
   }
-  async markSent(id: string, waMessageId: string | null, now: Date) {
-    Object.assign(this.get(id), { status: 'SENT', waMessageId, sentAt: now });
+  async markSent(id: string, waMessageId: string | null, now: Date, templateGroup: string | null = null) {
+    Object.assign(this.get(id), { status: 'SENT', waMessageId, sentAt: now, templateGroup });
   }
   async markSkipped(id: string, reason: string) {
     Object.assign(this.get(id), { status: 'SKIPPED', reason });
@@ -137,7 +140,7 @@ function rig(): Rig {
   const render = { current: textRenderer };
   const worker = new OutboxWorker({
     store,
-    render: (row) => render.current(row),
+    render: (row, now) => render.current(row, now),
     connection: { isConnected: () => connected.value, requireConnected: () => sender as unknown as Sender },
     logger: pino({ level: 'silent' }) as never,
     now: () => clock.now,
@@ -524,6 +527,28 @@ describe('sending documents', () => {
 
     expect(await r.worker.tick()).toBe('sent');
     expect(r.sender.sendMessage).toHaveBeenCalledWith(expect.any(String), { text: 'Your balance is PKR 5,000.00' });
+  });
+
+  it('records the wording group used, so the next message of that group is another version', async () => {
+    r.render.current = async () => ({ type: 'text', text: 'Ahmed bhai, Rs 5,000 abhi tak baqi hain.', templateGroup: 'reminderShort' });
+    const queued = message({ kind: 'REMINDER', body: null });
+    r.store.add(queued);
+
+    expect(await r.worker.tick()).toBe('sent');
+    expect(r.store.get(queued.id)).toMatchObject({ status: 'SENT', templateGroup: 'reminderShort' });
+  });
+
+  it('hands the renderer the moment of sending', async () => {
+    const seen: (Date | undefined)[] = [];
+    r.render.current = async (_row, now) => {
+      seen.push(now);
+      return { type: 'text', text: 'Hello' };
+    };
+    r.store.add(message());
+
+    await r.worker.tick();
+
+    expect(seen).toEqual([NOON]);
   });
 });
 

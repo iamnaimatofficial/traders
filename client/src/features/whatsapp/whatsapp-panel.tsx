@@ -89,6 +89,8 @@ function Connection({ status }: { status: WhatsAppStatus }) {
     <>
       <Card className="max-w-2xl">
         <CardHeader
+          icon={MessageCircle}
+          tint="amber"
           title="WhatsApp"
           description="Messages to customers are sent from one linked WhatsApp number. This server only sends — it never reads or stores chats."
           actions={<Badge tone={badge.tone}>{badge.label}</Badge>}

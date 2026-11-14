@@ -13,6 +13,7 @@ import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
+import { MoneyText } from '@/components/ui/money-text';
 import { useListFilters } from '@/lib/use-list-filters';
 import { formatMoney, formatQuantity } from '@/lib/format';
 import { cn } from '@/lib/cn';
@@ -273,41 +274,41 @@ export function ProductsPage() {
         onRetry={() => void stats.refetch()}
       >
         <KpiCard
+          icon={Package}
+          tint="indigo"
           label="Products"
           value={totals?.products}
-          detail={totals ? `${totals.active} active · ${totals.inactive} inactive` : undefined}
-          icon={Package}
-          accent="teal"
+          detail={totals ? `${totals.active} active, ${totals.inactive} inactive` : undefined}
         />
         <KpiCard
-          label="Stock value"
-          value={totals ? formatMoney(totals.stockValue, currency) : undefined}
-          detail={totals ? 'On hand, at purchase price' : undefined}
           icon={Warehouse}
-          accent="accent"
+          tint="indigo"
+          label="Stock value"
+          value={totals ? <MoneyText value={totals.stockValue} currency={currency} /> : undefined}
+          detail={totals ? 'On hand, at purchase price' : undefined}
         />
         <KpiCard
+          icon={TriangleAlert}
+          tint="amber"
           label="Low stock"
           value={totals?.lowStock}
           detail={totals ? 'At or below the reorder level' : undefined}
-          icon={TriangleAlert}
-          accent="amber"
           tone={totals && totals.lowStock > 0 ? 'warning' : 'default'}
         />
         <KpiCard
+          icon={PackageX}
+          tint="rose"
           label="Out of stock"
           value={totals?.outOfStock}
           detail={totals ? 'Nothing left on the shelf' : undefined}
-          icon={PackageX}
-          accent="rose"
           tone={totals && totals.outOfStock > 0 ? 'danger' : 'default'}
         />
         <KpiCard
-          label="Retail value"
-          value={totals ? formatMoney(totals.retailValue, currency) : undefined}
-          detail={totals ? 'If all of it sold at the selling price' : undefined}
           icon={Tag}
-          accent="green"
+          tint="indigo"
+          label="Retail value"
+          value={totals ? <MoneyText value={totals.retailValue} currency={currency} /> : undefined}
+          detail={totals ? 'If all of it sold at the selling price' : undefined}
         />
       </KpiBand>
 

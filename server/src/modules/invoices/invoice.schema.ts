@@ -69,6 +69,14 @@ const invoiceBody = z
       .max(30, 'Payment method must be 30 characters or fewer.')
       .optional(),
 
+    /**
+     * The bank account a non-cash payment went into; see `resolveBankAccount`.
+     *
+     * Read only when the sale is posted outright. A draft carries no account, so
+     * posting one later always falls back to the default.
+     */
+    bankAccountId: z.string().uuid('Choose an active bank account.').optional(),
+
     notes: optionalText(1000, 'Notes'),
 
     /**

@@ -5,10 +5,14 @@ import {
   ArrowLeft,
   BadgeCheck,
   BellRing,
+  CalendarClock,
   CircleDollarSign,
-  HandCoins,
+  Clock,
   MessageCircle,
+  Pause,
+  Play,
   Scale,
+  ShieldAlert,
   SlidersHorizontal,
   Wallet,
 } from 'lucide-react';
@@ -21,17 +25,19 @@ import { QuickRangeBar } from '@/components/ui/quick-range-bar';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { StatGrid, StatTile } from '@/components/ui/stat-tile';
+import { MoneyText } from '@/components/ui/money-text';
 import { ErrorState, LoadingState } from '@/components/ui/states';
 import { cn } from '@/lib/cn';
-import { formatDateTime, formatMoney } from '@/lib/format';
+import { formatDateKey, formatDateTime, formatMoney } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
+import { reminderAction, usePauseReminders } from '@/features/recovery/use-pause-reminders';
 import { SendOnWhatsAppDialog } from '@/features/whatsapp/send-on-whatsapp-dialog';
 import { useWhatsAppAvailable } from '@/features/whatsapp/use-whatsapp-available';
 import { sendReminderOnWhatsApp, sendStatementOnWhatsApp } from '@/features/whatsapp/whatsapp.api';
-import { LEDGER_ENTRY_LABELS, fetchLedger, ledgerQueryKey } from './payments.api';
-import type { LedgerEntry, OutstandingRow, PartyType } from './payments.api';
+import { LEDGER_ENTRY_LABELS, RECOVERY_STATUS_LABELS, fetchLedger, ledgerQueryKey } from './payments.api';
+import type { LedgerEntry, OutstandingRow, PartyType, RecoveryDetail } from './payments.api';
 import { PaymentDialog } from './payment-dialog';
 import { AdjustmentDialog } from './adjustment-dialog';
 
@@ -70,6 +76,7 @@ export function LedgerPage() {
   const [statementOpen, setStatementOpen] = useState(false);
   const [reminderOpen, setReminderOpen] = useState(false);
   const whatsappAvailable = useWhatsAppAvailable();
+  const reminders = usePauseReminders();
   // The period a printed or downloaded statement covers. Empty means everything.
   const [period, setPeriod] = useState({ from: '', to: '' });
 
@@ -95,6 +102,7 @@ export function LedgerPage() {
   const data = ledger.data;
   const balance = Number(data.balance);
   const owesLabel = balance < 0 ? 'Advance held' : isCustomer ? 'Owes' : 'Owed';
+  const reminderToggle = reminderAction(data.recovery);
 
   /** The shape the payment and adjustment dialogs expect. */
   const party: OutstandingRow = {
@@ -109,6 +117,7 @@ export function LedgerPage() {
     creditLimit: data.creditLimit,
     active: true,
     lastMovementAt: null,
+    recovery: data.recovery,
   };
 
   const columns: Column<LedgerEntry>[] = [
@@ -199,6 +208,21 @@ export function LedgerPage() {
                 Send reminder
               </Button>
             )}
+            {isCustomer && reminderToggle && can(PERMISSIONS.CUSTOMERS_MANAGE) && (
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={reminders.isPending}
+                onClick={() => (reminderToggle === 'resume' ? reminders.resume(partyId) : reminders.pause(partyId))}
+              >
+                {reminderToggle === 'resume' ? (
+                  <Play aria-hidden className="h-4 w-4" />
+                ) : (
+                  <Pause aria-hidden className="h-4 w-4" />
+                )}
+                {reminderToggle === 'resume' ? 'Resume reminders' : 'Pause reminders'}
+              </Button>
+            )}
             {can(PERMISSIONS.CREDITS_ADJUST) && (
               <Button size="sm" variant="secondary" onClick={() => setAdjustOpen(true)}>
                 <SlidersHorizontal aria-hidden className="h-4 w-4" />
@@ -211,29 +235,35 @@ export function LedgerPage() {
 
       <StatGrid>
         <StatTile
-          icon={isCustomer ? HandCoins : Wallet}
-          accent={balance < 0 ? 'green' : isCustomer ? 'teal' : 'rose'}
+          icon={Wallet}
+          tint="amber"
           label={owesLabel}
           value={formatMoney(String(Math.abs(balance)), currency)}
         />
         <StatTile
           icon={Scale}
-          accent="violet"
+          tint="indigo"
           label="Opening balance"
-          value={formatMoney(data.storedOpeningBalance, currency)}
+          value={<MoneyText value={data.storedOpeningBalance} currency={currency} />}
         />
         {data.creditLimit && (
-          <StatTile icon={CircleDollarSign} accent="blue" label="Credit limit" value={formatMoney(data.creditLimit, currency)} />
+          <StatTile icon={CircleDollarSign} tint="indigo" label="Credit limit" value={<MoneyText value={data.creditLimit} currency={currency} />} />
         )}
         <StatTile
           icon={BadgeCheck}
-          accent={data.reconciles ? 'green' : 'rose'}
+          tint="indigo"
           label="Entries"
           value={data.entryCount}
           detail={data.reconciles ? 'Reconciled with history' : 'Does not reconcile'}
           emphasis="secondary"
         />
       </StatGrid>
+
+      {/* Where this customer stands against the agreed days, and what the reminders
+          will do next. Left out when nothing is open, and for a supplier. */}
+      {isCustomer && data.recovery && data.recovery.status !== 'CLEAR' && (
+        <RecoveryBlock recovery={data.recovery} currency={currency} />
+      )}
 
       {/* Surfaced, not hidden: the transactions are the record, so a stored
           opening balance that disagrees with them is worth reporting. */}
@@ -354,6 +384,46 @@ export function LedgerPage() {
         <AdjustmentDialog open onClose={() => setAdjustOpen(false)} partyType={partyType} party={party} />
       )}
     </>
+  );
+}
+
+const RECOVERY_TONES = { LATE: 'warning', WARNING: 'danger', NEEDS_VISIT: 'danger' } as const;
+
+/** The customer's recovery status, what is overdue since when, and what the reminders do next. */
+function RecoveryBlock({ recovery, currency }: { recovery: RecoveryDetail; currency: string }) {
+  const { status, paused, nextReminder, maxReminders, daysLate } = recovery;
+
+  let caption: string | null = null;
+  if (paused) {
+    caption = 'Reminders are paused.';
+  } else if (nextReminder) {
+    caption = `Next reminder: ${nextReminder.step} of ${maxReminders} on ${formatDateKey(nextReminder.date)}`;
+  } else if (status === 'NEEDS_VISIT') {
+    caption = `All ${maxReminders} reminders have gone out. Resume to send one more round.`;
+  }
+
+  return (
+    <div className="mb-6">
+      <StatGrid>
+        <StatTile
+          tone={status === 'LATE' || status === 'WARNING' || status === 'NEEDS_VISIT' ? RECOVERY_TONES[status] : 'default'}
+          icon={ShieldAlert}
+          tint="rose"
+          label="Recovery"
+          value={RECOVERY_STATUS_LABELS[status]}
+          detail={paused ? 'Reminders paused' : undefined}
+        />
+        <StatTile icon={Clock} tint="amber" label="Overdue" value={<MoneyText value={recovery.overdueAmount} currency={currency} />} />
+        <StatTile
+          icon={CalendarClock}
+          tint="indigo"
+          label="Due date"
+          value={formatDateKey(recovery.dueDate)}
+          detail={daysLate > 0 ? `${daysLate} ${daysLate === 1 ? 'day' : 'days'} late` : undefined}
+        />
+      </StatGrid>
+      {caption && <p className="mt-3 text-body-sm text-ink-muted">{caption}</p>}
+    </div>
   );
 }
 

@@ -16,6 +16,7 @@ import { cancelMessage, enqueue, listMessages, prismaOutbox, retryMessage, summa
 import type { Message } from './outbox.js';
 import { formatWhatsAppNumber, toWhatsAppNumber } from './phone.js';
 import { POLICY, isInsideSendingWindow, nextWindowOpen, shopDay } from './policy.js';
+import { getRecoverySettings } from '../recovery/recovery-settings.js';
 import { sendBulkReminders } from './bulk-reminders.js';
 import { queueInvoice, queueReminder, queueStatement } from './send.service.js';
 
@@ -41,9 +42,12 @@ export interface MessageView {
   sentAt: string | null;
   /** When a waiting message is next due — not before. */
   nextAttemptAt: string | null;
+  /** For a recovery-ladder reminder, which step it is; null otherwise. */
+  reminderStep: number | null;
 }
 
-function describe(message: Message): string {
+/** `maxReminders` names a ladder step as "Reminder 2 of 6"; it is read once per request. */
+function describe(message: Message, maxReminders: number): string {
   switch (message.kind) {
     case 'INVOICE':
       return message.invoice ? `Invoice ${message.invoice.invoiceNumber}` : 'Invoice';
@@ -52,18 +56,21 @@ function describe(message: Message): string {
         ? `Account statement, ${message.rangeFrom ?? 'start'} to ${message.rangeTo ?? 'today'}`
         : 'Account statement';
     case 'REMINDER':
+      if (message.reminderStep !== null) return `Reminder ${message.reminderStep} of ${maxReminders}`;
       return message.withStatement ? 'Balance reminder with statement' : 'Balance reminder';
+    case 'THANKS':
+      return 'Thank-you for a payment';
     default:
       return message.body ?? '';
   }
 }
 
-export function view(message: Message): MessageView {
+export function view(message: Message, maxReminders: number): MessageView {
   const number = toWhatsAppNumber(message.toPhone);
   return {
     id: message.id,
     kind: message.kind,
-    summary: describe(message),
+    summary: describe(message, maxReminders),
     status: message.status,
     recipientName: message.recipientName,
     customerId: message.customerId,
@@ -76,13 +83,24 @@ export function view(message: Message): MessageView {
     createdAt: message.createdAt.toISOString(),
     sentAt: message.sentAt?.toISOString() ?? null,
     nextAttemptAt: message.status === 'QUEUED' ? message.nextAttemptAt.toISOString() : null,
+    reminderStep: message.reminderStep,
   };
+}
+
+/** One message's view; the recovery settings are read only when it is a ladder step. */
+async function viewOne(message: Message): Promise<MessageView> {
+  const maxReminders = message.reminderStep === null ? 0 : (await getRecoverySettings()).maxReminders;
+  return view(message, maxReminders);
 }
 
 export async function list(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof listMessagesQuerySchema }>(req);
-  const { rows, total } = await listMessages(query);
-  ok(res, rows.map(view), paginationMeta(total, query.page, query.pageSize));
+  const [{ rows, total }, recovery] = await Promise.all([listMessages(query), getRecoverySettings()]);
+  ok(
+    res,
+    rows.map((row) => view(row, recovery.maxReminders)),
+    paginationMeta(total, query.page, query.pageSize),
+  );
 }
 
 /**
@@ -126,7 +144,7 @@ export async function send(req: Request, res: Response): Promise<void> {
     customerId: body.customerId ?? null,
     createdBy: user,
   });
-  created(res, view(message));
+  created(res, await viewOne(message));
 }
 
 /**
@@ -142,35 +160,35 @@ function signedIn(req: Request): { id: string; name: string } {
 }
 
 /** 201 when something new was queued; 200 with `alreadyQueued` when the same one was already waiting. */
-function queued(res: Response, result: { message: Message; created: boolean }): void {
-  const body = { ...view(result.message), alreadyQueued: !result.created };
+async function queued(res: Response, result: { message: Message; created: boolean }): Promise<void> {
+  const body = { ...(await viewOne(result.message)), alreadyQueued: !result.created };
   if (result.created) created(res, body);
   else ok(res, body);
 }
 
 export async function sendInvoice(req: Request, res: Response): Promise<void> {
   const { params, body } = validated<{ params: typeof idParamSchema; body: typeof sendDocumentSchema }>(req);
-  queued(res, await queueInvoice(params.id, body.phone, signedIn(req)));
+  await queued(res, await queueInvoice(params.id, body.phone, signedIn(req)));
 }
 
 export async function sendStatement(req: Request, res: Response): Promise<void> {
   const { params, body } = validated<{ params: typeof idParamSchema; body: typeof sendStatementSchema }>(req);
-  queued(res, await queueStatement(params.id, body, body.phone, signedIn(req)));
+  await queued(res, await queueStatement(params.id, body, body.phone, signedIn(req)));
 }
 
 export async function sendReminder(req: Request, res: Response): Promise<void> {
   const { params, body } = validated<{ params: typeof idParamSchema; body: typeof sendDocumentSchema }>(req);
-  queued(res, await queueReminder(params.id, body.phone, signedIn(req)));
+  await queued(res, await queueReminder(params.id, body.phone, signedIn(req)));
 }
 
 export async function retry(req: Request, res: Response): Promise<void> {
   const { params } = validated<{ params: typeof idParamSchema }>(req);
-  ok(res, view(await retryMessage(params.id)));
+  ok(res, await viewOne(await retryMessage(params.id)));
 }
 
 export async function cancel(req: Request, res: Response): Promise<void> {
   const { params } = validated<{ params: typeof idParamSchema }>(req);
-  ok(res, view(await cancelMessage(params.id)));
+  ok(res, await viewOne(await cancelMessage(params.id)));
 }
 
 /** Reminds everyone on the Customer credits list that matches the filters — or says who would be. */

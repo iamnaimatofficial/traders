@@ -14,6 +14,8 @@ import { businessQueryKey, fetchBusiness } from '@/features/business/business.ap
 import { fetchUsers, usersQueryKey } from '@/features/users/users.api';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { activePaymentMethodsQueryKey } from '@/features/payment-methods/use-payment-methods';
+import { activeBankAccountsQueryKey } from '@/features/bank-accounts/use-bank-accounts';
+import { bankAccountActivityQueryKey } from '@/features/bank-accounts/bank-accounts.api';
 import type { OutboxSale, SyncResult } from './outbox';
 
 /**
@@ -49,6 +51,7 @@ const SNAPSHOT_QUERY_KEYS = {
   business: businessQueryKey,
   bookers: usersQueryKey({ status: 'active', pageSize: 100 }),
   paymentMethods: activePaymentMethodsQueryKey,
+  bankAccounts: activeBankAccountsQueryKey,
 };
 
 function describeNumbers(sales: OutboxSale[]): string {
@@ -80,6 +83,8 @@ export function OfflineSync() {
         for (const key of ['invoices', 'stock', 'products', 'payments', 'customers']) {
           void queryClient.invalidateQueries({ queryKey: [key] });
         }
+        // A synced sale's payment may have gone through a bank account.
+        void queryClient.invalidateQueries({ queryKey: bankAccountActivityQueryKey });
         const only = result.synced.length === 1 ? result.synced[0] : null;
         toast({
           id: SYNC_TOAST,

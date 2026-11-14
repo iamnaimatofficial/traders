@@ -160,6 +160,7 @@ export function DataTable<T>({
                 <th
                   key={column.key}
                   scope="col"
+                  data-priority={column.priority ?? 1}
                   className={cellClass(column)}
                   aria-sort={column.sort?.direction}
                 >
@@ -178,7 +179,7 @@ export function DataTable<T>({
             {rows.map((row, index) => (
               <tr key={rowKey(row, index)}>
                 {columns.map((column) => (
-                  <td key={column.key} className={cellClass(column)}>
+                  <td key={column.key} data-priority={column.priority ?? 1} className={cellClass(column)}>
                     {column.render(row)}
                   </td>
                 ))}
@@ -233,7 +234,7 @@ function SortButton<T>({ column }: { column: Column<T> }) {
       type="button"
       onClick={column.sort?.onToggle}
       className={cn(
-        'inline-flex items-center gap-1 rounded-sm uppercase tracking-wider transition-colors',
+        'inline-flex items-center gap-1 rounded-sm transition-colors',
         'hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus',
         direction !== 'none' && 'text-ink',
       )}

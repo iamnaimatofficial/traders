@@ -1,38 +1,45 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import type { UseQueryResult } from '@tanstack/react-query';
 import {
-  AlertTriangle,
-  ArrowDownToLine,
-  ArrowRight,
-  ArrowUpFromLine,
-  BadgeCheck,
-  Banknote,
   Boxes,
-  CalendarRange,
+  ChevronRight,
   CircleDollarSign,
-  Coins,
-  HandCoins,
+  CircleX,
+  FileText,
   Plus,
-  PackageX,
   Receipt,
-  ReceiptText,
   TrendingUp,
+  TriangleAlert,
+  Truck,
   Users,
   Wallet,
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardBody, CardHeader } from '@/components/ui/card';
-import { Button, ButtonLink } from '@/components/ui/button';
+import { ButtonLink } from '@/components/ui/button';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
-import { DataTable } from '@/components/ui/data-table';
-import type { Column } from '@/components/ui/data-table';
+import { InitialsAvatar } from '@/components/ui/initials-avatar';
+import { MoneyText } from '@/components/ui/money-text';
 import { StatGrid, StatTile } from '@/components/ui/stat-tile';
+import type { FigureTint } from '@/components/ui/stat-tile';
 import { CardSkeleton, StatBandSkeleton } from '@/components/ui/skeleton';
 import { cn } from '@/lib/cn';
-import { formatDate, formatMoney, formatQuantity } from '@/lib/format';
-import { useSession } from '@/features/auth/session';
+import {
+  countOf,
+  formatDate,
+  formatDayRange,
+  formatLongDateKey,
+  formatMoney,
+  formatPercent,
+  formatQuantity,
+} from '@/lib/format';
+import type { ReportKey } from '@/features/reports/reports.api';
+import { paymentTag } from '@/features/invoices/payment-tag';
 import {
   CHART_WINDOWS,
   dashboardChartsQueryKey,
@@ -43,13 +50,13 @@ import {
 import type { ChartWindow, DashboardCharts, DashboardSummary } from './dashboard.api';
 import { SalesOverviewChart } from './sales-overview-chart';
 import { CashCollectedChart } from './cash-collected-chart';
-import { TopProductsChart } from './top-products-chart';
 import { TopCustomersChart } from './top-customers-chart';
 import { OrderBookersChart } from './order-bookers-chart';
 import { PaymentMethodsChart } from './payment-methods-chart';
 import { ReceivablesAgeingChart } from './receivables-ageing-chart';
 import { ExpensesByCategoryChart } from './expenses-by-category-chart';
 import { StockHealthChart } from './stock-health-chart';
+import { TodayPanel } from './today-panel';
 
 /**
  * The dashboard.
@@ -58,11 +65,16 @@ import { StockHealthChart } from './stock-health-chart';
  * rendered here unchanged — nothing is summed, estimated or reconstructed in the
  * browser. Amounts arrive as decimal strings and are only formatted.
  *
+ * It opens on the questions an owner asks, in order: how is today going (the
+ * navy Today panel), how is the month going (sales, margins, net profit), and
+ * what is owed and running short (Balances). Each figure links to the screen or
+ * report behind it, for the same days. The charts below share one period
+ * control.
+ *
  * Summary and charts are separate queries so changing the chart window refetches
  * the charts alone, leaving the headline figures steady rather than flashing.
  */
 export function DashboardPage() {
-  const { user } = useSession();
   const [days, setDays] = useState<ChartWindow>(30);
 
   const summary = useQuery({
@@ -76,24 +88,18 @@ export function DashboardPage() {
     placeholderData: keepPreviousData,
   });
 
-  const firstName = user?.name.split(' ')[0] ?? 'there';
-
   // A skeleton rather than a centred spinner: the dashboard is the landing
   // route, and collapsing it to a single line only to expand again a moment
-  // later is the most jarring load in the app. The placeholders carry no tile
+  // later is the most jarring load in the app. The placeholders carry no
   // labels, so a label can never appear a commit before its figure.
   if (summary.isPending) {
     return (
       <>
-        <PageHeading title={`Welcome, ${firstName}`} />
-        <StatBandSkeleton label="Loading your dashboard…" />
-        <StatBandSkeleton count={4} label="Loading counts…" />
+        <PageHeading title="Dashboard" />
+        <div aria-hidden className="mb-6 h-60 animate-pulse rounded-hero bg-sidebar-surface" />
+        <StatBandSkeleton titled label="Loading your dashboard…" />
         <div className="mb-6">
           <CardSkeleton bodyLines={6} />
-        </div>
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
-          <CardSkeleton bodyLines={5} />
-          <CardSkeleton bodyLines={5} />
         </div>
       </>
     );
@@ -103,601 +109,568 @@ export function DashboardPage() {
   }
 
   const data = summary.data;
-  const currency = data.currency;
+  const monthStart = `${data.today.slice(0, 8)}01`;
 
   return (
     <>
-      {/* The landing screen offered no action at all. These are the three
-          things an operator opens the app to do; each is role-gated the same
-          way the server gates it. */}
       <PageHeading
-        title={`Welcome, ${firstName}`}
-        description={`Figures for ${formatDate(data.today)}, in ${data.timezone.replace('_', ' ')}.`}
+        title="Dashboard"
+        description={`${formatLongDateKey(data.today)}, ${data.timezone.replaceAll('_', ' ')}`}
         actions={
           <div className="flex flex-wrap gap-2">
-            <ButtonLink to="/sales-invoices/new" variant="primary">
-              <Plus aria-hidden className="h-4 w-4" />
-              New sale
-            </ButtonLink>
-            <ButtonLink to="/payments">
-              <CircleDollarSign aria-hidden className="h-4 w-4" />
-              Payments
-            </ButtonLink>
             {/* No role gate: all three destinations are open to Staff. The
                 actions *inside* them — paying a supplier, recording a movement
                 by hand — are gated on the server and on those screens. */}
+            <ButtonLink to="/payments">
+              <Wallet aria-hidden className="h-4 w-4 text-ink-muted" />
+              Payments
+            </ButtonLink>
             <ButtonLink to="/stock">
-              <Boxes aria-hidden className="h-4 w-4" />
+              <Boxes aria-hidden className="h-4 w-4 text-ink-muted" />
               Stock
+            </ButtonLink>
+            <ButtonLink to="/sales-invoices/new" variant="primary">
+              <Plus aria-hidden className="h-4 w-4" />
+              New sale
             </ButtonLink>
           </div>
         }
       />
 
-      {/* Four headline figures. Each is a number, so it is a stat tile rather
-          than a chart. */}
-      <StatGrid>
-        <StatTile
-          icon={ReceiptText}
-          accent="blue"
-          label="Today's sales"
-          value={formatMoney(data.sales.todayTotal, currency)}
-          detail={`${data.sales.todayCount} invoice${data.sales.todayCount === 1 ? '' : 's'}`}
-        />
-        <StatTile
-          icon={CalendarRange}
-          accent="violet"
-          label="This month"
-          value={formatMoney(data.sales.monthTotal, currency)}
-          detail={`${data.sales.monthCount} invoice${data.sales.monthCount === 1 ? '' : 's'}`}
-        />
-        <StatTile
-          icon={HandCoins}
-          accent="teal"
-          label="Receivable"
-          value={formatMoney(data.receivables.total, currency)}
-          detail={`${data.receivables.parties} customer${data.receivables.parties === 1 ? '' : 's'} owing`}
-          to="/payments"
-        />
-        <StatTile
-          icon={Wallet}
-          accent="rose"
-          label="Payable"
-          value={formatMoney(data.payables.total, currency)}
-          detail={`${data.payables.parties} supplier${data.payables.parties === 1 ? '' : 's'} owed`}
-          to="/payments"
-        />
-      </StatGrid>
+      <TodayPanel
+        data={data}
+        links={{
+          sales: reportPath('sales-daily', data.today, data.today),
+          profit: reportPath('profit-summary', data.today, data.today),
+        }}
+      />
+      <MonthStrip data={data} monthStart={monthStart} />
 
-      {/* Today's money, which is a different question from today's sales.
-          Paid and Credit split the day's takings into what was settled on the
-          spot and what went on the book — they add up to Today's sales above.
-          Received is not part of that split: it counts every receipt banked
-          today whatever it was against, so a collector bringing in last month's
-          credit lands here and in neither of the other two. */}
-      <StatGrid className="lg:grid-cols-3">
-        <StatTile
-          icon={BadgeCheck}
-          accent="green"
-          label="Paid on invoices today"
-          value={formatMoney(data.todayMoney.paidOnInvoices, currency)}
-          detail="Settled at the counter with the sale"
-        />
-        <StatTile
-          icon={Coins}
-          accent="amber"
-          label="Received today"
-          value={formatMoney(data.todayMoney.received, currency)}
-          detail={`${data.todayMoney.receiptCount} receipt${
-            data.todayMoney.receiptCount === 1 ? '' : 's'
-          } · includes recoveries`}
-          to="/payments"
-        />
-        <StatTile
-          icon={Receipt}
-          accent="violet"
-          label="Credit given today"
-          value={formatMoney(data.todayMoney.creditGiven, currency)}
-          detail="Added to what customers owe"
-          to="/sales-invoices"
-        />
-      </StatGrid>
-
-      {/* The drawer.
-          Deliberately its own band rather than a fourth tile above, because it
-          answers a different question and will not tally with that row: the
-          band above counts every movement whatever it was settled with, while
-          these three count only methods the business has flagged as cash. A
-          shop banking half its takings sees a large "Received today" and a
-          smaller "Cash in today", and both are correct.
-
-          Cash in hand is the whole position — opening balance plus every cash
-          movement ever recorded — not today's part of it, which is why it reads
-          at primary emphasis beside two tiles that are about today. */}
-      <StatGrid className="lg:grid-cols-3">
-        <StatTile
-          icon={Banknote}
-          accent="teal"
-          label="Cash in hand"
-          value={formatMoney(data.cash.inHand, currency)}
-          detail={
-            data.cash.openingDate
-              ? `Opened at ${formatMoney(data.cash.openingBalance, currency)} on ${formatDate(data.cash.openingDate)}`
-              : 'No opening balance set — this is movement only'
-          }
-        />
-        <StatTile
-          icon={ArrowDownToLine}
-          accent="green"
-          label="Cash in today"
-          value={formatMoney(data.cash.todayIn, currency)}
-          detail="Received in cash"
-          to="/payments"
-        />
-        <StatTile
-          icon={ArrowUpFromLine}
-          accent="rose"
-          label="Cash out today"
-          value={formatMoney(data.cash.todayOut, currency)}
-          detail={`Suppliers ${formatMoney(data.todayMoney.supplierPaid, currency)} · expenses ${formatMoney(
-            data.todayMoney.expensesPaid,
-            currency,
-          )} (all methods)`}
-          to="/expenses"
-        />
-      </StatGrid>
-
-      {/* Counts rather than money, rendered at secondary emphasis so the band
-          above stays the thing the eye lands on first. */}
-      <StatGrid>
-        <StatTile
-          icon={Users}
-          accent="blue"
-          label="Customers"
-          value={data.counts.customers}
-          to="/customers"
-          emphasis="secondary"
-        />
-        <StatTile
-          icon={Boxes}
-          accent="teal"
-          label="Products"
-          value={data.counts.products}
-          to="/products"
-          emphasis="secondary"
-        />
-        <StatTile
-          icon={AlertTriangle}
-          label="Low stock"
-          value={data.stock.lowStock}
-          to="/stock"
-          emphasis="secondary"
-          tone={data.stock.lowStock > 0 ? 'warning' : 'default'}
-        />
-        <StatTile
-          icon={PackageX}
-          label="Out of stock"
-          value={data.stock.outOfStock}
-          to="/stock"
-          emphasis="secondary"
-          tone={data.stock.outOfStock > 0 ? 'danger' : 'default'}
-        />
-      </StatGrid>
-
-      {/* One filter row, above everything it scopes.
-          The period used to live in the first chart's header while quietly
-          driving all of them, which reads as belonging to that one card. Every
-          chart below re-renders against this slice; the bands above it do not
-          move, because they are today and now. */}
+      {/* One period control, above everything it scopes. Today, the month and
+          the balances do not move with it: they are today, this month and now. */}
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle pb-4">
         <div>
           <h2 className="text-h3 font-semibold text-ink">Trends</h2>
           <p className="text-caption text-ink-muted">
-            Every chart below covers the last {days} days. Cancelled sales are excluded throughout.
+            The charts cover the last {days} days. Cancelled sales are excluded throughout.
           </p>
         </div>
-        {/* One segmented control with a shared edge, rather than three separate
-            outlines competing for attention. */}
-        <div className="flex -space-x-px" role="group" aria-label="Chart period">
-          {CHART_WINDOWS.map((window, index) => (
-            <Button
-              key={window}
-              size="sm"
-              variant={days === window ? 'primary' : 'secondary'}
-              onClick={() => setDays(window)}
-              aria-pressed={days === window}
-              className={cn(
-                'relative',
-                days === window && 'z-sticky',
-                index > 0 && 'rounded-l-none',
-                index < CHART_WINDOWS.length - 1 && 'rounded-r-none',
-              )}
-            >
-              {window} days
-            </Button>
-          ))}
-        </div>
+        <SegmentedControl
+          label="Chart period"
+          size="md"
+          value={String(days)}
+          options={CHART_WINDOWS.map((window) => ({ value: String(window), label: `${window} days` }))}
+          onChange={(value) => setDays(Number(value) as ChartWindow)}
+        />
       </div>
 
-      <Card className="mb-6">
-        <CardHeader
+      <div className="mb-6 grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] xl:items-start">
+        <ChartCard
           title="Revenue & profit"
-          description="Daily takings and what they left after cost."
-        />
-        <CardBody className="grid grid-cols-1 gap-6">
-          {charts.isPending ? (
-            <LoadingState label="Loading sales…" />
-          ) : charts.isError ? (
-            <ErrorState message={charts.error.message} onRetry={() => void charts.refetch()} />
-          ) : (
-            <>
-              <ProfitStatRow profit={charts.data.profitSummary} currency={currency} days={days} />
-              {charts.data.salesOverview.every((point) => Number(point.total) === 0) ? (
-                // Every day in the window is a real zero. Drawing that as a line
-                // flat on the baseline looks like a rendering failure rather than
-                // a fact, so it is stated instead.
-                <EmptyState
-                  title="No sales in this period"
-                  description={`Nothing was invoiced in the last ${days} days. Record a sale and it will appear here.`}
-                />
-              ) : (
-                <SalesOverviewChart data={charts.data.salesOverview} currency={currency} days={charts.data.days} />
-              )}
-            </>
+          description="Daily sales and what they left after the cost of the goods."
+          charts={charts}
+          loadingLabel="Loading sales…"
+          // Every day in the window a real zero: a chart flat on its baseline
+          // looks like a rendering failure rather than a fact, so it is stated.
+          isEmpty={(chartData) => chartData.salesOverview.every((point) => Number(point.total) === 0)}
+          empty={{
+            title: 'No sales in this period',
+            description: `Nothing was invoiced in the last ${days} days. Record a sale and it will appear here.`,
+          }}
+        >
+          {(chartData) => (
+            <SalesOverviewChart
+              data={chartData.salesOverview}
+              currency={data.currency}
+              days={chartData.days}
+              totals={{ revenue: chartData.profitSummary.revenue, profit: chartData.profitSummary.grossProfit }}
+            />
           )}
-        </CardBody>
-      </Card>
+        </ChartCard>
+
+        <BalancesPanel data={data} />
+      </div>
+
+      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:items-start">
+        <RecentInvoicesPanel invoices={data.recentInvoices} currency={data.currency} />
+
+        <ChartCard
+          title="Top products"
+          description={`By sales over the last ${days} days.`}
+          charts={charts}
+          loadingLabel="Loading products…"
+          isEmpty={(chartData) => chartData.topProducts.length === 0}
+          empty={{
+            title: 'No sales in this period',
+            description: 'Record a sale and the best sellers will appear here.',
+          }}
+          flush
+        >
+          {(chartData) => <TopProductsList products={chartData.topProducts} currency={data.currency} />}
+        </ChartCard>
+      </div>
 
       {/* Money in, and how old the money still out is. The two belong side by
-          side: one is what came back this month, the other is what has not. */}
+          side: one is what came back, the other is what has not. */}
       <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
-        <Card>
-          <CardHeader
-            title="Money received"
-            description="What customers actually paid, day by day — counter takings and recoveries together."
-          />
-          <CardBody>
-            {charts.isPending ? (
-              <LoadingState label="Loading receipts…" />
-            ) : charts.isError ? (
-              <ErrorState message={charts.error.message} onRetry={() => void charts.refetch()} />
-            ) : charts.data.cashCollected.every((point) => Number(point.amount) === 0) ? (
-              <EmptyState
-                title="Nothing received in this period"
-                description={`No customer payment was recorded in the last ${days} days.`}
-              />
-            ) : (
-              <CashCollectedChart data={charts.data.cashCollected} currency={currency} days={days} />
-            )}
-          </CardBody>
-        </Card>
+        <ChartCard
+          title="Money received"
+          description="What customers actually paid, day by day, counter takings and recoveries together."
+          charts={charts}
+          loadingLabel="Loading receipts…"
+          isEmpty={(chartData) => chartData.cashCollected.every((point) => Number(point.amount) === 0)}
+          empty={{
+            title: 'Nothing received in this period',
+            description: `No customer payment was recorded in the last ${days} days.`,
+          }}
+        >
+          {(chartData) => <CashCollectedChart data={chartData.cashCollected} currency={data.currency} days={days} />}
+        </ChartCard>
 
-        <Card>
-          <CardHeader
-            title="Outstanding by age"
-            description="What is owed, grouped by how long since that customer last paid anything. A snapshot of now, not of the period."
-          />
-          <CardBody>
-            {charts.isPending ? (
-              <LoadingState label="Loading balances…" />
-            ) : charts.isError ? (
-              <ErrorState message={charts.error.message} onRetry={() => void charts.refetch()} />
-            ) : charts.data.receivablesAgeing.every((band) => Number(band.total) === 0) ? (
-              <EmptyState
-                title="Nothing outstanding"
-                description="No active customer is carrying a balance."
-              />
-            ) : (
-              <ReceivablesAgeingChart data={charts.data.receivablesAgeing} currency={currency} />
-            )}
-          </CardBody>
-        </Card>
+        <ChartCard
+          title="Outstanding by age"
+          description="What is owed, grouped by how long since that customer last paid anything. A snapshot of now, not of the period."
+          charts={charts}
+          loadingLabel="Loading balances…"
+          isEmpty={(chartData) => chartData.receivablesAgeing.every((band) => Number(band.total) === 0)}
+          empty={{ title: 'Nothing outstanding', description: 'No active customer is carrying a balance.' }}
+        >
+          {(chartData) => <ReceivablesAgeingChart data={chartData.receivablesAgeing} currency={data.currency} />}
+        </ChartCard>
       </div>
 
       <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
-        <Card>
-          <CardHeader title="Top selling products" description={`By revenue over the last ${days} days.`} />
-          <CardBody>
-            {charts.isPending ? (
-              <LoadingState label="Loading products…" />
-            ) : charts.isError ? (
-              <ErrorState message={charts.error.message} onRetry={() => void charts.refetch()} />
-            ) : charts.data.topProducts.length === 0 ? (
-              <EmptyState
-                title="No sales in this period"
-                description="Record a sale and the best sellers will appear here."
-              />
-            ) : (
-              <TopProductsChart data={charts.data.topProducts} currency={currency} days={days} />
-            )}
-          </CardBody>
-        </Card>
-
-        <Card>
-          <CardHeader title="Expenses by category" description={`By amount over the last ${days} days.`} />
-          <CardBody>
-            {charts.isPending ? (
-              <LoadingState label="Loading expenses…" />
-            ) : charts.isError ? (
-              <ErrorState message={charts.error.message} onRetry={() => void charts.refetch()} />
-            ) : charts.data.profitSummary.byCategory.length === 0 ? (
-              <EmptyState
-                title="No expenses in this period"
-                description="Record an expense and where it went will appear here."
-              />
-            ) : (
-              <ExpensesByCategoryChart data={charts.data.profitSummary.byCategory} currency={currency} days={days} />
-            )}
-          </CardBody>
-        </Card>
-      </div>
-
-      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
-        <Card>
-          <CardHeader title="Top customers" description={`By invoice value over the last ${days} days.`} />
-          <CardBody>
-            {charts.isPending ? (
-              <LoadingState label="Loading customers…" />
-            ) : charts.isError ? (
-              <ErrorState message={charts.error.message} onRetry={() => void charts.refetch()} />
-            ) : charts.data.topCustomers.length === 0 ? (
-              <EmptyState
-                title="No sales in this period"
-                description="Record a sale and your biggest customers will appear here."
-              />
-            ) : (
-              <TopCustomersChart data={charts.data.topCustomers} currency={currency} days={days} />
-            )}
-          </CardBody>
-        </Card>
-
-        <Card>
-          <CardHeader title="How money arrived" description={`Receipts by method over the last ${days} days.`} />
-          <CardBody>
-            {charts.isPending ? (
-              <LoadingState label="Loading receipts…" />
-            ) : charts.isError ? (
-              <ErrorState message={charts.error.message} onRetry={() => void charts.refetch()} />
-            ) : charts.data.paymentMethods.length === 0 ? (
-              <EmptyState
-                title="Nothing received in this period"
-                description="Record a payment and the methods used will appear here."
-              />
-            ) : (
-              <PaymentMethodsChart data={charts.data.paymentMethods} currency={currency} days={days} />
-            )}
-          </CardBody>
-        </Card>
-      </div>
-
-      <Card className="mb-6">
-        <CardHeader
-          title="Order booker performance"
-          description={`Who sold the most over the last ${days} days, and what they brought back. Sales follow the booker named on the invoice; recovery follows whoever recorded the receipt.`}
-          actions={
-            <ButtonLink to="/reports?report=order-booker-performance" variant="secondary">
-              Full report
-              <ArrowRight aria-hidden className="h-4 w-4" />
-            </ButtonLink>
-          }
-        />
-        <CardBody>
-          {charts.isPending ? (
-            <LoadingState label="Loading bookers…" />
-          ) : charts.isError ? (
-            <ErrorState message={charts.error.message} onRetry={() => void charts.refetch()} />
-          ) : charts.data.orderBookers.length === 0 ? (
-            <EmptyState
-              title="No sales credited to a booker"
-              description="Every sale in this period was a counter sale. Name an order booker on a sale and their figures will appear here."
-            />
-          ) : (
-            <OrderBookersChart data={charts.data.orderBookers} currency={currency} days={days} />
+        <ChartCard
+          title="Expenses by category"
+          description={`By amount over the last ${days} days.`}
+          charts={charts}
+          loadingLabel="Loading expenses…"
+          isEmpty={(chartData) => chartData.profitSummary.byCategory.length === 0}
+          empty={{
+            title: 'No expenses in this period',
+            description: 'Record an expense and where it went will appear here.',
+          }}
+        >
+          {(chartData) => (
+            <ExpensesByCategoryChart data={chartData.profitSummary.byCategory} currency={data.currency} days={days} />
           )}
-        </CardBody>
-      </Card>
+        </ChartCard>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
-        <RecentInvoicesCard invoices={data.recentInvoices} currency={currency} />
-
-        <div className="grid grid-cols-1 gap-6">
-          <Card>
-            <CardHeader title="Stock health" description="Every active product, by status." />
-            <CardBody>
-              <StockHealthChart data={data.stock} />
-            </CardBody>
-          </Card>
-          <LowStockCard products={data.lowStockProducts} />
-        </div>
+        <ChartCard
+          title="Top customers"
+          description={`By invoice value over the last ${days} days.`}
+          charts={charts}
+          loadingLabel="Loading customers…"
+          isEmpty={(chartData) => chartData.topCustomers.length === 0}
+          empty={{
+            title: 'No sales in this period',
+            description: 'Record a sale and your biggest customers will appear here.',
+          }}
+        >
+          {(chartData) => <TopCustomersChart data={chartData.topCustomers} currency={data.currency} days={days} />}
+        </ChartCard>
       </div>
+
+      <div className="mb-6 grid grid-cols-1 gap-6 lg:grid-cols-2 lg:items-start">
+        <ChartCard
+          title="How money arrived"
+          description={`Receipts by method over the last ${days} days.`}
+          charts={charts}
+          loadingLabel="Loading receipts…"
+          isEmpty={(chartData) => chartData.paymentMethods.length === 0}
+          empty={{
+            title: 'Nothing received in this period',
+            description: 'Record a payment and the methods used will appear here.',
+          }}
+        >
+          {(chartData) => <PaymentMethodsChart data={chartData.paymentMethods} currency={data.currency} days={days} />}
+        </ChartCard>
+
+        <Card>
+          <CardHeader title="Stock health" description="Every active product, by status." />
+          <CardBody>
+            <StockHealthChart data={data.stock} />
+          </CardBody>
+        </Card>
+      </div>
+
+      <ChartCard
+        title="Order booker performance"
+        description={`Who sold the most over the last ${days} days, and what they brought back. Sales follow the booker named on the invoice; recovery follows whoever recorded the receipt.`}
+        actions={
+          <ButtonLink to="/reports?report=order-booker-performance" variant="secondary">
+            Full report
+          </ButtonLink>
+        }
+        charts={charts}
+        loadingLabel="Loading bookers…"
+        isEmpty={(chartData) => chartData.orderBookers.length === 0}
+        empty={{
+          title: 'No sales credited to a booker',
+          description:
+            'Every sale in this period was a counter sale. Name an order booker on a sale and their figures will appear here.',
+        }}
+      >
+        {(chartData) => <OrderBookersChart data={chartData.orderBookers} currency={data.currency} days={days} />}
+      </ChartCard>
     </>
   );
 }
 
+/** A loss is the one state a profit figure can be in other than a profit. */
+function profitTone(amount: string): 'danger' | 'success' {
+  return Number(amount) < 0 ? 'danger' : 'success';
+}
+
 /**
- * Sales, gross profit, expenses and what is left — the same four figures and
- * wording the Expenses screen uses, so the vocabulary agrees wherever profit
- * is shown. Secondary emphasis: this row explains the chart beneath it, it is
- * not the page's headline.
+ * A report opened on the same days a dashboard figure covers, so following a
+ * figure lands on the statement that produced it rather than on a default range.
  */
-function ProfitStatRow({
-  profit,
-  currency,
-  days,
-}: {
-  profit: DashboardCharts['profitSummary'];
-  currency: string;
-  days: number;
-}) {
-  const netProfit = Number(profit.netProfit);
+function reportPath(report: ReportKey, from: string, to: string): string {
+  return `/reports?${new URLSearchParams({ report, from, to }).toString()}`;
+}
+
+/** The month so far, laid out as a profit and loss statement reads. */
+function MonthStrip({ data, monthStart }: { data: DashboardSummary; monthStart: string }) {
+  const { currency, today, sales, profit, comparison } = data;
+  const month = profit.month;
+  const pnl = reportPath('profit-summary', monthStart, today);
+
   return (
-    <StatGrid className="mb-0">
+    <StatGrid
+      title="This month"
+      meta={formatDayRange(monthStart, today)}
+      action={
+        <Link
+          to={pnl}
+          className="inline-flex items-center gap-0.5 rounded-sm text-body-sm font-semibold text-accent hover:underline"
+        >
+          Profit and loss report
+          <ChevronRight aria-hidden className="h-4 w-4" />
+        </Link>
+      }
+    >
       <StatTile
-        icon={Coins}
-        accent="blue"
+        icon={FileText}
         label="Sales"
-        value={formatMoney(profit.revenue, currency)}
-        detail={`Last ${days} days`}
-        emphasis="secondary"
+        value={<MoneyText value={sales.monthTotal} currency={currency} />}
+        change={{
+          percent: comparison.month.salesChange,
+          caption: `vs ${formatDayRange(comparison.month.from, comparison.month.to)}`,
+        }}
+        detail={countOf(sales.monthCount, 'invoice')}
+        to={reportPath('sales-daily', monthStart, today)}
       />
       <StatTile
         icon={TrendingUp}
-        accent="teal"
+        tint="emerald"
         label="Gross profit"
-        value={formatMoney(profit.grossProfit, currency)}
-        detail={`Goods cost ${formatMoney(profit.costOfGoodsSold, currency)}`}
-        emphasis="secondary"
+        value={<MoneyText value={month.grossProfit} currency={currency} />}
+        tone={Number(month.grossProfit) < 0 ? 'danger' : 'default'}
+        meter={{
+          percent: month.grossMargin,
+          tint: 'emerald',
+          caption:
+            month.grossMargin === null
+              ? `Goods cost ${formatMoney(month.costOfGoodsSold, currency)}`
+              : `${formatPercent(month.grossMargin)} margin, goods cost ${formatMoney(month.costOfGoodsSold, currency)}`,
+        }}
+        to={pnl}
       />
       <StatTile
         icon={Receipt}
-        accent="amber"
+        tint="amber"
         label="Expenses"
-        value={formatMoney(profit.expenses, currency)}
-        detail={`${profit.expenseCount} recorded`}
-        emphasis="secondary"
+        value={<MoneyText value={month.expenses} currency={currency} />}
+        meter={{
+          percent: month.expenseShare,
+          tint: 'amber',
+          caption:
+            month.expenseShare === null
+              ? `${month.expenseCount} recorded`
+              : `${formatPercent(month.expenseShare)} of sales, ${month.expenseCount} recorded`,
+        }}
         to="/expenses"
       />
       <StatTile
-        icon={Wallet}
+        icon={CircleDollarSign}
+        tint={Number(month.netProfit) < 0 ? 'rose' : 'emerald'}
         label="Net profit"
-        value={formatMoney(profit.netProfit, currency)}
-        detail="Gross profit less expenses"
-        emphasis="secondary"
-        tone={netProfit < 0 ? 'danger' : 'success'}
+        value={<MoneyText value={month.netProfit} currency={currency} />}
+        tone={profitTone(month.netProfit)}
+        meter={{
+          percent: month.netMargin,
+          tint: 'emerald',
+          caption:
+            month.netMargin === null
+              ? 'Gross profit less expenses'
+              : `${formatPercent(month.netMargin)} margin after all costs`,
+        }}
+        to={pnl}
       />
     </StatGrid>
   );
 }
-function PanelLink({ to, children }: { to: string; children: ReactNode }) {
+
+const ROW_TINTS: Record<FigureTint, string> = {
+  indigo: 'bg-info-surface text-info',
+  emerald: 'bg-success-surface text-success',
+  amber: 'bg-warning-surface text-warning',
+  rose: 'bg-danger-surface text-danger',
+};
+
+/**
+ * One line of a panel list: an icon or avatar, a label over a note, and a value
+ * at the right. When it leads somewhere, its label is a link stretched over the
+ * whole row. `data-slot="row"` names the row for the tests that read one.
+ */
+function PanelRow({
+  icon: Icon,
+  tint = 'indigo',
+  avatar,
+  label,
+  note,
+  value,
+  to,
+}: {
+  icon?: LucideIcon;
+  tint?: FigureTint;
+  avatar?: ReactNode;
+  label: string;
+  note: ReactNode;
+  value: ReactNode;
+  to?: string;
+}) {
   return (
-    <Link
-      to={to}
-      className="inline-flex items-center gap-1 text-caption font-semibold text-ink-muted transition hover:text-ink"
+    <div
+      data-slot="row"
+      className="relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-t border-line-subtle px-5 py-3 transition-colors first:border-t-0 hover:bg-surface-sunken"
     >
-      {children} <ArrowRight aria-hidden className="h-3 w-3" />
-    </Link>
+      {avatar ??
+        (Icon && (
+          <span aria-hidden className={cn('grid h-9 w-9 place-items-center rounded-control', ROW_TINTS[tint])}>
+            <Icon className="h-[1.125rem] w-[1.125rem]" strokeWidth={1.9} />
+          </span>
+        ))}
+      <span className="min-w-0">
+        <span className="block truncate text-body-sm font-semibold text-ink">
+          {to ? (
+            <Link to={to} className="focus-inset rounded-sm after:absolute after:inset-0">
+              {label}
+            </Link>
+          ) : (
+            label
+          )}
+        </span>
+        <span className="block truncate text-caption text-ink-muted">{note}</span>
+      </span>
+      <span className="flex items-center gap-2 text-right">{value}</span>
+    </div>
+  );
+}
+
+/** Positions rather than flows: what is owed each way, and what is running short. */
+function BalancesPanel({ data }: { data: DashboardSummary }) {
+  const headingId = useId();
+  const { currency, receivables, payables, lowStockProducts } = data;
+
+  return (
+    <Card role="region" aria-labelledby={headingId} className="overflow-hidden">
+      <div className="flex items-center justify-between gap-3 border-b border-line-subtle px-5 py-3.5">
+        <h2 id={headingId} className="text-[0.9375rem] font-bold tracking-tight">
+          Balances
+        </h2>
+        <PanelLink to="/payments">Payments</PanelLink>
+      </div>
+      <PanelRow
+        icon={Users}
+        label="Customers owe"
+        note={
+          receivables.over90 > 0
+            ? `${countOf(receivables.parties, 'customer')}, ${receivables.over90} over 90 days`
+            : countOf(receivables.parties, 'customer')
+        }
+        value={<Amount value={receivables.total} currency={currency} />}
+        to="/payments"
+      />
+      <PanelRow
+        icon={Truck}
+        label="Owed to suppliers"
+        note={countOf(payables.parties, 'supplier')}
+        value={<Amount value={payables.total} currency={currency} />}
+        to="/payments"
+      />
+
+      <div className="flex items-center justify-between border-t border-line-subtle px-5 pb-1.5 pt-3">
+        <h3 className="text-xs font-semibold text-ink-muted">Stock alerts</h3>
+        {lowStockProducts.length > 0 && (
+          <span className="rounded-full bg-warning-surface px-2 text-xs font-bold text-warning">
+            {lowStockProducts.length}
+          </span>
+        )}
+      </div>
+      {lowStockProducts.length === 0 ? (
+        <div className="px-5 pb-4">
+          <EmptyState compact title="Everything is stocked" description="No product is below its low-stock threshold." />
+        </div>
+      ) : (
+        lowStockProducts.map((product) => {
+          const out = product.status === 'OUT_OF_STOCK';
+          return (
+            <PanelRow
+              key={product.productId}
+              icon={out ? CircleX : TriangleAlert}
+              tint={out ? 'rose' : 'amber'}
+              label={product.name}
+              note={
+                out
+                  ? `None left, minimum ${formatQuantity(product.threshold)}`
+                  : `${formatQuantity(product.currentStock)} ${product.unit} left, minimum ${formatQuantity(product.threshold)}`
+              }
+              value={<Badge tone={out ? 'danger' : 'warning'}>{out ? 'Out of stock' : 'Low stock'}</Badge>}
+              to="/stock"
+            />
+          );
+        })
+      )}
+    </Card>
+  );
+}
+
+/** A list amount: the rupees leading, at list size. */
+function Amount({ value, currency }: { value: string; currency: string }) {
+  return (
+    <span className="text-[0.9375rem] font-bold tracking-tight text-ink tabular">
+      <MoneyText value={value} currency={currency} />
+    </span>
   );
 }
 
 type RecentInvoice = DashboardSummary['recentInvoices'][number];
 
-function RecentInvoicesCard({ invoices, currency }: { invoices: RecentInvoice[]; currency: string }) {
-  const columns: Column<RecentInvoice>[] = [
-    {
-      key: 'invoice',
-      header: 'Invoice',
-      render: (invoice) => (
-        <>
-          <Link
-            to={`/sales-invoices/${invoice.id}`}
-            className="font-mono text-caption font-medium underline-offset-2 hover:underline"
-          >
-            {invoice.invoiceNumber}
-          </Link>
-          <span className="block text-caption text-ink-muted">{formatDate(invoice.date)}</span>
-        </>
-      ),
-    },
-    {
-      key: 'customer',
-      header: 'Customer',
-      render: (invoice) => (
-        <>
-          <span className="block">{invoice.customerName}</span>
-          {invoice.status === 'CANCELLED' && <Badge tone="danger">Cancelled</Badge>}
-        </>
-      ),
-    },
-    {
-      key: 'total',
-      header: 'Total',
-      align: 'right',
-      render: (invoice) => (
-        <>
-          <span className="block font-medium">{formatMoney(invoice.total, currency)}</span>
-          {Number(invoice.creditAmount) > 0 && (
-            <span className="block text-caption text-warning">
-              {formatMoney(invoice.creditAmount, currency)} on credit
-            </span>
-          )}
-        </>
-      ),
-    },
-  ];
+function RecentInvoicesPanel({ invoices, currency }: { invoices: RecentInvoice[]; currency: string }) {
+  const headingId = useId();
 
   return (
-    <Card>
-      <CardHeader title="Recent invoices" actions={<PanelLink to="/sales-invoices">View all</PanelLink>} />
-      <DataTable
-        columns={columns}
-        rows={invoices}
-        rowKey={(invoice) => invoice.id}
-        density="compact"
-        scrollLabel="Recent invoices, scrollable"
-        empty={{
-          title: 'No invoices yet',
-          description: 'Your most recent sales will appear here.',
-        }}
-      />
+    <Card role="region" aria-labelledby={headingId} className="overflow-hidden">
+      <div className="flex items-center justify-between gap-3 border-b border-line-subtle px-5 py-3.5">
+        <h2 id={headingId} className="text-[0.9375rem] font-bold tracking-tight">
+          Recent invoices
+        </h2>
+        <PanelLink to="/sales-invoices">View all</PanelLink>
+      </div>
+      {invoices.length === 0 ? (
+        <div className="px-5 py-4">
+          <EmptyState compact title="No invoices yet" description="Your most recent sales will appear here." />
+        </div>
+      ) : (
+        invoices.map((invoice) => {
+          const tag = paymentTag(invoice);
+          return (
+            <PanelRow
+              key={invoice.id}
+              avatar={<InitialsAvatar name={invoice.customerName} />}
+              label={invoice.customerName}
+              note={`${invoice.invoiceNumber}, ${formatDate(invoice.date)}`}
+              value={
+                <>
+                  <Badge tone={tag.tone}>{tag.label}</Badge>
+                  <span className="min-w-[7.5rem]">
+                    <Amount value={invoice.total} currency={currency} />
+                  </span>
+                </>
+              }
+              to={`/sales-invoices/${invoice.id}`}
+            />
+          );
+        })
+      )}
     </Card>
   );
 }
 
-type LowStockProduct = DashboardSummary['lowStockProducts'][number];
+type TopProduct = DashboardCharts['topProducts'][number];
 
-function LowStockCard({ products }: { products: LowStockProduct[] }) {
-  const columns: Column<LowStockProduct>[] = [
-    {
-      key: 'product',
-      header: 'Product',
-      render: (product) => (
-        <>
-          <span className="block font-medium">{product.name}</span>
-          <span className="block font-mono text-caption text-ink-muted">{product.sku}</span>
-        </>
-      ),
-    },
-    {
-      key: 'onHand',
-      header: 'On hand',
-      align: 'right',
-      render: (product) => (
-        <>
-          {formatQuantity(product.currentStock)} <span className="text-caption text-ink-muted">{product.unit}</span>
-          <span className="block text-caption text-ink-muted">min {formatQuantity(product.threshold)}</span>
-        </>
-      ),
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      // The badge carries a text label, so status is never conveyed by colour alone.
-      render: (product) => (
-        <Badge tone={product.status === 'OUT_OF_STOCK' ? 'danger' : 'warning'}>
-          {product.status === 'OUT_OF_STOCK' ? 'Out of stock' : 'Low stock'}
-        </Badge>
-      ),
-    },
-  ];
+/** The best sellers as a ranked list, each bar drawn against the first. */
+function TopProductsList({ products, currency }: { products: TopProduct[]; currency: string }) {
+  const leader = Number(products[0]?.revenue ?? 0) || 1;
 
   return (
-    <Card>
-      <CardHeader
-        title="Needs restocking"
-        description="Products at or below their threshold."
-        actions={<PanelLink to="/stock">Stock</PanelLink>}
-      />
-      <DataTable
-        columns={columns}
-        rows={products}
-        rowKey={(product) => product.productId}
-        density="compact"
-        scrollLabel="Products needing restock, scrollable"
-        empty={{
-          title: 'Everything is stocked',
-          description: 'No product is below its low-stock threshold.',
-        }}
-      />
+    <ol>
+      {products.map((product) => (
+        <li key={product.productId} className="border-t border-line-subtle px-5 py-3 first:border-t-0">
+          <span className="flex items-baseline justify-between gap-3 text-body-sm">
+            <span className="min-w-0 truncate font-semibold text-ink">{product.name}</span>
+            <span className="shrink-0 font-bold text-ink tabular">{formatMoney(product.revenue, currency)}</span>
+          </span>
+          <span className="block text-caption text-ink-muted">{formatQuantity(product.quantity)} sold</span>
+          <span aria-hidden className="mt-2 block h-2 overflow-hidden rounded-full bg-line-subtle">
+            <span
+              className="block h-full rounded-full bg-gradient-to-r from-chart-bar-strong/70 to-chart-bar-strong"
+              style={{ width: `${Math.max(2, (Number(product.revenue) / leader) * 100)}%` }}
+            />
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/**
+ * One chart on the dashboard: its card, and the loading, failure and empty
+ * states every chart shares. All charts read one query, so they load and fail
+ * together; each decides for itself what "nothing to show" means. `flush` drops
+ * the body padding for content that draws its own rows.
+ */
+function ChartCard({
+  title,
+  description,
+  actions,
+  charts,
+  loadingLabel,
+  isEmpty,
+  empty,
+  flush = false,
+  className,
+  children,
+}: {
+  title: string;
+  description: string;
+  actions?: ReactNode;
+  charts: UseQueryResult<DashboardCharts>;
+  loadingLabel: string;
+  isEmpty: (data: DashboardCharts) => boolean;
+  empty: { title: string; description: string };
+  flush?: boolean;
+  className?: string;
+  children: (data: DashboardCharts) => ReactNode;
+}) {
+  let body: ReactNode;
+  let padded = true;
+  if (charts.isPending) body = <LoadingState label={loadingLabel} />;
+  else if (charts.isError) body = <ErrorState message={charts.error.message} onRetry={() => void charts.refetch()} />;
+  else if (isEmpty(charts.data)) body = <EmptyState compact title={empty.title} description={empty.description} />;
+  else {
+    body = children(charts.data);
+    padded = !flush;
+  }
+
+  return (
+    <Card className={cn('overflow-hidden', className)}>
+      <CardHeader title={title} description={description} actions={actions} />
+      <CardBody className={cn(!padded && 'p-0')}>{body}</CardBody>
     </Card>
+  );
+}
+
+function PanelLink({ to, children }: { to: string; children: ReactNode }) {
+  return (
+    <Link
+      to={to}
+      className="inline-flex items-center gap-0.5 rounded-sm text-body-sm font-semibold text-accent hover:underline"
+    >
+      {children}
+      <ChevronRight aria-hidden className="h-4 w-4" />
+    </Link>
   );
 }

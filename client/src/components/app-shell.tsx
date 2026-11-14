@@ -4,6 +4,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-do
 import { ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, Search, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { initials } from '@/lib/format';
+import { useRecoveryAttention } from '@/features/recovery/recovery-attention';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { useSession } from '@/features/auth/session';
 import { OfflineSync } from '@/features/offline/offline-sync';
@@ -11,6 +12,11 @@ import { ConnectionBanner, OutboxButton } from '@/features/offline/outbox-panel'
 import { CommandPalette } from './command-palette';
 import { NAV_GROUPS, crumbsFor } from './nav-model';
 import type { NavItem } from './nav-model';
+
+/** What a sidebar count is a count of, read after the number by a screen reader. */
+const BADGE_LABELS: Record<NonNullable<NavItem['badge']>, string> = {
+  recoveryAttention: 'customers need a visit',
+};
 
 /**
  * The authenticated application shell.
@@ -85,6 +91,14 @@ export function AppShell() {
 
   const canSee = useCallback((item: NavItem) => !item.anyOf || can(...item.anyOf), [can]);
 
+  // Counts for the items that carry a badge, fetched only when that item is
+  // visible to this user. A count that cannot load leaves the badge off.
+  const showsRecoveryBadge = NAV_GROUPS.some((group) =>
+    group.items.some((item) => item.badge === 'recoveryAttention' && canSee(item)),
+  );
+  const recoveryAttention = useRecoveryAttention(Boolean(user) && showsRecoveryBadge);
+  const badgeCounts: Record<NonNullable<NavItem['badge']>, number | undefined> = { recoveryAttention };
+
   if (!user) return null;
 
   const handleSignOut = async () => {
@@ -104,11 +118,10 @@ export function AppShell() {
   const sidebar = (
     <div className="flex h-full flex-col">
       <div className={cn('flex h-header shrink-0 items-center gap-3 px-4', collapsed && 'lg:justify-center lg:px-2')}>
-        <NavLink to="/" className="flex min-w-0 items-center gap-2.5 rounded-md">
-          {/* Navy ink, not white: the tile is the vivid golden in both themes,
-              where white measures 2.4:1. `--accent-solid-ink` is the token that
-              exists for exactly this pairing — 7.45:1 light, 8.07:1 dark. */}
-          <span className="grid grid-cols-1 h-9 w-9 shrink-0 place-items-center rounded-md bg-sidebar-brand text-body-sm font-bold text-accent-solid-ink">
+        <NavLink to="/" className="flex min-w-0 items-center gap-2.5 rounded-control">
+          {/* Navy ink, not white: the tile is emerald in both themes, where white
+              measures 2.5:1. `--accent-solid-ink` exists for exactly this pairing. */}
+          <span className="grid grid-cols-1 h-9 w-9 shrink-0 place-items-center rounded-control bg-gradient-to-br from-sidebar-marker to-sidebar-brand text-body-sm font-extrabold text-accent-solid-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.5),0_6px_14px_-4px_hsl(var(--sidebar-brand)/0.55)]">
             NT
           </span>
           <span className={cn('min-w-0', collapsed && 'lg:hidden')}>
@@ -137,7 +150,7 @@ export function AppShell() {
                 <p
                   id={headingId}
                   className={cn(
-                    'px-3 pb-1.5 pt-2 text-overline uppercase text-sidebar-ink-subtle',
+                    'px-3 pb-1.5 pt-2 text-caption font-medium text-sidebar-ink-subtle',
                     // In rail mode the heading is kept for screen readers and
                     // replaced visually by the divider above the group.
                     collapsed && 'lg:sr-only',
@@ -149,7 +162,7 @@ export function AppShell() {
               {group.label && collapsed && <hr className="mx-3 mb-2 hidden border-sidebar-line lg:block" />}
 
               <ul aria-labelledby={group.label ? headingId : undefined} className="space-y-0.5">
-                {items.map(({ to, label, icon: Icon, available }) => (
+                {items.map(({ to, label, icon: Icon, available, badge }) => (
                   <li key={to}>
                     {available ? (
                       <NavLink
@@ -158,10 +171,10 @@ export function AppShell() {
                         title={collapsed ? label : undefined}
                         className={({ isActive }) =>
                           cn(
-                            'relative flex items-center gap-3 rounded-md px-3 py-2.5 text-body font-medium transition',
+                            'relative flex items-center gap-3 rounded-control px-3 py-2.5 text-body font-medium transition',
                             collapsed && 'lg:justify-center lg:px-0',
                             isActive
-                              ? 'bg-sidebar-active text-sidebar-ink'
+                              ? 'bg-sidebar-active text-sidebar-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.07),0_2px_6px_rgb(0_0_0/0.25)]'
                               : 'text-sidebar-ink-muted hover:bg-sidebar-hover hover:text-sidebar-ink',
                           )
                         }
@@ -171,11 +184,26 @@ export function AppShell() {
                             {isActive && (
                               <span
                                 aria-hidden
-                                className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-sidebar-marker"
+                                className="absolute inset-y-2 -left-3 w-[3px] rounded-r-full bg-sidebar-marker shadow-[0_0_10px_hsl(var(--sidebar-marker)/0.6)]"
                               />
                             )}
-                            <Icon aria-hidden className="h-[18px] w-[18px] shrink-0" />
+                            <Icon
+                              aria-hidden
+                              className={cn('h-[18px] w-[18px] shrink-0', isActive && 'text-sidebar-marker')}
+                            />
                             <span className={cn('truncate', collapsed && 'lg:sr-only')}>{label}</span>
+                            {badge && (badgeCounts[badge] ?? 0) > 0 && (
+                              <span
+                                className={cn(
+                                  'ml-auto rounded-full bg-sidebar-marker px-1.5 text-[0.6875rem] font-bold leading-[1.125rem] text-accent-solid-ink',
+                                  collapsed && 'lg:hidden',
+                                )}
+                              >
+                                <span aria-hidden>{badgeCounts[badge]}</span>
+                                {/* One string, so the link is read "Recovery: 3 customers need a visit". */}
+                                <span className="sr-only">{`: ${badgeCounts[badge]} ${BADGE_LABELS[badge]}`}</span>
+                              </span>
+                            )}
                           </>
                         )}
                       </NavLink>
@@ -190,7 +218,7 @@ export function AppShell() {
                       >
                         <Icon aria-hidden className="h-[18px] w-[18px] shrink-0" />
                         <span className={cn('truncate', collapsed && 'lg:sr-only')}>{label}</span>
-                        <span className={cn('ml-auto text-overline uppercase', collapsed && 'lg:hidden')}>Soon</span>
+                        <span className={cn('ml-auto text-caption', collapsed && 'lg:hidden')}>Soon</span>
                       </span>
                     )}
                   </li>
@@ -220,7 +248,12 @@ export function AppShell() {
           <span className={cn(collapsed && 'lg:sr-only')}>{collapsed ? 'Expand navigation' : 'Collapse navigation'}</span>
         </button>
 
-        <div className={cn('flex items-center gap-3 rounded-md bg-sidebar-raised p-2.5', collapsed && 'lg:justify-center lg:p-1.5')}>
+        <div
+          className={cn(
+            'flex items-center gap-3 rounded-control bg-sidebar-raised p-2.5 shadow-[inset_0_1px_0_rgb(255_255_255/0.05)]',
+            collapsed && 'lg:justify-center lg:p-1.5',
+          )}
+        >
           <span className="grid grid-cols-1 h-9 w-9 shrink-0 place-items-center rounded-full bg-sidebar-active text-body-sm font-bold text-sidebar-ink">
             {initials(user.name)}
           </span>
@@ -261,7 +294,7 @@ export function AppShell() {
 
       <aside
         data-surface="sidebar"
-        className="fixed inset-y-0 left-0 z-sidebar hidden w-sidebar bg-sidebar-surface transition-[width] lg:block"
+        className="fixed inset-y-0 left-0 z-sidebar hidden w-sidebar bg-gradient-to-b from-sidebar-surface-top via-sidebar-surface to-sidebar-surface-bottom transition-[width] lg:block"
       >
         {sidebar}
       </aside>
@@ -273,7 +306,7 @@ export function AppShell() {
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} canSee={canSee} />
 
       <div className="transition-[padding] lg:pl-sidebar">
-        <header className="sticky top-0 z-header flex h-header items-center gap-3 border-b border-line bg-canvas/85 px-4 backdrop-blur md:px-6">
+        <header className="sticky top-0 z-header flex h-header items-center gap-3 border-b border-line bg-surface/85 px-4 backdrop-blur md:px-6">
           <button
             type="button"
             onClick={() => setDrawerOpen(true)}
@@ -318,17 +351,19 @@ export function AppShell() {
             <button
               type="button"
               onClick={() => setPaletteOpen(true)}
-              className="flex h-9 items-center gap-2 rounded-md border border-line px-2.5 text-body-sm text-ink-subtle transition hover:bg-surface-sunken hover:text-ink"
+              className="flex h-9 items-center gap-2 rounded-control border border-line bg-surface-sunken px-3 text-body-sm text-ink-subtle shadow-sunken transition hover:text-ink lg:w-72"
               aria-label="Search screens and invoices"
             >
-              <Search aria-hidden className="h-4 w-4" />
-              <span className="hidden lg:inline">Search…</span>
-              <kbd className="hidden rounded border border-line px-1 py-0.5 text-overline lg:inline">Ctrl K</kbd>
+              <Search aria-hidden className="h-4 w-4 shrink-0" />
+              <span className="hidden truncate lg:inline">Search screens and invoices</span>
+              <kbd className="ml-auto hidden shrink-0 whitespace-nowrap rounded border border-line bg-surface px-1.5 py-0.5 text-overline shadow-xs lg:inline">
+                Ctrl K
+              </kbd>
             </button>
 
             <Link
               to="/sales-invoices/new"
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-brand px-3 text-body-sm font-semibold text-brand-ink transition hover:bg-brand-hover active:bg-brand-active"
+              className="inline-flex h-9 items-center gap-1.5 rounded-control bg-gradient-to-b from-brand-hover to-brand px-3 text-body-sm font-semibold text-brand-ink shadow-button transition hover:from-brand active:to-brand-active"
             >
               <Plus aria-hidden className="h-4 w-4" />
               <span className="hidden sm:inline">New sale</span>
@@ -399,7 +434,7 @@ function NavDrawer({
         if (event.target === ref.current) onClose();
       }}
       className={cn(
-        'm-0 mr-auto h-dvh max-h-none w-72 max-w-none rounded-none border-0 bg-sidebar-surface p-0 text-sidebar-ink',
+        'm-0 mr-auto h-dvh max-h-none w-72 max-w-none rounded-none border-0 bg-gradient-to-b from-sidebar-surface-top via-sidebar-surface to-sidebar-surface-bottom p-0 text-sidebar-ink',
         'backdrop:bg-overlay/50 open:animate-slide-in-left lg:hidden',
       )}
     >

@@ -5,8 +5,8 @@ import { PERMISSIONS } from '../roles/permissions.js';
 import { validated } from '../../middleware/validate.js';
 import { unauthenticated } from '../../utils/app-error.js';
 import { whatsapp } from './connection.js';
-import type { updateSettingsSchema } from './messages.schema.js';
-import { getSettings, updateSettings } from './settings.js';
+import type { previewQuerySchema, updateSettingsSchema } from './messages.schema.js';
+import { getSettings, previewMessages, updateSettings } from './settings.js';
 
 /**
  * The connection's state, for the settings page and for anything that wants to
@@ -39,4 +39,9 @@ export async function saveSettings(req: Request, res: Response): Promise<void> {
   if (!req.user) throw unauthenticated();
   const { body } = validated<{ body: typeof updateSettingsSchema }>(req);
   ok(res, await updateSettings(body, { name: req.user.name }));
+}
+
+export async function previewSettings(req: Request, res: Response): Promise<void> {
+  const { query } = validated<{ query: typeof previewQuerySchema }>(req);
+  ok(res, await previewMessages(query.language));
 }

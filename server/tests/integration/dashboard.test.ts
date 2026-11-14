@@ -93,9 +93,22 @@ suite('/api/dashboard', () => {
       const response = await summary();
 
       expect(response.body.data.sales).toEqual({ todayTotal: '0', todayCount: 0, monthTotal: '0', monthCount: 0 });
-      expect(response.body.data.receivables).toEqual({ total: '0', parties: 0 });
+      expect(response.body.data.receivables).toEqual({ total: '0', parties: 0, over90: 0 });
       expect(response.body.data.payables).toEqual({ total: '0', parties: 0 });
       expect(response.body.data.recentInvoices).toEqual([]);
+      const noProfit = {
+        revenue: '0',
+        costOfGoodsSold: '0',
+        grossProfit: '0',
+        expenses: '0',
+        expenseCount: 0,
+        netProfit: '0',
+        // No sales, so no margins: a share of nothing is not zero.
+        grossMargin: null,
+        netMargin: null,
+        expenseShare: null,
+      };
+      expect(response.body.data.profit).toEqual({ today: noProfit, month: noProfit });
       expect(response.body.data.counts).toMatchObject({ customers: 1, products: 2, suppliers: 0 });
 
       // The two fixture products exist but have never had stock recorded, so
@@ -176,6 +189,72 @@ suite('/api/dashboard', () => {
       const response = await summary();
       expect(response.body.data.sales.todayTotal).toBe('0.3');
     });
+
+    it("reports today's and this month's profit with the Profit and loss report's own arithmetic", async () => {
+      const rentId = (await prisma.expenseCategory.create({ data: { name: 'Shop rent' }, select: { id: true } })).id;
+
+      // Revenue 2000, cost 200 (2 × the fixture's 100) → gross 1800; expense 500 → net 1300.
+      await sell([[riceId, '2', '1000']]).expect(201);
+      await request(app)
+        .post('/api/expenses')
+        .set('Cookie', adminCookies)
+        .send({ categoryId: rentId, amount: '500', paymentMethod: 'Cash' })
+        .expect(201);
+
+      const { profit } = (await summary()).body.data;
+      const expected = {
+        revenue: '2000',
+        costOfGoodsSold: '200',
+        grossProfit: '1800',
+        expenses: '500',
+        expenseCount: 1,
+        netProfit: '1300',
+        grossMargin: '90.0',
+        netMargin: '65.0',
+        expenseShare: '25.0',
+      };
+      expect(profit.today).toEqual(expected);
+      expect(profit.month).toEqual(expected);
+    });
+
+    it('compares today with the same weekday last week', async () => {
+      await sell([[riceId, '2', '1000']]).expect(201);
+      const lastWeek = await sell([[riceId, '1', '1000']]).expect(201);
+      await prisma.invoice.update({
+        where: { id: lastWeek.body.data.invoice.id },
+        data: { date: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) },
+      });
+
+      const { comparison } = (await summary()).body.data;
+      // Revenue 2000 against 1000; gross profit 1800 against 900 (the fixture's cost is 100 a unit).
+      expect(comparison.today).toMatchObject({
+        sales: '1000',
+        salesChange: '100.0',
+        grossProfit: '900',
+        grossProfitChange: '100.0',
+        // Nothing was received on either day, so there is no change to report.
+        received: '0',
+        receivedChange: null,
+      });
+    });
+
+    it('reports the last seven days of gross profit, oldest first', async () => {
+      await sell([[riceId, '2', '1000']]).expect(201);
+
+      const { profitTrend, today } = (await summary()).body.data;
+      expect(profitTrend).toHaveLength(7);
+      expect(profitTrend.at(-1)).toEqual({ date: today, grossProfit: '1800' });
+      expect(profitTrend.slice(0, 6).every((day: { grossProfit: string }) => day.grossProfit === '0')).toBe(true);
+    });
+
+    it('counts customers more than ninety days behind', async () => {
+      // A credit sale and no payment ever: the debt's age is unknown, so it is
+      // filed in the oldest band, as the ageing chart files it.
+      await sell([[riceId, '2', '1000']]).expect(201);
+
+      const { receivables } = (await summary()).body.data;
+      expect(receivables.over90).toBe(1);
+    });
   });
 
   describe('date boundaries follow the business timezone', () => {
@@ -225,6 +304,40 @@ suite('/api/dashboard', () => {
       expect(result.today).toBe('2026-09-02');
     });
 
+    it('compares the month so far with the same days of last month', async () => {
+      const business = await prisma.business.findFirstOrThrow();
+      await prisma.business.update({ where: { id: business.id }, data: { timezone: KARACHI } });
+
+      const now = new Date('2026-09-14T06:00:00.000Z'); // 11:00 on 14 September in Karachi
+      const lastMonth = await sell([[riceId, '1', '1000']]).expect(201);
+      await prisma.invoice.update({ where: { id: lastMonth.body.data.invoice.id }, data: { date: new Date('2026-08-05T06:00:00.000Z') } });
+      // Past the 14th of last month: outside the comparison, however late in August it falls.
+      const lateLastMonth = await sell([[riceId, '1', '700']]).expect(201);
+      await prisma.invoice.update({ where: { id: lateLastMonth.body.data.invoice.id }, data: { date: new Date('2026-08-20T06:00:00.000Z') } });
+      const thisMonth = await sell([[riceId, '2', '1000']]).expect(201);
+      await prisma.invoice.update({ where: { id: thisMonth.body.data.invoice.id }, data: { date: new Date('2026-09-03T06:00:00.000Z') } });
+
+      const result = await getSummary(now);
+      expect(result.comparison.month).toEqual({ from: '2026-08-01', to: '2026-08-14', sales: '1000', salesChange: '100.0' });
+    });
+
+    it('files profit on the local day, like sales', async () => {
+      const business = await prisma.business.findFirstOrThrow();
+      await prisma.business.update({ where: { id: business.id }, data: { timezone: KARACHI } });
+
+      const now = new Date('2026-09-02T06:00:00.000Z'); // 11:00 on 2 September in Karachi
+      const invoice = await sell([[riceId, '1', '640']]).expect(201);
+      // 23:00 on 1 September locally: yesterday, but still this month.
+      await prisma.invoice.update({
+        where: { id: invoice.body.data.invoice.id },
+        data: { date: new Date('2026-09-01T18:00:00.000Z') },
+      });
+
+      const result = await getSummary(now);
+      expect(result.profit.today.revenue).toBe('0');
+      expect(result.profit.month.revenue).toBe('640');
+    });
+
     it('reports the local date the figures belong to', async () => {
       const business = await prisma.business.findFirstOrThrow();
       await prisma.business.update({ where: { id: business.id }, data: { timezone: 'UTC' } });
@@ -264,7 +377,7 @@ suite('/api/dashboard', () => {
 
       const response = await summary();
       // Netting would report 5,000 and hide both facts.
-      expect(response.body.data.receivables).toEqual({ total: '10000', parties: 1 });
+      expect(response.body.data.receivables).toMatchObject({ total: '10000', parties: 1 });
     });
 
     it('sums supplier payables the same way', async () => {

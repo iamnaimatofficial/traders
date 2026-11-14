@@ -36,6 +36,8 @@ const customerFormSchema = z.object({
   openingBalance: moneyInput('Opening balance'),
   creditLimit: moneyInput('Credit limit'),
   notes: optionalTextInput('Notes', 1000),
+  /** How messages address them, "Ahmed bhai"; blank means their name. */
+  addressAs: optionalTextInput('Bulane ka naam', 60),
   active: z.boolean(),
   whatsappOptOut: z.boolean(),
 });
@@ -51,6 +53,7 @@ const FIELDS = [
   'openingBalance',
   'creditLimit',
   'notes',
+  'addressAs',
   'active',
   'whatsappOptOut',
 ] as const;
@@ -64,6 +67,7 @@ const emptyValues: CustomerFormValues = {
   openingBalance: '',
   creditLimit: '',
   notes: '',
+  addressAs: '',
   active: true,
   whatsappOptOut: false,
 };
@@ -133,6 +137,7 @@ export function CustomerFormDialog({
             openingBalance: customer.openingBalance,
             creditLimit: customer.creditLimit ?? '',
             notes: customer.notes ?? '',
+            addressAs: customer.addressAs ?? '',
             active: customer.active,
             whatsappOptOut: customer.whatsappOptOut ?? false,
           }
@@ -168,6 +173,7 @@ export function CustomerFormDialog({
           openingBalance: values.openingBalance.trim() === '' ? '0' : values.openingBalance.trim(),
           creditLimit: blankToNull(values.creditLimit),
           notes: blankToNull(values.notes),
+          addressAs: blankToNull(values.addressAs),
           active: values.active,
           // Only said when it is true, so a customer saved without the option looks
           // exactly as it always did.
@@ -191,6 +197,10 @@ export function CustomerFormDialog({
           ? {}
           : { creditLimit: blankToNull(values.creditLimit) }),
         ...(blankToNull(values.notes) === customer.notes ? {} : { notes: blankToNull(values.notes) }),
+        // `?? null` for a record that predates the field.
+        ...(blankToNull(values.addressAs) === (customer.addressAs ?? null)
+          ? {}
+          : { addressAs: blankToNull(values.addressAs) }),
         ...(values.active === customer.active ? {} : { active: values.active }),
         ...(values.whatsappOptOut === (customer.whatsappOptOut ?? false) ? {} : { whatsappOptOut: values.whatsappOptOut }),
       });
@@ -254,6 +264,14 @@ export function CustomerFormDialog({
 
       <Field label="Phone" error={form.formState.errors.phone?.message}>
         {(controlProps) => <Input {...controlProps} type="tel" autoComplete="off" {...form.register('phone')} />}
+      </Field>
+
+      <Field
+        label="Bulane ka naam (messages mein)"
+        description="e.g. Ahmed bhai. Reminders and thank-you messages call them this. Optional."
+        error={form.formState.errors.addressAs?.message}
+      >
+        {(controlProps) => <Input {...controlProps} autoComplete="off" {...form.register('addressAs')} />}
       </Field>
 
       <Field

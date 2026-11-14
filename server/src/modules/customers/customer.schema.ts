@@ -30,6 +30,8 @@ export const createCustomerSchema = z.object({
   name: nameField('Customer name', { min: 2, max: 150 }),
   phone: optionalText(50, 'Phone number'),
   address: optionalText(500, 'Address'),
+  /** How reminders address this customer, e.g. "Haji Sahib". Falls back to their name when empty. */
+  addressAs: optionalText(60, 'Bulane ka naam'),
   typeId: z.string({ required_error: 'Customer type is required.' }).uuid('Choose a valid customer type.'),
 
   /** The recovery round this customer sits on. Optional — a walk-in has none. */
@@ -61,6 +63,7 @@ export const updateCustomerSchema = z
     name: nameField('Customer name', { min: 2, max: 150 }).optional(),
     phone: optionalText(50, 'Phone number'),
     address: optionalText(500, 'Address'),
+    addressAs: optionalText(60, 'Bulane ka naam'),
     typeId: z.string().uuid('Choose a valid customer type.').optional(),
     /** `null` takes the customer off their round. */
     areaId: z.string().uuid('Choose a valid area.').nullable().optional(),

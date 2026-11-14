@@ -27,6 +27,13 @@ export const listOutstandingQuerySchema = z.object({
   areaId: z
     .union([z.string().uuid('That area route is not valid.'), z.literal('all'), z.literal('none')])
     .default('all'),
+  /**
+   * Narrows customers to one recovery status, or to those whose reminders are
+   * paused. Customers only; the supplier list ignores it, like `areaId`.
+   */
+  recovery: z.enum(['all', 'late', 'warning', 'needs_visit', 'paused']).default('all'),
+  /** `daysLate` puts the customers furthest past their due date first. Customers only. */
+  sort: z.enum(['balance', 'daysLate']).default('balance'),
   page: z.coerce.number().int().positive('Page must be 1 or greater.').default(1),
   pageSize: z.coerce.number().int().min(1).max(100, 'Page size may not exceed 100.').default(25),
 });

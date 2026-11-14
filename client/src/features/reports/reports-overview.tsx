@@ -5,12 +5,12 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   ChevronRight,
+  FileText,
   HandCoins,
-  PackageMinus,
-  Receipt,
   Search,
   Star,
   TrendingUp,
+  TriangleAlert,
 } from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/field';
@@ -316,76 +316,77 @@ function SummaryCards({ range, hrefFor }: { range: SummaryRange; hrefFor: (key: 
   const currency = sales.data?.currency ?? cash.data?.currency ?? 'PKR';
 
   return (
-    // Three across rather than six: six money figures in a row are narrower
-    // than the figures themselves on a 1280px screen, and two rows of three
-    // reads as two groups — the period's flows, then where the shop stands.
-    <StatGrid className="mb-0 lg:grid-cols-3">
+    // Six figures come out as two rows of three (StatGrid keeps rows even):
+    // six money figures in one row are narrower than the figures themselves
+    // on a 1280px screen, and two rows read as two groups — the period's
+    // flows, then where the shop stands.
+    <StatGrid className="mb-0">
       <StatTile
+        icon={FileText}
+        tint="indigo"
         label="Sales"
-        icon={Receipt}
-        accent="blue"
         value={money(sales, 'total', currency)}
         detail={detailFor(sales, (result) => {
           const invoices = Number(result.totals.invoices ?? 0);
-          return `${invoices} ${invoices === 1 ? 'invoice' : 'invoices'} · credit included`;
+          return `${invoices} ${invoices === 1 ? 'invoice' : 'invoices'}, credit included`;
         })}
         to={hrefFor('sales-daily')}
       />
 
       <StatTile
-        label="Cash received"
         icon={ArrowDownToLine}
-        accent="green"
+        tint="emerald"
+        label="Cash received"
         value={money(cash, 'in', currency)}
         detail={detailFor(cash, () => 'Into the till, by any cash method')}
         to={hrefFor('cash-daily')}
       />
 
       <StatTile
-        label="Cash paid out"
         icon={ArrowUpFromLine}
-        accent="rose"
+        tint="amber"
+        label="Cash paid out"
         value={money(cash, 'out', currency)}
         detail={detailFor(cash, () => 'Suppliers and expenses paid in cash')}
         to={hrefFor('cash-daily')}
       />
 
       <StatTile
-        label="Gross profit"
         icon={TrendingUp}
-        accent="violet"
+        tint="emerald"
+        label="Gross profit"
         value={money(profit, 'grossProfit', currency)}
-        detail={detailFor(profit, () => 'Sales less cost of goods · before expenses')}
+        detail={detailFor(profit, () => 'Sales less cost of goods, before expenses')}
         to={hrefFor('profit')}
       />
 
       <StatTile
-        label="Customers owe"
         icon={HandCoins}
-        accent="amber"
+        tint="amber"
+        label="Customers owe"
         value={money(owing, 'balance', currency)}
         detail={detailFor(owing, (result) => {
           const parties = result.rows.length;
-          return `${parties} ${parties === 1 ? 'customer' : 'customers'} · as it stands today`;
+          return `${parties} ${parties === 1 ? 'customer' : 'customers'}, as it stands today`;
         })}
         to={hrefFor('credit-customers')}
       />
 
       <StatTile
+        icon={TriangleAlert}
+        tint="amber"
         label="Low stock"
-        icon={PackageMinus}
         // Amber for the count, not red: at-or-below threshold is a reorder
         // prompt, not a fault. A shop with a healthy list of slow movers on
         // minimum stock should not see an alarm every morning.
         tone={(lowStock.data?.rows.length ?? 0) > 0 ? 'warning' : 'default'}
-        accent="neutral"
         emphasis="secondary"
         value={count(lowStock)}
         detail={detailFor(lowStock, (result) => {
           const products = result.rows.length;
           return products === 0
             ? 'Nothing at its threshold today'
-            : `${products === 1 ? 'Product' : 'Products'} at or below threshold · today`;
+            : `${products === 1 ? 'Product' : 'Products'} at or below threshold today`;
         })}
         to={hrefFor('stock-low')}
       />

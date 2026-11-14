@@ -170,6 +170,41 @@ describe('syncing', () => {
     expect(sent.filter((body) => body.clientRequestId === 'short')).toHaveLength(1);
   });
 
+  it('outbox: a sync refused with fieldErrors.bankAccountId is kept as needing attention', async () => {
+    // A bank sale rung up offline, on an account that was deactivated before it synced.
+    await queueSale({
+      payload: payload('bank', { paidAmount: '200', paymentMethod: 'Bank', bankAccountId: 'acc-closed' }),
+      summary: { customerName: 'Ali Traders', total: '200', lines: 1 },
+      user: SARA,
+      now: clock,
+    });
+    await queue('fine', SARA, 1);
+    answer = async (body) => {
+      if (body.bankAccountId) {
+        throw new ApiError(422, 'VALIDATION_ERROR', 'Check the highlighted fields.', {
+          bankAccountId: ['Choose an active bank account.'],
+        });
+      }
+      return posted(body);
+    };
+
+    const result = await syncOutbox(SARA.id);
+
+    // The account travelled with the sale, exactly as it was chosen.
+    expect(sent[0]).toMatchObject({ clientRequestId: 'bank', paymentMethod: 'Bank', bankAccountId: 'acc-closed' });
+
+    // Set aside for a person, with the server's reason, not dropped and not retried on its own.
+    expect(statusOf('bank')).toBe('attention');
+    expect(result.attention.map((sale) => sale.clientRequestId)).toEqual(['bank']);
+    expect(result.attention[0]?.lastError).toBe('Check the highlighted fields. Choose an active bank account.');
+    expect(outboxSnapshot().find((sale) => sale.clientRequestId === 'bank')?.payload.bankAccountId).toBe('acc-closed');
+    await syncOutbox(SARA.id, { force: true });
+    expect(sent.filter((body) => body.clientRequestId === 'bank')).toHaveLength(1);
+
+    // The sale behind it still went through.
+    expect(statusOf('fine')).toBe('synced');
+  });
+
   it('stops and asks for sign-in when the session has ended, keeping the sale', async () => {
     await queue('a');
     answer = async () => {

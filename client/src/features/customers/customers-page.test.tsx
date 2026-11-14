@@ -138,9 +138,64 @@ describe('CustomersPage', () => {
         openingBalance: '25000.50',
         creditLimit: null,
         notes: null,
+        addressAs: null,
         active: true,
       });
     });
+  });
+
+  it('saves "Bulane ka naam (messages mein)" on create, blank as null', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/customers': page([]), 'POST /api/customers': dataResponse(ali) });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    await userEvent.click(await screen.findByRole('button', { name: /add customer/i }));
+    await userEvent.type(await screen.findByLabelText(/customer name/i), 'Ali Traders');
+    await userEvent.selectOptions(screen.getByLabelText(/^customer type$/i), '11111111-1111-4111-8111-111111111111');
+    expect(screen.getByText(/e\.g\. Ahmed bhai/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Bulane ka naam (messages mein)'), '  Ali bhai ');
+    await userEvent.click(screen.getByRole('button', { name: /create customer/i }));
+
+    await waitFor(() => {
+      const post = stub?.calls.find((call) => call.key === 'POST /api/customers');
+      expect(post?.body).toMatchObject({ addressAs: 'Ali bhai' });
+    });
+  });
+
+  it('saves "Bulane ka naam (messages mein)" on edit, and clears it to null', async () => {
+    const patchKey = 'PATCH /api/customers/22222222-2222-4222-8222-222222222222';
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/customers': page([{ ...ali, addressAs: 'Ali bhai' }]),
+      [patchKey]: dataResponse({ ...ali, addressAs: null }),
+    });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: /edit/i }));
+
+    const field = await screen.findByLabelText('Bulane ka naam (messages mein)');
+    expect(field).toHaveValue('Ali bhai');
+    await userEvent.clear(field);
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => {
+      expect(stub?.calls.find((call) => call.key === patchKey)?.body).toEqual({ addressAs: null });
+    });
+  });
+
+  it('refuses a "Bulane ka naam" longer than 60 characters without calling the API', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/customers': page([]) });
+    renderWithProviders(<CustomersPage />, { user: currentUser });
+
+    await userEvent.click(await screen.findByRole('button', { name: /add customer/i }));
+    await userEvent.type(await screen.findByLabelText(/customer name/i), 'Ali Traders');
+    await userEvent.selectOptions(screen.getByLabelText(/^customer type$/i), '11111111-1111-4111-8111-111111111111');
+    await userEvent.click(screen.getByLabelText('Bulane ka naam (messages mein)'));
+    await userEvent.paste('a'.repeat(61));
+    await userEvent.click(screen.getByRole('button', { name: /create customer/i }));
+
+    expect(await screen.findByText(/must be 60 characters or fewer/i)).toBeInTheDocument();
+    expect(stub.calls.some((call) => call.key === 'POST /api/customers')).toBe(false);
   });
 
   it('defaults a blank opening balance to zero rather than sending an empty string', async () => {
@@ -355,7 +410,7 @@ describe('CustomersPage — totals band', () => {
 
     const customers = (await screen.findByText('Customers', { selector: 'p' })).closest('div') as HTMLElement;
     expect(within(customers).getByText('10')).toBeInTheDocument();
-    expect(within(customers).getByText('9 active · 1 inactive')).toBeInTheDocument();
+    expect(within(customers).getByText('9 active, 1 inactive')).toBeInTheDocument();
 
     const receivable = screen.getByText('Receivable', { selector: 'p' }).closest('div') as HTMLElement;
     expect(within(receivable).getByText('Rs 15,700.00')).toBeInTheDocument();

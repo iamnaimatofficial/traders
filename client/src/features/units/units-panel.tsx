@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Pencil } from 'lucide-react';
+import { Pencil, Ruler } from 'lucide-react';
 import { z } from 'zod';
 import { Badge } from '@/components/ui/card';
 import { Field, Input } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
-import { ReferenceListCard } from '@/components/ui/reference-list-card';
+import { ListNameCell, ReferenceListCard } from '@/components/ui/reference-list-card';
 import type { Column } from '@/components/ui/data-table';
 import { ActiveToggle, FormDialog } from '@/components/ui/form-dialog';
 import { useListFilters } from '@/lib/use-list-filters';
@@ -49,7 +49,7 @@ export function UnitsPanel() {
     {
       key: 'name',
       header: 'Unit',
-      render: (row) => <span className="font-medium">{row.name}</span>,
+      render: (row) => <ListNameCell name={row.name} />,
     },
     {
       key: 'productCount',
@@ -89,6 +89,8 @@ export function UnitsPanel() {
   return (
     <ReferenceListCard
       nouns="units"
+      noun="unit"
+      icon={Ruler}
       title="Units"
       description="How products are counted and sold — pcs, ctn, bundle, kg. Deactivating one keeps existing products unchanged."
       addLabel="Add unit"

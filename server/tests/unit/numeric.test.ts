@@ -4,6 +4,8 @@ import {
   decimalToString,
   isPositive,
   moneyField,
+  percentChange,
+  percentOf,
   optionalMoneyField,
   quantityField,
   toDecimal,
@@ -112,5 +114,35 @@ describe('isPositive', () => {
     expect(isPositive('0.00')).toBe(false);
     expect(isPositive('0.01')).toBe(true);
     expect(isPositive('25000')).toBe(true);
+  });
+});
+
+describe('percentChange', () => {
+  const d = (value: string) => new Prisma.Decimal(value);
+
+  it('gives the change to one decimal, with its sign', () => {
+    expect(percentChange(d('112'), d('100'))).toBe('12.0');
+    expect(percentChange(d('95.5'), d('100'))).toBe('-4.5');
+  });
+
+  it('reads climbing out of a loss as a rise', () => {
+    expect(percentChange(d('50'), d('-100'))).toBe('150.0');
+  });
+
+  it('has no change to give when there is no earlier figure', () => {
+    expect(percentChange(d('5'), d('0'))).toBeNull();
+  });
+});
+
+describe('percentOf', () => {
+  const d = (value: string) => new Prisma.Decimal(value);
+
+  it('gives a share to one decimal', () => {
+    expect(percentOf(d('32400'), d('128400'))).toBe('25.2');
+    expect(percentOf(d('-150'), d('4350'))).toBe('-3.4');
+  });
+
+  it('has no share to give of nothing', () => {
+    expect(percentOf(d('1'), d('0'))).toBeNull();
   });
 });

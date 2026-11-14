@@ -51,6 +51,13 @@ export const createPaymentSchema = z
      * name is still resolved by matching — see `resolvePaymentMethod`.
      */
     paymentMethodId: z.string().uuid('Choose a valid payment method.').optional(),
+    /**
+     * The bank account the money went into or came out of.
+     *
+     * Optional: a bank payment naming none goes to the default account, and cash
+     * must not name one — see `resolveBankAccount`.
+     */
+    bankAccountId: z.string().uuid('Choose an active bank account.').optional(),
 
     /** Cheque number, transfer reference, receipt number — whatever the business uses. */
     reference: optionalText(100, 'Reference'),

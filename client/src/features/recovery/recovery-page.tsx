@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { CalendarDays, Download, HandCoins, MapPin, Printer, Users } from 'lucide-react';
+import { CalendarDays, Download, HandCoins, Printer, Route } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -11,6 +11,7 @@ import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
 import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
+import { MoneyText } from '@/components/ui/money-text';
 import { cn } from '@/lib/cn';
 import { formatDateNumeric, formatMoney } from '@/lib/format';
 import { ledgerPath } from '@/features/payments/ledger-page';
@@ -395,24 +396,24 @@ export function RecoveryPage() {
         <>
           <KpiBand label="Challan totals">
             <KpiCard
-              icon={MapPin}
-              accent="teal"
+              icon={Printer}
+              tint="indigo"
               label="Rounds to print"
               value={printable.length}
-              detail={empty.length > 0 ? `${scopeLabel} · ${empty.length} with nothing to collect` : scopeLabel}
+              detail={empty.length > 0 ? `${scopeLabel}, ${empty.length} with nothing to collect` : scopeLabel}
             />
             <KpiCard
-              icon={Users}
-              accent="violet"
+              icon={Route}
+              tint="indigo"
               label="Customers to visit"
               value={challan.data.customerCount}
               detail="With an outstanding balance"
             />
             <KpiCard
               icon={HandCoins}
-              accent="accent"
+              tint="amber"
               label="Total outstanding"
-              value={formatMoney(challan.data.totalOutstanding, currency)}
+              value={<MoneyText value={challan.data.totalOutstanding} currency={currency} />}
               detail="Across every round selected"
             />
           </KpiBand>

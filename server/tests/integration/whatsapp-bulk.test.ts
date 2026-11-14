@@ -6,7 +6,7 @@ import { PERMISSIONS } from '../../src/modules/roles/permissions.js';
 import { BULK_LIMIT, BULK_PRIORITY } from '../../src/modules/whatsapp/bulk-reminders.js';
 import { whatsapp } from '../../src/modules/whatsapp/connection.js';
 import { prismaOutbox } from '../../src/modules/whatsapp/outbox.js';
-import { REMINDER_PRIORITY } from '../../src/modules/whatsapp/reminders.js';
+import { REMINDER_PRIORITY } from '../../src/modules/whatsapp/ladder.js';
 import {
   SKIP_REASON,
   createBusinessRecord,

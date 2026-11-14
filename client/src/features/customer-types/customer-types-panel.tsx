@@ -2,12 +2,12 @@ import { useEffect, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Pencil } from 'lucide-react';
+import { Pencil, Users } from 'lucide-react';
 import { z } from 'zod';
 import { Badge } from '@/components/ui/card';
 import { Field, Input } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
-import { ReferenceListCard } from '@/components/ui/reference-list-card';
+import { ListNameCell, ReferenceListCard } from '@/components/ui/reference-list-card';
 import type { Column } from '@/components/ui/data-table';
 import { ActiveToggle, FormDialog } from '@/components/ui/form-dialog';
 import { useListFilters } from '@/lib/use-list-filters';
@@ -59,7 +59,7 @@ export function CustomerTypesPanel() {
     {
       key: 'name',
       header: 'Customer type',
-      render: (row) => <span className="font-medium">{row.name}</span>,
+      render: (row) => <ListNameCell name={row.name} />,
     },
     {
       key: 'customerCount',
@@ -98,6 +98,8 @@ export function CustomerTypesPanel() {
   return (
     <ReferenceListCard
       nouns="customer types"
+      noun="customer type"
+      icon={Users}
       title="Customer types"
       description="Classifications used when recording a customer. Deactivating one keeps existing customers unchanged."
       addLabel="Add type"

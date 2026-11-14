@@ -6,7 +6,9 @@ import {
   enumerateDateKeys,
   localDateBounds,
   localDateKey,
+  localDayOffset,
   monthRange,
+  previousMonthToDate,
   startOfDayUtc,
   trailingDaysRange,
 } from '../../src/utils/date-range.js';
@@ -251,5 +253,38 @@ describe('localDateBounds', () => {
 
     expect(bounds.start).toEqual(day.start);
     expect(bounds.end).toEqual(day.end);
+  });
+});
+
+describe('localDayOffset', () => {
+  it('finds the same weekday last week as a local day', () => {
+    // 11:00 on Saturday 14 November in Karachi; a week earlier is Saturday 7 November.
+    expect(localDayOffset(new Date('2026-11-14T06:00:00.000Z'), -7, 'Asia/Karachi')).toEqual({
+      start: new Date('2026-11-06T19:00:00.000Z'),
+      end: new Date('2026-11-07T19:00:00.000Z'),
+    });
+  });
+});
+
+describe('previousMonthToDate', () => {
+  it('covers the same days of last month as the month so far', () => {
+    expect(previousMonthToDate(new Date('2026-11-14T06:00:00.000Z'), 'Asia/Karachi')).toEqual({
+      start: new Date('2026-09-30T19:00:00.000Z'),
+      end: new Date('2026-10-14T19:00:00.000Z'),
+    });
+  });
+
+  it('takes all of a shorter last month rather than a day it does not have', () => {
+    expect(previousMonthToDate(new Date('2026-03-31T06:00:00.000Z'), 'UTC')).toEqual({
+      start: new Date('2026-02-01T00:00:00.000Z'),
+      end: new Date('2026-03-01T00:00:00.000Z'),
+    });
+  });
+
+  it('steps back across the year in January', () => {
+    expect(previousMonthToDate(new Date('2027-01-10T06:00:00.000Z'), 'UTC')).toEqual({
+      start: new Date('2026-12-01T00:00:00.000Z'),
+      end: new Date('2026-12-11T00:00:00.000Z'),
+    });
   });
 });

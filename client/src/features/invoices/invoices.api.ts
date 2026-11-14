@@ -130,6 +130,12 @@ export interface CreateInvoicePayload {
   discount: string;
   paidAmount: string;
   paymentMethod?: string;
+  /**
+   * The bank account the money taken with the sale went into. Omitted for cash, for a
+   * sale with nothing paid, and when the shop has no account — the server then applies
+   * its own rule (the default account for a bank payment).
+   */
+  bankAccountId?: string;
   notes: string | null;
   /**
    * The order booker to credit. Omitted when the person posting is themselves
