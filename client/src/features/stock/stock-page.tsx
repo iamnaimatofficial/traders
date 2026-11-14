@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { History, Layers, PackagePlus } from 'lucide-react';
+import { CircleCheck, History, Layers, Package, PackagePlus, PackageX, TriangleAlert } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
@@ -236,22 +236,30 @@ export function StockPage() {
         onRetry={() => void summary.refetch()}
       >
         <KpiCard
+          icon={Package}
+          tint="indigo"
           label="Active products"
           value={counts?.totalProducts}
           detail="Tracked in stock"
         />
         <KpiCard
+          icon={CircleCheck}
+          tint="emerald"
           label="In stock"
           value={counts?.inStock}
           detail={counts ? `${formatShare(counts.inStock, counts.totalProducts) ?? '—'} of products` : undefined}
         />
         <KpiCard
+          icon={TriangleAlert}
+          tint="amber"
           label="Low stock"
           value={counts?.lowStock}
           detail="At or below the reorder level"
           tone={counts && counts.lowStock > 0 ? 'warning' : 'default'}
         />
         <KpiCard
+          icon={PackageX}
+          tint="rose"
           label="Out of stock"
           value={counts?.outOfStock}
           detail="Nothing left on the shelf"

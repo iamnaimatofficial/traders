@@ -1,7 +1,17 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { ChevronRight, Search, Star } from 'lucide-react';
+import {
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  ChevronRight,
+  FileText,
+  HandCoins,
+  Search,
+  Star,
+  TrendingUp,
+  TriangleAlert,
+} from 'lucide-react';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/field';
 import { StatGrid, StatTile } from '@/components/ui/stat-tile';
@@ -312,6 +322,8 @@ function SummaryCards({ range, hrefFor }: { range: SummaryRange; hrefFor: (key: 
     // flows, then where the shop stands.
     <StatGrid className="mb-0">
       <StatTile
+        icon={FileText}
+        tint="indigo"
         label="Sales"
         value={money(sales, 'total', currency)}
         detail={detailFor(sales, (result) => {
@@ -322,6 +334,8 @@ function SummaryCards({ range, hrefFor }: { range: SummaryRange; hrefFor: (key: 
       />
 
       <StatTile
+        icon={ArrowDownToLine}
+        tint="emerald"
         label="Cash received"
         value={money(cash, 'in', currency)}
         detail={detailFor(cash, () => 'Into the till, by any cash method')}
@@ -329,6 +343,8 @@ function SummaryCards({ range, hrefFor }: { range: SummaryRange; hrefFor: (key: 
       />
 
       <StatTile
+        icon={ArrowUpFromLine}
+        tint="amber"
         label="Cash paid out"
         value={money(cash, 'out', currency)}
         detail={detailFor(cash, () => 'Suppliers and expenses paid in cash')}
@@ -336,6 +352,8 @@ function SummaryCards({ range, hrefFor }: { range: SummaryRange; hrefFor: (key: 
       />
 
       <StatTile
+        icon={TrendingUp}
+        tint="emerald"
         label="Gross profit"
         value={money(profit, 'grossProfit', currency)}
         detail={detailFor(profit, () => 'Sales less cost of goods, before expenses')}
@@ -343,6 +361,8 @@ function SummaryCards({ range, hrefFor }: { range: SummaryRange; hrefFor: (key: 
       />
 
       <StatTile
+        icon={HandCoins}
+        tint="amber"
         label="Customers owe"
         value={money(owing, 'balance', currency)}
         detail={detailFor(owing, (result) => {
@@ -353,6 +373,8 @@ function SummaryCards({ range, hrefFor }: { range: SummaryRange; hrefFor: (key: 
       />
 
       <StatTile
+        icon={TriangleAlert}
+        tint="amber"
         label="Low stock"
         // Amber for the count, not red: at-or-below threshold is a reorder
         // prompt, not a fault. A shop with a healthy list of slow movers on

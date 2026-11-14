@@ -942,7 +942,8 @@ describe('PaymentsPage — payment log totals', () => {
     await openLog();
 
     const net = screen.getByText('Net cash flow', { selector: 'p' }).closest('div') as HTMLElement;
-    expect(within(net).getByText(/800\.00/)).toHaveClass('text-danger');
+    // The colour sits on the figure; the amount inside it is set in pieces.
+    expect(within(net).getByText(/800\.00/).closest('p')).toHaveClass('text-danger');
   });
 
   it('says there were no receipts instead of showing an average of nothing', async () => {

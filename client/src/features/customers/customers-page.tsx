@@ -1,6 +1,16 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { BookOpen, MessageCircle, Pencil, Plus } from 'lucide-react';
+import {
+  BookOpen,
+  CircleCheck,
+  HandCoins,
+  MessageCircle,
+  Pencil,
+  PiggyBank,
+  Plus,
+  ShieldAlert,
+  Users,
+} from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
@@ -11,6 +21,7 @@ import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
+import { MoneyText } from '@/components/ui/money-text';
 import { useListFilters } from '@/lib/use-list-filters';
 import { formatMoney, formatShare } from '@/lib/format';
 import { activeCustomerTypesQueryKey, fetchActiveCustomerTypes } from '@/features/customer-types/customer-types.api';
@@ -235,29 +246,39 @@ export function CustomersPage() {
         onRetry={() => void stats.refetch()}
       >
         <KpiCard
+          icon={Users}
+          tint="indigo"
           label="Customers"
           value={totals?.customers}
           detail={totals ? `${totals.active} active, ${totals.inactive} inactive` : undefined}
         />
         <KpiCard
+          icon={HandCoins}
+          tint="amber"
           label="Receivable"
-          value={totals ? formatMoney(totals.receivable, currency) : undefined}
+          value={totals ? <MoneyText value={totals.receivable} currency={currency} /> : undefined}
           detail={totals ? `from ${totals.owing} customer${totals.owing === 1 ? '' : 's'} owing` : undefined}
         />
         <KpiCard
+          icon={CircleCheck}
+          tint="emerald"
           label="Settled"
           value={settled}
           detail={totals ? `${formatShare(settled ?? 0, totals.customers) ?? '—'} owe nothing` : undefined}
         />
         <KpiCard
+          icon={ShieldAlert}
+          tint="rose"
           label="Over credit limit"
           value={totals?.overLimit}
           detail={totals ? `of ${totals.withLimit} with a limit set` : undefined}
           tone={totals && totals.overLimit > 0 ? 'danger' : 'default'}
         />
         <KpiCard
+          icon={PiggyBank}
+          tint="indigo"
           label="Advance held"
-          value={totals ? formatMoney(totals.advance, currency) : undefined}
+          value={totals ? <MoneyText value={totals.advance} currency={currency} /> : undefined}
           detail={totals ? `${totals.inAdvance} customer${totals.inAdvance === 1 ? '' : 's'} paid ahead` : undefined}
         />
       </KpiBand>

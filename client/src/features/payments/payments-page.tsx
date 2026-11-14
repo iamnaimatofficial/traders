@@ -1,6 +1,24 @@
 import { useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { BellRing, BookOpen, FileSpreadsheet, FileText, HandCoins, Pause, Play, SlidersHorizontal } from 'lucide-react';
+import {
+  ArrowDownToLine,
+  ArrowLeftRight,
+  ArrowUpFromLine,
+  BellRing,
+  BookOpen,
+  Calculator,
+  FileSpreadsheet,
+  FileText,
+  HandCoins,
+  Landmark,
+  Pause,
+  PiggyBank,
+  Play,
+  SlidersHorizontal,
+  UserCheck,
+  Users,
+  Wallet,
+} from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { BulkReminderDialog } from '@/features/whatsapp/bulk-reminder-dialog';
 import { useWhatsAppAvailable } from '@/features/whatsapp/use-whatsapp-available';
@@ -21,6 +39,7 @@ import { reminderAction, usePauseReminders } from '@/features/recovery/use-pause
 import { useRouteLabel } from '@/features/recovery/use-route-label';
 import { QuickRangeBar } from '@/components/ui/quick-range-bar';
 import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
+import { MoneyText } from '@/components/ui/money-text';
 import { ExportButtons } from '@/components/ui/export-buttons';
 import { LIST_CHIPS, describeRange } from '@/lib/date-ranges';
 import { formatDate, formatDateKey, formatMoney, formatShare } from '@/lib/format';
@@ -271,21 +290,29 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
         onRetry={() => void outstanding.refetch()}
       >
         <KpiCard
+          icon={Wallet}
+          tint="amber"
           label={isCustomer ? 'Total receivable' : 'Total payable'}
-          value={summary ? formatMoney(summary.totalOutstanding, currency) : undefined}
+          value={summary ? <MoneyText value={summary.totalOutstanding} currency={currency} /> : undefined}
           detail={isCustomer ? 'Across customers who owe' : 'Across suppliers who are owed'}
         />
         <KpiCard
+          icon={Users}
+          tint="indigo"
           label={isCustomer ? 'Customers owing' : 'Suppliers owed'}
           value={summary ? String(summary.partiesOwing) : undefined}
           detail={isCustomer ? 'With a balance to collect' : 'With a balance to pay'}
         />
         <KpiCard
+          icon={PiggyBank}
+          tint="indigo"
           label="Advances held"
-          value={summary ? formatMoney(summary.totalAdvance, currency) : undefined}
+          value={summary ? <MoneyText value={summary.totalAdvance} currency={currency} /> : undefined}
           detail={isCustomer ? 'Paid ahead of invoices' : 'Paid ahead of delivery'}
         />
         <KpiCard
+          icon={UserCheck}
+          tint="indigo"
           label={isCustomer ? 'Customers in advance' : 'Suppliers in advance'}
           value={summary ? String(summary.partiesInAdvance) : undefined}
           detail={isCustomer ? 'Holding a credit balance' : 'Holding a prepayment'}
@@ -523,13 +550,17 @@ function PaymentLogPanel({ currency }: { currency: string }) {
         onRetry={() => void stats.refetch()}
       >
         <KpiCard
+          icon={ArrowDownToLine}
+          tint="emerald"
           label="Collected"
-          value={totals ? formatMoney(totals.collected, currency) : undefined}
+          value={totals ? <MoneyText value={totals.collected} currency={currency} /> : undefined}
           detail={totals ? `${totals.receipts} receipt${totals.receipts === 1 ? '' : 's'} from customers` : undefined}
         />
         <KpiCard
+          icon={ArrowUpFromLine}
+          tint="amber"
           label="Paid to suppliers"
-          value={totals ? formatMoney(totals.paidOut, currency) : undefined}
+          value={totals ? <MoneyText value={totals.paidOut} currency={currency} /> : undefined}
           detail={
             totals
               ? filters.areaId !== 'all'
@@ -541,19 +572,25 @@ function PaymentLogPanel({ currency }: { currency: string }) {
           }
         />
         <KpiCard
+          icon={ArrowLeftRight}
+          tint="indigo"
           label="Net cash flow"
-          value={totals ? formatMoney(totals.net, currency) : undefined}
+          value={totals ? <MoneyText value={totals.net} currency={currency} /> : undefined}
           detail={totals ? 'Collected less paid out' : undefined}
           tone={totals && netValue < 0 ? 'danger' : 'default'}
         />
         <KpiCard
+          icon={Calculator}
+          tint="indigo"
           label="Average receipt"
-          value={totals ? (totals.averageReceipt ? formatMoney(totals.averageReceipt, currency) : '—') : undefined}
+          value={totals ? (totals.averageReceipt ? <MoneyText value={totals.averageReceipt} currency={currency} /> : '—') : undefined}
           detail={
             totals ? (totals.largestReceipt ? `Largest ${formatMoney(totals.largestReceipt, currency)}` : 'No receipts') : undefined
           }
         />
         <KpiCard
+          icon={Landmark}
+          tint="indigo"
           label="Top method"
           value={totals ? (totals.topMethod ? totals.topMethod.method : '—') : undefined}
           detail={

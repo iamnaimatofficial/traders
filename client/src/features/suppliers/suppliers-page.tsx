@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { BookOpen, Pencil, Plus } from 'lucide-react';
+import { BookOpen, Building2, Pencil, PiggyBank, Plus, Truck, Wallet } from 'lucide-react';
 import { z } from 'zod';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
@@ -15,6 +15,7 @@ import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
+import { MoneyText } from '@/components/ui/money-text';
 import { ActiveToggle, FormDialog } from '@/components/ui/form-dialog';
 import { useListFilters } from '@/lib/use-list-filters';
 import { formatMoney } from '@/lib/format';
@@ -177,23 +178,31 @@ export function SuppliersPage() {
         onRetry={() => void stats.refetch()}
       >
         <KpiCard
+          icon={Building2}
+          tint="indigo"
           label="Suppliers"
           value={totals?.suppliers}
           detail={totals ? `${totals.active} active, ${totals.inactive} inactive` : undefined}
         />
         <KpiCard
+          icon={Wallet}
+          tint="amber"
           label="Payable"
-          value={totals ? formatMoney(totals.payable, currency) : undefined}
+          value={totals ? <MoneyText value={totals.payable} currency={currency} /> : undefined}
           detail={totals ? `owed to ${totals.owed} supplier${totals.owed === 1 ? '' : 's'}` : undefined}
         />
         <KpiCard
+          icon={Truck}
+          tint="indigo"
           label="Suppliers owed"
           value={totals?.owed}
           detail={totals ? `of ${totals.suppliers} in this list` : undefined}
         />
         <KpiCard
+          icon={PiggyBank}
+          tint="indigo"
           label="Paid ahead"
-          value={totals ? formatMoney(totals.advance, currency) : undefined}
+          value={totals ? <MoneyText value={totals.advance} currency={currency} /> : undefined}
           detail={totals ? `${totals.inAdvance} supplier${totals.inAdvance === 1 ? '' : 's'} in advance` : undefined}
         />
       </KpiBand>

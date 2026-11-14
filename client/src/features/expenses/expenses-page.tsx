@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarRange, Pencil, Plus, Trash2 } from 'lucide-react';
+import { CalendarRange, CircleDollarSign, FileText, Pencil, Plus, Receipt, Trash2, TrendingUp } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
@@ -10,6 +10,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { FormAlert } from '@/components/ui/field';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
+import { MoneyText } from '@/components/ui/money-text';
 import { FilterDate, FilterSelect } from '@/components/ui/toolbar';
 import { useListFilters } from '@/lib/use-list-filters';
 import { describeRange } from '@/lib/date-ranges';
@@ -193,23 +194,31 @@ export function ExpensesPage() {
         onRetry={() => void summary.refetch()}
       >
         <KpiCard
+          icon={FileText}
+          tint="indigo"
           label="Sales"
-          value={summary.data && formatMoney(summary.data.revenue, currency)}
+          value={summary.data && <MoneyText value={summary.data.revenue} currency={currency} />}
           detail="Posted invoices"
         />
         <KpiCard
+          icon={TrendingUp}
+          tint="emerald"
           label="Gross profit"
-          value={summary.data && formatMoney(summary.data.grossProfit, currency)}
+          value={summary.data && <MoneyText value={summary.data.grossProfit} currency={currency} />}
           detail={summary.data && `Goods cost ${formatMoney(summary.data.costOfGoodsSold, currency)}`}
         />
         <KpiCard
+          icon={Receipt}
+          tint="amber"
           label="Expenses"
-          value={summary.data && formatMoney(summary.data.expenses, currency)}
+          value={summary.data && <MoneyText value={summary.data.expenses} currency={currency} />}
           detail={summary.data && `${summary.data.expenseCount} recorded`}
         />
         <KpiCard
+          icon={CircleDollarSign}
+          tint="emerald"
           label="Net profit"
-          value={summary.data && formatMoney(summary.data.netProfit, currency)}
+          value={summary.data && <MoneyText value={summary.data.netProfit} currency={currency} />}
           detail="Gross profit less expenses"
           tone={netProfit < 0 ? 'danger' : 'success'}
         />

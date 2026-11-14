@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
-import { Eye, FileUp, Pencil, Plus } from 'lucide-react';
+import { Eye, FileUp, Package, PackageX, Pencil, Plus, Tag, TriangleAlert, Warehouse } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
@@ -13,6 +13,7 @@ import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
+import { MoneyText } from '@/components/ui/money-text';
 import { useListFilters } from '@/lib/use-list-filters';
 import { formatMoney, formatQuantity } from '@/lib/format';
 import { cn } from '@/lib/cn';
@@ -273,30 +274,40 @@ export function ProductsPage() {
         onRetry={() => void stats.refetch()}
       >
         <KpiCard
+          icon={Package}
+          tint="indigo"
           label="Products"
           value={totals?.products}
           detail={totals ? `${totals.active} active, ${totals.inactive} inactive` : undefined}
         />
         <KpiCard
+          icon={Warehouse}
+          tint="indigo"
           label="Stock value"
-          value={totals ? formatMoney(totals.stockValue, currency) : undefined}
+          value={totals ? <MoneyText value={totals.stockValue} currency={currency} /> : undefined}
           detail={totals ? 'On hand, at purchase price' : undefined}
         />
         <KpiCard
+          icon={TriangleAlert}
+          tint="amber"
           label="Low stock"
           value={totals?.lowStock}
           detail={totals ? 'At or below the reorder level' : undefined}
           tone={totals && totals.lowStock > 0 ? 'warning' : 'default'}
         />
         <KpiCard
+          icon={PackageX}
+          tint="rose"
           label="Out of stock"
           value={totals?.outOfStock}
           detail={totals ? 'Nothing left on the shelf' : undefined}
           tone={totals && totals.outOfStock > 0 ? 'danger' : 'default'}
         />
         <KpiCard
+          icon={Tag}
+          tint="indigo"
           label="Retail value"
-          value={totals ? formatMoney(totals.retailValue, currency) : undefined}
+          value={totals ? <MoneyText value={totals.retailValue} currency={currency} /> : undefined}
           detail={totals ? 'If all of it sold at the selling price' : undefined}
         />
       </KpiBand>

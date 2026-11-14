@@ -3,12 +3,18 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
+  BadgeCheck,
   BellRing,
+  CalendarClock,
   CircleDollarSign,
+  Clock,
   MessageCircle,
   Pause,
   Play,
+  Scale,
+  ShieldAlert,
   SlidersHorizontal,
+  Wallet,
 } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
@@ -19,6 +25,7 @@ import { QuickRangeBar } from '@/components/ui/quick-range-bar';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { StatGrid, StatTile } from '@/components/ui/stat-tile';
+import { MoneyText } from '@/components/ui/money-text';
 import { ErrorState, LoadingState } from '@/components/ui/states';
 import { cn } from '@/lib/cn';
 import { formatDateKey, formatDateTime, formatMoney } from '@/lib/format';
@@ -228,17 +235,23 @@ export function LedgerPage() {
 
       <StatGrid>
         <StatTile
+          icon={Wallet}
+          tint="amber"
           label={owesLabel}
           value={formatMoney(String(Math.abs(balance)), currency)}
         />
         <StatTile
+          icon={Scale}
+          tint="indigo"
           label="Opening balance"
-          value={formatMoney(data.storedOpeningBalance, currency)}
+          value={<MoneyText value={data.storedOpeningBalance} currency={currency} />}
         />
         {data.creditLimit && (
-          <StatTile label="Credit limit" value={formatMoney(data.creditLimit, currency)} />
+          <StatTile icon={CircleDollarSign} tint="indigo" label="Credit limit" value={<MoneyText value={data.creditLimit} currency={currency} />} />
         )}
         <StatTile
+          icon={BadgeCheck}
+          tint="indigo"
           label="Entries"
           value={data.entryCount}
           detail={data.reconciles ? 'Reconciled with history' : 'Does not reconcile'}
@@ -394,12 +407,16 @@ function RecoveryBlock({ recovery, currency }: { recovery: RecoveryDetail; curre
       <StatGrid>
         <StatTile
           tone={status === 'LATE' || status === 'WARNING' || status === 'NEEDS_VISIT' ? RECOVERY_TONES[status] : 'default'}
+          icon={ShieldAlert}
+          tint="rose"
           label="Recovery"
           value={RECOVERY_STATUS_LABELS[status]}
           detail={paused ? 'Reminders paused' : undefined}
         />
-        <StatTile label="Overdue" value={formatMoney(recovery.overdueAmount, currency)} />
+        <StatTile icon={Clock} tint="amber" label="Overdue" value={<MoneyText value={recovery.overdueAmount} currency={currency} />} />
         <StatTile
+          icon={CalendarClock}
+          tint="indigo"
           label="Due date"
           value={formatDateKey(recovery.dueDate)}
           detail={daysLate > 0 ? `${daysLate} ${daysLate === 1 ? 'day' : 'days'} late` : undefined}
