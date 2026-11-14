@@ -3,24 +3,10 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
-  AlertTriangle,
-  ArrowDownToLine,
   ArrowRight,
-  ArrowUpFromLine,
-  BadgeCheck,
-  Banknote,
   Boxes,
-  CalendarRange,
   CircleDollarSign,
-  Coins,
-  HandCoins,
   Plus,
-  PackageX,
-  Receipt,
-  ReceiptText,
-  TrendingUp,
-  Users,
-  Wallet,
 } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardBody, CardHeader } from '@/components/ui/card';
@@ -138,30 +124,22 @@ export function DashboardPage() {
           than a chart. */}
       <StatGrid>
         <StatTile
-          icon={ReceiptText}
-          accent="blue"
           label="Today's sales"
           value={formatMoney(data.sales.todayTotal, currency)}
           detail={`${data.sales.todayCount} invoice${data.sales.todayCount === 1 ? '' : 's'}`}
         />
         <StatTile
-          icon={CalendarRange}
-          accent="violet"
           label="This month"
           value={formatMoney(data.sales.monthTotal, currency)}
           detail={`${data.sales.monthCount} invoice${data.sales.monthCount === 1 ? '' : 's'}`}
         />
         <StatTile
-          icon={HandCoins}
-          accent="teal"
           label="Receivable"
           value={formatMoney(data.receivables.total, currency)}
           detail={`${data.receivables.parties} customer${data.receivables.parties === 1 ? '' : 's'} owing`}
           to="/payments"
         />
         <StatTile
-          icon={Wallet}
-          accent="rose"
           label="Payable"
           value={formatMoney(data.payables.total, currency)}
           detail={`${data.payables.parties} supplier${data.payables.parties === 1 ? '' : 's'} owed`}
@@ -175,17 +153,13 @@ export function DashboardPage() {
           Received is not part of that split: it counts every receipt banked
           today whatever it was against, so a collector bringing in last month's
           credit lands here and in neither of the other two. */}
-      <StatGrid className="lg:grid-cols-3">
+      <StatGrid>
         <StatTile
-          icon={BadgeCheck}
-          accent="green"
           label="Paid on invoices today"
           value={formatMoney(data.todayMoney.paidOnInvoices, currency)}
           detail="Settled at the counter with the sale"
         />
         <StatTile
-          icon={Coins}
-          accent="amber"
           label="Received today"
           value={formatMoney(data.todayMoney.received, currency)}
           detail={`${data.todayMoney.receiptCount} receipt${
@@ -194,8 +168,6 @@ export function DashboardPage() {
           to="/payments"
         />
         <StatTile
-          icon={Receipt}
-          accent="violet"
           label="Credit given today"
           value={formatMoney(data.todayMoney.creditGiven, currency)}
           detail="Added to what customers owe"
@@ -214,10 +186,8 @@ export function DashboardPage() {
           Cash in hand is the whole position — opening balance plus every cash
           movement ever recorded — not today's part of it, which is why it reads
           at primary emphasis beside two tiles that are about today. */}
-      <StatGrid className="lg:grid-cols-3">
+      <StatGrid>
         <StatTile
-          icon={Banknote}
-          accent="teal"
           label="Cash in hand"
           value={formatMoney(data.cash.inHand, currency)}
           detail={
@@ -227,16 +197,12 @@ export function DashboardPage() {
           }
         />
         <StatTile
-          icon={ArrowDownToLine}
-          accent="green"
           label="Cash in today"
           value={formatMoney(data.cash.todayIn, currency)}
           detail="Received in cash"
           to="/payments"
         />
         <StatTile
-          icon={ArrowUpFromLine}
-          accent="rose"
           label="Cash out today"
           value={formatMoney(data.cash.todayOut, currency)}
           detail={`Suppliers ${formatMoney(data.todayMoney.supplierPaid, currency)} · expenses ${formatMoney(
@@ -251,23 +217,18 @@ export function DashboardPage() {
           above stays the thing the eye lands on first. */}
       <StatGrid>
         <StatTile
-          icon={Users}
-          accent="blue"
           label="Customers"
           value={data.counts.customers}
           to="/customers"
           emphasis="secondary"
         />
         <StatTile
-          icon={Boxes}
-          accent="teal"
           label="Products"
           value={data.counts.products}
           to="/products"
           emphasis="secondary"
         />
         <StatTile
-          icon={AlertTriangle}
           label="Low stock"
           value={data.stock.lowStock}
           to="/stock"
@@ -275,7 +236,6 @@ export function DashboardPage() {
           tone={data.stock.lowStock > 0 ? 'warning' : 'default'}
         />
         <StatTile
-          icon={PackageX}
           label="Out of stock"
           value={data.stock.outOfStock}
           to="/stock"
@@ -533,24 +493,18 @@ function ProfitStatRow({
   return (
     <StatGrid className="mb-0">
       <StatTile
-        icon={Coins}
-        accent="blue"
         label="Sales"
         value={formatMoney(profit.revenue, currency)}
         detail={`Last ${days} days`}
         emphasis="secondary"
       />
       <StatTile
-        icon={TrendingUp}
-        accent="teal"
         label="Gross profit"
         value={formatMoney(profit.grossProfit, currency)}
         detail={`Goods cost ${formatMoney(profit.costOfGoodsSold, currency)}`}
         emphasis="secondary"
       />
       <StatTile
-        icon={Receipt}
-        accent="amber"
         label="Expenses"
         value={formatMoney(profit.expenses, currency)}
         detail={`${profit.expenseCount} recorded`}
@@ -558,7 +512,6 @@ function ProfitStatRow({
         to="/expenses"
       />
       <StatTile
-        icon={Wallet}
         label="Net profit"
         value={formatMoney(profit.netProfit, currency)}
         detail="Gross profit less expenses"

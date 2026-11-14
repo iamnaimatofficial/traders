@@ -93,17 +93,34 @@ export function CardSkeleton({ header = true, bodyLines = 4 }: { header?: boolea
   );
 }
 
-/** A band of metric tiles. Bars only — never the labels. */
-export function StatBandSkeleton({ count = 4, label = 'Loading figures…' }: { count?: number; label?: string }) {
+/**
+ * A strip of figures, in the shape `StatGrid` draws. Bars only — never the
+ * labels. `titled` reserves the strip's heading line with a bar, so a titled
+ * strip does not jump down when its figures arrive.
+ */
+export function StatBandSkeleton({
+  count = 4,
+  label = 'Loading figures…',
+  titled = false,
+}: {
+  count?: number;
+  label?: string;
+  titled?: boolean;
+}) {
   return (
-    <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <div className="mb-6">
       <LoadingAnnouncement label={label} />
-      {Array.from({ length: count }, (_, index) => (
-        <div key={index} aria-hidden className="rounded-lg border border-line bg-surface px-5 py-4 shadow-sm">
-          <Skeleton className="h-3 w-24" />
-          <Skeleton className="mt-2.5 h-7 w-32" />
+      {titled && <Skeleton className="mb-3 h-4 w-24" />}
+      <div aria-hidden className="overflow-hidden rounded-lg border border-line bg-surface">
+        <div className="-m-px grid grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: count }, (_, index) => (
+            <div key={index} className="border-l border-t border-line px-4 py-3 sm:px-5 sm:py-4">
+              <Skeleton className="h-3 w-20" />
+              <Skeleton className="mt-2.5 h-6 w-28" />
+            </div>
+          ))}
         </div>
-      ))}
+      </div>
     </div>
   );
 }

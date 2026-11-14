@@ -3,17 +3,12 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
-  BadgeCheck,
   BellRing,
   CircleDollarSign,
-  HandCoins,
   MessageCircle,
   Pause,
   Play,
-  Scale,
-  ShieldAlert,
   SlidersHorizontal,
-  Wallet,
 } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
@@ -233,23 +228,17 @@ export function LedgerPage() {
 
       <StatGrid>
         <StatTile
-          icon={isCustomer ? HandCoins : Wallet}
-          accent={balance < 0 ? 'green' : isCustomer ? 'teal' : 'rose'}
           label={owesLabel}
           value={formatMoney(String(Math.abs(balance)), currency)}
         />
         <StatTile
-          icon={Scale}
-          accent="violet"
           label="Opening balance"
           value={formatMoney(data.storedOpeningBalance, currency)}
         />
         {data.creditLimit && (
-          <StatTile icon={CircleDollarSign} accent="blue" label="Credit limit" value={formatMoney(data.creditLimit, currency)} />
+          <StatTile label="Credit limit" value={formatMoney(data.creditLimit, currency)} />
         )}
         <StatTile
-          icon={BadgeCheck}
-          accent={data.reconciles ? 'green' : 'rose'}
           label="Entries"
           value={data.entryCount}
           detail={data.reconciles ? 'Reconciled with history' : 'Does not reconcile'}
@@ -404,7 +393,6 @@ function RecoveryBlock({ recovery, currency }: { recovery: RecoveryDetail; curre
     <div className="mb-6">
       <StatGrid>
         <StatTile
-          icon={ShieldAlert}
           tone={status === 'LATE' || status === 'WARNING' || status === 'NEEDS_VISIT' ? RECOVERY_TONES[status] : 'default'}
           label="Recovery"
           value={RECOVERY_STATUS_LABELS[status]}
