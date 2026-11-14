@@ -7,6 +7,8 @@ import { cn } from '@/lib/cn';
 import { formatDate, formatMoney } from '@/lib/format';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { fetchInvoices } from '@/features/invoices/invoices.api';
+import { visibleSettingsGroups } from '@/features/settings/settings-sections';
+import { useSettingsAccess } from '@/features/settings/use-settings-access';
 import { NAV_GROUPS } from './nav-model';
 import type { NavItem } from './nav-model';
 
@@ -141,9 +143,30 @@ function PaletteContent({ onClose, canSee }: { onClose: () => void; canSee: (ite
     }));
   }, [invoices.data, searchable]);
 
+  const { can, whatsappOn } = useSettingsAccess({ checkWhatsApp: false });
+  const settingsResults = useMemo<Command[]>(() => {
+    const term = query.trim().toLowerCase();
+    // Only once something is typed: fifteen sections would bury the screens that
+    // greet an empty palette.
+    if (term === '') return [];
+    return visibleSettingsGroups({ can, whatsappOn })
+      .flatMap((group) => group.sections)
+      .filter(
+        (section) =>
+          section.label.toLowerCase().includes(term) || section.keywords.some((keyword) => keyword.includes(term)),
+      )
+      .map((section) => ({
+        id: `settings:${section.slug}`,
+        label: section.label,
+        icon: section.icon,
+        to: `/settings/${section.slug}`,
+        hint: 'Settings',
+      }));
+  }, [query, can, whatsappOn]);
+
   const commands = useMemo(
-    () => [...actions, ...destinations, ...invoiceResults],
-    [actions, destinations, invoiceResults],
+    () => [...actions, ...destinations, ...settingsResults, ...invoiceResults],
+    [actions, destinations, settingsResults, invoiceResults],
   );
 
   // Clamped during render rather than corrected afterwards in an effect: results

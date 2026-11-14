@@ -18,18 +18,19 @@ export interface SettingsAccessState extends SettingsAccess {
  *
  * WhatsApp is off unless the server it runs on switches it on, so the server is
  * asked, and only for someone who could use the answer: nobody else causes the
- * request at all.
+ * request at all. With `checkWhatsApp: false` the answer is taken only from what
+ * Settings already asked, so a glance at Ctrl K never costs a request.
  */
-export function useSettingsAccess(): SettingsAccessState {
+export function useSettingsAccess({ checkWhatsApp = true }: { checkWhatsApp?: boolean } = {}): SettingsAccessState {
   const { can } = useSession();
   const mayManageWhatsApp = can(PERMISSIONS.WHATSAPP_MANAGE);
-  const whatsapp = useWhatsAppStatus({ enabled: mayManageWhatsApp });
+  const whatsapp = useWhatsAppStatus({ enabled: mayManageWhatsApp && checkWhatsApp });
   const whatsappOn = mayManageWhatsApp && whatsapp.data?.enabled === true;
 
   return {
     can,
     whatsappOn,
-    whatsappChecking: mayManageWhatsApp && whatsapp.isPending,
+    whatsappChecking: checkWhatsApp && mayManageWhatsApp && whatsapp.isPending,
     whatsappState: whatsappOn ? whatsapp.data?.state : undefined,
   };
 }
