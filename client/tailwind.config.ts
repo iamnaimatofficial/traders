@@ -74,6 +74,14 @@ export default {
           line: 'hsl(var(--info-line))',
         },
 
+        paper: {
+          DEFAULT: 'hsl(var(--paper))',
+          ink: 'hsl(var(--paper-ink))',
+          muted: 'hsl(var(--paper-muted))',
+          line: 'hsl(var(--paper-line))',
+          warning: 'hsl(var(--paper-warning))',
+          'warning-surface': 'hsl(var(--paper-warning-surface))',
+        },
         avatar: {
           violet: 'hsl(var(--avatar-violet))',
           'violet-surface': 'hsl(var(--avatar-violet-surface))',

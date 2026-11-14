@@ -201,6 +201,11 @@ export function weekdayOfKey(key: string): string {
   return new Intl.DateTimeFormat('en-GB', { weekday: 'long' }).format(new Date(`${key}T00:00:00`));
 }
 
+/** The city of an IANA time zone, as a person says it: `Asia/Karachi` is "Karachi". */
+export function timeZoneCity(zone: string): string {
+  return (zone.split('/').pop() ?? zone).replaceAll('_', ' ');
+}
+
 /** A stretch of days within one month as a caption reads it: "1 to 14 Nov". */
 export function formatDayRange(fromKey: string, toKey: string): string {
   return `${Number(fromKey.slice(8, 10))} to ${Number(toKey.slice(8, 10))} ${MONTHS_SHORT[monthIndexOf(toKey)]}`;

@@ -61,6 +61,12 @@ export interface FieldProps {
   labelHidden?: boolean;
   /** Column span inside a two-column form grid. */
   span?: 1 | 'full';
+  /**
+   * `row` puts the label and its help on the left and the control on the right,
+   * from `md` up: a settings form where each line says what it changes before
+   * asking for a value. Below `md` it stacks like `stack`.
+   */
+  layout?: 'stack' | 'row';
   className?: string;
 }
 
@@ -104,6 +110,36 @@ export function FormSection({
   );
 }
 
+/**
+ * One line of a settings form that is not a single labelled control — a list of
+ * phone numbers, a logo, a checkbox with its explanation — laid out like a
+ * `Field` with `layout="row"`: what it is on the left, the controls on the right.
+ * `titleId` lets a list inside name itself after the title.
+ */
+export function SettingRow({
+  title,
+  titleId,
+  description,
+  children,
+}: {
+  title: string;
+  titleId?: string;
+  description?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <div className="grid gap-1.5 md:grid-cols-[13.5rem_minmax(0,1fr)] md:gap-x-6">
+      <div className="grid content-start gap-1">
+        <p id={titleId} className="text-sm font-medium text-foreground">
+          {title}
+        </p>
+        {description && <p className="text-xs text-muted-foreground">{description}</p>}
+      </div>
+      <div className="grid content-start gap-2">{children}</div>
+    </div>
+  );
+}
+
 export function Field({
   label,
   children,
@@ -112,6 +148,7 @@ export function Field({
   required,
   labelHidden,
   span,
+  layout = 'stack',
   className,
 }: FieldProps) {
   const id = useId();
@@ -122,42 +159,64 @@ export function Field({
   // the document leaves a screen reader announcing nothing for that reference.
   const describedBy = [error ? undefined : descriptionId, errorId].filter(Boolean).join(' ') || undefined;
 
+  // The required marker sits outside the <label> so the control's accessible
+  // name stays exactly the label text, with no stray asterisk.
+  const labelRow = (
+    <div className={cn('flex items-center gap-0.5', labelHidden && 'sr-only')}>
+      <label htmlFor={id} className="text-sm font-medium text-foreground">
+        {label}
+      </label>
+      {required && (
+        <span className="text-sm text-destructive" aria-hidden>
+          *
+        </span>
+      )}
+    </div>
+  );
+
+  // `required` is forwarded rather than only drawn as an asterisk: the marker is
+  // aria-hidden, so without this a screen reader is never told the field is
+  // mandatory.
+  const control = children({
+    id,
+    'aria-describedby': describedBy,
+    'aria-invalid': error ? true : undefined,
+    required: required || undefined,
+  });
+
+  const help = description && !error && (
+    <p id={descriptionId} className="text-xs text-muted-foreground">
+      {description}
+    </p>
+  );
+
+  const problem = error && (
+    <p id={errorId} role="alert" className="text-xs font-medium text-destructive">
+      {error}
+    </p>
+  );
+
+  if (layout === 'row') {
+    return (
+      <div className={cn('grid gap-1.5 md:grid-cols-[13.5rem_minmax(0,1fr)] md:gap-x-6', className)}>
+        <div className="grid content-start gap-1">
+          {labelRow}
+          {help}
+        </div>
+        <div className="grid content-start gap-1.5">
+          {control}
+          {problem}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className={cn('grid gap-1.5', span === 'full' && 'md:col-span-2', className)}>
-      {/* The required marker sits outside the <label> so the control's
-          accessible name stays exactly the label text, with no stray asterisk. */}
-      <div className={cn('flex items-center gap-0.5', labelHidden && 'sr-only')}>
-        <label htmlFor={id} className="text-sm font-medium text-foreground">
-          {label}
-        </label>
-        {required && (
-          <span className="text-sm text-destructive" aria-hidden>
-            *
-          </span>
-        )}
-      </div>
-
-      {/* `required` is forwarded rather than only drawn as an asterisk: the
-          marker is aria-hidden, so without this a screen reader is never told
-          the field is mandatory. */}
-      {children({
-        id,
-        'aria-describedby': describedBy,
-        'aria-invalid': error ? true : undefined,
-        required: required || undefined,
-      })}
-
-      {description && !error && (
-        <p id={descriptionId} className="text-xs text-muted-foreground">
-          {description}
-        </p>
-      )}
-
-      {error && (
-        <p id={errorId} role="alert" className="text-xs font-medium text-destructive">
-          {error}
-        </p>
-      )}
+      {labelRow}
+      {control}
+      {help}
+      {problem}
     </div>
   );
 }

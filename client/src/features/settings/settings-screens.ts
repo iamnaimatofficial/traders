@@ -1,6 +1,8 @@
 import type { ComponentType } from 'react';
 import { BankAccountsPanel } from '@/features/bank-accounts/bank-accounts-panel';
-import { BusinessSettingsForm } from '@/features/business/business-settings-form';
+import { BusinessDetailsSection } from '@/features/business/business-details-section';
+import { DayAndCashSection } from '@/features/business/day-and-cash-section';
+import { InvoicingSection } from '@/features/business/invoicing-section';
 import { CategoriesPanel } from '@/features/categories/categories-panel';
 import { CustomerTypesPanel } from '@/features/customer-types/customer-types-panel';
 import { ExpenseCategoriesPanel } from '@/features/expenses/expense-categories-panel';
@@ -21,9 +23,9 @@ import { AccountSection } from './account-section';
  * checks that every section in the model has a screen here.
  */
 export const SECTION_SCREENS: Record<string, ComponentType> = {
-  business: BusinessSettingsForm,
-  invoicing: BusinessSettingsForm,
-  'day-and-cash': BusinessSettingsForm,
+  business: BusinessDetailsSection,
+  invoicing: InvoicingSection,
+  'day-and-cash': DayAndCashSection,
   categories: CategoriesPanel,
   'customer-types': CustomerTypesPanel,
   units: UnitsPanel,

@@ -101,6 +101,9 @@ const TEXT: [string, string][] = [
   ['sidebar-warning', 'sidebar-surface'],
   ['chart-axis', 'surface'],
   ['avatar-violet', 'avatar-violet-surface'],
+  ['paper-ink', 'paper'],
+  ['paper-muted', 'paper'],
+  ['paper-warning', 'paper-warning-surface'],
 ];
 
 /** Marks that carry meaning on their own — control borders, chart marks, status icons: 3:1. */

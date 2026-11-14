@@ -149,6 +149,15 @@
     --sidebar-marker: 158 64% 52%; /* #34D399 · the active page's bar, profit on navy */
     --sidebar-danger: 351 95% 71%; /* #FB7185 · a loss on navy */
     --sidebar-warning: 43 96% 56%; /* #FBBF24 · a caution on navy */
+
+    /* Paper: the invoice preview prints on white in either theme, so these are
+       set once here and the dark palette leaves them alone. */
+    --paper: 0 0% 100%;
+    --paper-ink: 226 41% 10%; /* #0F1424 */
+    --paper-muted: 226 15% 42%; /* 6:1 on white */
+    --paper-line: 220 26% 90%;
+    --paper-warning: 26 90% 33%; /* 5.2:1 on its tint */
+    --paper-warning-surface: 39 92% 93%;
     --sidebar-focus: 210 96% 72%;
 
     /* -- CHARTS --------------------------------------------------------- */

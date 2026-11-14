@@ -66,11 +66,13 @@ const recoveryNumbers = {
   updatedByName: null,
 };
 
-/** Every administrator screen asks for the session, the menu counts and the WhatsApp switch. */
+/** An administrator's Settings asks for the session, the menu counts, the WhatsApp switch and the business. */
 const adminBasics = (extra: Record<string, unknown> = {}) => ({
   'GET /api/auth/me': dataResponse(admin),
   'GET /api/settings/summary': dataResponse({}),
   'GET /api/whatsapp/status': dataResponse(off),
+  // The phone's Settings page opens on the business card.
+  'GET /api/business': dataResponse(business),
   ...extra,
 });
 
