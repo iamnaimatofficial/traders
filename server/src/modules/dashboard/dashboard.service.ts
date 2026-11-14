@@ -3,7 +3,7 @@ import { prisma } from '../../config/prisma.js';
 import { cashPosition } from '../cash/cash.service.js';
 import { conflict } from '../../utils/app-error.js';
 import { decimalToString, normaliseDecimalString, toDecimal } from '../../utils/numeric.js';
-import { dayRange, enumerateDateKeys, monthRange, trailingDaysRange } from '../../utils/date-range.js';
+import { dayRange, enumerateDateKeys, localDateKey, monthRange, trailingDaysRange } from '../../utils/date-range.js';
 import { utcInstant } from '../../utils/sql.js';
 import { getExpenseSummary } from '../expenses/expense.service.js';
 import type { ExpenseSummary } from '../expenses/expense.service.js';
@@ -137,11 +137,39 @@ async function expensesBetween(start: Date, end: Date): Promise<{ total: string;
   };
 }
 
+/**
+ * The headline lines of a profit and loss statement, without the per-category
+ * breakdown or the range metadata an `ExpenseSummary` also carries.
+ */
+export type ProfitFigures = Pick<
+  ExpenseSummary,
+  'revenue' | 'costOfGoodsSold' | 'grossProfit' | 'expenses' | 'expenseCount' | 'netProfit'
+>;
+
+function profitFigures({
+  revenue,
+  costOfGoodsSold,
+  grossProfit,
+  expenses,
+  expenseCount,
+  netProfit,
+}: ExpenseSummary): ProfitFigures {
+  return { revenue, costOfGoodsSold, grossProfit, expenses, expenseCount, netProfit };
+}
+
 export interface DashboardSummary {
   currency: string;
   timezone: string;
   /** The local date the figures were computed for, as `YYYY-MM-DD`. */
   today: string;
+  /**
+   * Profit for today and for the month so far.
+   *
+   * Taken from `getExpenseSummary`, the one place net profit is derived, rather
+   * than summed again here: the dashboard and the Profit and loss report must
+   * agree to the paisa for the same days, and two derivations would drift.
+   */
+  profit: { today: ProfitFigures; month: ProfitFigures };
   sales: {
     todayTotal: string;
     todayCount: number;
@@ -216,6 +244,10 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
   const business = await businessContext();
   const today = dayRange(now, business.timezone);
   const month = monthRange(now, business.timezone);
+  // Local calendar dates, which is what the profit derivation takes: it resolves
+  // them through the business timezone itself, exactly as the report does.
+  const todayKey = localDateKey(now, business.timezone);
+  const monthStartKey = localDateKey(month.start, business.timezone);
 
   const threshold = business.lowStockThreshold;
   const effectiveThreshold = Prisma.sql`CASE WHEN p."minimumStock" > 0 THEN p."minimumStock" ELSE ${threshold}::numeric END`;
@@ -235,6 +267,8 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
     stock,
     lowStockProducts,
     recentInvoices,
+    todayProfit,
+    monthProfit,
   ] = await Promise.all([
     salesBetween(today.start, today.end),
     salesBetween(month.start, month.end),
@@ -318,12 +352,16 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
       orderBy: [{ date: 'desc' }, { invoiceNumber: 'desc' }],
       take: 6,
     }),
+
+    getExpenseSummary({ dateFrom: todayKey, dateTo: todayKey }),
+    getExpenseSummary({ dateFrom: monthStartKey, dateTo: todayKey }),
   ]);
 
   return {
     currency: business.currency,
     timezone: business.timezone,
-    today: enumerateDateKeys(today, business.timezone)[0] ?? '',
+    today: todayKey,
+    profit: { today: profitFigures(todayProfit), month: profitFigures(monthProfit) },
     sales: {
       todayTotal: todaySales.total,
       todayCount: todaySales.count,

@@ -96,6 +96,8 @@ suite('/api/dashboard', () => {
       expect(response.body.data.receivables).toEqual({ total: '0', parties: 0 });
       expect(response.body.data.payables).toEqual({ total: '0', parties: 0 });
       expect(response.body.data.recentInvoices).toEqual([]);
+      const noProfit = { revenue: '0', costOfGoodsSold: '0', grossProfit: '0', expenses: '0', expenseCount: 0, netProfit: '0' };
+      expect(response.body.data.profit).toEqual({ today: noProfit, month: noProfit });
       expect(response.body.data.counts).toMatchObject({ customers: 1, products: 2, suppliers: 0 });
 
       // The two fixture products exist but have never had stock recorded, so
@@ -176,6 +178,30 @@ suite('/api/dashboard', () => {
       const response = await summary();
       expect(response.body.data.sales.todayTotal).toBe('0.3');
     });
+
+    it("reports today's and this month's profit with the Profit and loss report's own arithmetic", async () => {
+      const rentId = (await prisma.expenseCategory.create({ data: { name: 'Shop rent' }, select: { id: true } })).id;
+
+      // Revenue 2000, cost 200 (2 × the fixture's 100) → gross 1800; expense 500 → net 1300.
+      await sell([[riceId, '2', '1000']]).expect(201);
+      await request(app)
+        .post('/api/expenses')
+        .set('Cookie', adminCookies)
+        .send({ categoryId: rentId, amount: '500', paymentMethod: 'Cash' })
+        .expect(201);
+
+      const { profit } = (await summary()).body.data;
+      const expected = {
+        revenue: '2000',
+        costOfGoodsSold: '200',
+        grossProfit: '1800',
+        expenses: '500',
+        expenseCount: 1,
+        netProfit: '1300',
+      };
+      expect(profit.today).toEqual(expected);
+      expect(profit.month).toEqual(expected);
+    });
   });
 
   describe('date boundaries follow the business timezone', () => {
@@ -223,6 +249,23 @@ suite('/api/dashboard', () => {
       const result = await getSummary(now);
       expect(result.sales.todayTotal).toBe('0');
       expect(result.today).toBe('2026-09-02');
+    });
+
+    it('files profit on the local day, like sales', async () => {
+      const business = await prisma.business.findFirstOrThrow();
+      await prisma.business.update({ where: { id: business.id }, data: { timezone: KARACHI } });
+
+      const now = new Date('2026-09-02T06:00:00.000Z'); // 11:00 on 2 September in Karachi
+      const invoice = await sell([[riceId, '1', '640']]).expect(201);
+      // 23:00 on 1 September locally: yesterday, but still this month.
+      await prisma.invoice.update({
+        where: { id: invoice.body.data.invoice.id },
+        data: { date: new Date('2026-09-01T18:00:00.000Z') },
+      });
+
+      const result = await getSummary(now);
+      expect(result.profit.today.revenue).toBe('0');
+      expect(result.profit.month.revenue).toBe('640');
     });
 
     it('reports the local date the figures belong to', async () => {
