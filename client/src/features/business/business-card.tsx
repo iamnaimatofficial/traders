@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Link } from 'react-router-dom';
 import { MapPin, Pencil, Phone, Printer } from 'lucide-react';
 import { cn } from '@/lib/cn';
@@ -47,6 +48,7 @@ export function BusinessCard({
     : settings.phones.map((phone) => phone.number);
   const logo = settings.logoPath ?? SUPPLIED_LOGO;
   const openingSet = settings.openingCashDate !== null;
+  const captionId = useId();
 
   const facts = [
     ...(compact
@@ -128,11 +130,13 @@ export function BusinessCard({
         </div>
 
         {!compact && (
-          <figure className="mt-6 hidden md:mt-0 md:block">
-            <figcaption className="mb-2 flex items-center gap-1.5 text-caption text-sidebar-ink-subtle">
+          // An explicit figure named by its caption: the sample beside the card,
+          // announced as what it is rather than read as if it were a real sale.
+          <div role="figure" aria-labelledby={captionId} className="mt-6 hidden md:mt-0 md:block">
+            <p id={captionId} className="mb-2 flex items-center gap-1.5 text-caption text-sidebar-ink-subtle">
               <Printer aria-hidden className="h-3.5 w-3.5 text-sidebar-marker" />
               How it prints on every invoice
-            </figcaption>
+            </p>
             <InvoicePreview
               name={name}
               address={address}
@@ -142,7 +146,7 @@ export function BusinessCard({
               note={settings.invoiceNote}
               currency={settings.currency}
             />
-          </figure>
+          </div>
         )}
       </div>
     </section>

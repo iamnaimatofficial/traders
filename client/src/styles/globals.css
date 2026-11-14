@@ -763,3 +763,14 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/*
+ * Beside the settings menu a table has about 270px less room than the window
+ * suggests, so in Settings the columns that normally appear from `xl` wait until
+ * `2xl`. Below that they hide, as they already do on any screen narrower than `xl`.
+ */
+@media (max-width: 1535.98px) {
+  [data-settings-content] [data-priority='3'] {
+    display: none;
+  }
+}

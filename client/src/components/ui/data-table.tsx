@@ -160,6 +160,7 @@ export function DataTable<T>({
                 <th
                   key={column.key}
                   scope="col"
+                  data-priority={column.priority ?? 1}
                   className={cellClass(column)}
                   aria-sort={column.sort?.direction}
                 >
@@ -178,7 +179,7 @@ export function DataTable<T>({
             {rows.map((row, index) => (
               <tr key={rowKey(row, index)}>
                 {columns.map((column) => (
-                  <td key={column.key} className={cellClass(column)}>
+                  <td key={column.key} data-priority={column.priority ?? 1} className={cellClass(column)}>
                     {column.render(row)}
                   </td>
                 ))}

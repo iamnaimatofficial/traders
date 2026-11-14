@@ -31,7 +31,9 @@ export function SettingsLayout() {
             whatsappState={access.whatsappState}
           />
         </div>
-        <div className="min-w-0">
+        {/* Marked so a wide table here can drop its least-needed columns sooner:
+            the menu takes room the window size does not show (globals.css). */}
+        <div className="min-w-0" data-settings-content>
           <Outlet />
         </div>
       </div>
