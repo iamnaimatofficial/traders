@@ -67,7 +67,7 @@ export async function businessContext(): Promise<BusinessContext> {
  * day's trade actually turned into cash, which for a shop selling on credit is a
  * different question from how much it sold.
  */
-async function salesBetween(
+export async function salesBetween(
   start: Date,
   end: Date,
 ): Promise<{ total: string; paid: string; credit: string; count: number }> {

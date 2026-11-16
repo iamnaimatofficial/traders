@@ -22,3 +22,8 @@ export const chartsQuerySchema = z.object({
 });
 
 export type ChartsQuery = z.infer<typeof chartsQuerySchema>;
+
+/** The Sales, Money, Stock and Customers tabs take only the period. */
+export const insightQuerySchema = chartsQuerySchema.pick({ days: true });
+
+export type InsightQuery = z.infer<typeof insightQuerySchema>;
