@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import type { UseQueryResult } from '@tanstack/react-query';
 import { Callout } from '@/components/ui/callout';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/field';
@@ -7,116 +8,139 @@ import { ErrorState, LoadingState } from '@/components/ui/states';
 import { Switch } from '@/components/ui/switch';
 import { formatDateTime } from '@/lib/format';
 import { MessagePreview } from './message-preview';
-import {
-  MESSAGE_LANGUAGE_LABELS,
-  fetchWhatsAppSettings,
-  messagePreviewQueryKey,
-  updateWhatsAppSettings,
-  whatsAppSettingsQueryKey,
-} from './whatsapp.api';
+import { useSaveWhatsAppSettings, useWhatsAppSettings } from './use-whatsapp-settings';
+import { MESSAGE_LANGUAGE_LABELS } from './whatsapp.api';
 import type { MessageLanguage, WhatsAppSettings, WhatsAppSettingsChanges } from './whatsapp.api';
 
 /**
- * What WhatsApp is allowed to do without being asked, and how its messages sound.
+ * What WhatsApp is allowed to do without being asked.
  *
  * Three automatic things: send each new invoice to its customer, remind late customers
  * on the recovery ladder, and thank a customer who pays. All are off until somebody turns
  * them on here, and the card says exactly what turning each on means — because they
- * change what customers receive, not just what the shop sees. Below them: the language
- * the messages are written in, who signs them, whether thank-yous and reminders go as
- * pictures, and a preview of each.
+ * change what customers receive, not just what the shop sees. How the messages read is
+ * the card beside it, MessageWordingCard.
  */
 export function AutomaticSendingCard() {
-  const queryClient = useQueryClient();
-
-  const settings = useQuery({
-    queryKey: whatsAppSettingsQueryKey,
-    queryFn: ({ signal }) => fetchWhatsAppSettings(signal),
-  });
-
-  const save = useMutation({
-    mutationFn: updateWhatsAppSettings,
-    onSuccess: (next) => {
-      queryClient.setQueryData(whatsAppSettingsQueryKey, next);
-      // The sender and the language are in every previewed message.
-      void queryClient.invalidateQueries({ queryKey: messagePreviewQueryKey() });
-    },
-  });
+  const settings = useWhatsAppSettings();
+  const save = useSaveWhatsAppSettings();
 
   return (
-    <Card className="max-w-2xl">
+    <Card>
       <CardHeader
         title="Automatic sending"
-        description="Things WhatsApp does by itself, without anyone pressing a button. Every automatic message here starts off."
+        description="Things WhatsApp does by itself, without anyone pressing a button. Every switch here starts off."
       />
-      {settings.isPending ? (
-        <LoadingState label="Loading settings…" className="min-h-24" />
-      ) : settings.isError ? (
-        <ErrorState
-          title="Could not load these settings"
-          message={settings.error.message}
-          onRetry={() => void settings.refetch()}
-          className="min-h-24"
-        />
-      ) : (
-        <CardBody className="grid grid-cols-1 gap-6">
-          <section className="grid gap-4" aria-label="Invoices">
-            <div className="flex items-start justify-between gap-4">
-              <div className="min-w-0">
-                <p className="font-medium">Send each new invoice to the customer</p>
-                <p className="mt-0.5 text-sm text-muted-foreground">
-                  The invoice PDF goes to the customer’s number a couple of minutes after the sale, so a mistake can
-                  still be cancelled first.
-                </p>
+      <SettingsBody settings={settings}>
+        {(data) => (
+          <CardBody className="grid grid-cols-1 gap-6">
+            <section className="grid gap-4" aria-label="Invoices">
+              <div className="flex items-start justify-between gap-4">
+                <div className="min-w-0">
+                  <p className="font-medium">Send each new invoice to the customer</p>
+                  <p className="mt-0.5 text-sm text-muted-foreground">
+                    The invoice PDF goes to the customer’s number a couple of minutes after the sale, so a mistake can
+                    still be cancelled first.
+                  </p>
+                </div>
+                <Switch
+                  label="Send each new invoice to the customer"
+                  checked={data.autoSendInvoices}
+                  busy={save.isPending}
+                  onChange={(next) => save.mutate({ autoSendInvoices: next })}
+                />
               </div>
-              <Switch
-                label="Send each new invoice to the customer"
-                checked={settings.data.autoSendInvoices}
-                busy={save.isPending}
-                onChange={(next) => save.mutate({ autoSendInvoices: next })}
-              />
-            </div>
 
-            {settings.data.autoSendInvoices && settings.data.autoSendInvoicesSince && (
-              <Callout tone="info" role="status">
-                On since {formatDateTime(settings.data.autoSendInvoicesSince)}. Only invoices from then on are sent —
-                older ones never are.
-              </Callout>
-            )}
+              {data.autoSendInvoices && data.autoSendInvoicesSince && (
+                <Callout tone="info" role="status">
+                  On since {formatDateTime(data.autoSendInvoicesSince)}. Only invoices from then on are sent — older
+                  ones never are.
+                </Callout>
+              )}
 
-            <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-              <li>Customers with no phone number are left alone.</li>
-              <li>A number that is not on WhatsApp is skipped and shown in the log.</li>
-              <li>An invoice not sent within 48 hours is dropped rather than arrive late.</li>
-              <li>An invoice already sent by hand is not sent again.</li>
-            </ul>
-          </section>
+              <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+                <li>Customers with no phone number are left alone.</li>
+                <li>A number that is not on WhatsApp is skipped and shown in the log.</li>
+                <li>An invoice not sent within 48 hours is dropped rather than arrive late.</li>
+                <li>An invoice already sent by hand is not sent again.</li>
+              </ul>
+            </section>
 
-          <hr className="border-border" />
+            <hr className="border-border" />
 
-          <RemindersSection settings={settings.data} busy={save.isPending} onChange={(changes) => save.mutate(changes)} />
+            <RemindersSection settings={data} busy={save.isPending} onChange={(changes) => save.mutate(changes)} />
 
-          <hr className="border-border" />
+            <hr className="border-border" />
 
-          <ThankYouSection settings={settings.data} busy={save.isPending} onChange={(changes) => save.mutate(changes)} />
+            <ThankYouSection settings={data} busy={save.isPending} onChange={(changes) => save.mutate(changes)} />
 
-          <p className="text-sm text-muted-foreground">
-            All of these follow the same sending hours and daily limit as every other message. Invoices, reminders and
-            thank-yous are never sent to a customer marked “Don’t message”.
-          </p>
+            <p className="text-sm text-muted-foreground">
+              All of these follow the same sending hours and daily limit as every other message. Invoices, reminders and
+              thank-yous are never sent to a customer marked “Don’t message”.
+            </p>
 
-          <hr className="border-border" />
-
-          <WordingSection settings={settings.data} busy={save.isPending} onChange={(changes) => save.mutate(changes)} />
-
-          {save.isError && (
-            <Callout tone="danger" role="alert">
-              {save.error.message}
-            </Callout>
-          )}
-        </CardBody>
-      )}
+            <SaveError error={save.error} />
+          </CardBody>
+        )}
+      </SettingsBody>
     </Card>
+  );
+}
+
+/**
+ * How the messages read: the language they are written in, who signs them, whether
+ * thank-yous and reminders go as pictures, and a preview of each.
+ */
+export function MessageWordingCard() {
+  const settings = useWhatsAppSettings();
+  const save = useSaveWhatsAppSettings();
+
+  return (
+    <Card>
+      <CardHeader
+        title="How the messages read"
+        description="Every message is written in the language below and signed with the name below."
+      />
+      <SettingsBody settings={settings}>
+        {(data) => (
+          <CardBody className="grid grid-cols-1 gap-5">
+            <WordingSection settings={data} busy={save.isPending} onChange={(changes) => save.mutate(changes)} />
+            <SaveError error={save.error} />
+          </CardBody>
+        )}
+      </SettingsBody>
+    </Card>
+  );
+}
+
+/** A card's body once the settings are in; until then, or if they cannot be read, it says so. */
+function SettingsBody({
+  settings,
+  children,
+}: {
+  settings: UseQueryResult<WhatsAppSettings>;
+  children: (data: WhatsAppSettings) => ReactNode;
+}) {
+  if (settings.isPending) return <LoadingState label="Loading settings…" className="min-h-24" />;
+  if (settings.isError) {
+    return (
+      <ErrorState
+        title="Could not load these settings"
+        message={settings.error.message}
+        onRetry={() => void settings.refetch()}
+        className="min-h-24"
+      />
+    );
+  }
+  return children(settings.data);
+}
+
+function SaveError({ error }: { error: Error | null }) {
+  if (!error) return null;
+  return (
+    <Callout tone="danger" role="alert">
+      {error.message}
+    </Callout>
   );
 }
 
@@ -243,15 +267,9 @@ function WordingSection({ settings, busy, onChange }: { settings: WhatsAppSettin
   const languageId = useId();
 
   return (
-    <section className="grid gap-4" aria-label="Message wording">
-      <div className="min-w-0">
-        <p className="font-medium">How the messages read</p>
-        <p className="mt-0.5 text-sm text-muted-foreground">
-          Every automatic message is written in the language below and signed with the name below.
-        </p>
-      </div>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+    <section className="grid gap-5" aria-label="Message wording">
+      {/* Top-aligned: the sender's help line must not push the language box down to meet it. */}
+      <div className="grid grid-cols-1 items-start gap-4 sm:grid-cols-2">
         <div className="grid gap-1.5">
           <label htmlFor={languageId} className="text-sm font-medium">
             Message language
@@ -277,9 +295,9 @@ function WordingSection({ settings, busy, onChange }: { settings: WhatsAppSettin
         />
       </div>
 
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex items-start justify-between gap-4 border-t border-border pt-5">
         <div className="min-w-0">
-          <p className="text-sm font-medium">Send as pictures</p>
+          <p className="font-medium">Send as pictures</p>
           <p className="mt-0.5 text-sm text-muted-foreground">
             Thank-yous and reminders go as a picture with your logo, the amounts and the customer’s name, and the message
             as its caption. Off, the message goes on its own.

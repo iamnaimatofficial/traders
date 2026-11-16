@@ -57,7 +57,7 @@ export function SendMessageCard() {
   const length = (useWatch({ control: form.control, name: 'body' }) ?? '').length;
 
   return (
-    <Card className="max-w-2xl">
+    <Card>
       <CardHeader
         title="Send a message"
         description="To any customer’s number. It joins the queue and goes out within the sending hours."
@@ -70,7 +70,8 @@ export function SendMessageCard() {
           mutation.mutate(values);
         })}
       >
-        <CardBody className="grid grid-cols-1 gap-5">
+        {/* The number and the message side by side where there is room, so the log stays in view below. */}
+        <CardBody className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]">
           <Field
             label="Phone number"
             required
@@ -88,12 +89,16 @@ export function SendMessageCard() {
             description={`${length} / ${MAX_LENGTH}`}
             error={form.formState.errors.body?.message}
           >
-            {(controlProps) => <Textarea {...controlProps} rows={4} {...form.register('body')} />}
+            {(controlProps) => <Textarea {...controlProps} rows={3} {...form.register('body')} />}
           </Field>
 
-          {formError && <FormAlert>{formError}</FormAlert>}
+          {formError && (
+            <div className="lg:col-span-2">
+              <FormAlert>{formError}</FormAlert>
+            </div>
+          )}
           {queuedTo && (
-            <Callout tone="success" role="status">
+            <Callout tone="success" role="status" className="lg:col-span-2">
               Queued for {queuedTo}. You can follow it in the log below.
             </Callout>
           )}

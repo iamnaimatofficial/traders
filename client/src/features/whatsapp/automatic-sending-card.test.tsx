@@ -5,7 +5,7 @@ import { renderWithProviders } from '@/test/render';
 import { administrator } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub, StubResponse } from '@/test/api-mock';
-import { AutomaticSendingCard } from './automatic-sending-card';
+import { AutomaticSendingCard, MessageWordingCard } from './automatic-sending-card';
 import type { WhatsAppSettings } from './whatsapp.api';
 
 let stub: FetchStub | undefined;
@@ -31,10 +31,20 @@ const ON: WhatsAppSettings = { autoSendInvoices: true, autoSendInvoicesSince: '2
 const BASE = { 'GET /api/auth/me': dataResponse(admin) };
 const toggle = () => screen.findByRole('switch', { name: /send each new invoice to the customer/i });
 
+/** Both settings cards, as the Settings tab shows them side by side. */
+const renderSettings = () =>
+  renderWithProviders(
+    <>
+      <AutomaticSendingCard />
+      <MessageWordingCard />
+    </>,
+    { user: admin },
+  );
+
 describe('AutomaticSendingCard', () => {
   it('starts off, and says what it would do', async () => {
     stub = stubFetch({ ...BASE, 'GET /api/whatsapp/settings': dataResponse(OFF) });
-    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+    renderSettings();
 
     expect(await toggle()).toHaveAttribute('aria-checked', 'false');
     expect(screen.getByText(/a couple of minutes after the sale/i)).toBeInTheDocument();
@@ -48,7 +58,7 @@ describe('AutomaticSendingCard', () => {
       'GET /api/whatsapp/settings': dataResponse(OFF),
       'PUT /api/whatsapp/settings': dataResponse(ON),
     });
-    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+    renderSettings();
 
     await userEvent.click(await toggle());
 
@@ -65,7 +75,7 @@ describe('AutomaticSendingCard', () => {
       'GET /api/whatsapp/settings': dataResponse(ON),
       'PUT /api/whatsapp/settings': dataResponse(OFF),
     });
-    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+    renderSettings();
 
     const control = await toggle();
     expect(control).toHaveAttribute('aria-checked', 'true');
@@ -82,7 +92,7 @@ describe('AutomaticSendingCard', () => {
       'GET /api/whatsapp/settings': dataResponse(OFF),
       'PUT /api/whatsapp/settings': errorResponse(403, 'FORBIDDEN', 'You do not have permission to perform this action.'),
     });
-    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+    renderSettings();
 
     await userEvent.click(await toggle());
 
@@ -90,12 +100,14 @@ describe('AutomaticSendingCard', () => {
     expect(screen.getByRole('switch', { name: /send each new invoice/i })).toHaveAttribute('aria-checked', 'false');
   });
 
-  it('offers a retry when the settings cannot be loaded', async () => {
+  it('offers a retry in each card when the settings cannot be loaded, from one request', async () => {
     stub = stubFetch({ ...BASE, 'GET /api/whatsapp/settings': errorResponse(500, 'INTERNAL', 'Something broke.') });
-    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+    renderSettings();
 
-    expect(await screen.findByText(/could not load these settings/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
+    expect(await screen.findAllByText(/could not load these settings/i)).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /try again/i })).toHaveLength(2);
+    // The two cards share one reading of the settings.
+    expect(stub.calls.filter((call) => call.key === 'GET /api/whatsapp/settings')).toHaveLength(1);
   });
 });
 
@@ -108,7 +120,7 @@ describe('AutomaticSendingCard — message wording', () => {
       'GET /api/whatsapp/settings': dataResponse(OFF),
       'PUT /api/whatsapp/settings': dataResponse({ ...OFF, messageLanguage: 'URDU' }),
     });
-    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+    renderSettings();
 
     const language = await screen.findByLabelText('Message language');
     expect(language).toHaveValue('ROMAN_URDU');
@@ -129,7 +141,7 @@ describe('AutomaticSendingCard — message wording', () => {
       'GET /api/whatsapp/settings': dataResponse(OFF),
       'PUT /api/whatsapp/settings': dataResponse({ ...OFF, senderName: 'Imran' }),
     });
-    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+    renderSettings();
 
     const name = await screen.findByLabelText('Sender name');
     await userEvent.type(name, ' Imran ');
@@ -157,7 +169,7 @@ describe('AutomaticSendingCard — message wording', () => {
       // Answers with whatever was just saved, as the server does.
       'PUT /api/whatsapp/settings': () => dataResponse({ ...OFF, ...(puts().at(-1)?.body as Partial<WhatsAppSettings>) }),
     });
-    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+    renderSettings();
 
     const pictures = await screen.findByRole('switch', { name: 'Send thank-yous and reminders as pictures' });
     expect(pictures).toHaveAttribute('aria-checked', 'true');
@@ -186,7 +198,7 @@ describe('AutomaticSendingCard — message wording', () => {
         autoSendThankYouSince: '2026-10-20T07:00:00.000Z',
       }),
     });
-    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+    renderSettings();
 
     const thanks = await screen.findByRole('switch', { name: /thank customers when they pay/i });
     expect(thanks).toHaveAttribute('aria-checked', 'false');
@@ -201,7 +213,7 @@ describe('AutomaticSendingCard — message wording', () => {
 
   it('says what the thank-you does and leaves out', async () => {
     stub = stubFetch({ ...BASE, 'GET /api/whatsapp/settings': dataResponse(OFF) });
-    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+    renderSettings();
 
     const section = within(await screen.findByRole('region', { name: 'Thank-you' }));
     expect(section.getByText(/payment is recorded on its own/i)).toBeInTheDocument();
@@ -241,7 +253,7 @@ describe('AutomaticSendingCard — preview', () => {
       'GET /api/whatsapp/settings': dataResponse(OFF),
       'GET /api/whatsapp/settings/preview': () => previewFor(stub?.calls.at(-1)?.url ?? ''),
     });
-    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+    renderSettings();
 
     // Nothing is asked until the preview is opened.
     await screen.findByLabelText('Message language');
@@ -264,7 +276,7 @@ describe('AutomaticSendingCard — preview', () => {
       'GET /api/whatsapp/settings': dataResponse({ ...OFF, messageLanguage: 'URDU' }),
       'GET /api/whatsapp/settings/preview': () => previewFor(stub?.calls.at(-1)?.url ?? ''),
     });
-    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+    renderSettings();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Preview messages' }));
 
@@ -291,7 +303,7 @@ describe('AutomaticSendingCard — preview', () => {
       'GET /api/whatsapp/settings': dataResponse(OFF),
       'GET /api/whatsapp/settings/preview': () => previewFor(stub?.calls.at(-1)?.url ?? ''),
     });
-    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+    renderSettings();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Preview messages' }));
 
@@ -320,7 +332,7 @@ describe('AutomaticSendingCard — preview', () => {
       'GET /api/whatsapp/settings': dataResponse({ ...OFF, sendPictures: false }),
       'GET /api/whatsapp/settings/preview': () => previewFor(stub?.calls.at(-1)?.url ?? ''),
     });
-    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+    renderSettings();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Preview messages' }));
 
@@ -336,7 +348,7 @@ describe('AutomaticSendingCard — preview', () => {
       'GET /api/whatsapp/settings': dataResponse(OFF),
       'GET /api/whatsapp/settings/preview': () => previewFor(stub?.calls.at(-1)?.url ?? ''),
     });
-    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+    renderSettings();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Preview messages' }));
 
