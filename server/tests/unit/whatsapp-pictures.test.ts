@@ -1,3 +1,8 @@
+import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import { loadImage } from '@napi-rs/canvas';
 import { describe, expect, it } from 'vitest';
 import {
   currencyLabel,
@@ -9,18 +14,19 @@ import {
   pictureLanguage,
   stampDate,
 } from '../../src/modules/whatsapp/pictures/picture.js';
-import type { PictureBusiness, ReminderPicture, ThanksPicture } from '../../src/modules/whatsapp/pictures/picture.js';
-import { heroLayout, pictureHtml, stampRing } from '../../src/modules/whatsapp/pictures/picture-html.js';
-import { browserCandidates } from '../../src/modules/whatsapp/pictures/picture-browser.js';
+import type { PictureBusiness, PictureSpec, ReminderPicture, ThanksPicture } from '../../src/modules/whatsapp/pictures/picture.js';
+import { heroLayout, stampRing } from '../../src/modules/whatsapp/pictures/picture-content.js';
+import { paintPicture } from '../../src/modules/whatsapp/pictures/picture-canvas.js';
+import type { Box } from '../../src/modules/whatsapp/pictures/picture-canvas.js';
 import { logoDataUrl } from '../../src/modules/whatsapp/pictures/pictures.js';
 
 /**
- * The WhatsApp pictures without a browser: what each one says, in both languages, and
- * the rules that keep long names and amounts inside the picture. What they look like
- * is checked by drawing them; what they say is checked here.
+ * The WhatsApp pictures: what each one says, in both languages, and the rules that keep
+ * long names and amounts inside the picture. Each is drawn for real; the drawing reports
+ * every line of words it set, in reading order, and where it put each part.
  */
 
-const LOGO = 'data:image/png;base64,iVBORw0KGgo=';
+const LOGO = `data:image/png;base64,${readFileSync(path.join(import.meta.dirname, '../../assets/logo.png')).toString('base64')}`;
 const business: PictureBusiness = { name: 'Naimat Traders', currency: 'PKR', timezone: 'Asia/Karachi', logo: LOGO };
 
 const thanks = (overrides: Partial<ThanksPicture> = {}): ThanksPicture => ({
@@ -49,13 +55,15 @@ const reminder = (overrides: Partial<ReminderPicture> = {}): ReminderPicture => 
   ...overrides,
 });
 
-/** The words on the page, without its markup, styles or fonts. */
-const words = (html: string): string =>
-  html
-    .replace(/<style>[\s\S]*?<\/style>/g, '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
+/** Every line of words on the picture, in reading order. */
+const says = async (picture: PictureSpec): Promise<string[]> => (await paintPicture(picture)).text;
+
+/** The one box drawn for a part of the design. */
+const box = async (picture: PictureSpec, part: string): Promise<Box> => {
+  const found = (await paintPicture(picture)).layout[part]?.[0];
+  if (!found) throw new Error(`${part} was not drawn`);
+  return found;
+};
 
 describe('picture figures', () => {
   it('prints amounts with their thousands marked, no ".00", and never a sign', () => {
@@ -119,7 +127,7 @@ describe('the stamp and the amount', () => {
     expect(heroLayout('80,576', 'en', false)).toEqual({ size: 52, stamp: null });
   });
 
-  it('makes room for a longer amount with the smaller stamp, then a smaller figure, never past the stamp', () => {
+  it('makes room for a longer amount with the smaller stamp, then a smaller figure', () => {
     expect(heroLayout('125,000', 'en', true)).toEqual({ size: 52, stamp: 'small' });
     const long = heroLayout('1,234,567.50', 'en', true);
     expect(long.stamp).toBe('small');
@@ -128,122 +136,192 @@ describe('the stamp and the amount', () => {
     // Without a stamp, the same amount has the whole line.
     expect(heroLayout('1,234,567.50', 'en', false).size).toBeGreaterThan(long.size);
   });
+
+  it('never lets a long amount run under the stamp, in either language', async () => {
+    for (const amount of ['25000', '125000', '1234567.50']) {
+      const english = await paintPicture(thanks({ amount }));
+      const [amt, stamp] = [english.layout['.amt']![0]!, english.layout['.stamp']![0]!];
+      expect(amt.x + amt.w, amount).toBeLessThanOrEqual(stamp.x);
+
+      // In Urdu the stamp is on the left, and the currency is the nearer to it.
+      const urdu = await paintPicture(thanks({ amount, language: 'ur' }));
+      const [cur, urduStamp] = [urdu.layout['.cur']![0]!, urdu.layout['.stamp']![0]!];
+      expect(cur.x, amount).toBeGreaterThanOrEqual(urduStamp.x + urduStamp.w);
+    }
+  });
 });
 
 describe('the thank-you picture', () => {
-  it('says what was received, how and when, what is left and what was owed before, under the shop’s logo', () => {
-    const html = pictureHtml(thanks(), '');
-    const text = words(html);
-
-    expect(html).toContain(`<img class="logo" src="${LOGO}"`);
-    expect(text).toContain('Payment receipt 16 November 2026');
-    expect(text).toContain('Dear Ali Traders,');
-    expect(text).toContain('Thank you for your payment');
-    expect(text).toContain('Amount received Rs 25,000');
-    expect(text).toContain('Paid in cash on 16 November 2026');
-    expect(text).toContain('Balance remaining Rs 55,576');
-    expect(text).toContain('Before this payment Rs 80,576');
-    expect(text).toContain('Thank you for always being with us.');
-    expect(text).toContain('NAIMAT TRADERS ★ PAYMENT RECEIVED ★');
-    expect(text).toContain('16.11.2026');
+  it('says what was received, how and when, what is left and what was owed before', async () => {
+    expect(await says(thanks())).toEqual([
+      'Payment receipt',
+      '16 November 2026',
+      'Dear Ali Traders,',
+      'Thank you for your payment',
+      'Amount received',
+      '25,000',
+      'Rs',
+      'Paid in cash on 16 November 2026',
+      'NAIMAT TRADERS ★ PAYMENT RECEIVED ★',
+      'RECEIVED',
+      '16.11.2026',
+      'Balance remaining',
+      'Rs',
+      '55,576',
+      'Before this payment',
+      'Rs 80,576',
+      'Thank you for always being with us.',
+    ]);
   });
 
-  it('turns into the account-clear picture when nothing is left to pay', () => {
-    const text = words(pictureHtml(thanks({ balance: '0', before: '25000' }), ''));
+  it('turns into the account-clear picture when nothing is left to pay', async () => {
+    const text = await says(thanks({ balance: '0', before: '25000' }));
 
     expect(text).toContain('Your account is fully clear');
     expect(text).toContain('Nothing is left to pay.');
     expect(text).not.toContain('Balance remaining');
   });
 
-  it('leaves out what was owed before when it is not known to add up', () => {
-    expect(words(pictureHtml(thanks({ before: null }), ''))).not.toContain('Before this payment');
+  it('leaves out what was owed before when it is not known to add up', async () => {
+    expect(await says(thanks({ before: null }))).not.toContain('Before this payment');
   });
 
-  it('names a method it does not know as it was recorded', () => {
-    expect(words(pictureHtml(thanks({ method: 'JazzCash', cash: false }), ''))).toContain('Paid by JazzCash on 16 November 2026');
-    expect(words(pictureHtml(thanks({ method: 'Bank', cash: false }), ''))).toContain('Paid by bank transfer on');
+  it('names a method it does not know as it was recorded', async () => {
+    expect(await says(thanks({ method: 'JazzCash', cash: false }))).toContain('Paid by JazzCash on 16 November 2026');
+    expect(await says(thanks({ method: 'Bank', cash: false }))).toContain('Paid by bank transfer on 16 November 2026');
   });
 
-  it('is written right to left in Urdu, keeping names and figures in Latin letters', () => {
-    const html = pictureHtml(thanks({ language: 'ur' }), '');
-    const text = words(html);
+  it('is written right to left in Urdu, keeping names and figures in Latin letters', async () => {
+    const picture = thanks({ language: 'ur' });
 
-    expect(html).toContain('<html lang="ur" dir="rtl">');
-    expect(text).toContain('رسیدِ ادائیگی');
-    expect(text).toContain('محترم Ali Traders ،');
-    expect(text).toContain('وصول شدہ رقم 25,000 روپے');
-    expect(text).toContain('16 نومبر 2026 کو نقد وصول ہوئے');
-    expect(text).toContain('باقی حساب');
-    expect(html).toContain('<span class="lat">Ali Traders</span>');
+    expect(await says(picture)).toEqual([
+      'رسیدِ ادائیگی',
+      '16 نومبر 2026',
+      'محترم Ali Traders،',
+      'ادائیگی کا بہت شکریہ',
+      'وصول شدہ رقم',
+      '25,000',
+      'روپے',
+      '16 نومبر 2026 کو نقد وصول ہوئے',
+      'NAIMAT TRADERS ★ PAYMENT RECEIVED ★',
+      'وصول',
+      '16.11.2026',
+      'باقی حساب',
+      '55,576',
+      'روپے',
+      'اس ادائیگی سے پہلے',
+      '80,576',
+      'ہمیشہ ساتھ دینے کا شکریہ',
+    ]);
+    // Set against the right-hand margin.
+    const hello = await box(picture, '.hello');
+    expect(hello.x + hello.w).toBeCloseTo(338, 5);
+    const amount = await box(picture, '.amt');
+    expect(amount.x + amount.w).toBeCloseTo(338, 5);
   });
 
-  it('prints the shop’s name where the logo goes when there is no logo', () => {
-    const html = pictureHtml(thanks({ business: { ...business, logo: null } }), '');
+  it('puts the shop’s logo at the top', async () => {
+    const logo = await box(thanks(), '.logo');
 
-    expect(html).not.toContain('<img');
-    expect(html).toContain('<div class="brand">Naimat Traders</div>');
+    expect(logo.y).toBe(16);
+    expect(logo.h).toBe(62);
+    expect(logo.x).toBe(22);
+  });
+
+  it('prints the shop’s name where the logo goes when there is no logo', async () => {
+    const { text, layout } = await paintPicture(thanks({ business: { ...business, logo: null } }));
+
+    expect(layout['.logo']).toBeUndefined();
+    expect(text[0]).toBe('Naimat Traders');
+  });
+
+  it('never fetches a logo: only one carried in the picture itself is drawn', async () => {
+    let requests = 0;
+    const server = createServer((_request, response) => {
+      requests += 1;
+      response.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    try {
+      const { port } = server.address() as AddressInfo;
+      const { text, layout } = await paintPicture(thanks({ business: { ...business, logo: `http://127.0.0.1:${port}/logo.png` } }));
+
+      expect(requests).toBe(0);
+      expect(layout['.logo']).toBeUndefined();
+      expect(text[0]).toBe('Naimat Traders');
+    } finally {
+      server.close();
+    }
   });
 });
 
 describe('the reminder picture', () => {
-  it('says what is open, since when, and who will call', () => {
-    const text = words(pictureHtml(reminder(), ''));
-
-    expect(text).toContain('Balance reminder 16 November 2026');
-    expect(text).toContain('A gentle reminder');
-    expect(text).toContain('Still open on your account Rs 80,576');
-    expect(text).toContain('Open since 26 October, 21 days');
-    expect(text).toContain('IY Imran Yousaf will visit you soon. Please hand the payment to them.');
-    expect(text).toContain('Already paid? Let us know and we will check.');
+  it('says what is open, since when, and who will call', async () => {
+    expect(await says(reminder())).toEqual([
+      'Balance reminder',
+      '16 November 2026',
+      'Dear Ali Traders,',
+      'A gentle reminder',
+      'Still open on your account',
+      '80,576',
+      'Rs',
+      'Open since 26 October, 21 days',
+      'IY',
+      'Imran Yousaf will visit you soon.',
+      'Please hand the payment to them.',
+      'Already paid? Let us know and we will check.',
+    ]);
   });
 
-  it('gives the year of an older due date, and one day as a day', () => {
-    expect(words(pictureHtml(reminder({ due: { date: '2025-12-30', daysLate: 321 } }), ''))).toContain('Open since 30 December 2025, 321 days');
-    expect(words(pictureHtml(reminder({ due: { date: '2026-11-15', daysLate: 1 } }), ''))).toContain('Open since 15 November, 1 day');
+  it('gives the year of an older due date, and one day as a day', async () => {
+    expect(await says(reminder({ due: { date: '2025-12-30', daysLate: 321 } }))).toContain('Open since 30 December 2025, 321 days');
+    expect(await says(reminder({ due: { date: '2026-11-15', daysLate: 1 } }))).toContain('Open since 15 November, 1 day');
   });
 
-  it('leaves out the date when nothing is late, and promises a representative when no booker is known', () => {
-    const text = words(pictureHtml(reminder({ due: null, booker: null }), ''));
+  it('leaves out the date when nothing is late, and promises a representative when no booker is known', async () => {
+    const text = await says(reminder({ due: null, booker: null }));
 
-    expect(text).not.toContain('Open since');
-    expect(text).toContain('Our representative will be in touch soon.');
+    expect(text.join(' ')).not.toContain('Open since');
+    expect(text.join(' ')).toContain('Our representative will be in touch soon.');
   });
 
-  it('is written right to left in Urdu', () => {
-    const text = words(pictureHtml(reminder({ language: 'ur' }), ''));
-
-    expect(text).toContain('السلام علیکم Ali Traders ،');
-    expect(text).toContain('ایک یاد دہانی');
-    expect(text).toContain('26 اکتوبر سے باقی، 21 دن');
-    expect(text).toContain('Imran Yousaf جلد آپ سے ملیں گے');
-    expect(text).toContain('ادائیگی انہیں دے دیجیے گا۔');
-    expect(words(pictureHtml(reminder({ language: 'ur', booker: null }), ''))).toContain('ہمارا نمائندہ جلد آپ سے رابطہ کرے گا۔');
+  it('is written right to left in Urdu', async () => {
+    expect(await says(reminder({ language: 'ur' }))).toEqual([
+      'یاد دہانی',
+      '16 نومبر 2026',
+      'السلام علیکم Ali Traders،',
+      'ایک یاد دہانی',
+      'آپ کے حساب میں ابھی باقی',
+      '80,576',
+      'روپے',
+      '26 اکتوبر سے باقی، 21 دن',
+      'IY',
+      'Imran Yousaf جلد آپ سے ملیں گے',
+      'ادائیگی انہیں دے دیجیے گا۔',
+      'اگر بھیج چکے ہیں تو بتا دیجیے، ہم چیک کر لیتے ہیں۔',
+    ]);
+    expect(await says(reminder({ language: 'ur', booker: null }))).toContain('ہمارا نمائندہ جلد آپ سے رابطہ کرے گا۔');
   });
 });
 
-describe('the page', () => {
-  it('cannot be steered by a name: every value is escaped', () => {
-    const html = pictureHtml(
-      thanks({ customer: '<script>alert(1)</script> & "Co"', method: '<b>x</b>', cash: false, business: { ...business, name: '<i>Shop</i>', logo: null } }),
-      '',
-    );
+describe('the drawing', () => {
+  it('is a JPEG of 1080 by 1350 pixels', async () => {
+    const { jpeg } = await paintPicture(thanks());
 
-    expect(html).not.toContain('<script>');
-    expect(html).not.toContain('<b>x</b>');
-    expect(html).not.toContain('<i>Shop</i>');
-    expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;Co&quot;');
+    expect(jpeg.subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
+    const image = await loadImage(jpeg);
+    expect([image.width, image.height]).toEqual([1080, 1350]);
   });
 
-  it('may load nothing: no scripts, no network, only its own styles, fonts and logo', () => {
-    const html = pictureHtml(thanks(), '');
-
-    expect(html).toContain(`content="default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:"`);
-    expect(html).not.toMatch(/https?:\/\//);
+  it('draws a name exactly as it is written, whatever it contains', async () => {
+    expect(await says(reminder({ customer: '<script>alert(1)</script> & "Co"' }))).toContain('Dear <script>alert(1)</script> & "Co",');
   });
 
-  it('carries the fonts it is given', () => {
-    expect(pictureHtml(thanks(), '@font-face{font-family:Sora}')).toContain('@font-face{font-family:Sora}');
+  it('shortens a name too long for its line, ending it with an ellipsis', async () => {
+    const picture = thanks({ customer: 'Muhammad Abdullah General Store & Wholesale Karachi' });
+
+    expect(await says(picture)).toContain('Dear Muhammad Abdullah General Store & Wholes…');
+    expect((await box(picture, '.hello')).w).toBeLessThanOrEqual(316);
   });
 });
 
@@ -260,24 +338,5 @@ describe('the logo', () => {
 
   it('is left out when it is not an image Business settings accepts', () => {
     expect(logoDataUrl(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toBeNull();
-  });
-});
-
-describe('finding a browser', () => {
-  it('looks for Chrome, then Edge, where Windows installs them', () => {
-    const found = browserCandidates('win32', {
-      PROGRAMFILES: 'C:\\Program Files',
-      'PROGRAMFILES(X86)': 'C:\\Program Files (x86)',
-      LOCALAPPDATA: 'C:\\Users\\shop\\AppData\\Local',
-    });
-
-    expect(found[0]).toBe('C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe');
-    expect(found).toContain('C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe');
-    expect(found.findIndex((item) => item.includes('Edge'))).toBeGreaterThan(found.findLastIndex((item) => item.includes('Chrome')));
-  });
-
-  it('knows the usual places on Linux and macOS', () => {
-    expect(browserCandidates('linux', {})).toContain('/usr/bin/google-chrome-stable');
-    expect(browserCandidates('darwin', {})).toContain('/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge');
   });
 });

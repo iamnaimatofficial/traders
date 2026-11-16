@@ -1,18 +1,17 @@
 import { env } from '../../../config/env.js';
 import { logger } from '../../../config/logger.js';
 import { loadBusiness } from '../../documents/invoice-document.service.js';
-import { PICTURE_MIMETYPE, pictureBrowser, PictureUnavailable } from './picture-browser.js';
-import { fontCss } from './picture-fonts.js';
-import { pictureHtml } from './picture-html.js';
+import { PICTURE_MIMETYPE, picturePainter, PictureUnavailable } from './picture-painter.js';
 import type { PictureBusiness, PictureSpec } from './picture.js';
 
 /**
  * The WhatsApp pictures, as the rest of the app sees them.
  *
  * A thank-you or a reminder goes as a picture with its words as the caption, while the
- * shop has pictures switched on in Settings → WhatsApp. When no picture can be drawn —
- * no browser on the machine, anything failing on the way — the same message goes as
- * words alone, so a picture can delay a message by a second but never stop one.
+ * shop has pictures switched on in Settings → WhatsApp. The server draws them itself, on
+ * a worker thread of its own, with no browser or other program. When no picture can be
+ * drawn, for any reason, the same message goes as words alone, so a picture can delay a
+ * message by a moment but never stop one.
  */
 
 export { PICTURE_MIMETYPE, PictureUnavailable };
@@ -20,12 +19,11 @@ export { PICTURE_MIMETYPE, PictureUnavailable };
 /** Turns a picture into image bytes, of the PICTURE_MIMETYPE kind. */
 export type PictureDrawer = (picture: PictureSpec) => Promise<Buffer>;
 
-/** The real one: the approved design, filled in and photographed by the installed browser. */
-const drawWithBrowser: PictureDrawer = async (picture) =>
-  pictureBrowser.draw(pictureHtml(picture, await fontCss(picture.language)));
+/** The real one: the approved design, drawn on the picture worker. */
+const drawOnWorker: PictureDrawer = (picture) => picturePainter.draw(picture);
 
-// No test starts a browser: a test that wants pictures hands in a stand-in.
-let drawer: PictureDrawer | null = env.isTest ? null : drawWithBrowser;
+// No test starts the worker by the way: a test that wants pictures hands in a stand-in.
+let drawer: PictureDrawer | null = env.isTest ? null : drawOnWorker;
 
 /** Replaces how pictures are drawn; null means none can be. Tests use it. */
 export function setPictureDrawer(next: PictureDrawer | null): void {
@@ -38,7 +36,7 @@ export async function drawPicture(picture: PictureSpec): Promise<Buffer> {
   return drawer(picture);
 }
 
-/** The last problem logged, so a missing browser is reported once and not with every message. */
+/** The last problem logged, so a lasting one is reported once and not with every message. */
 let lastProblem: string | null = null;
 
 /**

@@ -91,11 +91,6 @@ const envSchema = z.object({
    * login. Required when WhatsApp is enabled; losing it means linking again.
    */
   WHATSAPP_AUTH_KEY: z.string().min(32, 'WHATSAPP_AUTH_KEY must be at least 32 characters').optional(),
-  /**
-   * The Edge or Chrome that draws the WhatsApp pictures, when it is not installed in the
-   * usual place. Whether pictures are sent at all is the shop's choice, in Settings → WhatsApp.
-   */
-  WHATSAPP_PICTURE_BROWSER: z.string().min(1).optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
