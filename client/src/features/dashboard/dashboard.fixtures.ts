@@ -1,4 +1,11 @@
-import type { DashboardCharts, DashboardSummary, MoneyInsight, SalesInsight } from './dashboard.api';
+import type {
+  CustomersInsight,
+  DashboardCharts,
+  DashboardSummary,
+  MoneyInsight,
+  SalesInsight,
+  StockInsight,
+} from './dashboard.api';
 
 /**
  * One shop's dashboard, for the dashboard's tests. Typed against the API, so a
@@ -258,5 +265,89 @@ export function moneyInsightFixture(days = 30): MoneyInsight {
       { weekStart: '2026-08-31', moneyIn: '120000', moneyOut: '90500' },
     ],
     totals: { moneyIn: '1068500', moneyOut: '744000', leftOver: '324500' },
+  };
+}
+
+export function stockInsightFixture(days = 30): StockInsight {
+  return {
+    currency: 'PKR',
+    days,
+    valueAtCost: '1842500',
+    activeProducts: 132,
+    inStock: 124,
+    lowStock: 6,
+    outOfStock: 2,
+    // As the server sends them: the best sellers by quantity, not by days left.
+    daysLeft: [
+      { productId: 'd1', name: 'Nestle milk pack 1 L', unit: 'pack', currentStock: '190', perDay: '6.000', daysLeft: 31 },
+      { productId: 'd2', name: 'Tapal Danedar 950 g', unit: 'pack', currentStock: '58', perDay: '13.967', daysLeft: 4 },
+      { productId: 'd3', name: 'Basmati rice 5 kg', unit: 'bag', currentStock: '15', perDay: '1.667', daysLeft: 9 },
+      { productId: 'd4', name: 'Dalda cooking oil 3 L', unit: 'tin', currentStock: '27', perDay: '1.300', daysLeft: 20 },
+      { productId: 'd5', name: 'Surf Excel 1 kg', unit: 'pack', currentStock: '12', perDay: '1.000', daysLeft: 12 },
+      { productId: 'd6', name: 'Lux soap', unit: 'bar', currentStock: '30', perDay: '0.300', daysLeft: 100 },
+    ],
+    slowMoving: {
+      totalValue: '86400',
+      count: 6,
+      items: [
+        // Midday in Karachi on 20 June: 74 days before the summary's 2 September.
+        { productId: 's1', name: 'Olpers cream 200 ml', unit: 'pack', currentStock: '64', value: '21800', lastSoldAt: '2026-06-20T07:00:00.000Z' },
+        { productId: 's2', name: 'Shan biryani masala', unit: 'pack', currentStock: '55', value: '13700', lastSoldAt: null },
+      ],
+    },
+  };
+}
+
+export function customersInsightFixture(days = 30): CustomersInsight {
+  return {
+    currency: 'PKR',
+    days,
+    boughtInPeriod: 64,
+    totalCustomers: 172,
+    receivables: '80576',
+    newThisMonth: {
+      count: 2,
+      items: [
+        { customerId: 'n1', name: 'Faisal Store', createdAt: '2026-09-01T07:00:00.000Z', sales: '8400' },
+        { customerId: 'n2', name: 'Sadiq Kiryana', createdAt: '2026-09-02T07:00:00.000Z', sales: '0' },
+      ],
+    },
+    // One who can be called and messaged, one who opted out of WhatsApp, and
+    // one with no phone on record.
+    stoppedBuying: {
+      count: 3,
+      items: [
+        {
+          customerId: 'l1',
+          name: 'Rehman Super Store',
+          area: 'Iqbal Town',
+          phone: '0300 1234567',
+          whatsappOptOut: false,
+          lastBoughtAt: '2026-07-26T07:00:00.000Z',
+          daysSince: 38,
+          usualMonthly: '46000.00',
+        },
+        {
+          customerId: 'l2',
+          name: 'Ghani Kiryana',
+          area: null,
+          phone: '+92 321 7654321',
+          whatsappOptOut: true,
+          lastBoughtAt: '2026-07-30T07:00:00.000Z',
+          daysSince: 34,
+          usualMonthly: '31500.00',
+        },
+        {
+          customerId: 'l3',
+          name: 'Noor Mart',
+          area: 'Samanabad',
+          phone: null,
+          whatsappOptOut: false,
+          lastBoughtAt: '2026-07-23T07:00:00.000Z',
+          daysSince: 41,
+          usualMonthly: '22800.00',
+        },
+      ],
+    },
   };
 }

@@ -138,17 +138,23 @@ export function PanelRow({
   value: ReactNode;
   to?: string;
 }) {
+  const lead =
+    avatar ??
+    (Icon && (
+      <span aria-hidden className={cn('grid h-9 w-9 place-items-center rounded-control', ROW_TINTS[tint])}>
+        <Icon className="h-[1.125rem] w-[1.125rem]" strokeWidth={1.9} />
+      </span>
+    ));
+
   return (
     <div
       data-slot="row"
-      className="relative grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 border-t border-line-subtle px-5 py-3 transition-colors first:border-t-0 hover:bg-surface-sunken"
+      className={cn(
+        'relative grid items-center gap-x-3 border-t border-line-subtle px-5 py-3 transition-colors first:border-t-0 hover:bg-surface-sunken',
+        lead ? 'grid-cols-[auto_minmax(0,1fr)_auto]' : 'grid-cols-[minmax(0,1fr)_auto]',
+      )}
     >
-      {avatar ??
-        (Icon && (
-          <span aria-hidden className={cn('grid h-9 w-9 place-items-center rounded-control', ROW_TINTS[tint])}>
-            <Icon className="h-[1.125rem] w-[1.125rem]" strokeWidth={1.9} />
-          </span>
-        ))}
+      {lead}
       <span className="min-w-0">
         <span className="block truncate text-body-sm font-semibold text-ink">
           {to ? (

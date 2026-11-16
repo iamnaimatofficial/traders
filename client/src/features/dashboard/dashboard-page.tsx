@@ -5,15 +5,16 @@ import { Boxes, Plus, Wallet } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { ButtonLink } from '@/components/ui/button';
 import { SegmentedControl } from '@/components/ui/segmented-control';
-import { EmptyState } from '@/components/ui/states';
 import { formatLongDateKey } from '@/lib/format';
 import { CHART_WINDOWS, dashboardSummaryQuery } from './dashboard.api';
 import type { ChartWindow, DashboardTab } from './dashboard.api';
 import { dashboardSearch, daysFrom, tabFrom } from './dashboard-links';
 import { DashboardTabs } from './dashboard-tabs';
+import { CustomersTab } from './customers-tab';
 import { MoneyTab } from './money-tab';
 import { OverviewTab } from './overview-tab';
 import { SalesTab } from './sales-tab';
+import { StockTab } from './stock-tab';
 
 const PERIODS = CHART_WINDOWS.map((window) => ({ value: String(window), label: `${window} days` }));
 
@@ -105,17 +106,9 @@ export function DashboardPage() {
         {tab === 'overview' && <OverviewTab days={days} />}
         {tab === 'sales' && <SalesTab days={days} />}
         {tab === 'money' && <MoneyTab days={days} />}
-        {(tab === 'stock' || tab === 'customers') && <TabOnItsWay />}
+        {tab === 'stock' && <StockTab days={days} />}
+        {tab === 'customers' && <CustomersTab days={days} />}
       </div>
     </>
-  );
-}
-
-function TabOnItsWay() {
-  return (
-    <EmptyState
-      title="This tab is on its way"
-      description="Its figures are being added. Overview has today, the month and the period at a glance."
-    />
   );
 }
