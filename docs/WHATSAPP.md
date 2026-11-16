@@ -277,8 +277,11 @@ sending.
   Urdu messages carry the English one.
 - **Drawn by the machine's own browser.** Microsoft Edge (part of Windows) or Google
   Chrome draws each picture in the background: about two seconds for the first, a
-  third of a second after that. Nothing is downloaded, and the browser closes after
-  five idle minutes. Each picture is a 1080 × 1350 JPEG of about 220 KB.
+  third of a second after that. Nothing is downloaded. Open, the browser holds about
+  290 MB of memory but almost no processor time, and the app's own pages are no
+  slower while it draws; it closes a minute after the last picture, so a run of
+  reminders keeps one browser and an idle shop keeps none. Each picture is a
+  1080 × 1350 JPEG of about 220 KB.
 - **Never in the way.** With no browser found, or if a picture fails, the message goes
   as text, exactly as it did before pictures, and the reason is logged once.
 - **See them first.** Settings → WhatsApp → **Preview messages** shows all three for the

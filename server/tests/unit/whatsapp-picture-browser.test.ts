@@ -36,6 +36,35 @@ describe('the picture browser', () => {
     expect(browser.close).toHaveBeenCalledTimes(1);
   });
 
+  it('closes the browser once it has had nothing to draw for a while, and starts another for the next picture', async () => {
+    const first = fakeBrowser();
+    const second = fakeBrowser();
+    const start = vi.fn<() => Promise<DrawingBrowser>>().mockResolvedValueOnce(first).mockResolvedValueOnce(second);
+    const pictures = new PictureBrowser(start, { drawMs: 1_000, idleMs: 30 });
+
+    await pictures.draw('<p>1</p>');
+    expect(first.close).not.toHaveBeenCalled();
+    // An open browser holds about 290 MB, so it is not kept a moment longer than the pictures need.
+    await vi.waitFor(() => expect(first.close).toHaveBeenCalledTimes(1), { timeout: 1_000, interval: 10 });
+
+    await expect(pictures.draw('<p>2</p>')).resolves.toBe(PICTURE);
+    expect(start).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps one browser across pictures that come close together, as sends do', async () => {
+    const browser = fakeBrowser();
+    const start = vi.fn(async () => browser);
+    const pictures = new PictureBrowser(start, { drawMs: 1_000, idleMs: 80 });
+
+    for (let i = 0; i < 4; i++) {
+      await pictures.draw(`<p>${i}</p>`);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+    }
+
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(browser.close).not.toHaveBeenCalled();
+  });
+
   it('gives up on a picture that never finishes, ends that browser, and draws the next with a fresh one', async () => {
     const stuck = fakeBrowser(() => never<Buffer>());
     const fresh = fakeBrowser();

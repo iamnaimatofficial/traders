@@ -7,8 +7,10 @@ import { env } from '../../../config/env.js';
  *
  * Nothing is downloaded: Edge comes with Windows, and the browser is only borrowed, in
  * the background, with its own throwaway profile. It is started for the first picture,
- * draws one picture at a time, and is closed after a few idle minutes, so a shop that
- * sends a handful of thank-yous a day is not paying for a browser all day.
+ * draws one picture at a time, and is closed a minute after the last one. Open, it holds
+ * about 290 MB (measured: its processes barely touch the CPU while idle, and the app's
+ * own requests are no slower while it draws), so it is never kept longer than sending
+ * needs: a run of reminders, 4 to 10 seconds apart, keeps the one browser throughout.
  *
  * A picture can delay a message, never stop anything. Every draw has a time limit; a
  * browser that hangs, fails or never starts is ended without being waited on, and the
@@ -32,7 +34,7 @@ export const PICTURE_MIMETYPE = 'image/jpeg';
 const JPEG_QUALITY = 90;
 
 /** How long one picture may take, and how long the browser stays open with nothing to draw. */
-const LIMITS = { drawMs: 20_000, idleMs: 5 * 60_000 };
+const LIMITS = { drawMs: 20_000, idleMs: 60_000 };
 /** How long the browser may take to start, and to answer any one command. */
 const START_TIMEOUT_MS = 15_000;
 const COMMAND_TIMEOUT_MS = 15_000;
