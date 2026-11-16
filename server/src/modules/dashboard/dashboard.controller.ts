@@ -25,3 +25,15 @@ export async function money(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof insightQuerySchema }>(req);
   ok(res, await insights.getMoneyInsight(query));
 }
+
+/** The Stock tab: stock value, days left for best sellers, and slow movers. */
+export async function stock(req: Request, res: Response): Promise<void> {
+  const { query } = validated<{ query: typeof insightQuerySchema }>(req);
+  ok(res, await insights.getStockInsight(query));
+}
+
+/** The Customers tab: who bought, who is new, and who stopped buying. */
+export async function customers(req: Request, res: Response): Promise<void> {
+  const { query } = validated<{ query: typeof insightQuerySchema }>(req);
+  ok(res, await insights.getCustomersInsight(query));
+}

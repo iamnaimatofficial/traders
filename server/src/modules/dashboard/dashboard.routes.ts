@@ -14,3 +14,5 @@ dashboardRouter.get('/summary', asyncHandler(controller.summary));
 dashboardRouter.get('/charts', validate({ query: chartsQuerySchema }), asyncHandler(controller.charts));
 dashboardRouter.get('/sales', validate({ query: insightQuerySchema }), asyncHandler(controller.sales));
 dashboardRouter.get('/money', validate({ query: insightQuerySchema }), asyncHandler(controller.money));
+dashboardRouter.get('/stock', validate({ query: insightQuerySchema }), asyncHandler(controller.stock));
+dashboardRouter.get('/customers', validate({ query: insightQuerySchema }), asyncHandler(controller.customers));

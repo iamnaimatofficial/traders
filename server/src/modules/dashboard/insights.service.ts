@@ -14,7 +14,7 @@ import {
 } from '../../utils/date-range.js';
 import type { DateRange } from '../../utils/date-range.js';
 import { utcInstant } from '../../utils/sql.js';
-import { businessContext, owedTotals, salesBetween } from './dashboard.service.js';
+import { businessContext, owedTotals, salesBetween, stockCounts } from './dashboard.service.js';
 import type { InsightQuery } from './dashboard.schema.js';
 
 /**
@@ -305,6 +305,317 @@ export async function getMoneyInsight(query: InsightQuery, now: Date = new Date(
       moneyIn: decimalToString(totalIn),
       moneyOut: decimalToString(totalOut),
       leftOver: decimalToString(totalIn.sub(totalOut)),
+    },
+  };
+}
+
+// ---------------------------------------------------------------- Stock
+
+export interface StockInsight {
+  currency: string;
+  days: number;
+  /** What the stock on the shelves cost: current stock × purchase price, over active products. */
+  valueAtCost: string;
+  activeProducts: number;
+  inStock: number;
+  lowStock: number;
+  outOfStock: number;
+  /** Up to 8 best sellers by base quantity in the period, with how long their stock lasts at that pace. */
+  daysLeft: { productId: string; name: string; unit: string; currentStock: string; perDay: string; daysLeft: number | null }[];
+  /** Stock with no posted sale in the last 60 days, most money tied up first. */
+  slowMoving: {
+    totalValue: string;
+    count: number;
+    items: { productId: string; name: string; unit: string; currentStock: string; value: string; lastSoldAt: Date | null }[];
+  };
+}
+
+/** How long stock sits unsold before it counts as slow-moving. */
+const SLOW_AFTER_DAYS = 60;
+
+export async function getStockInsight(query: InsightQuery, now: Date = new Date()): Promise<StockInsight> {
+  const business = await businessContext();
+  const timeZone = business.timezone;
+  const { window } = windowAndBefore(now, query.days, timeZone);
+  const slowSince = trailingDaysRange(now, SLOW_AFTER_DAYS, timeZone).start;
+
+  const [value, counts, activeProducts, bestSellers, slow] = await Promise.all([
+    prisma.$queryRaw<[{ value: string }]>`
+      SELECT COALESCE(SUM(p."currentStock" * p."purchasePrice"), 0)::text AS "value"
+      FROM "Product" p
+      WHERE p.active = true AND p."currentStock" > 0
+    `,
+    stockCounts(business.lowStockThreshold),
+    prisma.product.count({ where: { active: true } }),
+
+    // Base units, so a product sold in cartons and pieces adds up to one pace.
+    prisma.$queryRaw<{ productId: string; name: string; unit: string; currentStock: string; sold: string }[]>`
+      SELECT
+        p.id::text             AS "productId",
+        p.name                 AS "name",
+        u.name                 AS "unit",
+        p."currentStock"::text AS "currentStock",
+        SUM(item."baseQuantity")::text AS "sold"
+      FROM "InvoiceItem" item
+      JOIN "Invoice" i ON i.id = item."invoiceId"
+      JOIN "Product" p ON p.id = item."productId"
+      JOIN "Unit" u ON u.id = p."baseUnitId"
+      WHERE i.status = 'POSTED'::"InvoiceStatus"
+        AND p.active = true
+        AND i.date >= ${utcInstant(window.start)}
+        AND i.date <  ${utcInstant(window.end)}
+      GROUP BY p.id, p.name, u.name, p."currentStock"
+      ORDER BY SUM(item."baseQuantity") DESC, p.name ASC
+      LIMIT 8
+    `,
+
+    // A product never sold counts once it is older than the cut-off, so stock
+    // bought last week is not called slow for having had no time to sell. The
+    // totals are taken over every slow product, before the list is cut to 10.
+    prisma.$queryRaw<
+      {
+        productId: string;
+        name: string;
+        unit: string;
+        currentStock: string;
+        value: string;
+        lastSoldAt: Date | null;
+        total: string;
+        count: number;
+      }[]
+    >`
+      WITH last_sale AS (
+        SELECT item."productId", MAX(i.date) AS "lastSoldAt"
+        FROM "InvoiceItem" item
+        JOIN "Invoice" i ON i.id = item."invoiceId"
+        WHERE i.status = 'POSTED'::"InvoiceStatus"
+        GROUP BY item."productId"
+      ),
+      slow AS (
+        SELECT
+          p.id, p.name, u.name AS unit, p."currentStock",
+          p."currentStock" * p."purchasePrice" AS value,
+          ls."lastSoldAt"
+        FROM "Product" p
+        JOIN "Unit" u ON u.id = p."baseUnitId"
+        LEFT JOIN last_sale ls ON ls."productId" = p.id
+        WHERE p.active = true
+          AND p."currentStock" > 0
+          AND (
+            ls."lastSoldAt" < ${utcInstant(slowSince)}
+            OR (ls."lastSoldAt" IS NULL AND p."createdAt" < ${utcInstant(slowSince)})
+          )
+      )
+      SELECT
+        id::text               AS "productId",
+        name                   AS "name",
+        unit                   AS "unit",
+        "currentStock"::text   AS "currentStock",
+        value::text            AS "value",
+        "lastSoldAt"           AS "lastSoldAt",
+        (SUM(value) OVER ())::text AS "total",
+        (COUNT(*) OVER ())::int    AS "count"
+      FROM slow
+      ORDER BY value DESC, name ASC
+      LIMIT 10
+    `,
+  ]);
+
+  return {
+    currency: business.currency,
+    days: query.days,
+    valueAtCost: amount(value[0].value),
+    activeProducts,
+    ...counts,
+    daysLeft: bestSellers.map((row) => {
+      const perDay = toDecimal(row.sold).div(query.days);
+      const stock = toDecimal(row.currentStock);
+      return {
+        productId: row.productId,
+        name: row.name,
+        unit: row.unit,
+        currentStock: decimalToString(stock),
+        perDay: decimalToString(perDay.toDecimalPlaces(3, Prisma.Decimal.ROUND_HALF_UP)),
+        // Whole days, rounded down: "6 days left" must not promise a seventh.
+        daysLeft: perDay.isZero() ? null : Math.max(0, stock.div(perDay).floor().toNumber()),
+      };
+    }),
+    slowMoving: {
+      totalValue: amount(slow[0]?.total),
+      count: slow[0]?.count ?? 0,
+      items: slow.map((row) => ({
+        productId: row.productId,
+        name: row.name,
+        unit: row.unit,
+        currentStock: amount(row.currentStock),
+        value: amount(row.value),
+        lastSoldAt: row.lastSoldAt,
+      })),
+    },
+  };
+}
+
+// ---------------------------------------------------------------- Customers
+
+export interface CustomersInsight {
+  currency: string;
+  days: number;
+  /** Distinct customers with a posted invoice in the period. */
+  boughtInPeriod: number;
+  totalCustomers: number;
+  receivables: string;
+  /** Customers added since the 1st of the local month, newest first, with what they have bought this month. */
+  newThisMonth: { count: number; items: { customerId: string; name: string; createdAt: Date; sales: string }[] };
+  /**
+   * Regulars who went quiet: at least 2 posted invoices in the 90 local days
+   * before the last 30, and none in the last 30. Biggest usual spend first.
+   */
+  stoppedBuying: {
+    count: number;
+    items: {
+      customerId: string;
+      name: string;
+      area: string | null;
+      phone: string | null;
+      whatsappOptOut: boolean;
+      lastBoughtAt: Date;
+      daysSince: number;
+      usualMonthly: string;
+    }[];
+  };
+}
+
+/**
+ * Whole local days from one instant's date to another's. Both sides are UTC
+ * midnights of calendar dates, so the difference is an exact number of days.
+ */
+function daysBetween(from: Date, to: Date, timeZone: string): number {
+  const day = (instant: Date) => Date.parse(`${localDateKey(instant, timeZone)}T00:00:00.000Z`);
+  return (day(to) - day(from)) / 86_400_000;
+}
+
+export async function getCustomersInsight(query: InsightQuery, now: Date = new Date()): Promise<CustomersInsight> {
+  const business = await businessContext();
+  const timeZone = business.timezone;
+  const { window } = windowAndBefore(now, query.days, timeZone);
+  const month = monthRange(now, timeZone);
+  // Fixed windows, whatever the period switch says: stopping is a change of
+  // habit, not a figure for the last 7 days.
+  const lastMonth = trailingDaysRange(now, 30, timeZone);
+  const usualPeriod = { start: localDayOffset(lastMonth.start, -90, timeZone).start, end: lastMonth.start };
+
+  const [bought, totalCustomers, owed, newCustomers, stopped] = await Promise.all([
+    prisma.$queryRaw<[{ count: number }]>`
+      SELECT COUNT(DISTINCT i."customerId")::int AS "count"
+      FROM "Invoice" i
+      WHERE i.status = 'POSTED'::"InvoiceStatus"
+        AND i.date >= ${utcInstant(window.start)}
+        AND i.date <  ${utcInstant(window.end)}
+    `,
+    prisma.customer.count({ where: { active: true } }),
+    owedTotals(),
+
+    prisma.$queryRaw<{ customerId: string; name: string; createdAt: Date; sales: string; total: number }[]>`
+      SELECT
+        c.id::text    AS "customerId",
+        c.name        AS "name",
+        c."createdAt" AS "createdAt",
+        COALESCE((
+          SELECT SUM(i.total) FROM "Invoice" i
+          WHERE i."customerId" = c.id
+            AND i.status = 'POSTED'::"InvoiceStatus"
+            AND i.date >= ${utcInstant(month.start)}
+            AND i.date <  ${utcInstant(month.end)}
+        ), 0)::text AS "sales",
+        (COUNT(*) OVER ())::int AS "total"
+      FROM "Customer" c
+      WHERE c."createdAt" >= ${utcInstant(month.start)}
+        AND c."createdAt" <  ${utcInstant(month.end)}
+      ORDER BY c."createdAt" DESC, c.name ASC
+      LIMIT 6
+    `,
+
+    prisma.$queryRaw<
+      {
+        customerId: string;
+        name: string;
+        area: string | null;
+        phone: string | null;
+        whatsappOptOut: boolean;
+        lastBoughtAt: Date;
+        usual: string;
+        total: number;
+      }[]
+    >`
+      WITH usual AS (
+        SELECT i."customerId", SUM(i.total) AS sales
+        FROM "Invoice" i
+        WHERE i.status = 'POSTED'::"InvoiceStatus"
+          AND i.date >= ${utcInstant(usualPeriod.start)}
+          AND i.date <  ${utcInstant(usualPeriod.end)}
+        GROUP BY i."customerId"
+        HAVING COUNT(*) >= 2
+      ),
+      recent AS (
+        SELECT DISTINCT i."customerId"
+        FROM "Invoice" i
+        WHERE i.status = 'POSTED'::"InvoiceStatus"
+          AND i.date >= ${utcInstant(lastMonth.start)}
+          AND i.date <  ${utcInstant(lastMonth.end)}
+      ),
+      last_purchase AS (
+        SELECT i."customerId", MAX(i.date) AS "lastBoughtAt"
+        FROM "Invoice" i
+        WHERE i.status = 'POSTED'::"InvoiceStatus"
+        GROUP BY i."customerId"
+      )
+      SELECT
+        c.id::text          AS "customerId",
+        c.name              AS "name",
+        a.name              AS "area",
+        c.phone             AS "phone",
+        c."whatsappOptOut"  AS "whatsappOptOut",
+        l."lastBoughtAt"    AS "lastBoughtAt",
+        (u.sales / 3)::text AS "usual",
+        (COUNT(*) OVER ())::int AS "total"
+      FROM usual u
+      JOIN "Customer" c ON c.id = u."customerId"
+      JOIN last_purchase l ON l."customerId" = c.id
+      LEFT JOIN "RecoveryArea" a ON a.id = c."areaId"
+      WHERE c.active = true
+        AND NOT EXISTS (SELECT 1 FROM recent r WHERE r."customerId" = c.id)
+      ORDER BY u.sales DESC, c.name ASC
+      LIMIT 10
+    `,
+  ]);
+
+  return {
+    currency: business.currency,
+    days: query.days,
+    boughtInPeriod: bought[0].count,
+    totalCustomers,
+    receivables: owed.receivables.total,
+    newThisMonth: {
+      count: newCustomers[0]?.total ?? 0,
+      items: newCustomers.map((row) => ({
+        customerId: row.customerId,
+        name: row.name,
+        createdAt: row.createdAt,
+        sales: amount(row.sales),
+      })),
+    },
+    stoppedBuying: {
+      count: stopped[0]?.total ?? 0,
+      items: stopped.map((row) => ({
+        customerId: row.customerId,
+        name: row.name,
+        area: row.area,
+        phone: row.phone,
+        whatsappOptOut: row.whatsappOptOut,
+        lastBoughtAt: row.lastBoughtAt,
+        daysSince: daysBetween(row.lastBoughtAt, now, timeZone),
+        usualMonthly: decimalToString(toDecimal(row.usual).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)),
+      })),
     },
   };
 }
