@@ -1149,11 +1149,15 @@ export async function discardDraft(id: string, actorId: string): Promise<void> {
 }
 
 /**
- * Cancels an invoice by posting explicit reversals.
+ * Cancels an invoice by posting explicit reversals, and hands back the money
+ * taken with it.
  *
- * Nothing is deleted. The invoice, its items, its stock movements and its ledger
- * entries all remain; the cancellation adds opposing records so the history
- * shows both what happened and that it was undone.
+ * The invoice, its items, its stock movements and its sale ledger entry all
+ * remain; the cancellation adds opposing records so the history shows both what
+ * happened and that it was undone. The one thing removed is the payment taken
+ * at the counter with the sale, and its ledger credit: that money goes back to
+ * the customer with the sale, and the payment log and cash book must not go on
+ * counting it.
  */
 export async function cancelInvoice(id: string, reason: string | null, actorId: string): Promise<InvoiceDetailView> {
   await prisma.$transaction(async (tx) => {
@@ -1236,21 +1240,24 @@ export async function cancelInvoice(id: string, reason: string | null, actorId: 
       },
     });
 
-    // Reverse the credit given for money taken at the counter. The Payment row
-    // itself is left alone: cash really was received, and if it was refunded
-    // that is a separate outgoing payment.
-    if (invoice.paidAmount.gt(0)) {
-      await tx.customerTransaction.create({
-        data: {
-          customerId: invoice.customerId,
-          type: LedgerEntryType.REVERSAL,
-          amount: invoice.paidAmount,
-          referenceType: 'INVOICE',
-          referenceId: invoice.id,
-          invoiceId: invoice.id,
-          notes: `Reversed payment taken with ${invoice.invoiceNumber}`,
-          createdById: actorId,
-        },
+    // Money taken at the counter goes back with the sale, so the payment is
+    // removed, together with the ledger credit it earned. Deleted rather than
+    // reversed: the payment log, the cash book, the bank-account totals and the
+    // dashboards all read Payment rows, and a kept row would go on counting money
+    // the shop handed back. The customer's ledger is left with the sale and its
+    // reversal, which sum to nothing.
+    //
+    // Found through its ledger entry, the only place a counter payment is tied to
+    // its invoice. Payments recorded later are on account, not against a sale, so
+    // they stay. The invoice keeps `paidAmount` as the record of what was taken.
+    const counterPayments = await tx.customerTransaction.findMany({
+      where: { invoiceId: invoice.id, type: LedgerEntryType.PAYMENT, referenceType: 'PAYMENT' },
+      select: { id: true, referenceId: true },
+    });
+    if (counterPayments.length > 0) {
+      await tx.customerTransaction.deleteMany({ where: { id: { in: counterPayments.map((entry) => entry.id) } } });
+      await tx.payment.deleteMany({
+        where: { id: { in: counterPayments.flatMap((entry) => (entry.referenceId ? [entry.referenceId] : [])) } },
       });
     }
 

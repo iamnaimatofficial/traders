@@ -554,15 +554,43 @@ suite('/api/invoices', () => {
 
       expect((await getCustomerBalance(customerId)).toString()).toBe('0');
 
-      const reversals = await prisma.customerTransaction.findMany({ where: { type: LedgerEntryType.REVERSAL } });
-      expect(reversals.map((entry) => entry.amount.toString()).sort()).toEqual(['-400', '100']);
-      // Nothing was deleted — the original entries remain.
-      expect(await prisma.customerTransaction.count({ where: { customerId } })).toBe(4);
+      // The sale stays on the ledger with its reversal beside it; the counter
+      // payment's credit went with the payment.
+      const entries = await prisma.customerTransaction.findMany({
+        where: { customerId },
+        orderBy: { createdAt: 'asc' },
+      });
+      expect(entries.map((entry) => [entry.type, entry.amount.toString()])).toEqual([
+        [LedgerEntryType.INVOICE, '400'],
+        [LedgerEntryType.REVERSAL, '-400'],
+      ]);
     });
 
-    it('keeps the payment record, because the cash really was received', async () => {
-      await cancel().expect(200);
+    it('deletes the payment taken with the sale, so the payment log and cash book drop it', async () => {
       expect(await prisma.payment.count()).toBe(1);
+
+      await cancel().expect(200);
+
+      expect(await prisma.payment.count()).toBe(0);
+      expect(await prisma.customerTransaction.count({ where: { type: LedgerEntryType.PAYMENT } })).toBe(0);
+      // The invoice still says what was taken at the time.
+      expect((await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } })).paidAmount.toString()).toBe('100');
+    });
+
+    it('leaves alone a payment recorded later on account', async () => {
+      // Paid against the balance, not against this sale: nothing ties it to the invoice.
+      await request(app)
+        .post('/api/payments')
+        .set('Cookie', adminCookies)
+        .send({ partyType: 'CUSTOMER', customerId, amount: '50', paymentMethod: 'Cash' })
+        .expect(201);
+
+      await cancel().expect(200);
+
+      const left = await prisma.payment.findMany();
+      expect(left.map((payment) => payment.amount.toString())).toEqual(['50']);
+      // The sale is gone, so that 50 is now the customer's credit.
+      expect((await getCustomerBalance(customerId)).toString()).toBe('-50');
     });
 
     it('restores stock even when the product was deactivated after the sale', async () => {
@@ -578,7 +606,7 @@ suite('/api/invoices', () => {
 
       // The second attempt posted no further reversals.
       expect(await getCurrentStock(riceId)).toBe('100');
-      expect(await prisma.customerTransaction.count({ where: { type: LedgerEntryType.REVERSAL } })).toBe(2);
+      expect(await prisma.customerTransaction.count({ where: { type: LedgerEntryType.REVERSAL } })).toBe(1);
     });
 
     it('still reports an unknown invoice as not found', async () => {
@@ -606,7 +634,8 @@ suite('/api/invoices', () => {
 
       // And the money came back exactly once too.
       expect((await getCustomerBalance(customerId)).toString()).toBe('0');
-      expect(await prisma.customerTransaction.count({ where: { type: LedgerEntryType.REVERSAL } })).toBe(2);
+      expect(await prisma.customerTransaction.count({ where: { type: LedgerEntryType.REVERSAL } })).toBe(1);
+      expect(await prisma.payment.count()).toBe(0);
     });
     it('refuses to edit a cancelled invoice', async () => {
       await cancel().expect(200);

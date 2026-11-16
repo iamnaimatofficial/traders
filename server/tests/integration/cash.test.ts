@@ -252,7 +252,7 @@ suite('cash in hand', () => {
           partyType: 'CUSTOMER',
           customerId,
           amount: '250',
-          paymentMethod: 'Jazzcash',
+          paymentMethod: 'SadaPay',
           paymentMethodId: null,
           createdById: actorId,
         },
@@ -273,10 +273,7 @@ suite('cash in hand', () => {
   });
 
   describe('a cancelled sale', () => {
-    it('keeps its cash in the drawer, because the cash was handed over', async () => {
-      // Deliberate, and documented as a known gap: cancellation keeps the
-      // Payment row, and there is no way to record a refund today. If the money
-      // went back over the counter, this figure overstates the drawer.
+    it('takes its cash back out of the drawer, because the money goes back with the sale', async () => {
       await request(app)
         .post('/api/stock/movements')
         .set('Cookie', adminCookies)
@@ -295,7 +292,10 @@ suite('cash in hand', () => {
         .send({})
         .expect(200);
 
-      expect(await inHand()).toBe('700');
+      expect(await inHand()).toBe('0');
+      // Nor is it a movement on the day book.
+      const book = await cashBook(dayRange(new Date(), 'Asia/Karachi'));
+      expect(book.movements).toEqual([]);
     });
   });
 

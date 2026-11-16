@@ -105,7 +105,7 @@ suite('payment methods', () => {
       const response = await request(app)
         .post('/api/payment-methods')
         .set('Cookie', adminCookies)
-        .send({ name: 'Easypaisa' })
+        .send({ name: 'SadaPay' })
         .expect(201);
 
       expect(response.body.data.isCash).toBe(false);
@@ -175,8 +175,8 @@ suite('payment methods', () => {
       // The endpoint has always accepted any string, so rejecting one would
       // break a working client. It simply does not count as cash until an
       // administrator adds the method.
-      const response = await pay({ paymentMethod: 'Jazzcash' }).expect(201);
-      expect(response.body.data.payment).toMatchObject({ paymentMethod: 'Jazzcash', paymentMethodId: null });
+      const response = await pay({ paymentMethod: 'SadaPay' }).expect(201);
+      expect(response.body.data.payment).toMatchObject({ paymentMethod: 'SadaPay', paymentMethodId: null });
     });
 
     it('refuses a retired method the operator picked from a stale list', async () => {

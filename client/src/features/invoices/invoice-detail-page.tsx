@@ -575,14 +575,20 @@ function CancelInvoiceDialog({
     mutationFn: () => cancelInvoice(invoiceId, reason.trim() === '' ? null : reason.trim()),
     onSuccess: async (updated) => {
       queryClient.setQueryData(invoiceQueryKey(invoiceId), updated);
-      // Cancelling returns stock and reverses the ledger, so both are refetched —
-      // and with them what the customers owe. The payment log is left alone: the
-      // cash really did come in, and cancellation does not remove the Payment row.
+      // Cancelling returns stock, reverses the ledger and deletes the payment taken
+      // with the sale, so everything that reads any of those is refetched: stock,
+      // what customers owe, the payment log, the per-account bank totals, and the
+      // reports and dashboard (the cash book among them).
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['invoices'] }),
         queryClient.invalidateQueries({ queryKey: ['stock'] }),
         queryClient.invalidateQueries({ queryKey: ['products'] }),
         queryClient.invalidateQueries({ queryKey: ['customers'] }),
+        queryClient.invalidateQueries({ queryKey: ['credits'] }),
+        queryClient.invalidateQueries({ queryKey: ['payments'] }),
+        queryClient.invalidateQueries({ queryKey: bankAccountActivityQueryKey }),
+        queryClient.invalidateQueries({ queryKey: ['reports'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
       ]);
       onClose();
     },
@@ -594,7 +600,7 @@ function CancelInvoiceDialog({
       open={open}
       onClose={onClose}
       title={`Cancel ${invoiceNumber}?`}
-      description="Stock returns to the shelf and the customer's balance is reversed. The invoice itself is kept, along with everything it recorded."
+      description="Stock returns to the shelf and the customer's balance is reversed. Any payment taken with the sale is removed from the payment log and the cash book, as the money goes back to the customer. The invoice itself is kept as a cancelled record."
     >
       <div className="grid grid-cols-1 gap-4 p-5">
         <Field label="Reason" description="Recorded against the reversal so the history explains itself.">

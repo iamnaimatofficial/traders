@@ -475,12 +475,10 @@ export interface PaymentStats {
 /**
  * The totals over the payment log.
  *
- * Summed by the database over the same `where` the list uses. A payment taken at
- * the counter with an invoice is a payment like any other, and stays counted even
- * if that invoice is later cancelled: the cash really did come in, and a refund
- * is a separate outgoing payment — the same rule cancellation itself follows.
- * Counting only what is still "good" would make this band disagree with the
- * rows it sits above.
+ * Summed by the database over the same `where` the list uses, so this band always
+ * agrees with the rows it sits above. A payment taken at the counter with an
+ * invoice is a payment like any other until that invoice is cancelled, which
+ * deletes it (`cancelInvoice`): the money went back with the sale.
  */
 export async function getPaymentStats(query: PaymentStatsQuery): Promise<PaymentStats> {
   const where = paymentScope(query, await getBusinessTimezone());
