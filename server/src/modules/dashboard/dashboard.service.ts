@@ -15,6 +15,7 @@ import {
 import type { DateRange } from '../../utils/date-range.js';
 import { utcInstant } from '../../utils/sql.js';
 import { getExpenseSummary } from '../expenses/expense.service.js';
+import { recoveryByBooker } from '../recovery/booker-recovery.store.js';
 import type { ExpenseSummary } from '../expenses/expense.service.js';
 import type { ChartsQuery } from './dashboard.schema.js';
 
@@ -676,10 +677,12 @@ export interface DashboardCharts {
   /**
    * How each order booker did over the window, best-selling first.
    *
-   * Sales are credited to the booker named on the invoice — frozen at posting,
-   * so reassigning a route never moves last month's figures. Recovery is
-   * credited to whoever recorded the receipt, which is the only thing the data
-   * knows about who collected it. Counter sales with no booker are left out
+   * Sales, credit and recovery all follow the booker named on the invoice —
+   * frozen at posting, so reassigning a route never moves last month's figures,
+   * and a customer on one booker's round who was sold to by another counts for
+   * the one who made the sale. A receipt pays the customer's oldest open credit
+   * first and counts for that sale's booker, whoever recorded it
+   * (`recovery/booker-recovery.ts`). Counter sales with no booker are left out
    * here: this chart ranks people, and "nobody" is not a person to rank.
    */
   orderBookers: {
@@ -730,6 +733,7 @@ export async function getCharts(query: ChartsQuery, now: Date = new Date()): Pro
     topProducts,
     topCustomers,
     orderBookers,
+    bookerRecovery,
     paymentMethods,
     receivablesAgeing,
     profitSummary,
@@ -793,51 +797,26 @@ export async function getCharts(query: ChartsQuery, now: Date = new Date()): Pro
       LIMIT ${query.topProducts}
     `,
 
-    prisma.$queryRaw<
-      { userId: string; name: string; invoices: number; sales: string; credit: string; recovered: string }[]
-    >`
-      WITH sales AS (
-        SELECT
-          i."orderBookerId"     AS "userId",
-          COUNT(*)::int         AS "invoices",
-          SUM(i.total)          AS "sales",
-          SUM(i."creditAmount") AS "credit"
-        FROM "Invoice" i
-        WHERE i.status = 'POSTED'::"InvoiceStatus"
-          AND i."orderBookerId" IS NOT NULL
-          AND i.date >= ${utcInstant(window.start)}
-          AND i.date <  ${utcInstant(window.end)}
-        GROUP BY 1
-      ),
-      recovery AS (
-        SELECT
-          p."createdById" AS "userId",
-          SUM(p.amount)   AS "recovered"
-        FROM "Payment" p
-        WHERE p."partyType" = 'CUSTOMER'::"PaymentPartyType"
-          -- Receipts only: a till payment is already inside the invoice's own
-          -- figures, and counting it here would credit the same money twice.
-          AND EXISTS (
-            SELECT 1 FROM "CustomerTransaction" t
-            WHERE t."referenceType" = 'PAYMENT' AND t."referenceId" = p.id AND t."invoiceId" IS NULL
-          )
-          AND p.date >= ${utcInstant(window.start)}
-          AND p.date <  ${utcInstant(window.end)}
-        GROUP BY 1
-      )
+    prisma.$queryRaw<{ userId: string; name: string; invoices: number; sales: string; credit: string }[]>`
       SELECT
-        s."userId"::text                 AS "userId",
-        u.name                           AS "name",
-        s."invoices"                     AS "invoices",
-        s."sales"::text                  AS "sales",
-        s."credit"::text                 AS "credit",
-        COALESCE(r."recovered", 0)::text AS "recovered"
-      FROM sales s
-      JOIN "User" u ON u.id = s."userId"
-      LEFT JOIN recovery r ON r."userId" = s."userId"
-      ORDER BY s."sales" DESC, u.name ASC
+        i."orderBookerId"::text      AS "userId",
+        u.name                       AS "name",
+        COUNT(*)::int                AS "invoices",
+        SUM(i.total)::text           AS "sales",
+        SUM(i."creditAmount")::text  AS "credit"
+      FROM "Invoice" i
+      JOIN "User" u ON u.id = i."orderBookerId"
+      WHERE i.status = 'POSTED'::"InvoiceStatus"
+        AND i.date >= ${utcInstant(window.start)}
+        AND i.date <  ${utcInstant(window.end)}
+      GROUP BY i."orderBookerId", u.name
+      ORDER BY SUM(i.total) DESC, u.name ASC
       LIMIT ${query.topProducts}
     `,
+
+    // Recovery by the booker named on the sale each receipt paid off, the same
+    // definition the Order booker report uses.
+    recoveryByBooker(window),
 
     prisma.$queryRaw<{ method: string; total: string; count: number }[]>`
       SELECT
@@ -890,7 +869,7 @@ export async function getCharts(query: ChartsQuery, now: Date = new Date()): Pro
       ...row,
       sales: normaliseDecimalString(row.sales),
       credit: normaliseDecimalString(row.credit),
-      recovered: normaliseDecimalString(row.recovered),
+      recovered: bookerRecovery.get(row.userId) ?? '0',
     })),
     paymentMethods: paymentMethods.map((row) => ({ ...row, total: normaliseDecimalString(row.total) })),
     receivablesAgeing,

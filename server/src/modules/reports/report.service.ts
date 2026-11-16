@@ -6,6 +6,7 @@ import { normaliseDecimalString } from '../../utils/numeric.js';
 import { startOfDayUtc } from '../../utils/date-range.js';
 import { utcInstant } from '../../utils/sql.js';
 import { getExpenseSummary } from '../expenses/expense.service.js';
+import { recoveryByBooker } from '../recovery/booker-recovery.store.js';
 import type { ReportKey, ReportQuery } from './report.schema.js';
 
 /**
@@ -482,7 +483,7 @@ const BUILDERS: Record<
   'order-booker-performance': {
     title: 'Order booker performance',
     description:
-      'What each booker sold in the period and what they brought back. Sales are credited to the booker named on the invoice; recovery is credited to whoever recorded the receipt.',
+      'What each booker sold in the period and how much of their credit came back. Sales and recovery both follow the booker named on the invoice: a receipt pays the oldest credit first and counts for that sale’s booker, whoever recorded it.',
     filters: ['dateRange', 'search'],
     build: async (query, _context, range) => {
       const columns: ReportColumn[] = [
@@ -496,22 +497,33 @@ const BUILDERS: Record<
       ];
 
       const saleConditions = [POSTED, ...dateConditions(Prisma.sql`i.date`, range)];
-      const recoveryConditions = [RECOVERY_ONLY, ...dateConditions(Prisma.sql`p.date`, range)];
 
       /*
-       * Two attributions, deliberately different, joined on the person.
+       * One attribution for both sides: the booker named on the invoice, frozen
+       * at posting, so reassigning a route never moves last month's figures and
+       * a customer on one booker's round who was sold to by another counts for
+       * the one who made the sale. A receipt pays the customer's oldest open
+       * credit first and counts for that sale's booker, whoever recorded it; the
+       * matching is worked out in `recovery/booker-recovery.ts`, the same one the
+       * dashboard reads, and arrives here as a list of (booker, amount).
        *
-       * A sale belongs to the booker frozen on the invoice at posting time —
-       * reassigning a route later must never move last month's sales. A receipt
-       * belongs to whoever recorded it, because that is the only thing the data
-       * actually knows about who collected it.
-       *
-       * FULL OUTER JOIN because either side can exist alone: a counter sale has
-       * no booker, and somebody in the office can record a recovery without
-       * having sold anything. Both still have to appear, or the totals would
-       * stop matching the shop's own figures — which is the one thing that would
-       * make this report useless.
+       * FULL OUTER JOIN because either side can exist alone: a booker can have
+       * old credit come back in a period they sold nothing, and money a counter
+       * sale or an opening balance was owed belongs to no booker. That money and
+       * the counter sales share the "No order booker" row, so the totals still
+       * match the shop's own figures — the one thing that would make this report
+       * useless if it failed. The join keys stand a fixed id in for "nobody" so
+       * that the two sides of "nobody" meet.
        */
+      const recovered = [...(await recoveryByBooker(range))];
+      const recoveryRows =
+        recovered.length > 0
+          ? Prisma.sql`VALUES ${Prisma.join(
+              recovered.map(([personId, amount]) => Prisma.sql`(${personId}::uuid, ${amount}::numeric)`),
+            )}`
+          : Prisma.sql`SELECT NULL::uuid, 0::numeric WHERE FALSE`;
+      const nobody = Prisma.sql`'00000000-0000-0000-0000-000000000000'::uuid`;
+
       const rows = await prisma.$queryRaw<Record<string, unknown>[]>`
         WITH sales AS (
           SELECT
@@ -524,14 +536,7 @@ const BUILDERS: Record<
           WHERE ${and(saleConditions)}
           GROUP BY 1
         ),
-        recovery AS (
-          SELECT
-            p."createdById"  AS "personId",
-            SUM(p.amount)    AS "recovered"
-          FROM "Payment" p
-          WHERE ${and(recoveryConditions)}
-          GROUP BY 1
-        )
+        recovery ("personId", "recovered") AS (${recoveryRows})
         SELECT
           -- A counter sale has no booker, and saying so is more useful than
           -- dropping the row and leaving the total short.
@@ -543,7 +548,7 @@ const BUILDERS: Record<
           COALESCE(r."recovered", 0)::text             AS "recovered",
           (COALESCE(s."credit", 0) - COALESCE(r."recovered", 0))::text AS "netCredit"
         FROM sales s
-        FULL OUTER JOIN recovery r ON r."personId" = s."personId"
+        FULL OUTER JOIN recovery r ON COALESCE(r."personId", ${nobody}) = COALESCE(s."personId", ${nobody})
         LEFT JOIN "User" u ON u.id = COALESCE(s."personId", r."personId")
         WHERE ${
           query.search ? Prisma.sql`u.name ILIKE ${`%${query.search}%`}` : Prisma.sql`TRUE`

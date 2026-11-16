@@ -146,9 +146,11 @@ export interface DashboardCharts {
   /**
    * How each order booker did, best-selling first.
    *
-   * Sales are credited to the booker named on the invoice, frozen at posting.
-   * Recovery is credited to whoever recorded the receipt. Counter sales with no
-   * booker are left out: this ranks people, and nobody is not a person.
+   * Sales, credit and recovery all follow the booker named on the invoice,
+   * frozen at posting, whoever's round the customer is on. A payment clears the
+   * customer's oldest open credit first and counts for that sale's booker,
+   * whoever recorded it. Counter sales with no booker are left out: this ranks
+   * people, and nobody is not a person.
    */
   orderBookers: {
     userId: string;

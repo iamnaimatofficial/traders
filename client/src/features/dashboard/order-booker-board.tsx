@@ -15,10 +15,11 @@ type Booker = DashboardCharts['orderBookers'][number];
  *
  * Each booker's sales are drawn against the best seller's. Under them, how much
  * of the credit they gave came back, with a tag: emerald from 85%, amber from
- * 65%, rose below. Above 100% is possible and good news: recovery counts every
- * receipt the booker took, so older credit coming back lifts it past the
- * period's own. A booker who gave no credit gets no tag rather than a
- * meaningless share.
+ * 65%, rose below. Above 100% is possible and good news: the booker's older
+ * credit coming back in the period lifts it past the period's own. A booker who
+ * gave no credit gets no tag rather than a meaningless share. Recovery is the
+ * money the booker's own sales were owed, whoever recorded it; the server
+ * matches each payment to the oldest open credit (`recovery/booker-recovery.ts`).
  */
 export function OrderBookerBoard({
   query,
@@ -60,7 +61,8 @@ export function OrderBookerBoard({
               ))}
             </ol>
             <p className="border-t border-line-subtle px-5 py-2.5 text-caption text-ink-muted">
-              Sales follow the booker named on the invoice; recovery follows whoever recorded the receipt.
+              Sales and recovery follow the booker named on the invoice. A payment clears the oldest credit first and
+              counts for that sale’s booker, whoever recorded it.
             </p>
           </>
         );
