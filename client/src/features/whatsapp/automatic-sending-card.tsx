@@ -23,7 +23,8 @@ import type { MessageLanguage, WhatsAppSettings, WhatsAppSettingsChanges } from 
  * on the recovery ladder, and thank a customer who pays. All are off until somebody turns
  * them on here, and the card says exactly what turning each on means — because they
  * change what customers receive, not just what the shop sees. Below them: the language
- * the messages are written in, who signs them, and a preview of each.
+ * the messages are written in, who signs them, whether thank-yous and reminders go as
+ * pictures, and a preview of each.
  */
 export function AutomaticSendingCard() {
   const queryClient = useQueryClient();
@@ -46,7 +47,7 @@ export function AutomaticSendingCard() {
     <Card className="max-w-2xl">
       <CardHeader
         title="Automatic sending"
-        description="Things WhatsApp does by itself, without anyone pressing a button. Every switch here starts off."
+        description="Things WhatsApp does by itself, without anyone pressing a button. Every automatic message here starts off."
       />
       {settings.isPending ? (
         <LoadingState label="Loading settings…" className="min-h-24" />
@@ -106,7 +107,7 @@ export function AutomaticSendingCard() {
 
           <hr className="border-border" />
 
-          <WordingSection settings={settings.data} onChange={(changes) => save.mutate(changes)} />
+          <WordingSection settings={settings.data} busy={save.isPending} onChange={(changes) => save.mutate(changes)} />
 
           {save.isError && (
             <Callout tone="danger" role="alert">
@@ -238,7 +239,7 @@ function SenderName({ saved, onSave }: { saved: string; onSave: (name: string | 
   );
 }
 
-function WordingSection({ settings, onChange }: { settings: WhatsAppSettings; onChange: OnChange }) {
+function WordingSection({ settings, busy, onChange }: { settings: WhatsAppSettings; busy: boolean; onChange: OnChange }) {
   const languageId = useId();
 
   return (
@@ -276,7 +277,23 @@ function WordingSection({ settings, onChange }: { settings: WhatsAppSettings; on
         />
       </div>
 
-      <MessagePreview savedLanguage={settings.messageLanguage} />
+      <div className="flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">Send as pictures</p>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            Thank-yous and reminders go as a picture with your logo, the amounts and the customer’s name, and the message
+            as its caption. Off, the message goes on its own.
+          </p>
+        </div>
+        <Switch
+          label="Send thank-yous and reminders as pictures"
+          checked={settings.sendPictures}
+          busy={busy}
+          onChange={(next) => onChange({ sendPictures: next })}
+        />
+      </div>
+
+      <MessagePreview savedLanguage={settings.messageLanguage} sendPictures={settings.sendPictures} />
     </section>
   );
 }

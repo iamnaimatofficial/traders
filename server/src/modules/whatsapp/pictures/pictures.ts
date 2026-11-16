@@ -9,10 +9,10 @@ import type { PictureBusiness, PictureSpec } from './picture.js';
 /**
  * The WhatsApp pictures, as the rest of the app sees them.
  *
- * A thank-you or a reminder goes as a picture with its words as the caption. When no
- * picture can be drawn — pictures switched off, no browser on the machine, anything
- * failing on the way — the same message goes as words alone, so a picture can delay a
- * message by a second but never stop one.
+ * A thank-you or a reminder goes as a picture with its words as the caption, while the
+ * shop has pictures switched on in Settings → WhatsApp. When no picture can be drawn —
+ * no browser on the machine, anything failing on the way — the same message goes as
+ * words alone, so a picture can delay a message by a second but never stop one.
  */
 
 export { PICTURE_MIMETYPE, PictureUnavailable };
@@ -24,16 +24,17 @@ export type PictureDrawer = (picture: PictureSpec) => Promise<Buffer>;
 const drawWithBrowser: PictureDrawer = async (picture) =>
   pictureBrowser.draw(pictureHtml(picture, await fontCss(picture.language)));
 
-let drawer: PictureDrawer | null = env.WHATSAPP_PICTURES ? drawWithBrowser : null;
+// No test starts a browser: a test that wants pictures hands in a stand-in.
+let drawer: PictureDrawer | null = env.isTest ? null : drawWithBrowser;
 
-/** Replaces how pictures are drawn; null switches them off. Tests use it, as no test starts a browser. */
+/** Replaces how pictures are drawn; null means none can be. Tests use it. */
 export function setPictureDrawer(next: PictureDrawer | null): void {
   drawer = next;
 }
 
 /** A picture, or the reason there cannot be one, as a PictureUnavailable. */
 export async function drawPicture(picture: PictureSpec): Promise<Buffer> {
-  if (!drawer) throw new PictureUnavailable('Pictures are switched off on this server (WHATSAPP_PICTURES=off).');
+  if (!drawer) throw new PictureUnavailable('Pictures cannot be drawn on this server.');
   return drawer(picture);
 }
 
@@ -43,8 +44,8 @@ let lastProblem: string | null = null;
 /**
  * The picture for a message, or null to send its words alone.
  *
- * `build` gathers what the picture shows. It runs only when pictures are on, so a server
- * with them off does no extra work at all.
+ * `build` gathers what the picture shows. It runs only when a picture can be drawn, so a
+ * server that cannot draw one does no extra work for it.
  */
 export async function pictureOrNull(build: () => Promise<PictureSpec>): Promise<Buffer | null> {
   if (!drawer) return null;

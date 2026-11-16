@@ -92,17 +92,9 @@ const envSchema = z.object({
    */
   WHATSAPP_AUTH_KEY: z.string().min(32, 'WHATSAPP_AUTH_KEY must be at least 32 characters').optional(),
   /**
-   * Whether thank-yous and reminders go as a picture, with their text as its caption.
-   *
-   * The picture is drawn by the Chrome or Edge already installed on this machine. With
-   * it off, or with no browser to be found, the same messages go as text alone, so a
-   * machine without a browser still sends everything.
+   * The Edge or Chrome that draws the WhatsApp pictures, when it is not installed in the
+   * usual place. Whether pictures are sent at all is the shop's choice, in Settings → WhatsApp.
    */
-  WHATSAPP_PICTURES: z
-    .enum(['on', 'off'])
-    .default('on')
-    .transform((value) => value === 'on'),
-  /** The browser that draws the pictures, when it is not installed in the usual place. */
   WHATSAPP_PICTURE_BROWSER: z.string().min(1).optional(),
 });
 

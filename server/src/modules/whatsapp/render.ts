@@ -14,6 +14,7 @@ import type { Message } from './outbox.js';
 import { pictureLanguage } from './pictures/picture.js';
 import type { PictureSpec, ReminderPicture } from './pictures/picture.js';
 import { pictureBusiness, pictureOrNull } from './pictures/pictures.js';
+import { getSettings } from './settings.js';
 import { invoiceMessage, reminderMessage, thankYouMessage } from './templates.js';
 import type { MessageLanguage, Rendered, TemplateGroup } from './templates.js';
 import { sentBefore, voiceFor } from './voice.js';
@@ -32,7 +33,8 @@ import { sentBefore, voiceFor } from './voice.js';
  * used, so the next message of the same group to the customer uses another version.
  *
  * Thank-yous and reminders go as a picture (see pictures/), with their wording as its
- * caption, and as the wording alone whenever no picture can be drawn.
+ * caption, while pictures are switched on in Settings → WhatsApp; as the wording alone
+ * when they are off, or whenever no picture can be drawn.
  */
 
 export type Outgoing =
@@ -67,11 +69,13 @@ export const renderOutgoing: Renderer = async (message, now = new Date()) => {
 const addressOf = (customer: { name: string; addressAs: string | null }) => customer.addressAs?.trim() || customer.name;
 
 /**
- * The message as a picture with its wording as the caption, or the wording alone when no
- * picture can be drawn. `build` gathers what the picture shows and runs only when pictures are on.
+ * The message as a picture with its wording as the caption, or the wording alone when the
+ * shop has pictures switched off or none can be drawn. `build` gathers what the picture
+ * shows, and runs only when one is wanted. The switch is read at sending, like the wording.
  */
 async function withPicture(rendered: Rendered, build: () => Promise<PictureSpec>): Promise<Outgoing> {
-  const picture = await pictureOrNull(build);
+  const { sendPictures } = await getSettings();
+  const picture = sendPictures ? await pictureOrNull(build) : null;
   return picture
     ? { type: 'image', buffer: picture, caption: rendered.text, templateGroup: rendered.group }
     : { type: 'text', text: rendered.text, templateGroup: rendered.group };

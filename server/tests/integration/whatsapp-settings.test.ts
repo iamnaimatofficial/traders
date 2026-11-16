@@ -55,7 +55,7 @@ suite('WhatsApp settings', () => {
     request(app).get('/api/whatsapp/settings/preview').query({ language }).set('Cookie', cookies);
 
   describe('the settings', () => {
-    it('start Roman Urdu, with no sender and the thank-you off', async () => {
+    it('start Roman Urdu, with no sender, the thank-you off and pictures on', async () => {
       expect(await getSettings()).toEqual({
         autoSendInvoices: false,
         autoSendInvoicesSince: null,
@@ -65,7 +65,25 @@ suite('WhatsApp settings', () => {
         autoSendThankYouSince: null,
         messageLanguage: 'ROMAN_URDU',
         senderName: null,
+        sendPictures: true,
       });
+    });
+
+    it('switch pictures off and on again from the app, leaving everything else as it was', async () => {
+      await put({ messageLanguage: 'URDU' }).expect(200);
+
+      const off = await put({ sendPictures: false }).expect(200);
+      expect(off.body.data).toMatchObject({ sendPictures: false, messageLanguage: 'URDU' });
+      expect((await prisma.whatsAppSettings.findUniqueOrThrow({ where: { id: 1 } })).sendPictures).toBe(false);
+
+      const on = await put({ sendPictures: true }).expect(200);
+      expect(on.body.data).toMatchObject({ sendPictures: true, messageLanguage: 'URDU' });
+    });
+
+    it('keep pictures on for a shop that saves something else first', async () => {
+      await put({ senderName: 'Naimat' }).expect(200);
+
+      expect((await getSettings()).sendPictures).toBe(true);
     });
 
     it('start the thank-you clock when switched on and clear it when off; saving on again keeps it', async () => {
@@ -128,6 +146,7 @@ suite('WhatsApp settings', () => {
       await put({ messageLanguage: 'ENGLISH' }).expect(422);
       await put({ autoSendThankYou: 'yes' }).expect(422);
       await put({ remindersEnabled: 'yes' }).expect(422);
+      await put({ sendPictures: 'off' }).expect(422);
     });
 
     it('no longer report or accept the old schedule fields', async () => {
@@ -144,6 +163,7 @@ suite('WhatsApp settings', () => {
     it('stay the manager’s alone', async () => {
       await put({ autoSendThankYou: true }, staffCookies).expect(403);
       await put({ autoSendThankYou: true }, senderCookies).expect(403);
+      await put({ sendPictures: false }, senderCookies).expect(403);
       await request(app).get('/api/whatsapp/settings').set('Cookie', senderCookies).expect(403);
     });
   });

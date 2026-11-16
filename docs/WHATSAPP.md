@@ -254,7 +254,11 @@ decision and still goes.
 
 ## Pictures
 
-Thank-yous and reminders go as a picture, with their wording as its caption:
+Thank-yous and reminders go as a picture, with their wording as its caption. It is
+**on by default**, and switched off or on again in Settings → WhatsApp → **How the
+messages read** → **Send as pictures**. Off, the same messages go as their wording
+alone. The switch is read at the moment of sending, so it applies to everything still
+waiting. The pictures are:
 
 - **The payment receipt**: what was received, how and when, what is left, and what was
   owed before the payment. "Before" is left off once anything else has touched the
@@ -278,9 +282,10 @@ sending.
 - **Never in the way.** With no browser found, or if a picture fails, the message goes
   as text, exactly as it did before pictures, and the reason is logged once.
 - **See them first.** Settings → WhatsApp → **Preview messages** shows all three for the
-  example customer, in either language; press one to see it full size.
-- **Settings.** `WHATSAPP_PICTURES=off` sends text only. `WHATSAPP_PICTURE_BROWSER`
-  points at a browser installed somewhere unusual.
+  example customer, in either language, whether pictures are on or off; press one to
+  see it full size.
+- **A browser somewhere unusual.** `WHATSAPP_PICTURE_BROWSER` in the server's `.env`
+  points at it.
 - A reminder sent with the account statement stays one message: the statement PDF,
   with the reminder as its caption.
 

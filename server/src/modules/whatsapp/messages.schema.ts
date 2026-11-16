@@ -58,6 +58,8 @@ export const updateSettingsSchema = z
       .nullable()
       .transform((value) => value || null)
       .optional(),
+    /** Thank-yous and reminders as a picture with the wording as its caption, or the wording alone. */
+    sendPictures: z.boolean().optional(),
   })
   .refine((value) => Object.keys(value).length > 0, { message: 'No changes were supplied.' });
 

@@ -13,8 +13,6 @@ process.env.NODE_ENV = 'test';
 process.env.JWT_SECRET ??= 'test-only-jwt-secret-value-at-least-32-chars';
 process.env.APP_ORIGIN ??= 'http://localhost:5180';
 process.env.LOG_LEVEL = 'silent';
-// No test starts a browser: the pictures' own tests hand the renderer a stand-in.
-process.env.WHATSAPP_PICTURES = 'off';
 process.env.COOKIE_SECURE = 'false';
 
 // Integration tests run against TEST_DATABASE_URL and truncate between cases.

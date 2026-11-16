@@ -23,6 +23,7 @@ const REST = {
   autoSendThankYouSince: null,
   messageLanguage: 'ROMAN_URDU' as const,
   senderName: null,
+  sendPictures: true,
 };
 const OFF: WhatsAppSettings = { autoSendInvoices: false, autoSendInvoicesSince: null, ...REST };
 const ON: WhatsAppSettings = { autoSendInvoices: true, autoSendInvoicesSince: '2026-10-14T07:00:00.000Z', ...REST };
@@ -147,6 +148,32 @@ describe('AutomaticSendingCard — message wording', () => {
     await userEvent.clear(screen.getByLabelText('Sender name'));
     await userEvent.tab();
     await waitFor(() => expect(puts()[1]?.body).toEqual({ senderName: null }));
+  });
+
+  it('sends thank-yous and reminders as pictures until the shop switches that off, and back on', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/whatsapp/settings': dataResponse(OFF),
+      // Answers with whatever was just saved, as the server does.
+      'PUT /api/whatsapp/settings': () => dataResponse({ ...OFF, ...(puts().at(-1)?.body as Partial<WhatsAppSettings>) }),
+    });
+    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+
+    const pictures = await screen.findByRole('switch', { name: 'Send thank-yous and reminders as pictures' });
+    expect(pictures).toHaveAttribute('aria-checked', 'true');
+    expect(within(screen.getByRole('region', { name: 'Message wording' })).getByText(/the message goes on its own/i)).toBeInTheDocument();
+
+    await userEvent.click(pictures);
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: /as pictures/i })).toHaveAttribute('aria-checked', 'false'),
+    );
+    expect(puts()[0]?.body).toEqual({ sendPictures: false });
+
+    await userEvent.click(screen.getByRole('switch', { name: /as pictures/i }));
+    await waitFor(() => expect(puts()[1]?.body).toEqual({ sendPictures: true }));
+    await waitFor(() =>
+      expect(screen.getByRole('switch', { name: /as pictures/i })).toHaveAttribute('aria-checked', 'true'),
+    );
   });
 
   it('switches the thank-you on and says since when', async () => {
@@ -284,6 +311,22 @@ describe('AutomaticSendingCard — preview', () => {
     await userEvent.click(thanks);
     const dialog = await screen.findByRole('dialog', { name: 'Thank-you picture' });
     expect(within(dialog).getByRole('img', { name: 'Thank-you picture for the example customer' })).toBeInTheDocument();
+  });
+
+  it('still shows the pictures while they are switched off, and says the messages go without one', async () => {
+    stub = stubFetch({
+      ...BASE,
+      ...pictures(),
+      'GET /api/whatsapp/settings': dataResponse({ ...OFF, sendPictures: false }),
+      'GET /api/whatsapp/settings/preview': () => previewFor(stub?.calls.at(-1)?.url ?? ''),
+    });
+    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Preview messages' }));
+
+    expect(await screen.findByRole('button', { name: 'Open the reminder picture' })).toBeInTheDocument();
+    expect(screen.getByText(/pictures are switched off, so thank-yous and reminders go as the messages below/i)).toBeInTheDocument();
+    expect(screen.queryByText(/go as these pictures/i)).not.toBeInTheDocument();
   });
 
   it('says once, in place of the pictures, when the server cannot draw them, and that the messages go as text', async () => {

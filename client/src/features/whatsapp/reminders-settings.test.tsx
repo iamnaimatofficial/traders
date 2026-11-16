@@ -28,6 +28,7 @@ const settings = (overrides: Partial<WhatsAppSettings> = {}): WhatsAppSettings =
   autoSendThankYouSince: null,
   messageLanguage: 'ROMAN_URDU',
   senderName: null,
+  sendPictures: true,
   ...overrides,
 });
 

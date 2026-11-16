@@ -37,6 +37,11 @@ export interface WhatsAppSettingsView {
   messageLanguage: MessageLanguage;
   /** Who signs the messages. Null signs them with the shop's name alone. */
   senderName: string | null;
+  /**
+   * Thank-yous and reminders go as a picture, with their wording as its caption. On unless
+   * switched off: it is how the messages look, not something sent on its own.
+   */
+  sendPictures: boolean;
 }
 
 export const DEFAULT_SETTINGS: WhatsAppSettingsView = {
@@ -48,6 +53,7 @@ export const DEFAULT_SETTINGS: WhatsAppSettingsView = {
   autoSendThankYouSince: null,
   messageLanguage: 'ROMAN_URDU',
   senderName: null,
+  sendPictures: true,
 };
 
 export async function getSettings(): Promise<WhatsAppSettingsView> {
@@ -62,11 +68,15 @@ export async function getSettings(): Promise<WhatsAppSettingsView> {
     autoSendThankYouSince: row.autoSendThankYouSince?.toISOString() ?? null,
     messageLanguage: row.messageLanguage,
     senderName: row.senderName,
+    sendPictures: row.sendPictures,
   };
 }
 
 export type SettingsChanges = Partial<
-  Pick<WhatsAppSettingsView, 'autoSendInvoices' | 'remindersEnabled' | 'autoSendThankYou' | 'messageLanguage' | 'senderName'>
+  Pick<
+    WhatsAppSettingsView,
+    'autoSendInvoices' | 'remindersEnabled' | 'autoSendThankYou' | 'messageLanguage' | 'senderName' | 'sendPictures'
+  >
 >;
 
 export async function updateSettings(
@@ -99,6 +109,7 @@ export async function updateSettings(
 
   if (changes.messageLanguage !== undefined) data.messageLanguage = changes.messageLanguage;
   if (changes.senderName !== undefined) data.senderName = changes.senderName;
+  if (changes.sendPictures !== undefined) data.sendPictures = changes.sendPictures;
 
   await prisma.whatsAppSettings.upsert({
     where: { id: 1 },

@@ -1132,6 +1132,9 @@ model WhatsAppSettings {
   messageLanguage MessageLanguage @default(ROMAN_URDU)
   /// Who signs the messages. Null signs them with the shop's name alone.
   senderName      String?
+  /// Send thank-yous and reminders as a picture (the payment receipt or the balance reminder,
+  /// with the shop's logo), their wording as its caption. Off sends the wording alone.
+  sendPictures    Boolean         @default(true)
 
   /// Thank customers automatically after a payment.
   autoSendThankYou      Boolean   @default(false)

@@ -74,7 +74,7 @@ suite('WhatsApp pictures', () => {
     });
   });
 
-  const settings = (data: { messageLanguage?: 'ROMAN_URDU' | 'URDU'; senderName?: string | null } = {}) =>
+  const settings = (data: { messageLanguage?: 'ROMAN_URDU' | 'URDU'; senderName?: string | null; sendPictures?: boolean } = {}) =>
     prisma.whatsAppSettings.upsert({
       where: { id: 1 },
       create: { id: 1, senderName: 'Naimat', ...data },
@@ -190,17 +190,21 @@ suite('WhatsApp pictures', () => {
       expect(asText).toEqual({ type: 'text', text: asPicture.caption, templateGroup: 'thanks' });
     });
 
-    it('go as the wording alone when pictures are switched off', async () => {
-      await settings();
-      setPictureDrawer(null);
+    it('go as the wording alone once the shop switches pictures off in Settings, and as pictures again when it switches them back', async () => {
+      await settings({ sendPictures: false });
       const ali = await newCustomer('Ali Traders');
       await entry(ali.id, 'INVOICE', '300', new Date(Date.now() - 60_000));
       const paymentId = await pay(ali.id, '100');
+      const row = await thanksRow(ali.id, paymentId);
 
-      const out = await renderOutgoing(await thanksRow(ali.id, paymentId));
-
-      expect(out.type).toBe('text');
+      const off = await renderOutgoing(row);
+      expect(off).toMatchObject({ type: 'text', templateGroup: 'thanks' });
+      // Nothing is drawn, or even gathered, for a picture that is not wanted.
       expect(drawn).toHaveLength(0);
+
+      // Read at the moment of sending, so a message already waiting follows the switch.
+      await settings({ sendPictures: true });
+      expect((await renderOutgoing(row)).type).toBe('image');
     });
   });
 
@@ -248,7 +252,15 @@ suite('WhatsApp pictures', () => {
 
       const response = await preview('thanks', 'URDU').expect(409);
 
-      expect(response.body.error.message).toMatch(/pictures are switched off/i);
+      expect(response.body.error.message).toBe('Pictures cannot be drawn on this server.');
+    });
+
+    it('still draws the preview while the shop has pictures switched off, so it can see what switching on means', async () => {
+      await settings({ sendPictures: false });
+
+      await preview('reminder', 'ROMAN_URDU').expect(200);
+
+      expect(drawn[0]).toMatchObject({ kind: 'reminder' });
     });
 
     it('refuses a picture that does not exist, and anyone without whatsapp.manage', async () => {

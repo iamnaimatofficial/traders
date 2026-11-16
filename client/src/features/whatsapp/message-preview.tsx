@@ -25,9 +25,10 @@ import type { MessageLanguage } from './whatsapp.api';
  * different things. The text is the server's, shown as it is — the newline before
  * the signature is part of the message.
  *
- * The pictures that thank-yous and reminders go as come first, in the same language.
+ * The pictures that thank-yous and reminders go as come first, in the same language,
+ * shown even while they are switched off, so the shop can see what switching on means.
  */
-export function MessagePreview({ savedLanguage }: { savedLanguage: MessageLanguage }) {
+export function MessagePreview({ savedLanguage, sendPictures }: { savedLanguage: MessageLanguage; sendPictures: boolean }) {
   const [open, setOpen] = useState(false);
   // Until the reader picks one, the preview follows the saved language.
   const [chosen, setChosen] = useState<MessageLanguage | null>(null);
@@ -41,12 +42,20 @@ export function MessagePreview({ savedLanguage }: { savedLanguage: MessageLangua
         </Button>
       </div>
 
-      {open && <PreviewList language={language} onLanguage={setChosen} />}
+      {open && <PreviewList language={language} onLanguage={setChosen} sendPictures={sendPictures} />}
     </div>
   );
 }
 
-function PreviewList({ language, onLanguage }: { language: MessageLanguage; onLanguage: (next: MessageLanguage) => void }) {
+function PreviewList({
+  language,
+  onLanguage,
+  sendPictures,
+}: {
+  language: MessageLanguage;
+  onLanguage: (next: MessageLanguage) => void;
+  sendPictures: boolean;
+}) {
   const preview = useQuery({
     queryKey: messagePreviewQueryKey(language),
     queryFn: ({ signal }) => fetchMessagePreview(language, signal),
@@ -69,7 +78,7 @@ function PreviewList({ language, onLanguage }: { language: MessageLanguage; onLa
         ))}
       </div>
 
-      <PicturePreviews language={language} />
+      <PicturePreviews language={language} sending={sendPictures} />
 
       {preview.isPending ? (
         <LoadingState label="Loading preview…" className="min-h-24" />
@@ -108,9 +117,10 @@ const PICTURE_STALE_MS = 5 * 60_000;
  * customer with the shop's own logo. Pressing one opens it at full size.
  *
  * When the server cannot draw pictures, that is said once in place of three empty
- * frames, with what happens instead: the messages still go, as text.
+ * frames, with what happens instead: the messages still go, as text. `sending` is the
+ * shop's switch: off, the pictures still show, and the caption says they are not sent.
  */
-function PicturePreviews({ language }: { language: MessageLanguage }) {
+function PicturePreviews({ language, sending }: { language: MessageLanguage; sending: boolean }) {
   const pictures = useQueries({
     queries: PREVIEW_PICTURES.map(({ picture }) => ({
       queryKey: messagePictureQueryKey(picture, language),
@@ -167,7 +177,9 @@ function PicturePreviews({ language }: { language: MessageLanguage }) {
         })}
       </ul>
       <figcaption className="text-xs text-muted-foreground">
-        Thank-yous and reminders go as these pictures, with the messages below as their captions.
+        {sending
+          ? 'Thank-yous and reminders go as these pictures, with the messages below as their captions.'
+          : 'Pictures are switched off, so thank-yous and reminders go as the messages below, without a picture.'}
       </figcaption>
 
       <Dialog
