@@ -198,12 +198,19 @@ const previewFor = (url: string): StubResponse => {
   ]);
 };
 
+/** A picture as the server sends it: base64 in the JSON envelope. The bytes are a JPEG's first few. */
+const PICTURE = dataResponse({ filename: 'whatsapp-thanks-roman_urdu.jpg', contentType: 'image/jpeg', data: '/9j/4AAQSkZJRg==' });
+const PICTURE_ROUTES = ['thanks', 'clear', 'reminder'].map((picture) => `GET /api/whatsapp/settings/pictures/${picture}`);
+const pictures = (response: StubResponse = PICTURE) => Object.fromEntries(PICTURE_ROUTES.map((route) => [route, response]));
+
 describe('AutomaticSendingCard — preview', () => {
   const previewCalls = () => stub?.calls.filter((call) => call.key === 'GET /api/whatsapp/settings/preview') ?? [];
+  const pictureCalls = () => stub?.calls.filter((call) => PICTURE_ROUTES.includes(call.key)) ?? [];
 
   it('shows each message with its label, in the saved language, keeping the line break before the signature', async () => {
     stub = stubFetch({
       ...BASE,
+      ...pictures(),
       'GET /api/whatsapp/settings': dataResponse(OFF),
       'GET /api/whatsapp/settings/preview': () => previewFor(stub?.calls.at(-1)?.url ?? ''),
     });
@@ -216,7 +223,7 @@ describe('AutomaticSendingCard — preview', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Preview messages' }));
 
     expect(await screen.findByText('Reminder 1')).toBeInTheDocument();
-    expect(screen.getByText('Thank-you')).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Messages' })).getByText('Thank-you')).toBeInTheDocument();
     const text = screen.getByText(/Ahmed bhai, salam/);
     expect(text).toHaveClass('whitespace-pre-line');
     expect(text).toHaveAttribute('dir', 'ltr');
@@ -226,6 +233,7 @@ describe('AutomaticSendingCard — preview', () => {
   it('opens in the saved language, written right to left for Urdu, and flips without saving anything', async () => {
     stub = stubFetch({
       ...BASE,
+      ...pictures(),
       'GET /api/whatsapp/settings': dataResponse({ ...OFF, messageLanguage: 'URDU' }),
       'GET /api/whatsapp/settings/preview': () => previewFor(stub?.calls.at(-1)?.url ?? ''),
     });
@@ -244,5 +252,56 @@ describe('AutomaticSendingCard — preview', () => {
     expect(roman).toHaveAttribute('dir', 'ltr');
     expect(previewCalls().at(-1)?.url).toContain('language=ROMAN_URDU');
     expect(puts()).toHaveLength(0);
+    // The pictures follow the language too: the Urdu one first, then Roman Urdu's English one.
+    expect(pictureCalls().some((call) => call.url.includes('language=URDU'))).toBe(true);
+    await waitFor(() => expect(pictureCalls().at(-1)?.url).toContain('language=ROMAN_URDU'));
+  });
+
+  it('shows the three pictures, asked for as base64 in the preview language, and opens one at full size', async () => {
+    stub = stubFetch({
+      ...BASE,
+      ...pictures(),
+      'GET /api/whatsapp/settings': dataResponse(OFF),
+      'GET /api/whatsapp/settings/preview': () => previewFor(stub?.calls.at(-1)?.url ?? ''),
+    });
+    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Preview messages' }));
+
+    const thanks = await screen.findByRole('button', { name: 'Open the thank-you picture' });
+    expect(screen.getByRole('button', { name: 'Open the account clear picture' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open the reminder picture' })).toBeInTheDocument();
+    expect(thanks.querySelector('img')).toHaveAttribute('src', 'data:image/jpeg;base64,/9j/4AAQSkZJRg==');
+    expect(screen.getByText(/go as these pictures, with the messages below as their captions/i)).toBeInTheDocument();
+
+    expect(pictureCalls()).toHaveLength(3);
+    for (const call of pictureCalls()) {
+      expect(call.url).toContain('language=ROMAN_URDU');
+      // Never as a raw image: a download manager would swallow it.
+      expect(call.url).toContain('encoding=base64');
+    }
+
+    await userEvent.click(thanks);
+    const dialog = await screen.findByRole('dialog', { name: 'Thank-you picture' });
+    expect(within(dialog).getByRole('img', { name: 'Thank-you picture for the example customer' })).toBeInTheDocument();
+  });
+
+  it('says once, in place of the pictures, when the server cannot draw them, and that the messages go as text', async () => {
+    stub = stubFetch({
+      ...BASE,
+      ...pictures(errorResponse(409, 'CONFLICT', 'Pictures need Microsoft Edge or Google Chrome on the computer that runs WhatsApp.')),
+      'GET /api/whatsapp/settings': dataResponse(OFF),
+      'GET /api/whatsapp/settings/preview': () => previewFor(stub?.calls.at(-1)?.url ?? ''),
+    });
+    renderWithProviders(<AutomaticSendingCard />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Preview messages' }));
+
+    const notice = await screen.findByText(/pictures need microsoft edge or google chrome/i);
+    expect(notice).toHaveTextContent(/until then, thank-yous and reminders go as text/i);
+    expect(screen.getAllByText(/pictures need microsoft edge/i)).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /open the .* picture/i })).not.toBeInTheDocument();
+    // The messages themselves still preview.
+    expect(await screen.findByText(/Ahmed bhai, salam/)).toBeInTheDocument();
   });
 });

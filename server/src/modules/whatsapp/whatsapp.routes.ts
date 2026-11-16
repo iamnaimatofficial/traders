@@ -7,6 +7,8 @@ import { idParamSchema } from '../../utils/query.js';
 import {
   bulkReminderSchema,
   listMessagesQuerySchema,
+  previewPictureParamsSchema,
+  previewPictureQuerySchema,
   previewQuerySchema,
   sendDocumentSchema,
   sendMessageSchema,
@@ -45,6 +47,13 @@ whatsappRouter.get(
   requirePermission(PERMISSIONS.WHATSAPP_MANAGE),
   validate({ query: previewQuerySchema }),
   asyncHandler(controller.previewSettings),
+);
+// And the pictures that thank-yous and reminders go as, drawn the same way.
+whatsappRouter.get(
+  '/settings/pictures/:picture',
+  requirePermission(PERMISSIONS.WHATSAPP_MANAGE),
+  validate({ params: previewPictureParamsSchema, query: previewPictureQuerySchema }),
+  asyncHandler(controller.previewSettingsPicture),
 );
 
 // The outbox and its log. Sending is its own permission: a person may be trusted to

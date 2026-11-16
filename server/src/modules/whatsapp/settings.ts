@@ -1,8 +1,12 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { localDateKey } from '../../utils/date-range.js';
+import { decimalToString, toDecimal } from '../../utils/numeric.js';
 import { getBusiness } from '../business/business.service.js';
 import { getRecoverySettings } from '../recovery/recovery-settings.js';
+import type { PreviewPictureName } from './messages.schema.js';
+import { pictureLanguage } from './pictures/picture.js';
+import { drawPicture, pictureBusiness } from './pictures/pictures.js';
 import { invoiceMessage, reminderMessage, thankYouMessage } from './templates.js';
 import type { MessageLanguage, TemplateGroup, Voice } from './templates.js';
 
@@ -116,6 +120,8 @@ export interface MessagePreview {
 
 /** The example customer every preview message is written to. */
 const EXAMPLE = { addressAs: 'Ahmed bhai', amount: '12500', booker: 'Imran', invoiceNumber: 'INV-000123', daysLate: 10 };
+/** What the example customer still owes after paying, in the thank-you preview. */
+const EXAMPLE_BALANCE = '4500';
 
 /** The date key `days` after another, by calendar maths in UTC so it never shifts with DST. */
 function addDays(dateKey: string, days: number): string {
@@ -141,9 +147,45 @@ export async function previewMessages(language: MessageLanguage, now = new Date(
     { label: 'Reminder 1', message: reminderMessage(1, reminder, voice, 0) },
     { label: 'Reminder 2', message: reminderMessage(2, reminder, voice, 0) },
     { label: 'Short reminder (3 to 6)', message: reminderMessage(3, reminder, voice, 0) },
-    { label: 'Thank-you', message: thankYouMessage({ ...thanks, balance: '4500' }, voice, 0) },
+    { label: 'Thank-you', message: thankYouMessage({ ...thanks, balance: EXAMPLE_BALANCE }, voice, 0) },
     { label: 'Thank-you (account clear)', message: thankYouMessage({ ...thanks, balance: '0' }, voice, 0) },
     { label: 'New invoice', message: invoiceMessage({ ...invoice, total: '18000', paid: '5000', balance: '25500' }, voice, 0) },
     { label: 'New invoice (paid in full)', message: invoiceMessage({ ...invoice, total: '18000', paid: '18000', balance: '0' }, voice, 0) },
   ].map(({ label, message }) => ({ group: message.group, label, text: message.text }));
+}
+
+/**
+ * A picture as a customer would receive it, drawn for the example customer with the shop's own
+ * name and logo, so the shop sees exactly what goes out. Roman Urdu messages carry the English
+ * picture and Urdu messages the Urdu one, as they do when sent.
+ *
+ * Throws PictureUnavailable when pictures cannot be drawn on this server.
+ */
+export async function previewPicture(picture: PreviewPictureName, language: MessageLanguage, now = new Date()): Promise<Buffer> {
+  const business = await pictureBusiness();
+  const today = localDateKey(now, business.timezone);
+  const shared = { language: pictureLanguage(language), business, customer: EXAMPLE.addressAs };
+
+  if (picture === 'reminder') {
+    return drawPicture({
+      ...shared,
+      kind: 'reminder',
+      today,
+      amount: EXAMPLE.amount,
+      due: { date: addDays(today, -EXAMPLE.daysLate), daysLate: EXAMPLE.daysLate },
+      booker: EXAMPLE.booker,
+    });
+  }
+
+  const balance = picture === 'clear' ? '0' : EXAMPLE_BALANCE;
+  return drawPicture({
+    ...shared,
+    kind: 'thanks',
+    paidOn: today,
+    method: 'Cash',
+    cash: true,
+    amount: EXAMPLE.amount,
+    balance,
+    before: decimalToString(toDecimal(balance).plus(EXAMPLE.amount)),
+  });
 }

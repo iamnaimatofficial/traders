@@ -252,6 +252,38 @@ is on). It stops everything automatic: invoices, reminders and thank-yous. A mes
 hand from the Message, Send reminder or Send on WhatsApp buttons is a person's own
 decision and still goes.
 
+## Pictures
+
+Thank-yous and reminders go as a picture, with their wording as its caption:
+
+- **The payment receipt**: what was received, how and when, what is left, and what was
+  owed before the payment. "Before" is left off once anything else has touched the
+  account, so the figures on a receipt always add up.
+- **Account clear**: the same receipt when nothing is left to pay.
+- **The balance reminder**: what is still open, since when it has been late, and the
+  order booker who will call (or "our representative" when nobody is known). A
+  reminder sent by hand is for the whole balance, so it has no "since" date.
+
+Each carries the customer's name and the logo from **Settings → Business**: the one
+uploaded there, or the one the app ships with. None carries the shop's phone numbers
+or address. The figures are the same ones the caption gives, read at the moment of
+sending.
+
+- **Language.** Urdu messages carry the Urdu picture, right to left in Nastaliq; Roman
+  Urdu messages carry the English one.
+- **Drawn by the machine's own browser.** Microsoft Edge (part of Windows) or Google
+  Chrome draws each picture in the background: about two seconds for the first, a
+  third of a second after that. Nothing is downloaded, and the browser closes after
+  five idle minutes. Each picture is a 1080 × 1350 JPEG of about 220 KB.
+- **Never in the way.** With no browser found, or if a picture fails, the message goes
+  as text, exactly as it did before pictures, and the reason is logged once.
+- **See them first.** Settings → WhatsApp → **Preview messages** shows all three for the
+  example customer, in either language; press one to see it full size.
+- **Settings.** `WHATSAPP_PICTURES=off` sends text only. `WHATSAPP_PICTURE_BROWSER`
+  points at a browser installed somewhere unusual.
+- A reminder sent with the account statement stays one message: the statement PDF,
+  with the reminder as its caption.
+
 ## Permissions
 
 | Permission | Allows |

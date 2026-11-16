@@ -458,6 +458,22 @@ describe('sending documents', () => {
     expect(r.store.get(queued.id).status).toBe('SENT');
   });
 
+  it('sends a thank-you or reminder picture as a JPEG image, its wording as the caption, and records the wording used', async () => {
+    const picture = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+    r.render.current = async () => ({ type: 'image', buffer: picture, caption: 'Rs 100 mil gaye, shukriya!', templateGroup: 'thanks' });
+    const queued = message({ kind: 'THANKS', body: null, paymentId: 'pay-1' });
+    r.store.add(queued);
+
+    expect(await r.worker.tick()).toBe('sent');
+
+    expect(r.sender.sendMessage).toHaveBeenCalledWith('923001234567@s.whatsapp.net', {
+      image: picture,
+      mimetype: 'image/jpeg',
+      caption: 'Rs 100 mil gaye, shukriya!',
+    });
+    expect(r.store.get(queued.id)).toMatchObject({ status: 'SENT', templateGroup: 'thanks' });
+  });
+
   it('hands the renderer the row, so what is sent is built at the moment of sending', async () => {
     const seen: string[] = [];
     r.render.current = async (row) => {

@@ -177,8 +177,8 @@ function ThankYouSection({
         <div className="min-w-0">
           <p className="font-medium">Thank customers when they pay</p>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            A customer whose payment is recorded on its own gets a short thank-you, with what they still owe, or a
-            note that their account is clear.
+            A customer whose payment is recorded on its own gets a thank-you receipt: what they paid and what they still
+            owe, or that their account is clear.
           </p>
         </div>
         <Switch

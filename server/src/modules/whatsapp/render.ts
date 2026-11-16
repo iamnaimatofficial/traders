@@ -11,8 +11,11 @@ import { getRecoverySettings } from '../recovery/recovery-settings.js';
 import { addDaysToKey } from '../recovery/status.js';
 import { getRecoveryStatuses, type CustomerRecovery } from '../recovery/status.store.js';
 import type { Message } from './outbox.js';
+import { pictureLanguage } from './pictures/picture.js';
+import type { PictureSpec, ReminderPicture } from './pictures/picture.js';
+import { pictureBusiness, pictureOrNull } from './pictures/pictures.js';
 import { invoiceMessage, reminderMessage, thankYouMessage } from './templates.js';
-import type { TemplateGroup } from './templates.js';
+import type { MessageLanguage, Rendered, TemplateGroup } from './templates.js';
 import { sentBefore, voiceFor } from './voice.js';
 
 /**
@@ -27,10 +30,14 @@ import { sentBefore, voiceFor } from './voice.js';
  *
  * Customer-facing wording comes from templates.ts. `templateGroup` names the wording
  * used, so the next message of the same group to the customer uses another version.
+ *
+ * Thank-yous and reminders go as a picture (see pictures/), with their wording as its
+ * caption, and as the wording alone whenever no picture can be drawn.
  */
 
 export type Outgoing =
   | { type: 'text'; text: string; templateGroup?: TemplateGroup }
+  | { type: 'image'; buffer: Buffer; caption: string; templateGroup?: TemplateGroup }
   | { type: 'document'; buffer: Buffer; fileName: string; caption: string; templateGroup?: TemplateGroup }
   /** Nothing to send, for a reason worth showing in the log. */
   | { type: 'skip'; reason: string };
@@ -58,6 +65,17 @@ export const renderOutgoing: Renderer = async (message, now = new Date()) => {
 };
 
 const addressOf = (customer: { name: string; addressAs: string | null }) => customer.addressAs?.trim() || customer.name;
+
+/**
+ * The message as a picture with its wording as the caption, or the wording alone when no
+ * picture can be drawn. `build` gathers what the picture shows and runs only when pictures are on.
+ */
+async function withPicture(rendered: Rendered, build: () => Promise<PictureSpec>): Promise<Outgoing> {
+  const picture = await pictureOrNull(build);
+  return picture
+    ? { type: 'image', buffer: picture, caption: rendered.text, templateGroup: rendered.group }
+    : { type: 'text', text: rendered.text, templateGroup: rendered.group };
+}
 
 /** What the customer owes now, from the whole ledger. Zero or less means nothing is owed. */
 async function ledgerBalance(customerId: string): Promise<string> {
@@ -122,7 +140,8 @@ export const THANKS_SKIP_REASONS = {
 
 /**
  * A thank-you for a payment, worded with the figures as they are now: the amount paid, and what
- * the customer still owes (or the account-clear wording when nothing is left). Text only.
+ * the customer still owes (or the account-clear wording when nothing is left). Sent as the
+ * receipt picture, with that wording as its caption.
  *
  * Skipped when the payment's ledger entry has gone since it was queued, or the customer has been
  * marked "Don't message" while it waited.
@@ -138,9 +157,12 @@ async function renderThanks(message: Message): Promise<Outgoing> {
     }),
     prisma.customerTransaction.findFirst({
       where: { customerId: message.customerId, type: 'PAYMENT', referenceType: 'PAYMENT', referenceId: message.paymentId },
-      select: { id: true },
+      select: { id: true, amount: true, createdAt: true },
     }),
-    prisma.payment.findUnique({ where: { id: message.paymentId }, select: { amount: true } }),
+    prisma.payment.findUnique({
+      where: { id: message.paymentId },
+      select: { amount: true, date: true, paymentMethod: true, method: { select: { isCash: true } } },
+    }),
   ]);
   if (!customer) return { type: 'skip', reason: 'The customer no longer exists.' };
   if (!entry || !payment) return { type: 'skip', reason: THANKS_SKIP_REASONS.paymentGone };
@@ -150,12 +172,40 @@ async function renderThanks(message: Message): Promise<Outgoing> {
   const group: TemplateGroup = toDecimal(balance).gt(0) ? 'thanks' : 'thanksClear';
   const [voice, count] = await Promise.all([voiceFor(), sentBefore(customer.id, group)]);
 
-  const rendered = thankYouMessage(
-    { addressAs: addressOf(customer), amount: decimalToString(payment.amount), balance },
-    voice,
-    count,
-  );
-  return { type: 'text', text: rendered.text, templateGroup: rendered.group };
+  const amount = decimalToString(payment.amount);
+  const rendered = thankYouMessage({ addressAs: addressOf(customer), amount, balance }, voice, count);
+  return withPicture(rendered, async () => {
+    const [business, before] = await Promise.all([pictureBusiness(), balanceBefore(customer.id, entry, balance)]);
+    return {
+      kind: 'thanks',
+      language: pictureLanguage(voice.language),
+      business,
+      customer: addressOf(customer),
+      paidOn: localDateKey(payment.date, business.timezone),
+      method: payment.paymentMethod,
+      cash: payment.method?.isCash ?? false,
+      amount,
+      balance,
+      before,
+    };
+  });
+}
+
+/**
+ * What was owed just before a payment, while nothing else has touched the account since: the
+ * balance now less the payment's own entry. Null once anything has, because "before", less what
+ * was received, would no longer come to what remains, and a receipt whose sums do not add up is
+ * worse than one without the line.
+ */
+async function balanceBefore(
+  customerId: string,
+  entry: { id: string; amount: Prisma.Decimal; createdAt: Date },
+  balance: string,
+): Promise<string | null> {
+  const since = await prisma.customerTransaction.count({
+    where: { customerId, id: { not: entry.id }, createdAt: { gte: entry.createdAt } },
+  });
+  return since > 0 ? null : decimalToString(toDecimal(balance).minus(entry.amount));
 }
 
 async function renderStatement(message: Message): Promise<Outgoing> {
@@ -210,6 +260,9 @@ interface ReminderCustomer {
  *
  * A manual reminder (no step) reminds of the whole balance, in the short wording, and
  * can carry the account statement.
+ *
+ * Both go as the reminder picture with the wording as its caption, except a manual one
+ * with the statement, where the statement is the attachment and the wording its caption.
  */
 async function renderReminder(message: Message, now: Date): Promise<Outgoing> {
   if (!message.customerId) return { type: 'skip', reason: 'The customer for this message is missing.' };
@@ -224,8 +277,26 @@ async function renderReminder(message: Message, now: Date): Promise<Outgoing> {
 
   const subject = { ...customer, status: statuses.get(customer.id) };
   return message.reminderStep === null
-    ? renderManualReminder(message, subject)
-    : renderLadderReminder(message.reminderStep, subject);
+    ? renderManualReminder(message, subject, now)
+    : renderLadderReminder(message.reminderStep, subject, now);
+}
+
+/** The reminder picture for a customer, dated today in the shop's own time zone. */
+async function reminderPicture(
+  customer: ReminderCustomer,
+  language: MessageLanguage,
+  now: Date,
+  figures: Pick<ReminderPicture, 'amount' | 'due' | 'booker'>,
+): Promise<ReminderPicture> {
+  const business = await pictureBusiness();
+  return {
+    kind: 'reminder',
+    language: pictureLanguage(language),
+    business,
+    customer: addressOf(customer),
+    today: localDateKey(now, business.timezone),
+    ...figures,
+  };
 }
 
 /** The wording group a step will use, worked out the way `reminderMessage` does, so rotation counts the right group. */
@@ -235,7 +306,7 @@ function reminderGroup(step: number, dueDate: string | null): TemplateGroup {
   return 'reminderShort';
 }
 
-async function renderLadderReminder(step: number, customer: ReminderCustomer): Promise<Outgoing> {
+async function renderLadderReminder(step: number, customer: ReminderCustomer, now: Date): Promise<Outgoing> {
   const { status } = customer;
   if (!status || !toDecimal(status.overdueAmount).gt(0)) return { type: 'skip', reason: REMINDER_SKIP_REASONS.paid };
   if (!customer.active) return { type: 'skip', reason: REMINDER_SKIP_REASONS.inactive };
@@ -260,10 +331,17 @@ async function renderLadderReminder(step: number, customer: ReminderCustomer): P
     voice,
     count,
   );
-  return { type: 'text', text: rendered.text, templateGroup: rendered.group };
+  // The picture names who will call at every step, not only in the wording that mentions them.
+  return withPicture(rendered, async () =>
+    reminderPicture(customer, voice.language, now, {
+      amount: status.overdueAmount,
+      due: dueDate !== null && status.daysLate > 0 ? { date: dueDate, daysLate: status.daysLate } : null,
+      booker: booker ?? (await bookerFor(customer.id)),
+    }),
+  );
 }
 
-async function renderManualReminder(message: Message, customer: ReminderCustomer): Promise<Outgoing> {
+async function renderManualReminder(message: Message, customer: ReminderCustomer, now: Date): Promise<Outgoing> {
   // Never remind somebody who owes nothing. The balance is read now, not when the
   // reminder was queued, so a payment made in between cancels it.
   const { status } = customer;
@@ -276,7 +354,12 @@ async function renderManualReminder(message: Message, customer: ReminderCustomer
     voice,
     count,
   );
-  if (!message.withStatement) return { type: 'text', text: rendered.text, templateGroup: rendered.group };
+  if (!message.withStatement) {
+    // The whole balance, which need not all be late: so no "open since" date on this one.
+    return withPicture(rendered, async () =>
+      reminderPicture(customer, voice.language, now, { amount: status.balance, due: null, booker: await bookerFor(customer.id) }),
+    );
+  }
 
   // One message, not two: the statement goes as a document and the reminder is its
   // caption, so the customer is not messaged twice for the same thing.

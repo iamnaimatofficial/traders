@@ -97,8 +97,8 @@ function BulkReminderDialogBody({ onClose, filter, scope }: BulkReminderDialogPr
                   onChange={() => setWithStatement(false)}
                 />
                 <span>
-                  <span className="font-medium">A short text</span>
-                  <span className="block text-muted-foreground">The balance owed today.</span>
+                  <span className="font-medium">A short reminder</span>
+                  <span className="block text-muted-foreground">The balance owed today, as the reminder picture with a short message.</span>
                 </span>
               </label>
               <label className="flex items-start gap-2.5 text-sm">
