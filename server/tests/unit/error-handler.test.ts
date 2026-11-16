@@ -61,6 +61,22 @@ describe('error handler', () => {
     await request(appThrowing(prismaError)).get('/boom').expect(404);
   });
 
+  it.each([
+    ['P2021', 'The table `public.BankAccount` does not exist in the current database.'],
+    ['P2022', 'The column `sendPictures` does not exist in the current database.'],
+  ])('says the database needs its updates applied when %s finds a table or column missing', async (code, raw) => {
+    const prismaError = new Prisma.PrismaClientKnownRequestError(raw, { code, clientVersion: '7.10.0' });
+
+    const response = await request(appThrowing(prismaError)).get('/boom').expect(503);
+
+    expect(response.body.error.code).toBe('DATABASE_OUT_OF_DATE');
+    expect(response.body.error.message).toBe(
+      'The database is missing changes this version of the app needs. Run "npm run db:deploy" in the server folder, then restart the app.',
+    );
+    // Which table or column is a matter for the log, not the screen.
+    expect(JSON.stringify(response.body)).not.toMatch(/BankAccount|sendPictures/);
+  });
+
   it('hides internal details behind a generic 500', async () => {
     const response = await request(appThrowing(new Error('connect ECONNREFUSED 127.0.0.1:5432')))
       .get('/boom')

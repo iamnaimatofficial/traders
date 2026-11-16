@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { asUnavailable } from './picture-browser.js';
 import type { PictureLanguage } from './picture.js';
 
 /**
@@ -53,7 +54,12 @@ const cache = new Map<PictureLanguage, Promise<string>>();
 export function fontCss(language: PictureLanguage): Promise<string> {
   let css = cache.get(language);
   if (!css) {
-    css = Promise.all(FACES[language].map(faceCss)).then((parts) => parts.join('\n'));
+    // A font package missing (the app updated without its dependencies installed) is said
+    // plainly, as the browser library missing is.
+    css = Promise.all(FACES[language].map(faceCss)).then(
+      (parts) => parts.join('\n'),
+      (error: unknown) => Promise.reject(asUnavailable(error)),
+    );
     // A failed read is not remembered: the next picture tries again.
     css.catch(() => cache.delete(language));
     cache.set(language, css);
