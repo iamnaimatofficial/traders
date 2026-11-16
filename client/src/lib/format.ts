@@ -206,6 +206,17 @@ export function timeZoneCity(zone: string): string {
   return (zone.split('/').pop() ?? zone).replaceAll('_', ' ');
 }
 
+/** A month key, `2026-08`, as a chart names it: "Aug", or in full, "August 2026". */
+export function formatMonthKey(key: string, style: 'short' | 'long' = 'short'): string {
+  const index = monthIndexOf(key);
+  return style === 'short' ? (MONTHS_SHORT[index] ?? key) : `${MONTHS_LONG[index] ?? key} ${key.slice(0, 4)}`;
+}
+
+/** A local date key as an axis names a day or a week: "3 Aug". */
+export function formatDayMonthKey(key: string): string {
+  return `${Number(key.slice(8, 10))} ${MONTHS_SHORT[monthIndexOf(key)]}`;
+}
+
 /** A stretch of days within one month as a caption reads it: "1 to 14 Nov". */
 export function formatDayRange(fromKey: string, toKey: string): string {
   return `${Number(fromKey.slice(8, 10))} to ${Number(toKey.slice(8, 10))} ${MONTHS_SHORT[monthIndexOf(toKey)]}`;

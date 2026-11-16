@@ -8,7 +8,7 @@ import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub } from '@/test/api-mock';
 import { formatDate } from '@/lib/format';
 import { DashboardPage } from './dashboard-page';
-import { chartsFixture, summaryFixture } from './dashboard.fixtures';
+import { chartsFixture, moneyInsightFixture, salesInsightFixture, summaryFixture } from './dashboard.fixtures';
 
 let stub: FetchStub | undefined;
 
@@ -24,6 +24,8 @@ const BASE = {
   'GET /api/auth/me': dataResponse(admin),
   'GET /api/dashboard/summary': dataResponse(summary),
   'GET /api/dashboard/charts': dataResponse(chartsFixture(30)),
+  'GET /api/dashboard/sales': dataResponse(salesInsightFixture(30)),
+  'GET /api/dashboard/money': dataResponse(moneyInsightFixture(30)),
 };
 
 /** Shows the address the dashboard has written, so a test can read it. */

@@ -11,15 +11,19 @@ import { CHART_WINDOWS, dashboardSummaryQuery } from './dashboard.api';
 import type { ChartWindow, DashboardTab } from './dashboard.api';
 import { dashboardSearch, daysFrom, tabFrom } from './dashboard-links';
 import { DashboardTabs } from './dashboard-tabs';
+import { MoneyTab } from './money-tab';
 import { OverviewTab } from './overview-tab';
+import { SalesTab } from './sales-tab';
 
 const PERIODS = CHART_WINDOWS.map((window) => ({ value: String(window), label: `${window} days` }));
 
 /**
  * The dashboard: a heading, five tabs and one period switch.
  *
- * Every number on it is computed by the server from persisted rows and only
- * formatted here. The tab and the period live in the address (`/?tab=money&days=7`,
+ * Every figure on it is computed by the server from persisted rows. The browser
+ * formats them, and at most averages or groups one for display: receipts a day,
+ * the smallest expense categories as one slice. The tab and the period live in
+ * the address (`/?tab=money&days=7`,
  * defaults left out), so a reload or a shared link opens the same view. Each tab
  * fetches its own figures, and only while it is open; the bar and the switch are
  * drawn at once and never wait on any of them.
@@ -98,7 +102,10 @@ export function DashboardPage() {
       </div>
 
       <div role="tabpanel" id={`${idBase}-panel-${tab}`} aria-labelledby={`${idBase}-tab-${tab}`}>
-        {tab === 'overview' ? <OverviewTab days={days} /> : <TabOnItsWay />}
+        {tab === 'overview' && <OverviewTab days={days} />}
+        {tab === 'sales' && <SalesTab days={days} />}
+        {tab === 'money' && <MoneyTab days={days} />}
+        {(tab === 'stock' || tab === 'customers') && <TabOnItsWay />}
       </div>
     </>
   );

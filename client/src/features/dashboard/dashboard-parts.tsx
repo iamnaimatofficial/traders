@@ -272,8 +272,9 @@ export function ChartCard<T>({
   actions?: ReactNode;
   query: UseQueryResult<T>;
   loadingLabel: string;
-  isEmpty: (data: T) => boolean;
-  empty: { title: string; description: string };
+  /** Leave out, with `empty`, for a panel that always has something to show. */
+  isEmpty?: (data: T) => boolean;
+  empty?: { title: string; description: string };
   flush?: boolean;
   className?: string;
   children: (data: T) => ReactNode;
@@ -282,7 +283,7 @@ export function ChartCard<T>({
   let padded = true;
   if (query.isPending) body = <LoadingState label={loadingLabel} />;
   else if (query.isError) body = <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />;
-  else if (isEmpty(query.data)) body = <EmptyState compact title={empty.title} description={empty.description} />;
+  else if (empty && isEmpty?.(query.data)) body = <EmptyState compact title={empty.title} description={empty.description} />;
   else {
     body = children(query.data);
     padded = !flush;
@@ -297,6 +298,30 @@ export function ChartCard<T>({
       <CardHeader title={title} description={description} icon={icon} tint={tint} actions={actions} />
       <CardBody className={cn(!padded && 'p-0', 'transition-opacity duration-200', stale && 'opacity-60')}>{body}</CardBody>
     </Card>
+  );
+}
+
+/** One figure in a panel's row of figures: a quiet label over a bold value, as a term and its definition. */
+export function PanelFigure({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-caption text-ink-muted">{label}</dt>
+      <dd className="mt-0.5 text-[1.0625rem] font-extrabold tracking-[-0.02em] text-ink tabular">{children}</dd>
+    </div>
+  );
+}
+
+/** One entry in a chart's key: a swatch of the series colour, or a short line for a line series. */
+export function LegendKey({ colour, line = false, children }: { colour: string; line?: boolean; children: ReactNode }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span
+        aria-hidden
+        className={cn('shrink-0', line ? 'h-[3px] w-3.5 rounded-full' : 'h-2.5 w-2.5 rounded-[3px]')}
+        style={{ background: colour }}
+      />
+      {children}
+    </span>
   );
 }
 

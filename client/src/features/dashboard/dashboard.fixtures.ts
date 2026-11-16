@@ -1,4 +1,4 @@
-import type { DashboardCharts, DashboardSummary } from './dashboard.api';
+import type { DashboardCharts, DashboardSummary, MoneyInsight, SalesInsight } from './dashboard.api';
 
 /**
  * One shop's dashboard, for the dashboard's tests. Typed against the API, so a
@@ -191,5 +191,72 @@ export function chartsFixture(days = 30): DashboardCharts {
     receivedChange: '6.2',
     receivedTotal: '9800',
     receiptCount: 4,
+  };
+}
+
+/** Twelve months to September 2026, oldest first; this month is to date. */
+const MONTHS = ['2025-10', '2025-11', '2025-12', '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09'];
+
+export function salesInsightFixture(days = 30): SalesInsight {
+  return {
+    currency: 'PKR',
+    days,
+    kpis: {
+      sales: '1225400',
+      invoices: 552,
+      averageInvoice: '2220.00',
+      averageChange: '4.5',
+      creditAmount: '465650',
+      creditShare: '38.0',
+    },
+    months: MONTHS.map((month, index) => ({
+      month,
+      // August is the best month; September has only begun.
+      sales: month === '2026-08' ? '1480000' : month === '2026-09' ? '210000' : String(900000 + index * 10000),
+      grossProfit: month === '2026-08' ? '236800' : month === '2026-09' ? '33600' : String(140000 + index * 1500),
+    })),
+    categories: [
+      { categoryId: 'k1', name: 'Rice and grains', sales: '520000', grossProfit: '78000', margin: '15.0' },
+      { categoryId: 'k2', name: 'Cooking oil', sales: '310000', grossProfit: '24800', margin: '8.0' },
+      { categoryId: 'k3', name: 'Tea', sales: '160000', grossProfit: '-3200', margin: '-2.0' },
+    ],
+    hours: {
+      from: 8,
+      to: 19,
+      cells: [
+        { weekday: 5, hour: 18, sales: '96500', invoices: 31 },
+        { weekday: 0, hour: 10, sales: '42000', invoices: 14 },
+        { weekday: 2, hour: 13, sales: '18000', invoices: 6 },
+      ],
+    },
+  };
+}
+
+export function moneyInsightFixture(days = 30): MoneyInsight {
+  return {
+    currency: 'PKR',
+    days,
+    // The same shop as the summary: 80,576 owed to it, 123,500 owed by it.
+    position: {
+      cashInHand: '15250',
+      openingDate: '2026-09-01T07:00:00.000Z',
+      receivables: '80576',
+      receivableParties: 3,
+      payables: '123500',
+      payableParties: 3,
+      netOwed: '-42924',
+    },
+    banks: [
+      { accountId: 'b1', name: 'HBL · 1234560202', moneyIn: '182100', moneyOut: '95000' },
+      { accountId: 'b2', name: 'Meezan · 0099887766', moneyIn: '63200', moneyOut: '28400' },
+    ],
+    flow: [
+      { weekStart: '2026-08-03', moneyIn: '0', moneyOut: '0' },
+      { weekStart: '2026-08-10', moneyIn: '310000', moneyOut: '214000' },
+      { weekStart: '2026-08-17', moneyIn: '296500', moneyOut: '188000' },
+      { weekStart: '2026-08-24', moneyIn: '342000', moneyOut: '251500' },
+      { weekStart: '2026-08-31', moneyIn: '120000', moneyOut: '90500' },
+    ],
+    totals: { moneyIn: '1068500', moneyOut: '744000', leftOver: '324500' },
   };
 }

@@ -1,5 +1,4 @@
 import { useId } from 'react';
-import type { ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { ArrowDownToLine } from 'lucide-react';
 import { Area, AreaChart, CartesianGrid, ReferenceDot, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
@@ -9,7 +8,7 @@ import { compactNumber, useChartTheme } from './chart-theme';
 import type { ChartTooltipProps } from './chart-theme';
 import type { ChartWindow, DashboardCharts } from './dashboard.api';
 import { dashboardSearch } from './dashboard-links';
-import { ChartCard, PanelLink } from './dashboard-parts';
+import { ChartCard, PanelFigure, PanelLink } from './dashboard-parts';
 
 /** Payment-method colours in the split bar, biggest first. Tokens, so they hold in both themes. */
 const METHOD_COLOURS = ['--chart-profit', '--chart-1', '--chart-3', '--chart-2', '--chart-4', '--chart-5'] as const;
@@ -93,16 +92,16 @@ function MoneyReceivedBody({ data, currency }: { data: DashboardCharts; currency
       </table>
 
       <dl className="mb-4 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-4">
-        <Figure label="Received">
+        <PanelFigure label="Received">
           <span className="text-success">
             <MoneyText value={data.receivedTotal} currency={currency} />
           </span>
-        </Figure>
-        <Figure label="A day on average">{formatMoney(average.toFixed(2), currency)}</Figure>
-        <Figure label="Receipts">{data.receiptCount}</Figure>
-        <Figure label={`Against the ${days} days before`}>
+        </PanelFigure>
+        <PanelFigure label="A day on average">{formatMoney(average.toFixed(2), currency)}</PanelFigure>
+        <PanelFigure label="Receipts">{data.receiptCount}</PanelFigure>
+        <PanelFigure label={`Against the ${days} days before`}>
           <ChangeChip percent={data.receivedChange} />
-        </Figure>
+        </PanelFigure>
       </dl>
 
       <div className="h-52 w-full" aria-hidden>
@@ -164,14 +163,6 @@ function MoneyReceivedBody({ data, currency }: { data: DashboardCharts; currency
   );
 }
 
-function Figure({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0">
-      <dt className="text-caption text-ink-muted">{label}</dt>
-      <dd className="mt-0.5 text-[1.0625rem] font-extrabold tracking-[-0.02em] text-ink tabular">{children}</dd>
-    </div>
-  );
-}
 
 /** How the period's money arrived, as one bar split by payment method. */
 function MethodSplit({
