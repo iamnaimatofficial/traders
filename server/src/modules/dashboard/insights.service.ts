@@ -297,8 +297,9 @@ export async function getMoneyInsight(query: InsightQuery, now: Date = new Date(
     banks: bankRows.map((row) => ({
       accountId: row.account?.id ?? null,
       name: row.account ? bankAccountLabel(row.account) : 'No account recorded',
-      moneyIn: row.receivedTotal,
-      moneyOut: row.paidOutTotal,
+      // The bank summary keeps two places ("2500.00"); the dashboard sends money normalised.
+      moneyIn: amount(row.receivedTotal),
+      moneyOut: amount(row.paidOutTotal),
     })),
     flow,
     totals: {
@@ -416,7 +417,9 @@ export async function getStockInsight(query: InsightQuery, now: Date = new Date(
         (SUM(value) OVER ())::text AS "total",
         (COUNT(*) OVER ())::int    AS "count"
       FROM slow
-      ORDER BY value DESC, name ASC
+      -- Qualified: a bare "value" would sort by the text column of that name
+      -- in the select list, putting 400 above 1500.
+      ORDER BY slow.value DESC, slow.name ASC
       LIMIT 10
     `,
   ]);

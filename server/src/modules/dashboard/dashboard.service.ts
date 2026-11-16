@@ -327,6 +327,8 @@ export interface DashboardSummary {
   /** `over90`: customers who have not paid anything in more than ninety days. */
   receivables: { total: string; parties: number; over90: number };
   payables: { total: string; parties: number };
+  /** What customers owe less what is owed to suppliers. */
+  netOwed: string;
   counts: { customers: number; products: number; suppliers: number };
   stock: { inStock: number; lowStock: number; outOfStock: number };
   lowStockProducts: {
@@ -503,6 +505,7 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
       over90: ageingBands.find((band) => band.bucket === 'DAYS_90_PLUS')?.customers ?? 0,
     },
     payables: owed.payables,
+    netOwed: decimalToString(toDecimal(owed.receivables.total).sub(toDecimal(owed.payables.total))),
     counts: { customers, products, suppliers },
     stock,
     lowStockProducts: lowStockProducts.map((row) => ({
@@ -709,6 +712,9 @@ export interface DashboardCharts {
    * before it, as a percentage change; null when nothing came in before.
    */
   receivedChange: string | null;
+  /** Money received from customers in the window, and how many receipts it took. */
+  receivedTotal: string;
+  receiptCount: number;
 }
 
 export async function getCharts(query: ChartsQuery, now: Date = new Date()): Promise<DashboardCharts> {
@@ -890,5 +896,7 @@ export async function getCharts(query: ChartsQuery, now: Date = new Date()): Pro
     receivablesAgeing,
     profitSummary,
     receivedChange: percentChange(toDecimal(receivedNow.total), toDecimal(receivedBefore.total)),
+    receivedTotal: receivedNow.total,
+    receiptCount: receivedNow.count,
   };
 }

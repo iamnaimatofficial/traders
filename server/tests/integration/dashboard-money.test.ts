@@ -124,7 +124,8 @@ suite('dashboard Money tab', () => {
 
     const { banks } = await getMoneyInsight({ days: 30 }, NOW);
 
-    expect(banks).toEqual([{ accountId: hbl, name: 'HBL · 0202', moneyIn: '2500', moneyOut: '1000' }]);
+    // Named the way every other screen names it.
+    expect(banks).toEqual([{ accountId: hbl, name: 'HBL · 1234560202', moneyIn: '2500', moneyOut: '1000' }]);
   });
 
   it('adds up each week from Monday, empty weeks included', async () => {

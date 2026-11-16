@@ -939,6 +939,7 @@ suite('/api/dashboard', () => {
       const charts = await getCharts({ days: 7, topProducts: 5 }, new Date('2026-09-20T10:00:00.000Z'));
 
       expect(charts.receivedChange).toBe('100.0');
+      expect(charts).toMatchObject({ receivedTotal: '1000', receiptCount: 1 });
     });
 
     it('has no change to show when nothing came in before', async () => {
@@ -947,6 +948,26 @@ suite('/api/dashboard', () => {
       const charts = await getCharts({ days: 7, topProducts: 5 }, new Date('2026-09-20T10:00:00.000Z'));
 
       expect(charts.receivedChange).toBeNull();
+    });
+  });
+
+  describe('net owed', () => {
+    it('nets what customers owe against what is owed to suppliers', async () => {
+      const typeId = (await prisma.customerType.findFirstOrThrow()).id;
+      await request(app)
+        .post('/api/customers')
+        .set('Cookie', adminCookies)
+        .send({ name: 'Owes Money Ltd', typeId, openingBalance: '10000' })
+        .expect(201);
+      await request(app)
+        .post('/api/suppliers')
+        .set('Cookie', adminCookies)
+        .send({ companyName: 'Metro Wholesale', openingBalance: '4000' })
+        .expect(201);
+
+      const response = await summary();
+
+      expect(response.body.data.netOwed).toBe('6000');
     });
   });
 });
