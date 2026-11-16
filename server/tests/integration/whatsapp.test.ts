@@ -100,6 +100,61 @@ suite('WhatsApp: stored login', () => {
     expect(await prisma.whatsAppAuth.count({ where: { key: 'pre-key:5' } })).toBe(0);
   });
 
+  /** Pre-keys as the library makes them when a number is linked: 812 at once. */
+  const preKeys = (count: number, seed = 0) =>
+    Object.fromEntries(
+      Array.from({ length: count }, (_, index) => [
+        String(index + 1),
+        { private: Buffer.from([seed, index % 256, index >> 8]), public: Buffer.from([seed + 1, index % 256]) },
+      ]),
+    );
+
+  it('saves the 812 pre-keys of a new link in a few statements, not a round trip per key', async () => {
+    const baileys = await import('@whiskeysockets/baileys');
+    const { state } = await loadAuthState(baileys, cipher);
+    const keys = preKeys(812);
+    const transaction = vi.spyOn(prisma, '$transaction');
+
+    await state.keys.set({ 'pre-key': keys });
+
+    // One statement per key kept the transaction open past Prisma's 5 seconds wherever each
+    // round trip took a few milliseconds, so the save failed, was retried, and linking never finished.
+    expect(transaction).toHaveBeenCalledTimes(1);
+    const statements = transaction.mock.calls[0]?.[0] as unknown;
+    expect(Array.isArray(statements) && statements.length).toBeLessThanOrEqual(2);
+    expect(await prisma.whatsAppAuth.count({ where: { key: { startsWith: 'pre-key:' } } })).toBe(812);
+    const got = await state.keys.get('pre-key', ['1', '500', '812']);
+    expect(Object.keys(got).sort()).toEqual(['1', '500', '812']);
+    expect(Buffer.from(got['812']!.private).equals(keys['812']!.private)).toBe(true);
+  });
+
+  it('replaces keys it already has and forgets nulled ones, in the same save', async () => {
+    const baileys = await import('@whiskeysockets/baileys');
+    const { state } = await loadAuthState(baileys, cipher);
+    await state.keys.set({ 'pre-key': preKeys(3) });
+    const replaced = preKeys(2, 9);
+
+    await state.keys.set({ 'pre-key': { ...replaced, '3': null } });
+
+    const got = await state.keys.get('pre-key', ['1', '2', '3']);
+    expect(Object.keys(got).sort()).toEqual(['1', '2']);
+    expect(Buffer.from(got['2']!.public).equals(replaced['2']!.public)).toBe(true);
+    expect(await prisma.whatsAppAuth.count({ where: { key: { startsWith: 'pre-key:' } } })).toBe(2);
+  });
+
+  it('keeps a save all or nothing, however many statements it takes', async () => {
+    const baileys = await import('@whiskeysockets/baileys');
+    const { state } = await loadAuthState(baileys, cipher);
+    // A NUL cannot be stored in a Postgres text column, so the key holding it fails its
+    // statement: one well after the first 500, so the save spans more than one statement.
+    const keys: Record<string, unknown> = preKeys(900);
+    keys['bad\u0000key'] = { private: Buffer.from([1]), public: Buffer.from([2]) };
+
+    await expect(state.keys.set({ 'pre-key': keys as never })).rejects.toThrow();
+
+    expect(await prisma.whatsAppAuth.count({ where: { key: { startsWith: 'pre-key:' } } })).toBe(0);
+  });
+
   it('hands back app-state keys as the protobuf type the library requires', async () => {
     const baileys = await import('@whiskeysockets/baileys');
     const { state } = await loadAuthState(baileys, cipher);
