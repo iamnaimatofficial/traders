@@ -76,7 +76,9 @@ export function OverviewTab({ days }: { days: ChartWindow }) {
         <StockHealthPanel summary={data} days={days} className="md:col-span-2 xl:col-span-1" />
       </div>
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:items-start">
+      {/* Invoices take the wider column: a row carries a name, a number, a date,
+          a payment tag and an amount, where a position row carries two figures. */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)] lg:items-start">
         <MoneyPositionCard summary={data} days={days} />
         <RecentInvoicesPanel invoices={data.recentInvoices} currency={currency} />
       </div>

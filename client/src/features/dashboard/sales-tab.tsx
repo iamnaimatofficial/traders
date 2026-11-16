@@ -103,7 +103,7 @@ export function SalesTab({ days }: { days: ChartWindow }) {
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] lg:items-start">
         <ChartCard
           title="Busiest days and hours"
-          description={`Sales by the hour they were made over the last ${days} days; darker is busier.`}
+          description={`Sales by the hour they were made, last ${days} days. The stronger the green, the busier.`}
           icon={Clock}
           tint="emerald"
           query={sales}

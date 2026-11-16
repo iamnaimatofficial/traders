@@ -10,7 +10,7 @@ import { cn } from '@/lib/cn';
 import { countOf, formatDate, formatMoney, formatQuantity } from '@/lib/format';
 import { dashboardInsightQueryKey, dashboardSummaryQuery, fetchStockInsight } from './dashboard.api';
 import type { ChartWindow, DashboardSummary, StockInsight } from './dashboard.api';
-import { Amount, ChartCard, PanelLink, PanelRow } from './dashboard-parts';
+import { Amount, ChartCard, PanelLink, PanelRow, StockStatusBadge } from './dashboard-parts';
 
 type DaysLeftItem = StockInsight['daysLeft'][number];
 type SlowItem = StockInsight['slowMoving']['items'][number];
@@ -261,7 +261,7 @@ function LowStockRows({ products }: { products: DashboardSummary['lowStockProduc
                 ? `None left, minimum ${formatQuantity(product.threshold)}`
                 : `${formatQuantity(product.currentStock)} ${product.unit} left, minimum ${formatQuantity(product.threshold)}`
             }
-            value={<Badge tone={out ? 'danger' : 'warning'}>{out ? 'Out of stock' : 'Low stock'}</Badge>}
+            value={<StockStatusBadge status={product.status} />}
             to="/stock"
           />
         );

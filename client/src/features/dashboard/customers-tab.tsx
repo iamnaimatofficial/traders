@@ -154,10 +154,12 @@ function LapsedRow({ customer, currency }: { customer: Lapsed; currency: string 
   const chat = customer.whatsappOptOut ? null : whatsappHref(customer.phone);
   const usually = `usually ${formatMoney(customer.usualMonthly, currency)} a month`;
 
+  // One line from `sm` up. On a phone the tag and the buttons drop to a second
+  // line under the name, so the name is never cut to a few letters.
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-line-subtle px-5 py-3 first:border-t-0 sm:flex-nowrap">
+    <li className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 border-t border-line-subtle px-5 py-3 first:border-t-0 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
       <InitialsAvatar name={customer.name} />
-      <span className="min-w-0 flex-1">
+      <span className="min-w-0">
         <Link
           to={ledgerPath('CUSTOMER', customer.customerId)}
           className="block truncate rounded-sm text-body-sm font-semibold text-ink hover:underline"
@@ -168,31 +170,33 @@ function LapsedRow({ customer, currency }: { customer: Lapsed; currency: string 
           {customer.area ? `${customer.area}, ${usually}` : usually}
         </span>
       </span>
-      <Badge tone="warning">
-        {countOf(customer.daysSince, 'day')}
-        <span className="sr-only"> since they last bought</span>
-      </Badge>
-      {(call || chat) && (
-        <span className="flex shrink-0 gap-1.5">
-          {call && (
-            <ButtonLink href={call} size="sm" className="w-10 px-0 sm:w-9" aria-label={`Call ${customer.name}`}>
-              <Phone aria-hidden className="h-4 w-4" />
-            </ButtonLink>
-          )}
-          {chat && (
-            <ButtonLink
-              href={chat}
-              target="_blank"
-              rel="noreferrer"
-              size="sm"
-              className="w-10 px-0 text-success sm:w-9"
-              aria-label={`WhatsApp ${customer.name}`}
-            >
-              <WhatsAppIcon className="h-4 w-4" />
-            </ButtonLink>
-          )}
-        </span>
-      )}
+      <span className="col-start-2 flex items-center justify-between gap-3 sm:col-start-3 sm:justify-end">
+        <Badge tone="warning">
+          {countOf(customer.daysSince, 'day')}
+          <span className="sr-only"> since they last bought</span>
+        </Badge>
+        {(call || chat) && (
+          <span className="flex shrink-0 gap-1.5">
+            {call && (
+              <ButtonLink href={call} size="sm" className="w-10 px-0 sm:w-9" aria-label={`Call ${customer.name}`}>
+                <Phone aria-hidden className="h-4 w-4" />
+              </ButtonLink>
+            )}
+            {chat && (
+              <ButtonLink
+                href={chat}
+                target="_blank"
+                rel="noreferrer"
+                size="sm"
+                className="w-10 px-0 text-success sm:w-9"
+                aria-label={`WhatsApp ${customer.name}`}
+              >
+                <WhatsAppIcon className="h-4 w-4" />
+              </ButtonLink>
+            )}
+          </span>
+        )}
+      </span>
     </li>
   );
 }

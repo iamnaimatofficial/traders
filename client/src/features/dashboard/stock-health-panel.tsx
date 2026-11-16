@@ -1,11 +1,11 @@
 import { CircleX, Package, TriangleAlert } from 'lucide-react';
-import { Badge, Card, CardBody, CardHeader } from '@/components/ui/card';
+import { Card, CardBody } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/states';
 import { cn } from '@/lib/cn';
 import { formatQuantity, formatShare } from '@/lib/format';
 import type { ChartWindow, DashboardSummary } from './dashboard.api';
 import { dashboardSearch } from './dashboard-links';
-import { PanelLink, PanelRow } from './dashboard-parts';
+import { PanelHeader, PanelLink, PanelRow, StockStatusBadge } from './dashboard-parts';
 
 type LowStockProduct = DashboardSummary['lowStockProducts'][number];
 
@@ -58,7 +58,7 @@ export function StockHealthPanel({
 
   return (
     <Card className={cn('overflow-hidden', className)}>
-      <CardHeader
+      <PanelHeader
         title="Stock health"
         description="Every active product, by status."
         icon={Package}
@@ -131,7 +131,7 @@ export function StockHealthPanel({
                         ? `None left, minimum ${formatQuantity(product.threshold)}`
                         : `${formatQuantity(product.currentStock)} ${product.unit} left, minimum ${formatQuantity(product.threshold)}`
                     }
-                    value={<Badge tone={out ? 'danger' : 'warning'}>{out ? 'Out of stock' : 'Low stock'}</Badge>}
+                    value={<StockStatusBadge status={product.status} />}
                     to="/stock"
                   />
                 );

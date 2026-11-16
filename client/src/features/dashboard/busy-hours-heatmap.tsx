@@ -32,7 +32,9 @@ export function BusyHoursHeatmap({ hours, currency, days }: { hours: Hours; curr
   return (
     <div>
       <div className="-mx-1 overflow-x-auto px-1 pb-1">
-        <table className="w-full min-w-[36rem] table-fixed border-separate border-spacing-[3px]">
+        {/* About 1.75rem a cell at the narrowest: wide enough to read on a phone,
+            where it scrolls, and narrow enough to fit its card on a laptop. */}
+        <table className="w-full min-w-[26rem] table-fixed border-separate border-spacing-[3px]">
           <caption className="sr-only">Sales by weekday and hour, last {days} days</caption>
           <thead>
             <tr>

@@ -49,7 +49,8 @@ export function MoneyFlowChart({ flow, currency, days }: { flow: Week[]; currenc
               tickLine={false}
               axisLine={{ stroke: CHART.GRID }}
               tickFormatter={(value: string) => formatDayMonthKey(value)}
-              minTickGap={8}
+              // Every week fits on 30 days; on 90, every other one does.
+              interval={points.length > 8 ? 1 : 0}
             />
             <YAxis
               tick={CHART.AXIS_TICK}

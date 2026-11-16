@@ -32,7 +32,7 @@ export function OrderBookerBoard({
   return (
     <ChartCard
       title="Order booker performance"
-      description={`Last ${days} days: what each booker sold, and how much of their credit came back. Sales follow the booker named on the invoice; recovery follows whoever recorded the receipt.`}
+      description={`Last ${days} days: what each booker sold, and how much of their credit came back.`}
       icon={Trophy}
       tint="violet"
       actions={
@@ -53,11 +53,16 @@ export function OrderBookerBoard({
       {(data) => {
         const leader = Number(data.orderBookers[0]?.sales ?? 0) || 1;
         return (
-          <ol aria-label="Order bookers, best seller first">
-            {data.orderBookers.map((booker, index) => (
-              <BookerRow key={booker.userId} booker={booker} rank={index + 1} leader={leader} currency={currency} />
-            ))}
-          </ol>
+          <>
+            <ol aria-label="Order bookers, best seller first">
+              {data.orderBookers.map((booker, index) => (
+                <BookerRow key={booker.userId} booker={booker} rank={index + 1} leader={leader} currency={currency} />
+              ))}
+            </ol>
+            <p className="border-t border-line-subtle px-5 py-2.5 text-caption text-ink-muted">
+              Sales follow the booker named on the invoice; recovery follows whoever recorded the receipt.
+            </p>
+          </>
         );
       }}
     </ChartCard>

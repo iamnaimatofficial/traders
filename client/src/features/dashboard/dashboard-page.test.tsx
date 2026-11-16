@@ -368,10 +368,11 @@ describe('DashboardPage: Overview', () => {
     await screen.findByRole('region', { name: 'Today' });
     const stock = card('Stock health');
 
-    expect(within(row(stock, 'Dishwash Liquid 1L')).getByText('Out of stock')).toBeInTheDocument();
+    // Short on screen ("Out", "Low"), whole to a screen reader.
+    expect(row(stock, 'Dishwash Liquid 1L')).toHaveTextContent('Out of stock');
 
     const low = row(stock, 'Cooking Oil 5L');
-    expect(within(low).getByText('Low stock')).toBeInTheDocument();
+    expect(low).toHaveTextContent('Low stock');
     expect(within(low).getByText(/minimum 12/)).toBeInTheDocument();
   });
 

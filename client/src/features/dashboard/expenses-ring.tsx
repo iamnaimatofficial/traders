@@ -4,7 +4,7 @@ import { MoneyText } from '@/components/ui/money-text';
 import { countOf, formatMoney, formatShare, moneyParts } from '@/lib/format';
 import { compactNumber } from './chart-theme';
 import type { DashboardCharts, DashboardProfitSummary } from './dashboard.api';
-import { ChartCard, PanelLink } from './dashboard-parts';
+import { ChartCard } from './dashboard-parts';
 
 type Category = DashboardProfitSummary['byCategory'][number];
 
@@ -97,7 +97,6 @@ export function ExpensesRing({
       description={`Last ${days} days, where the running costs went.`}
       icon={Receipt}
       tint="amber"
-      actions={<PanelLink to="/expenses">Expenses</PanelLink>}
       query={query}
       loadingLabel="Loading expenses…"
       isEmpty={(data) => data.profitSummary.byCategory.length === 0}

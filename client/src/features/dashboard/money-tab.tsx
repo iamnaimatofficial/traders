@@ -147,7 +147,7 @@ function Position({ data }: { data: MoneyInsight }) {
           value={<MoneyText value={position.netOwed} currency={currency} />}
           valueClassName={net < 0 ? 'text-danger' : 'text-success'}
           note={net < 0 ? 'You owe more than customers owe you' : 'Customers owe you more than you owe'}
-          net
+          net={net < 0 ? 'owing' : 'owed'}
         />
       </dl>
       <Banks data={data} />
@@ -163,7 +163,7 @@ function PositionCell({
   valueClassName,
   note,
   operator,
-  net = false,
+  net,
 }: {
   icon: LucideIcon;
   tint?: IconTint;
@@ -173,13 +173,16 @@ function PositionCell({
   note: string;
   /** The sign that joins this figure to the one before it, drawn on the seam between them. */
   operator?: '−' | '=';
-  net?: boolean;
+  /** Marks the result of the sum, washed in the colour of which way the money is owed. */
+  net?: 'owed' | 'owing';
 }) {
   return (
     <div
       className={cn(
         'relative min-w-0 bg-surface px-5 pb-5 pt-[1.125rem]',
-        net && 'bg-gradient-to-br from-success-surface to-surface',
+        net && 'bg-gradient-to-br to-surface',
+        net === 'owed' && 'from-success-surface',
+        net === 'owing' && 'from-danger-surface',
       )}
     >
       {operator && (

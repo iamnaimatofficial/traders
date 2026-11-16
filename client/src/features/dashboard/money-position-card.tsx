@@ -1,13 +1,12 @@
 import { useId } from 'react';
 import { Scale, Truck, Users, Wallet } from 'lucide-react';
 import { Card } from '@/components/ui/card';
-import { IconChip } from '@/components/ui/icon-chip';
 import { MoneyText } from '@/components/ui/money-text';
 import { cn } from '@/lib/cn';
 import { countOf, formatDate } from '@/lib/format';
 import type { ChartWindow, DashboardSummary } from './dashboard.api';
 import { dashboardSearch } from './dashboard-links';
-import { PanelLink, PanelRow } from './dashboard-parts';
+import { PanelHeader, PanelLink, PanelRow } from './dashboard-parts';
 
 /**
  * Where the money stands right now: the cash in the drawer, what customers owe,
@@ -23,20 +22,18 @@ export function MoneyPositionCard({ summary, days }: { summary: DashboardSummary
 
   return (
     <Card role="region" aria-labelledby={headingId} className="overflow-hidden">
-      <div className="flex items-center justify-between gap-3 border-b border-line-subtle px-5 py-4">
-        <div className="flex min-w-0 items-center gap-3">
-          <IconChip icon={Scale} tint="emerald" />
-          <div className="min-w-0">
-            <h2 id={headingId} className="text-[0.9375rem] font-bold tracking-tight">
-              Money position
-            </h2>
-            <p className="mt-0.5 text-sm text-ink-muted">Cash in hand, and what is owed both ways.</p>
-          </div>
-        </div>
-        <PanelLink to={{ search: dashboardSearch('money', days) }} replace>
-          Money tab
-        </PanelLink>
-      </div>
+      <PanelHeader
+        headingId={headingId}
+        title="Money position"
+        description="Cash in hand, and what is owed both ways."
+        icon={Scale}
+        tint="emerald"
+        actions={
+          <PanelLink to={{ search: dashboardSearch('money', days) }} replace>
+            Money tab
+          </PanelLink>
+        }
+      />
 
       <PanelRow
         icon={Wallet}
@@ -78,7 +75,7 @@ export function MoneyPositionCard({ summary, days }: { summary: DashboardSummary
           icon={Scale}
           tint={netNegative ? 'rose' : 'emerald'}
           label="Net owed to you"
-          note="What customers owe, less what you owe suppliers"
+          note="Owed to you, less what you owe"
           value={<Figure value={netOwed} currency={currency} className={netNegative ? 'text-danger' : 'text-success'} />}
         />
       </div>

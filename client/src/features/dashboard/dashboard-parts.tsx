@@ -5,7 +5,8 @@ import type { To } from 'react-router-dom';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { ChevronRight, CircleDollarSign, FileText, Receipt, TrendingUp } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { Badge, Card, CardBody, CardHeader } from '@/components/ui/card';
+import { Badge, Card, CardBody } from '@/components/ui/card';
+import { IconChip } from '@/components/ui/icon-chip';
 import type { IconTint } from '@/components/ui/icon-chip';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
 import { InitialsAvatar } from '@/components/ui/initials-avatar';
@@ -188,12 +189,13 @@ export function RecentInvoicesPanel({ invoices, currency }: { invoices: RecentIn
 
   return (
     <Card role="region" aria-labelledby={headingId} className="overflow-hidden">
-      <div className="flex items-center justify-between gap-3 border-b border-line-subtle px-5 py-3.5">
-        <h2 id={headingId} className="text-[0.9375rem] font-bold tracking-tight">
-          Recent invoices
-        </h2>
-        <PanelLink to="/sales-invoices">View all</PanelLink>
-      </div>
+      <PanelHeader
+        headingId={headingId}
+        title="Recent invoices"
+        description="The latest sales, newest first."
+        icon={FileText}
+        actions={<PanelLink to="/sales-invoices">View all</PanelLink>}
+      />
       {invoices.length === 0 ? (
         <div className="px-5 py-4">
           <EmptyState compact title="No invoices yet" description="Your most recent sales will appear here." />
@@ -301,9 +303,58 @@ export function ChartCard<T>({
 
   return (
     <Card className={cn('overflow-hidden', className)} aria-busy={query.isFetching}>
-      <CardHeader title={title} description={description} icon={icon} tint={tint} actions={actions} />
+      <PanelHeader title={title} description={description} icon={icon} tint={tint} actions={actions} />
       <CardBody className={cn(!padded && 'p-0', 'transition-opacity duration-200', stale && 'opacity-60')}>{body}</CardBody>
     </Card>
+  );
+}
+
+/**
+ * A dashboard panel's header: the icon, the title and the panel's link on one
+ * line, and the description beneath them across the card's full width, lined
+ * up with the title. Panels sit three to a row on Overview, where a description
+ * squeezed in beside the link would wrap to a column of single words.
+ */
+export function PanelHeader({
+  title,
+  description,
+  icon,
+  tint = 'indigo',
+  actions,
+  headingId,
+}: {
+  title: string;
+  description?: string;
+  icon?: LucideIcon;
+  tint?: IconTint;
+  actions?: ReactNode;
+  /** For a card that is a labelled region. */
+  headingId?: string;
+}) {
+  return (
+    <div className="border-b border-line-subtle px-5 py-4">
+      <div className="flex items-center gap-3">
+        {icon && <IconChip icon={icon} tint={tint} />}
+        <h2 id={headingId} className="min-w-0 flex-1 text-[0.9375rem] font-bold tracking-tight">
+          {title}
+        </h2>
+        {actions && <div className="flex shrink-0 items-center gap-2.5">{actions}</div>}
+      </div>
+      {description && <p className={cn('mt-1 text-sm text-ink-muted', icon && 'pl-[2.875rem]')}>{description}</p>}
+    </div>
+  );
+}
+
+/** A stock status in its colour, short enough for a narrow row: "Out" or "Low", heard in full. */
+export function StockStatusBadge({ status }: { status: 'LOW_STOCK' | 'OUT_OF_STOCK' }) {
+  return status === 'OUT_OF_STOCK' ? (
+    <Badge tone="danger">
+      Out<span className="sr-only"> of stock</span>
+    </Badge>
+  ) : (
+    <Badge tone="warning">
+      Low<span className="sr-only"> stock</span>
+    </Badge>
   );
 }
 
