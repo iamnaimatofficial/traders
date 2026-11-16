@@ -27,6 +27,7 @@ const hbl = {
   accountTitle: 'Naimat Traders',
   accountNumber: '1234567890',
   iban: 'PK36SCBL0000001123456702',
+  paymentMethod: { id: 'm-Bank', name: 'Bank' } as { id: string; name: string } | null,
   isDefault: true,
   active: true,
   createdAt: '2026-08-01T09:00:00.000Z',
@@ -48,11 +49,38 @@ const allied = {
   bankName: 'Allied Bank',
   accountNumber: '5555555555',
   iban: null,
+  // From before accounts named a method, in a shop that had no Bank to backfill it with.
+  paymentMethod: null,
   isDefault: false,
   active: false,
 };
 
-const BASE = { 'GET /api/auth/me': dataResponse(admin) };
+const method = (name: string, isCash: boolean) => ({
+  id: `m-${name}`,
+  name,
+  isCash,
+  active: true,
+  usageCount: 0,
+  createdAt: '2026-08-01T09:00:00.000Z',
+  updatedAt: '2026-08-01T09:00:00.000Z',
+});
+
+/** The standard set, as the server lists it: cash first, then by name. */
+const methods = {
+  status: 200,
+  body: {
+    data: [
+      method('Cash', true),
+      method('Bank', false),
+      method('Easypaisa', false),
+      method('JazzCash', false),
+      method('Other', false),
+    ],
+    meta: { total: 5, page: 1, pageSize: 100, pageCount: 1 },
+  },
+};
+
+const BASE = { 'GET /api/auth/me': dataResponse(admin), 'GET /api/payment-methods': methods };
 
 const rowOf = (text: string) => screen.getByText(text).closest('tr') as HTMLElement;
 
@@ -66,6 +94,7 @@ describe('BankAccountsPanel', () => {
     expect(within(defaultRow).getByText('Naimat Traders')).toBeInTheDocument();
     expect(within(defaultRow).getByText('1234567890')).toBeInTheDocument();
     expect(within(defaultRow).getByText('Default')).toBeInTheDocument();
+    expect(within(defaultRow).getByText('Bank')).toBeInTheDocument();
     // "Make default" is for the others; the default is already it.
     expect(within(defaultRow).queryByRole('button', { name: /make default/i })).not.toBeInTheDocument();
 
@@ -76,6 +105,7 @@ describe('BankAccountsPanel', () => {
     // Everything is listed, so a closed account can be brought back.
     const closedRow = rowOf('Allied Bank');
     expect(within(closedRow).getByText('Inactive')).toBeInTheDocument();
+    expect(within(closedRow).getByText('Not set')).toBeInTheDocument();
     expect(within(closedRow).getByRole('button', { name: /reactivate/i })).toBeInTheDocument();
     // An inactive account cannot be the default: the server refuses it, so it is not offered.
     expect(within(closedRow).queryByRole('button', { name: /make default/i })).not.toBeInTheDocument();
@@ -107,7 +137,9 @@ describe('BankAccountsPanel', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: /add account/i }));
     const dialog = await screen.findByRole('dialog');
-    await userEvent.type(within(dialog).getByLabelText(/bank name/i), 'Meezan Bank');
+    // A new account starts on Bank once the methods arrive.
+    await waitFor(() => expect(within(dialog).getByLabelText(/payment method/i)).toHaveValue('m-Bank'));
+    await userEvent.type(within(dialog).getByLabelText(/wallet name/i), 'Meezan Bank');
     await userEvent.type(within(dialog).getByLabelText(/account title/i), 'Naimat Traders');
     await userEvent.type(within(dialog).getByLabelText(/account number/i), ' 1234567890 ');
     await userEvent.type(within(dialog).getByLabelText(/iban/i), 'pk36 scbl 0000 0011 2345 6702');
@@ -116,12 +148,13 @@ describe('BankAccountsPanel', () => {
     // Under Account number, not in a banner and not on another field.
     expect(await within(dialog).findByText(duplicate)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/account number/i)).toHaveAttribute('aria-invalid', 'true');
-    expect(within(dialog).getByLabelText(/bank name/i)).not.toHaveAttribute('aria-invalid', 'true');
+    expect(within(dialog).getByLabelText(/wallet name/i)).not.toHaveAttribute('aria-invalid', 'true');
     expect(within(dialog).getByLabelText(/iban/i)).not.toHaveAttribute('aria-invalid', 'true');
 
     const post = stub.calls.find((call) => call.key === 'POST /api/bank-accounts');
     // Trimmed, and the IBAN as typed: the server removes the spaces and upper-cases it.
     expect(post?.body).toEqual({
+      paymentMethodId: 'm-Bank',
       bankName: 'Meezan Bank',
       accountTitle: 'Naimat Traders',
       accountNumber: '1234567890',
@@ -140,14 +173,20 @@ describe('BankAccountsPanel', () => {
     // An empty list offers the same control in its empty state as in the header.
     await userEvent.click((await screen.findAllByRole('button', { name: /add account/i }))[0]!);
     const dialog = await screen.findByRole('dialog');
-    await userEvent.type(within(dialog).getByLabelText(/bank name/i), 'HBL');
+    await waitFor(() => expect(within(dialog).getByLabelText(/payment method/i)).toHaveValue('m-Bank'));
+    await userEvent.type(within(dialog).getByLabelText(/wallet name/i), 'HBL');
     await userEvent.type(within(dialog).getByLabelText(/account title/i), 'Naimat Traders');
     await userEvent.type(within(dialog).getByLabelText(/account number/i), '1234567890');
     await userEvent.click(within(dialog).getByRole('button', { name: /create account/i }));
 
     await waitFor(() => {
       const post = stub?.calls.find((call) => call.key === 'POST /api/bank-accounts');
-      expect(post?.body).toEqual({ bankName: 'HBL', accountTitle: 'Naimat Traders', accountNumber: '1234567890' });
+      expect(post?.body).toEqual({
+        bankName: 'HBL',
+        accountTitle: 'Naimat Traders',
+        accountNumber: '1234567890',
+        paymentMethodId: 'm-Bank',
+      });
     });
     // The dialog closes, and the list is read again.
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -164,7 +203,7 @@ describe('BankAccountsPanel', () => {
     await userEvent.type(within(dialog).getByLabelText(/iban/i), 'not an iban');
     await userEvent.click(within(dialog).getByRole('button', { name: /create account/i }));
 
-    expect(await within(dialog).findByText('Bank name is required.')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Bank or wallet name is required.')).toBeInTheDocument();
     expect(within(dialog).getByText('Account title is required.')).toBeInTheDocument();
     expect(within(dialog).getByText('Account number must be at least 4 characters.')).toBeInTheDocument();
     expect(within(dialog).getByText(/enter a valid iban/i)).toBeInTheDocument();
@@ -192,6 +231,128 @@ describe('BankAccountsPanel', () => {
     await waitFor(() => {
       const patch = stub?.calls.find((call) => call.key === `PATCH /api/bank-accounts/${hbl.id}`);
       expect(patch?.body).toEqual({ iban: null });
+    });
+  });
+
+  describe('the payment method', () => {
+    const optionNames = (select: HTMLElement) =>
+      within(select)
+        .getAllByRole('option')
+        .map((option) => option.textContent);
+
+    it('offers the non-cash methods and names a wallet after the one chosen', async () => {
+      stub = stubFetch({
+        ...BASE,
+        'GET /api/bank-accounts': dataResponse([hbl]),
+        'POST /api/bank-accounts': dataResponse({ ...meezan, paymentMethod: { id: 'm-JazzCash', name: 'JazzCash' } }, 201),
+      });
+      renderWithProviders(<BankAccountsPanel />, { user: admin });
+
+      await userEvent.click(await screen.findByRole('button', { name: /add account/i }));
+      const dialog = await screen.findByRole('dialog');
+      const select = within(dialog).getByLabelText(/payment method/i);
+      const name = within(dialog).getByLabelText(/wallet name/i);
+      await waitFor(() => expect(select).toHaveValue('m-Bank'));
+
+      // Cash is in no account, so it is not offered.
+      expect(optionNames(select)).toEqual(['Bank', 'Easypaisa', 'JazzCash', 'Other']);
+
+      await userEvent.selectOptions(select, 'JazzCash');
+      expect(name).toHaveValue('JazzCash');
+      // Still the previous method's name, so it follows the method.
+      await userEvent.selectOptions(select, 'Easypaisa');
+      expect(name).toHaveValue('Easypaisa');
+      // A bank account is named after its bank, not "Bank".
+      await userEvent.selectOptions(select, 'Bank');
+      expect(name).toHaveValue('');
+
+      // A name the administrator typed is theirs.
+      await userEvent.type(name, 'Mobilink wallet');
+      await userEvent.selectOptions(select, 'JazzCash');
+      expect(name).toHaveValue('Mobilink wallet');
+
+      await userEvent.type(within(dialog).getByLabelText(/account title/i), 'Naimat Traders');
+      await userEvent.type(within(dialog).getByLabelText(/account number/i), '03001112223');
+      await userEvent.click(within(dialog).getByRole('button', { name: /create account/i }));
+
+      await waitFor(() => {
+        const post = stub?.calls.find((call) => call.key === 'POST /api/bank-accounts');
+        expect(post?.body).toMatchObject({ paymentMethodId: 'm-JazzCash', bankName: 'Mobilink wallet' });
+      });
+    });
+
+    it('sends a changed method on edit, and leaves a bank name alone', async () => {
+      stub = stubFetch({
+        ...BASE,
+        'GET /api/bank-accounts': dataResponse([hbl]),
+        [`PATCH /api/bank-accounts/${hbl.id}`]: dataResponse({
+          ...hbl,
+          paymentMethod: { id: 'm-Easypaisa', name: 'Easypaisa' },
+        }),
+      });
+      renderWithProviders(<BankAccountsPanel />, { user: admin });
+
+      await screen.findByText('HBL');
+      await userEvent.click(within(rowOf('HBL')).getByRole('button', { name: /edit/i }));
+      const dialog = await screen.findByRole('dialog');
+      const select = within(dialog).getByLabelText(/payment method/i);
+      expect(select).toHaveValue('m-Bank');
+
+      await userEvent.selectOptions(select, 'Easypaisa');
+      expect(within(dialog).getByLabelText(/wallet name/i)).toHaveValue('HBL');
+      await userEvent.click(within(dialog).getByRole('button', { name: /save changes/i }));
+
+      await waitFor(() => {
+        const patch = stub?.calls.find((call) => call.key === `PATCH /api/bank-accounts/${hbl.id}`);
+        expect(patch?.body).toEqual({ paymentMethodId: 'm-Easypaisa' });
+      });
+    });
+
+    it('keeps a retired method on show when editing, and never sends it back', async () => {
+      const wallet = { ...meezan, bankName: 'SadaPay', paymentMethod: { id: 'm-SadaPay', name: 'SadaPay' } };
+      stub = stubFetch({
+        ...BASE,
+        'GET /api/bank-accounts': dataResponse([hbl, wallet]),
+        [`PATCH /api/bank-accounts/${wallet.id}`]: dataResponse({ ...wallet, accountTitle: 'Naimat & Sons' }),
+      });
+      renderWithProviders(<BankAccountsPanel />, { user: admin });
+
+      // By number: the name is in the row twice, as the account and as its method.
+      await screen.findByText('9876543210');
+      await userEvent.click(within(rowOf('9876543210')).getByRole('button', { name: /edit/i }));
+      const dialog = await screen.findByRole('dialog');
+      const select = within(dialog).getByLabelText(/payment method/i);
+      await waitFor(() => expect(select).toHaveValue('m-SadaPay'));
+      expect(within(select).getByRole('option', { name: 'SadaPay (not active)' })).toBeDisabled();
+
+      const title = within(dialog).getByLabelText(/account title/i);
+      await userEvent.clear(title);
+      await userEvent.type(title, 'Naimat & Sons');
+      await userEvent.click(within(dialog).getByRole('button', { name: /save changes/i }));
+
+      await waitFor(() => {
+        const patch = stub?.calls.find((call) => call.key === `PATCH /api/bank-accounts/${wallet.id}`);
+        expect(patch?.body).toEqual({ accountTitle: 'Naimat & Sons' });
+      });
+    });
+
+    it('asks for a method on an account that has none', async () => {
+      stub = stubFetch({ ...BASE, 'GET /api/bank-accounts': dataResponse([hbl, allied]) });
+      renderWithProviders(<BankAccountsPanel />, { user: admin });
+
+      await screen.findByText('Allied Bank');
+      await userEvent.click(within(rowOf('Allied Bank')).getByRole('button', { name: /edit/i }));
+      const dialog = await screen.findByRole('dialog');
+      const select = within(dialog).getByLabelText(/payment method/i);
+      await waitFor(() => expect(optionNames(select)).toContain('Bank'));
+      // Not quietly given one: which method reaches it is the administrator's call.
+      expect(select).toHaveValue('');
+
+      await userEvent.type(within(dialog).getByLabelText(/account title/i), ' & Sons');
+      await userEvent.click(within(dialog).getByRole('button', { name: /save changes/i }));
+
+      expect(await within(dialog).findByText('Choose the payment method for this account.')).toBeInTheDocument();
+      expect(stub.calls.some((call) => call.key.startsWith('PATCH'))).toBe(false);
     });
   });
 

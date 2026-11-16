@@ -1,17 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useForm } from 'react-hook-form';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Landmark, Pencil, Plus } from 'lucide-react';
 import { z } from 'zod';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
-import { Field, Input } from '@/components/ui/field';
+import { Field, Input, Select } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { FormDialog } from '@/components/ui/form-dialog';
 import { toast } from '@/lib/toast';
 import { useServerErrors } from '@/lib/use-server-errors';
+import { fetchPaymentMethods, paymentMethodsQueryKey } from '@/features/payment-methods/payment-methods.api';
+import type { PaymentMethodsQuery } from '@/features/payment-methods/payment-methods.api';
 import {
   bankAccountsQueryKey,
   createBankAccount,
@@ -89,6 +91,18 @@ export function BankAccountsPanel() {
           <div className="text-xs text-muted-foreground">{row.accountTitle}</div>
         </>
       ),
+    },
+    {
+      key: 'method',
+      header: 'Method',
+      render: (row) =>
+        row.paymentMethod ? (
+          row.paymentMethod.name
+        ) : (
+          // Only an account from before accounts named a method, in a shop that had
+          // no Bank method to give it. Editing it asks for one.
+          <span className="text-muted-foreground">Not set</span>
+        ),
     },
     {
       key: 'number',
@@ -204,7 +218,7 @@ export function BankAccountsPanel() {
       <CardHeader
         icon={Landmark}
         title="Bank accounts"
-        description="Where money from non-cash payments goes in and out. The default account is chosen for a payment unless another is picked."
+        description="Bank accounts and mobile wallets that non-cash payments go into and out of. A payment is offered the accounts its method reaches (JazzCash payments the JazzCash wallets), starting on the default."
         actions={addButton}
       />
 
@@ -233,12 +247,56 @@ export function BankAccountsPanel() {
   );
 }
 
+/** Every active method, so the non-cash ones can be offered; a shop has a handful. */
+const ACTIVE_METHODS_QUERY: PaymentMethodsQuery = { search: '', status: 'active', page: 1, pageSize: 100 };
+
+/**
+ * Methods that say how money moved but not whose account it is, so they are no
+ * name for one: an account reached by Bank is named after its bank, not "Bank".
+ * Every other method (JazzCash, Easypaisa) names its own wallets.
+ */
+const GENERIC_METHOD_NAMES = new Set(['bank', 'other']);
+
+interface MethodOption {
+  id: string;
+  name: string;
+  /** Retired since this account was given it: shown, so the form says what it holds, but not offered. */
+  retired: boolean;
+}
+
+/**
+ * The methods an account may be reached by: the shop's active, non-cash ones.
+ *
+ * Cash is left out because money in the drawer is in no account. An account whose
+ * method has since been retired keeps it on show, marked, so editing its other
+ * details never changes how it is reached.
+ */
+function useAccountMethodOptions(current: BankAccount['paymentMethod'] | undefined) {
+  const query = useQuery({
+    queryKey: paymentMethodsQueryKey(ACTIVE_METHODS_QUERY),
+    queryFn: ({ signal }) => fetchPaymentMethods(ACTIVE_METHODS_QUERY, signal),
+  });
+
+  const options = useMemo(() => {
+    const offered: MethodOption[] = (query.data?.data ?? [])
+      .filter((method) => !method.isCash)
+      .map((method) => ({ id: method.id, name: method.name, retired: false }));
+    if (query.isSuccess && current && !offered.some((method) => method.id === current.id)) {
+      offered.push({ ...current, retired: true });
+    }
+    return offered;
+  }, [query.data, query.isSuccess, current]);
+
+  return { options, isPending: query.isPending, isError: query.isError };
+}
+
 const formSchema = z.object({
+  paymentMethodId: z.string().min(1, 'Choose the payment method for this account.'),
   bankName: z
     .string()
     .trim()
-    .min(1, 'Bank name is required.')
-    .max(80, 'Bank name must be 80 characters or fewer.'),
+    .min(1, 'Bank or wallet name is required.')
+    .max(80, 'Bank or wallet name must be 80 characters or fewer.'),
   accountTitle: z
     .string()
     .trim()
@@ -253,13 +311,14 @@ const formSchema = z.object({
 });
 
 type FormValues = z.infer<typeof formSchema>;
-const FIELDS = ['bankName', 'accountTitle', 'accountNumber', 'iban'] as const;
+const FIELDS = ['paymentMethodId', 'bankName', 'accountTitle', 'accountNumber', 'iban'] as const;
 
-const EMPTY_VALUES: FormValues = { bankName: '', accountTitle: '', accountNumber: '', iban: '' };
+const EMPTY_VALUES: FormValues = { paymentMethodId: '', bankName: '', accountTitle: '', accountNumber: '', iban: '' };
 
 const valuesOf = (account: BankAccount | null): FormValues =>
   account
     ? {
+        paymentMethodId: account.paymentMethod?.id ?? '',
         bankName: account.bankName,
         accountTitle: account.accountTitle,
         accountNumber: account.accountNumber,
@@ -285,13 +344,45 @@ function BankAccountFormDialog({
     defaultValues: valuesOf(account),
   });
 
-  const { reset } = form;
+  const { reset, setValue } = form;
   useEffect(() => {
     if (!open) return;
     reset(valuesOf(account));
   }, [open, account, reset]);
 
   const applyServerErrors = useServerErrors<FormValues>(form.setError, FIELDS);
+
+  const methods = useAccountMethodOptions(account?.paymentMethod);
+  const methodId = useWatch({ control: form.control, name: 'paymentMethodId' });
+
+  // A new account starts on Bank, since most accounts are bank accounts, or on the
+  // first method there is. Not dirty: it is the form's starting point, not an edit.
+  // An existing account with no method is left to the administrator to choose.
+  useEffect(() => {
+    if (account || methodId !== '') return;
+    const start = methods.options.find((method) => method.name.toLowerCase() === 'bank') ?? methods.options[0];
+    if (start) setValue('paymentMethodId', start.id);
+  }, [account, setValue, methodId, methods.options]);
+
+  const methodField = form.register('paymentMethodId');
+
+  /**
+   * A wallet is named after its provider, so choosing JazzCash fills in
+   * "JazzCash". Only over a name the administrator has not typed: one that is
+   * blank, or still the previous method's own name. Moving back to Bank clears
+   * such a name again, since a bank account is named after its bank.
+   */
+  const fillNameFromMethod = (previousId: string, nextId: string) => {
+    const previous = methods.options.find((method) => method.id === previousId);
+    const next = methods.options.find((method) => method.id === nextId);
+    const name = form.getValues('bankName').trim();
+    if (!next || (name !== '' && name !== previous?.name)) return;
+
+    const filled = GENERIC_METHOD_NAMES.has(next.name.toLowerCase()) ? '' : next.name;
+    if (filled !== name) {
+      form.setValue('bankName', filled, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
+    }
+  };
 
   const mutation = useMutation({
     mutationFn: async (values: FormValues) => {
@@ -300,6 +391,7 @@ function BankAccountFormDialog({
           bankName: values.bankName,
           accountTitle: values.accountTitle,
           accountNumber: values.accountNumber,
+          paymentMethodId: values.paymentMethodId,
           ...(values.iban === '' ? {} : { iban: values.iban }),
         });
       }
@@ -308,6 +400,9 @@ function BankAccountFormDialog({
       // re-casing it is not a change. It is sent as typed: the server normalises it.
       const ibanChanged = normaliseIban(values.iban) !== (account.iban ?? '');
       const changes: BankAccountUpdate = {
+        ...(values.paymentMethodId === (account.paymentMethod?.id ?? '')
+          ? {}
+          : { paymentMethodId: values.paymentMethodId }),
         ...(values.bankName === account.bankName ? {} : { bankName: values.bankName }),
         ...(values.accountTitle === account.accountTitle ? {} : { accountTitle: values.accountTitle }),
         ...(values.accountNumber === account.accountNumber ? {} : { accountNumber: values.accountNumber }),
@@ -329,7 +424,7 @@ function BankAccountFormDialog({
     <FormDialog
       open={open}
       onClose={onClose}
-      title={account ? `Edit ${account.bankName} account` : 'Add bank account'}
+      title={account ? `Edit ${account.bankName} account` : 'Add bank account or wallet'}
       description={
         account ? 'Payments already recorded keep the account as it was named when they were taken.' : undefined
       }
@@ -343,7 +438,46 @@ function BankAccountFormDialog({
       submitDisabled={account !== null && !form.formState.isDirty}
       formError={formError}
     >
-      <Field label="Bank name" required error={form.formState.errors.bankName?.message} span="full">
+      <Field
+        label="Payment method"
+        required
+        description={
+          methods.isError
+            ? 'Payment methods could not be loaded. Close this and try again.'
+            : 'Bank for a bank account, or the wallet it is: JazzCash, Easypaisa. Payments by this method are offered this account.'
+        }
+        error={form.formState.errors.paymentMethodId?.message}
+        span="full"
+      >
+        {(controlProps) => (
+          // Controlled as well as registered: the options arrive after the form's
+          // value, and a select left to itself would not move onto it when they do.
+          <Select
+            {...controlProps}
+            {...methodField}
+            value={methodId}
+            disabled={methods.isPending}
+            onChange={(event) => {
+              const previousId = form.getValues('paymentMethodId');
+              void methodField.onChange(event);
+              fillNameFromMethod(previousId, event.target.value);
+            }}
+          >
+            {methodId === '' && (
+              <option value="" disabled>
+                {methods.isPending ? 'Loading payment methods…' : 'Choose a payment method'}
+              </option>
+            )}
+            {methods.options.map((method) => (
+              <option key={method.id} value={method.id} disabled={method.retired}>
+                {method.retired ? `${method.name} (not active)` : method.name}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+
+      <Field label="Bank or wallet name" required error={form.formState.errors.bankName?.message} span="full">
         {(controlProps) => (
           <Input {...controlProps} autoComplete="off" placeholder="HBL" {...form.register('bankName')} />
         )}

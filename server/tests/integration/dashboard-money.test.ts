@@ -116,7 +116,7 @@ suite('dashboard Money tab', () => {
       await request(app)
         .post('/api/bank-accounts')
         .set('Cookie', adminCookies)
-        .send({ bankName: 'HBL', accountTitle: 'Naimat Traders', accountNumber: '1234560202' })
+        .send({ paymentMethodId: bankMethodId, bankName: 'HBL', accountTitle: 'Naimat Traders', accountNumber: '1234560202' })
         .expect(201)
     ).body.data.id as string;
     await receive('2500', '2026-09-15T06:00:00.000Z', { paymentMethod: 'Bank', paymentMethodId: bankMethodId, bankAccountId: hbl });

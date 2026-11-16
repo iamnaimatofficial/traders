@@ -466,8 +466,9 @@ model PaymentMethod {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  payments Payment[]
-  expenses Expense[]
+  payments     Payment[]
+  expenses     Expense[]
+  bankAccounts BankAccount[]
 
   @@index([active, name])
 }
@@ -497,6 +498,17 @@ model BankAccount {
   /// Stored without spaces and in upper case; the request schema normalises it.
   iban String?
 
+  /// Which of the shop's payment methods reaches this account — Bank for a bank
+  /// account, JazzCash or Easypaisa for a mobile wallet. Never a cash method:
+  /// money in the drawer is in no account. A payment taken by a method that has
+  /// accounts of its own goes to one of those, so a JazzCash payment lands in the
+  /// JazzCash wallet rather than the default bank account.
+  ///
+  /// Required for every account created or edited since it was added. Null only
+  /// on an account from before, in a shop that had no method to backfill it from.
+  paymentMethodId String?        @db.Uuid
+  paymentMethod   PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
+
   /// The account preselected wherever one is chosen. Setting it clears the
   /// previous default in the same transaction.
   isDefault Boolean @default(false)
@@ -506,6 +518,9 @@ model BankAccount {
   updatedAt DateTime @updatedAt
 
   payments Payment[]
+
+  /// Finds a method's accounts when a payment taken by it names none.
+  @@index([paymentMethodId])
 }
 
 /// An additional selling unit of a product: a carton of 24 pieces, a bundle of

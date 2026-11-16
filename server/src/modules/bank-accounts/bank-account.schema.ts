@@ -14,10 +14,10 @@ import { listPaymentsQuerySchema } from '../payments/payment.schema.js';
 const IBAN_PATTERN = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
 
 const bankNameField = z
-  .string({ required_error: 'Bank name is required.' })
+  .string({ required_error: 'Bank or wallet name is required.' })
   .trim()
-  .min(1, 'Bank name is required.')
-  .max(80, 'Bank name must be 80 characters or fewer.');
+  .min(1, 'Bank or wallet name is required.')
+  .max(80, 'Bank or wallet name must be 80 characters or fewer.');
 
 const accountTitleField = z
   .string({ required_error: 'Account title is required.' })
@@ -48,6 +48,15 @@ const ibanField = z
   .optional();
 
 /**
+ * The payment method that reaches the account — Bank, JazzCash, Easypaisa. Only
+ * its shape is checked here; whether it exists, is active and is not cash is the
+ * service's to decide, because only the database knows.
+ */
+const paymentMethodIdField = z
+  .string({ required_error: 'Choose the payment method for this account.' })
+  .uuid('Choose the payment method for this account.');
+
+/**
  * Whether the list is narrowed to active or inactive accounts. The query string
  * carries text, so `true` and `false` are parsed rather than coerced — coercing
  * would read the string "false" as true.
@@ -65,6 +74,7 @@ export const listBankAccountsQuerySchema = z.object({
  * always active.
  */
 export const createBankAccountSchema = z.object({
+  paymentMethodId: paymentMethodIdField,
   bankName: bankNameField,
   accountTitle: accountTitleField,
   accountNumber: accountNumberField,
@@ -73,6 +83,8 @@ export const createBankAccountSchema = z.object({
 
 export const updateBankAccountSchema = z
   .object({
+    /** Changed, never cleared: every account is reached by some method. */
+    paymentMethodId: paymentMethodIdField.optional(),
     bankName: bankNameField.optional(),
     accountTitle: accountTitleField.optional(),
     accountNumber: accountNumberField.optional(),

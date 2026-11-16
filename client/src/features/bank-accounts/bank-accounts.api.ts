@@ -3,9 +3,10 @@ import type { Paginated } from '@/lib/api';
 import type { Payment } from '@/features/payments/payments.api';
 
 /**
- * The shop's own bank accounts — where money goes into or comes out of when a
- * payment is not cash. The payment method says how it moved; the account says
- * where.
+ * The shop's own bank accounts and mobile wallets — where money goes into or comes
+ * out of when a payment is not cash. The payment method says how it moved; the
+ * account says where. Each account also names the method that reaches it, so a
+ * JazzCash payment is offered the JazzCash wallet rather than a bank account.
  *
  * Accounts are deactivated rather than deleted, because payments point at them.
  */
@@ -16,6 +17,12 @@ export interface BankAccount {
   accountNumber: string;
   /** Stored without spaces and in upper case. */
   iban: string | null;
+  /**
+   * The payment method that reaches it: Bank, JazzCash, Easypaisa. Null on an
+   * account from before accounts named one, and missing from a device copy saved
+   * before then — read it with `?.`.
+   */
+  paymentMethod: { id: string; name: string } | null;
   /** At most one account is the default, and it is always active. */
   isDefault: boolean;
   active: boolean;
@@ -24,6 +31,8 @@ export interface BankAccount {
 }
 
 export interface BankAccountPayload {
+  /** One of the shop's active, non-cash methods. */
+  paymentMethodId: string;
   bankName: string;
   accountTitle: string;
   accountNumber: string;

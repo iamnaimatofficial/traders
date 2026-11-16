@@ -2,7 +2,10 @@ import type { Express } from 'express';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
-import { ensureDefaultPaymentMethods } from '../../src/modules/payment-methods/payment-method.service.js';
+import {
+  DEFAULT_PAYMENT_METHODS,
+  ensureDefaultPaymentMethods,
+} from '../../src/modules/payment-methods/payment-method.service.js';
 import {
   SKIP_REASON,
   createBusinessRecord,
@@ -60,7 +63,7 @@ suite('payment methods', () => {
   });
 
   describe('the standard set', () => {
-    it('seeds Cash, Bank and Other with only Cash touching the till', async () => {
+    it('seeds Cash, Bank, the two mobile wallets and Other, with only Cash touching the till', async () => {
       const response = await request(app).get('/api/payment-methods').set('Cookie', staffCookies).expect(200);
 
       const byName = new Map<string, boolean>(
@@ -68,12 +71,14 @@ suite('payment methods', () => {
       );
       expect(byName.get('Cash')).toBe(true);
       expect(byName.get('Bank')).toBe(false);
+      expect(byName.get('JazzCash')).toBe(false);
+      expect(byName.get('Easypaisa')).toBe(false);
       expect(byName.get('Other')).toBe(false);
     });
 
     it('is idempotent, so a second setup adds nothing', async () => {
       expect(await ensureDefaultPaymentMethods()).toBe(0);
-      expect(await prisma.paymentMethod.count()).toBe(3);
+      expect(await prisma.paymentMethod.count()).toBe(DEFAULT_PAYMENT_METHODS.length);
     });
 
     it('lists cash first — it is the method reached for most', async () => {

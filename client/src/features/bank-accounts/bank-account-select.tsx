@@ -13,7 +13,9 @@ const bankAccountOptionLabel = (account: Pick<BankAccount, 'bankName' | 'account
  *
  * It appears only when the chosen method is known not to be cash — money in the
  * drawer is in no account — and the shop has at least one account to name. With
- * no account the server's own rule applies, so there is nothing to ask.
+ * no account the server's own rule applies, so there is nothing to ask. It offers
+ * the accounts the method reaches (`accountsForMethod`): the wallets for JazzCash,
+ * the bank accounts for Bank, every account for a method with none of its own.
  *
  * Controlled, like `PaymentMethodSelect`: when the value is empty it is set to the
  * default account (or the first, if there is no default), but only once the list
@@ -24,8 +26,11 @@ const bankAccountOptionLabel = (account: Pick<BankAccount, 'bankName' | 'account
  * form itself chose and the shop has since closed: it is cleared, and the usual
  * choice of the default follows. The raw id is never shown.
  *
- * Switching the method to Cash is the form's to handle: it clears the value. This
- * component only hides itself.
+ * Switching to another non-cash method can leave the value outside the accounts
+ * now offered — a bank account held while the method became JazzCash. That is the
+ * same case as a closed account: it is cleared, and the new method's starting
+ * account is chosen. Switching to Cash is the form's to handle: it clears the
+ * value. This component only hides itself.
  */
 export function BankAccountSelect({
   methodName,

@@ -41,6 +41,8 @@ suite('payments and bank accounts', () => {
   let productId: string;
   let cashId: string;
   let bankId: string;
+  let jazzCashId: string;
+  let otherId: string;
   let meezanId: string;
   let hblId: string;
 
@@ -52,11 +54,11 @@ suite('payments and bank accounts', () => {
   afterAll(() => prisma.$disconnect());
 
   /** Creates an account through the API, the way an administrator would. */
-  const makeAccount = async (bankName: string, accountNumber: string): Promise<string> => {
+  const makeAccount = async (bankName: string, accountNumber: string, paymentMethodId = bankId): Promise<string> => {
     const response = await request(app)
       .post('/api/bank-accounts')
       .set('Cookie', adminCookies)
-      .send({ bankName, accountTitle: 'Naimat Traders', accountNumber })
+      .send({ paymentMethodId, bankName, accountTitle: 'Naimat Traders', accountNumber })
       .expect(201);
     return response.body.data.id as string;
   };
@@ -72,6 +74,8 @@ suite('payments and bank accounts', () => {
     const methods = await prisma.paymentMethod.findMany({ select: { id: true, name: true } });
     cashId = methods.find((method) => method.name === 'Cash')!.id;
     bankId = methods.find((method) => method.name === 'Bank')!.id;
+    jazzCashId = methods.find((method) => method.name === 'JazzCash')!.id;
+    otherId = methods.find((method) => method.name === 'Other')!.id;
 
     const typeId = (await createCustomerTypeRecord({ name: 'Regular' })).id;
     customerId = (
@@ -146,6 +150,44 @@ suite('payments and bank accounts', () => {
         bankAccountId: meezanId,
         bankAccountLabel: 'Meezan Bank · 0101',
       });
+    });
+
+    it("sends a wallet payment that names no account to that wallet, not the default bank account", async () => {
+      const jazzCash = await makeAccount('JazzCash', '0300-1112223', jazzCashId);
+
+      const response = await receive({ paymentMethod: 'JazzCash', paymentMethodId: jazzCashId }).expect(201);
+
+      expect(response.body.data.payment).toMatchObject({
+        bankAccountId: jazzCash,
+        bankAccountLabel: 'JazzCash · 0300-1112223',
+      });
+    });
+
+    it("prefers the default among a method's own accounts, and skips its inactive ones", async () => {
+      // HBL sorts before Meezan Bank by name, so only the default rule picks Meezan.
+      // The older JazzCash wallet would come first by age, so only skipping the
+      // inactive one picks the newer.
+      const jazzOld = await makeAccount('JazzCash', '0300-0000001', jazzCashId);
+      const jazzNew = await makeAccount('JazzCash', '0300-0000002', jazzCashId);
+      await request(app)
+        .patch(`/api/bank-accounts/${jazzOld}`)
+        .set('Cookie', adminCookies)
+        .send({ active: false })
+        .expect(200);
+
+      const bank = await receive({ paymentMethod: 'Bank', paymentMethodId: bankId }).expect(201);
+      expect(bank.body.data.payment.bankAccountId).toBe(meezanId);
+
+      const wallet = await receive({ paymentMethod: 'JazzCash', paymentMethodId: jazzCashId }).expect(201);
+      expect(wallet.body.data.payment.bankAccountId).toBe(jazzNew);
+    });
+
+    it('uses the default account for a method with no accounts of its own', async () => {
+      await makeAccount('JazzCash', '0300-1112223', jazzCashId);
+
+      const response = await receive({ paymentMethod: 'Other', paymentMethodId: otherId }).expect(201);
+
+      expect(response.body.data.payment.bankAccountId).toBe(meezanId);
     });
 
     it('saves a bank payment without an account when there is no default', async () => {

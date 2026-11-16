@@ -24,14 +24,21 @@ type Client = Prisma.TransactionClient | typeof prisma;
 /**
  * The starting set, created at first-run setup and by the seed.
  *
- * These are the three the application has always suggested
- * (`SUGGESTED_PAYMENT_METHODS` in `payment.schema.ts`), now as real rows. Only
- * `Cash` touches the till; a bank transfer or a cheque does not, which is the
+ * Cash, Bank and Other are the three the application has always suggested
+ * (`SUGGESTED_PAYMENT_METHODS` in `payment.schema.ts`), now as real rows.
+ * JazzCash and Easypaisa are the mobile wallets most shops are paid by, and the
+ * methods a wallet account in Bank accounts is reached by. Only `Cash` touches
+ * the till; a bank transfer or a wallet payment does not, which is the
  * distinction the whole cash-in-hand figure rests on.
+ *
+ * A database set up before the wallets were added gets them from the
+ * `bank_account_payment_method` migration.
  */
 export const DEFAULT_PAYMENT_METHODS: readonly { name: string; isCash: boolean }[] = [
   { name: 'Cash', isCash: true },
   { name: 'Bank', isCash: false },
+  { name: 'JazzCash', isCash: false },
+  { name: 'Easypaisa', isCash: false },
   { name: 'Other', isCash: false },
 ];
 
