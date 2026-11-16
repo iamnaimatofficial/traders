@@ -9,6 +9,7 @@
   },
   "heldBackRationale": "express and @types/express stay on 4.x, and zod on 3.x, deliberately. Express 5 changes routing, the query parser and several response signatures, so it is a migration of application code rather than a version bump; zod 4 rewrites the error-customisation API this codebase uses in every schema. Prisma is pinned to the 7.x stable line because the package's `latest` dist-tag currently points at an 8.0.0 release candidate, which does not belong in a system that moves money.",
   "scripts": {
+    "predev": "node scripts/with-env.mjs prisma generate",
     "dev": "tsx watch src/server.ts",
     "build": "node scripts/with-env.mjs prisma generate && tsc -p tsconfig.build.json",
     "start": "node dist/server.js",

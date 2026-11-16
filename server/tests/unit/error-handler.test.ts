@@ -77,6 +77,23 @@ describe('error handler', () => {
     expect(JSON.stringify(response.body)).not.toMatch(/BankAccount|sendPictures/);
   });
 
+  it.each(['Unknown argument `sendPictures`. Available options are marked with ?.', 'Unknown field `sendPictures` for select statement on model `WhatsAppSettings`.'])(
+    'says the database client needs rebuilding when the code names a field it does not know: %s',
+    async (raw) => {
+      const prismaError = new Prisma.PrismaClientValidationError(`\nInvalid \`prisma.whatsAppSettings.upsert()\` invocation:\n\n${raw}`, {
+        clientVersion: '7.10.0',
+      });
+
+      const response = await request(appThrowing(prismaError)).get('/boom').expect(503);
+
+      expect(response.body.error.code).toBe('DATABASE_OUT_OF_DATE');
+      expect(response.body.error.message).toBe(
+        'The app was updated but its database setup was not. Run "npm run db:generate" and then "npm run db:deploy" in the server folder, then restart the app.',
+      );
+      expect(JSON.stringify(response.body)).not.toContain('sendPictures');
+    },
+  );
+
   it('hides internal details behind a generic 500', async () => {
     const response = await request(appThrowing(new Error('connect ECONNREFUSED 127.0.0.1:5432')))
       .get('/boom')

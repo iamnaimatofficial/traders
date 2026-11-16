@@ -77,6 +77,20 @@ function normalise(error: unknown): NormalisedError {
     }
   }
 
+  if (error instanceof Prisma.PrismaClientValidationError && /Unknown (argument|field) `/.test(error.message)) {
+    // The code names a field the generated database client has never heard of. The
+    // compiler rules that out for code built against the current client, so in a running
+    // app it means the app was updated and the client not rebuilt (nor, usually, the
+    // database migrated). Said with the two commands that fix it; still logged.
+    return {
+      status: 503,
+      code: 'DATABASE_OUT_OF_DATE',
+      message:
+        'The app was updated but its database setup was not. Run "npm run db:generate" and then "npm run db:deploy" in the server folder, then restart the app.',
+      unexpected: false,
+    };
+  }
+
   if (error instanceof SyntaxError && 'body' in error) {
     return { status: 400, code: 'VALIDATION_ERROR', message: 'The request body is not valid JSON.', unexpected: false };
   }
