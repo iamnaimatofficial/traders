@@ -1,3 +1,4 @@
+import { queryOptions } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/api';
 
 export type StockSignal = 'LOW_STOCK' | 'OUT_OF_STOCK';
@@ -89,6 +90,8 @@ export interface DashboardSummary {
   /** `over90`: customers who have not paid anything in more than ninety days. */
   receivables: { total: string; parties: number; over90: number };
   payables: { total: string; parties: number };
+  /** What customers owe less what is owed to suppliers. */
+  netOwed: string;
   counts: { customers: number; products: number; suppliers: number };
   stock: { inStock: number; lowStock: number; outOfStock: number };
   lowStockProducts: {
@@ -159,6 +162,11 @@ export interface DashboardCharts {
   /** A snapshot of the ledger as it stands — not a figure for the selected window. */
   receivablesAgeing: { bucket: AgeingBucket; total: string; customers: number }[];
   profitSummary: DashboardProfitSummary;
+  /** Money received against the same number of days just before the window; null when nothing came in then. */
+  receivedChange: string | null;
+  /** Money received from customers in the window, and how many receipts it took. */
+  receivedTotal: string;
+  receiptCount: number;
 }
 
 /** Windows the server accepts; anything else is rejected. */
@@ -171,5 +179,107 @@ export const dashboardChartsQueryKey = (days: number) => ['dashboard', 'charts',
 export const fetchDashboardSummary = (signal?: AbortSignal) =>
   apiRequest<DashboardSummary>('/dashboard/summary', { signal });
 
+/**
+ * Today, the month and the positions. Read by the page heading, Overview and the
+ * Stock tab through this one definition, so they share a single request.
+ */
+export const dashboardSummaryQuery = queryOptions({
+  queryKey: dashboardSummaryQueryKey,
+  queryFn: ({ signal }) => fetchDashboardSummary(signal),
+});
+
 export const fetchDashboardCharts = (days: ChartWindow, signal?: AbortSignal) =>
   apiRequest<DashboardCharts>('/dashboard/charts', { signal, query: { days } });
+
+/** The tabs of the dashboard, in order. Overview is the landing one. */
+export const DASHBOARD_TABS = ['overview', 'sales', 'money', 'stock', 'customers'] as const;
+export type DashboardTab = (typeof DASHBOARD_TABS)[number];
+
+export interface SalesInsight {
+  currency: string;
+  days: number;
+  kpis: {
+    sales: string;
+    invoices: number;
+    averageInvoice: string | null;
+    averageChange: string | null;
+    creditAmount: string;
+    creditShare: string | null;
+  };
+  /** Twelve local months, oldest first, the current one to date; `month` is `YYYY-MM`. */
+  months: { month: string; sales: string; grossProfit: string }[];
+  categories: { categoryId: string; name: string; sales: string; grossProfit: string; margin: string | null }[];
+  /** `weekday` 0 is Monday; `hour` is the local hour the sale was recorded. */
+  hours: { from: number; to: number; cells: { weekday: number; hour: number; sales: string; invoices: number }[] };
+}
+
+export interface MoneyInsight {
+  currency: string;
+  days: number;
+  position: {
+    cashInHand: string;
+    openingDate: string | null;
+    receivables: string;
+    receivableParties: number;
+    payables: string;
+    payableParties: number;
+    netOwed: string;
+  };
+  /** Money in and out of each bank account in the period. Never a balance. */
+  banks: { accountId: string | null; name: string; moneyIn: string; moneyOut: string }[];
+  flow: { weekStart: string; moneyIn: string; moneyOut: string }[];
+  totals: { moneyIn: string; moneyOut: string; leftOver: string };
+}
+
+export interface StockInsight {
+  currency: string;
+  days: number;
+  valueAtCost: string;
+  activeProducts: number;
+  inStock: number;
+  lowStock: number;
+  outOfStock: number;
+  daysLeft: { productId: string; name: string; unit: string; currentStock: string; perDay: string; daysLeft: number | null }[];
+  slowMoving: {
+    totalValue: string;
+    count: number;
+    items: { productId: string; name: string; unit: string; currentStock: string; value: string; lastSoldAt: string | null }[];
+  };
+}
+
+export interface CustomersInsight {
+  currency: string;
+  days: number;
+  boughtInPeriod: number;
+  totalCustomers: number;
+  receivables: string;
+  newThisMonth: { count: number; items: { customerId: string; name: string; createdAt: string; sales: string }[] };
+  stoppedBuying: {
+    count: number;
+    items: {
+      customerId: string;
+      name: string;
+      area: string | null;
+      phone: string | null;
+      whatsappOptOut: boolean;
+      lastBoughtAt: string;
+      daysSince: number;
+      usualMonthly: string;
+    }[];
+  };
+}
+
+export const dashboardInsightQueryKey = (tab: Exclude<DashboardTab, 'overview'>, days: number) =>
+  ['dashboard', tab, days] as const;
+
+export const fetchSalesInsight = (days: ChartWindow, signal?: AbortSignal) =>
+  apiRequest<SalesInsight>('/dashboard/sales', { signal, query: { days } });
+
+export const fetchMoneyInsight = (days: ChartWindow, signal?: AbortSignal) =>
+  apiRequest<MoneyInsight>('/dashboard/money', { signal, query: { days } });
+
+export const fetchStockInsight = (days: ChartWindow, signal?: AbortSignal) =>
+  apiRequest<StockInsight>('/dashboard/stock', { signal, query: { days } });
+
+export const fetchCustomersInsight = (days: ChartWindow, signal?: AbortSignal) =>
+  apiRequest<CustomersInsight>('/dashboard/customers', { signal, query: { days } });

@@ -1,12 +1,14 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes, useLocation } from 'react-router-dom';
 import { renderWithProviders } from '@/test/render';
 import { administrator } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub } from '@/test/api-mock';
+import { formatDate } from '@/lib/format';
 import { DashboardPage } from './dashboard-page';
+import { chartsFixture, summaryFixture } from './dashboard.fixtures';
 
 let stub: FetchStub | undefined;
 
@@ -16,203 +18,48 @@ afterEach(() => {
 });
 
 const admin = administrator({ id: 'u1', name: 'Owner Khan', email: 'owner@naimat.test' });
-
-const summary = {
-  currency: 'PKR',
-  timezone: 'Asia/Karachi',
-  today: '2026-09-02',
-  // Today's revenue is today's sales; the month's is the month's sales.
-  profit: {
-    today: {
-      revenue: '4350',
-      costOfGoodsSold: '2900',
-      grossProfit: '1450',
-      expenses: '650',
-      expenseCount: 1,
-      netProfit: '800',
-      grossMargin: '33.3',
-      netMargin: '18.4',
-      expenseShare: '14.9',
-    },
-    month: {
-      revenue: '128400',
-      costOfGoodsSold: '96000',
-      grossProfit: '32400',
-      expenses: '9600',
-      expenseCount: 12,
-      netProfit: '22800',
-      grossMargin: '25.2',
-      netMargin: '17.8',
-      expenseShare: '7.5',
-    },
-  },
-  // 2 September 2026 is a Wednesday; a week earlier is Wednesday 26 August.
-  comparison: {
-    today: {
-      date: '2026-08-26',
-      sales: '3884',
-      received: '9423',
-      grossProfit: '1330',
-      salesChange: '12.0',
-      receivedChange: '4.0',
-      grossProfitChange: '9.0',
-    },
-    month: { from: '2026-08-01', to: '2026-08-02', sales: '118670', salesChange: '8.2' },
-  },
-  profitTrend: [
-    { date: '2026-08-27', grossProfit: '2100' },
-    { date: '2026-08-28', grossProfit: '3300' },
-    { date: '2026-08-29', grossProfit: '1600' },
-    { date: '2026-08-30', grossProfit: '4100' },
-    { date: '2026-08-31', grossProfit: '2500' },
-    { date: '2026-09-01', grossProfit: '2900' },
-    { date: '2026-09-02', grossProfit: '1450' },
-  ],
-  sales: { todayTotal: '4350', todayCount: 3, monthTotal: '128400', monthCount: 41 },
-  // Paid + credit = today's sales; received is its own figure, larger here
-  // because a collector brought in money against an older invoice.
-  todayMoney: {
-    paidOnInvoices: '1350',
-    creditGiven: '3000',
-    received: '9800',
-    receiptCount: 4,
-    supplierPaid: '2400',
-    expensesPaid: '650',
-  },
-  // Smaller than `received` on purpose: the rest of the day’s takings went to
-  // the bank and never reached the till.
-  cash: {
-    inHand: '15250',
-    openingBalance: '12000',
-    openingDate: '2026-09-01T00:00:00.000Z',
-    todayIn: '4500',
-    todayOut: '1250',
-  },
-  receivables: { total: '80576', parties: 3, over90: 1 },
-  payables: { total: '123500', parties: 3 },
-  counts: { customers: 5, products: 9, suppliers: 3 },
-  stock: { inStock: 7, lowStock: 1, outOfStock: 1 },
-  lowStockProducts: [
-    {
-      productId: 'p9',
-      name: 'Dishwash Liquid 1L',
-      sku: 'DISH-1L',
-      unit: 'btl',
-      currentStock: '0',
-      threshold: '10',
-      status: 'OUT_OF_STOCK' as const,
-    },
-    {
-      productId: 'p8',
-      name: 'Cooking Oil 5L',
-      sku: 'OIL-5L',
-      unit: 'can',
-      currentStock: '4',
-      threshold: '12',
-      status: 'LOW_STOCK' as const,
-    },
-  ],
-  recentInvoices: [
-    {
-      id: 'i2',
-      invoiceNumber: 'NT-000008',
-      date: '2026-09-02T06:30:00.000Z',
-      customerName: 'Ayesha Khan',
-      total: '2750',
-      creditAmount: '0',
-      status: 'POSTED' as const,
-    },
-    {
-      id: 'i1',
-      invoiceNumber: 'NT-000007',
-      date: '2026-09-01T06:30:00.000Z',
-      customerName: 'Bilal General Store',
-      total: '13000',
-      creditAmount: '13000',
-      status: 'POSTED' as const,
-    },
-  ],
-};
-
-const charts = (days: number) => ({
-  currency: 'PKR',
-  days,
-  salesOverview: Array.from({ length: days }, (_, index) => ({
-    date: `2026-08-${String(index + 1).padStart(2, '0')}`,
-    total: index === days - 1 ? '4350' : '0',
-    cost: index === days - 1 ? '2610' : '0',
-    profit: index === days - 1 ? '1740' : '0',
-    invoices: index === days - 1 ? 3 : 0,
-  })),
-  cashCollected: Array.from({ length: days }, (_, index) => ({
-    date: `2026-08-${String(index + 1).padStart(2, '0')}`,
-    amount: index === days - 1 ? '9800' : '0',
-    receipts: index === days - 1 ? 4 : 0,
-  })),
-  topProducts: [
-    { productId: 'p1', name: 'Basmati Rice 5kg', sku: 'RICE-BAS-5', quantity: '25', revenue: '51250' },
-    { productId: 'p2', name: 'Wheat Flour 10kg', sku: 'FLOUR-10', quantity: '16', revenue: '20800' },
-  ],
-  topCustomers: [
-    { customerId: 'c1', name: 'Bilal General Store', revenue: '31960', invoices: 7 },
-    { customerId: 'c2', name: 'Ayesha Khan', revenue: '4190', invoices: 2 },
-  ],
-  // Two bookers: one who sells and collects, one who sells and does not — the
-  // contrast the chart exists to make visible.
-  orderBookers: [
-    { userId: 'u2', name: 'Imran Yousaf', invoices: 9, sales: '48200', credit: '30000', recovered: '26500' },
-    { userId: 'u3', name: 'Sajid Ali', invoices: 4, sales: '21400', credit: '19000', recovered: '0' },
-  ],
-  paymentMethods: [
-    { method: 'Cash', total: '56574', count: 12 },
-    { method: 'Bank', total: '20000', count: 2 },
-  ],
-  // Sums to the receivables figure in the band above — the chart takes that
-  // number apart rather than deriving it a second way.
-  receivablesAgeing: [
-    { bucket: 'DAYS_0_30' as const, total: '44226', customers: 2 },
-    { bucket: 'DAYS_31_60' as const, total: '0', customers: 0 },
-    { bucket: 'DAYS_61_90' as const, total: '0', customers: 0 },
-    { bucket: 'DAYS_90_PLUS' as const, total: '36350', customers: 1 },
-  ],
-  profitSummary: {
-    revenue: '4350',
-    costOfGoodsSold: '2610',
-    grossProfit: '1740',
-    expenses: '500',
-    expenseCount: 2,
-    netProfit: '1240',
-    byCategory: [
-      { categoryId: 'c1', categoryName: 'Rent', amount: '300', count: 1 },
-      { categoryId: 'c2', categoryName: 'Utilities', amount: '200', count: 1 },
-    ],
-  },
-});
+const summary = summaryFixture;
 
 const BASE = {
   'GET /api/auth/me': dataResponse(admin),
   'GET /api/dashboard/summary': dataResponse(summary),
-  'GET /api/dashboard/charts': dataResponse(charts(30)),
+  'GET /api/dashboard/charts': dataResponse(chartsFixture(30)),
 };
 
+/** Shows the address the dashboard has written, so a test can read it. */
+function Address() {
+  const location = useLocation();
+  return <output aria-label="Address">{location.search}</output>;
+}
+
 /** The dashboard links into other sections, so it needs a router with routes. */
-function renderDashboard() {
+function renderDashboard(route = '/') {
   return renderWithProviders(
     <Routes>
-      <Route path="/" element={<DashboardPage />} />
+      <Route
+        path="/"
+        element={
+          <>
+            <DashboardPage />
+            <Address />
+          </>
+        }
+      />
       <Route path="/stock" element={<p>Stock screen</p>} />
       <Route path="/payments" element={<p>Payments screen</p>} />
       <Route path="/sales-invoices" element={<p>Invoices screen</p>} />
-      <Route path="/ledger/:partyType/:partyId" element={<p>Ledger screen</p>} />
     </Routes>,
-    { user: admin, route: '/' },
+    { user: admin, route },
   );
 }
 
-/** A labelled region of the dashboard: Today, This month, Balances, Recent invoices. */
+const address = () => screen.getByRole('status', { name: 'Address' });
+const callsTo = (path: string) => (stub?.calls ?? []).filter((call) => call.key === `GET ${path}`);
+
+/** A labelled region of the dashboard: Today, This month, Money position, Recent invoices. */
 const strip = (name: string) => screen.getByRole('region', { name });
 
-/** One line of a panel list (Balances, Recent invoices), by its label. */
+/** One line of a panel list (Money position, Recent invoices, Stock health), by its label. */
 const row = (region: HTMLElement, label: string) =>
   within(region).getByText(label).closest('[data-slot="row"]') as HTMLElement;
 
@@ -220,7 +67,116 @@ const row = (region: HTMLElement, label: string) =>
 const figure = (region: HTMLElement, label: string) =>
   within(region).getByText(label, { selector: 'p' }).closest('div') as HTMLElement;
 
-describe('DashboardPage', () => {
+/** A panel card, by its title. */
+const card = (title: string) => screen.getByRole('heading', { name: title }).closest('[data-slot="card"]') as HTMLElement;
+
+describe('DashboardPage: tabs and period', () => {
+  it('opens on Overview and moves to a tab through the address', async () => {
+    stub = stubFetch({ ...BASE });
+    renderDashboard();
+
+    const overview = await screen.findByRole('tab', { name: 'Overview' });
+    expect(overview).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByRole('region', { name: 'Today' })).toBeInTheDocument();
+    expect(screen.getByRole('tabpanel', { name: 'Overview' })).toBeInTheDocument();
+    // The landing view keeps a plain address.
+    expect(address()).toHaveTextContent(/^$/);
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Stock' }));
+
+    expect(screen.getByRole('tab', { name: 'Stock' })).toHaveAttribute('aria-selected', 'true');
+    expect(overview).toHaveAttribute('aria-selected', 'false');
+    expect(address()).toHaveTextContent('?tab=stock');
+    expect(screen.getByRole('tabpanel', { name: 'Stock' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Today' })).toBeNull();
+  });
+
+  it('opens the tab and period an address names', async () => {
+    stub = stubFetch({ ...BASE });
+    renderDashboard('/?tab=money&days=7');
+
+    expect(await screen.findByRole('tab', { name: 'Money' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('button', { name: '7 days' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('falls back to Overview and 30 days for an address it does not know', async () => {
+    stub = stubFetch({ ...BASE });
+    renderDashboard('/?tab=ledger&days=12');
+
+    expect(await screen.findByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('button', { name: '30 days' })).toHaveAttribute('aria-pressed', 'true');
+    expect(await screen.findByRole('region', { name: 'Today' })).toBeInTheDocument();
+  });
+
+  it('the period switch writes days and refetches the charts while Today stays', async () => {
+    stub = stubFetch({ ...BASE });
+    renderDashboard();
+
+    const today = await screen.findByRole('region', { name: 'Today' });
+    await screen.findByRole('heading', { name: 'Money received' });
+    const summaryCalls = callsTo('/api/dashboard/summary').length;
+
+    await userEvent.click(screen.getByRole('button', { name: '7 days' }));
+
+    expect(address()).toHaveTextContent('?days=7');
+    await waitFor(() => {
+      expect(callsTo('/api/dashboard/charts').some((call) => call.url.includes('days=7'))).toBe(true);
+    });
+    // Today and the month are fixed points: the same panel, never refetched.
+    expect(today).toBeInTheDocument();
+    expect(callsTo('/api/dashboard/summary')).toHaveLength(summaryCalls);
+  });
+
+  it('arrow keys move between tabs, and only the open one takes Tab', async () => {
+    stub = stubFetch({ ...BASE });
+    renderDashboard();
+
+    const tab = (name: string) => screen.getByRole('tab', { name });
+    (await screen.findByRole('tab', { name: 'Overview' })).focus();
+
+    await userEvent.keyboard('{ArrowRight}');
+    expect(tab('Sales')).toHaveFocus();
+    expect(tab('Sales')).toHaveAttribute('aria-selected', 'true');
+    expect(address()).toHaveTextContent('?tab=sales');
+
+    await userEvent.keyboard('{End}');
+    expect(tab('Customers')).toHaveFocus();
+
+    // Off either end, round to the other.
+    await userEvent.keyboard('{ArrowRight}');
+    expect(tab('Overview')).toHaveFocus();
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(tab('Customers')).toHaveFocus();
+
+    await userEvent.keyboard('{Home}');
+    expect(tab('Overview')).toHaveFocus();
+    expect(tab('Overview')).toHaveAttribute('tabindex', '0');
+    expect(tab('Sales')).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('marks the selected period as pressed', async () => {
+    stub = stubFetch({ ...BASE });
+    renderDashboard();
+
+    const thirty = await screen.findByRole('button', { name: '30 days' });
+    expect(thirty).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: '7 days' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('puts the period switch beside the tabs, above everything it scopes', async () => {
+    // It drives every panel on every tab, so sitting inside any one card would
+    // claim it belonged to that card alone.
+    stub = stubFetch({ ...BASE });
+    renderDashboard();
+
+    const group = await screen.findByRole('group', { name: 'Period' });
+    await screen.findByRole('heading', { name: 'Money received' });
+    expect(group.closest('[data-slot="card"]')).toBeNull();
+    expect(group.compareDocumentPosition(screen.getByRole('tabpanel')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
+
+describe('DashboardPage: Overview', () => {
   it("puts today's figures in the navy panel, against the same weekday last week", async () => {
     stub = stubFetch({ ...BASE });
     renderDashboard();
@@ -282,17 +238,24 @@ describe('DashboardPage', () => {
     expect(within(net).getByText('17.8% margin after all costs')).toBeInTheDocument();
   });
 
-  it('shows what is owed both ways, and how much of it is old', async () => {
+  it('shows the money position: what is owed both ways, how much is old, and the two netted', async () => {
     stub = stubFetch({ ...BASE });
     renderDashboard();
 
-    const balances = await screen.findByRole('region', { name: 'Balances' });
+    const position = await screen.findByRole('region', { name: 'Money position' });
 
-    const owed = row(balances, 'Customers owe');
+    expect(within(row(position, 'Cash in hand')).getByText(/15,250\.00/)).toBeInTheDocument();
+    expect(within(row(position, 'Cash in hand')).getByText(`Counted from ${formatDate(summary.cash.openingDate)}`)).toBeInTheDocument();
+
+    const owed = row(position, 'Customers owe you');
     expect(within(owed).getByText(/80,576\.00/)).toBeInTheDocument();
     expect(within(owed).getByText('3 customers, 1 over 90 days')).toBeInTheDocument();
 
-    expect(within(row(balances, 'Owed to suppliers')).getByText(/123,500\.00/)).toBeInTheDocument();
+    expect(within(row(position, 'You owe suppliers')).getByText(/123,500\.00/)).toBeInTheDocument();
+
+    // Owing more than is owed reads as a negative net, in red.
+    const net = within(row(position, 'Net owed to you')).getByText(/-\D*42,924\.00/);
+    expect(net.closest('.tabular')).toHaveClass('text-danger');
   });
 
   it('shows the drawer, and does not conflate it with all money received', async () => {
@@ -327,13 +290,15 @@ describe('DashboardPage', () => {
     renderDashboard();
 
     expect(await screen.findByText(/movement only/)).toBeInTheDocument();
+    expect(within(row(strip('Money position'), 'Cash in hand')).getByText('No opening balance set')).toBeInTheDocument();
   });
+
   it('names the date and timezone the figures belong to', async () => {
     stub = stubFetch({ ...BASE });
     renderDashboard();
 
     // Without this the operator cannot tell which day "today" means.
-    expect(await screen.findByText(/Asia\/Karachi/)).toBeInTheDocument();
+    expect(await screen.findByText('Wednesday 2 September 2026, Asia/Karachi')).toBeInTheDocument();
   });
 
   it('titles the page by what it is rather than greeting', async () => {
@@ -354,6 +319,8 @@ describe('DashboardPage', () => {
 
     expect(await screen.findByText('Something went wrong. Please try again.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
+    // The tabs stay usable: another tab may load where this one could not.
+    expect(screen.getByRole('tab', { name: 'Sales' })).toBeEnabled();
   });
 
   it('keeps the headline figures when only the charts fail', async () => {
@@ -366,31 +333,7 @@ describe('DashboardPage', () => {
     // The summary is a separate query, so a chart failure must not blank the page.
     expect(await screen.findByText(/80,576\.00/)).toBeInTheDocument();
     expect(await screen.findAllByText('Charts are unavailable.')).not.toHaveLength(0);
-  });
-
-  it('refetches only the charts when the period changes', async () => {
-    stub = stubFetch({ ...BASE, 'GET /api/dashboard/charts': dataResponse(charts(7)) });
-    renderDashboard();
-
-    await screen.findByText('Revenue & profit');
-    const summaryCallsBefore = stub.calls.filter((call) => call.key === 'GET /api/dashboard/summary').length;
-
-    await userEvent.click(screen.getByRole('button', { name: '7 days' }));
-
-    await waitFor(() => {
-      expect(stub?.calls.filter((call) => call.key === 'GET /api/dashboard/charts').length).toBeGreaterThan(1);
-    });
-    // The headline figures should not have been refetched, so they do not flash.
-    expect(stub.calls.filter((call) => call.key === 'GET /api/dashboard/summary')).toHaveLength(summaryCallsBefore);
-  });
-
-  it('marks the selected period as pressed', async () => {
-    stub = stubFetch({ ...BASE });
-    renderDashboard();
-
-    const thirty = await screen.findByRole('button', { name: '30 days' });
-    expect(thirty).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('button', { name: '7 days' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('region', { name: 'Today' })).toBeInTheDocument();
   });
 
   it('tags each recent invoice by how it was paid', async () => {
@@ -411,55 +354,38 @@ describe('DashboardPage', () => {
     stub = stubFetch({ ...BASE });
     renderDashboard();
 
-    const balances = await screen.findByRole('region', { name: 'Balances' });
+    await screen.findByRole('region', { name: 'Today' });
+    const stock = card('Stock health');
 
-    const out = row(balances, 'Dishwash Liquid 1L');
-    expect(within(out).getByText('Out of stock')).toBeInTheDocument();
+    expect(within(row(stock, 'Dishwash Liquid 1L')).getByText('Out of stock')).toBeInTheDocument();
 
-    const low = row(balances, 'Cooking Oil 5L');
+    const low = row(stock, 'Cooking Oil 5L');
     expect(within(low).getByText('Low stock')).toBeInTheDocument();
     expect(within(low).getByText(/minimum 12/)).toBeInTheDocument();
   });
 
-  it('exposes the chart data as a table for anything that cannot read the SVG', async () => {
+  it('shows the stock health breakdown by status, with counts and a percentage', async () => {
     stub = stubFetch({ ...BASE });
     renderDashboard();
 
-    // The sales figures must be reachable without seeing the chart.
-    const salesTable = await screen.findByRole('table', { name: /daily revenue and profit for the last 30 days/i });
-    expect(within(salesTable).getByText(/4,350\.00/)).toBeInTheDocument();
-    expect(within(salesTable).getByText(/1,740\.00/)).toBeInTheDocument();
+    // The bar is drawn for the eye; the caption says it in words.
+    expect(
+      await screen.findByText('Stock health across 9 active products: 7 well stocked, 1 low, 1 out of stock.'),
+    ).toBeInTheDocument();
 
-    // Top products is a plain list, readable as it stands.
-    const basmati = screen.getByText('Basmati Rice 5kg').closest('li') as HTMLElement;
-    expect(within(basmati).getByText(/51,250\.00/)).toBeInTheDocument();
-
-    const expensesTable = screen.getByRole('table', { name: /expenses by category/i });
-    expect(within(expensesTable).getByText('Rent')).toBeInTheDocument();
-    expect(within(expensesTable).getByText(/300\.00/)).toBeInTheDocument();
-
-    const stockTable = screen.getByRole('table', { name: /stock health/i });
-    expect(within(stockTable).getByText('In stock')).toBeInTheDocument();
+    const stock = card('Stock health');
+    expect(within(stock).getByText('78%')).toBeInTheDocument();
+    expect(within(stock).getByText('of 9 active products are well stocked')).toBeInTheDocument();
   });
 
-  it('explains an empty top-products chart instead of drawing nothing', async () => {
+  it('reports an all-stocked catalogue rather than showing a blank card', async () => {
     stub = stubFetch({
       ...BASE,
-      'GET /api/dashboard/charts': dataResponse({ ...charts(30), topProducts: [] }),
+      'GET /api/dashboard/summary': dataResponse({ ...summary, lowStockProducts: [] }),
     });
     renderDashboard();
 
-    expect(await screen.findByText('No sales in this period')).toBeInTheDocument();
-  });
-
-  it('explains an empty expenses-by-category chart instead of drawing nothing', async () => {
-    stub = stubFetch({
-      ...BASE,
-      'GET /api/dashboard/charts': dataResponse({ ...charts(30), profitSummary: { ...charts(30).profitSummary, byCategory: [] } }),
-    });
-    renderDashboard();
-
-    expect(await screen.findByText('No expenses in this period')).toBeInTheDocument();
+    expect(await screen.findByText('Everything is stocked')).toBeInTheDocument();
   });
 
   it('marks a loss in red, with its minus sign', async () => {
@@ -494,35 +420,6 @@ describe('DashboardPage', () => {
 
     const today = strip('Today');
     expect(within(figure(today, 'Gross profit')).getByText(/1,450\.00/).closest('p')).toHaveClass('text-sidebar-marker');
-  });
-
-  it('shows the stock health breakdown by status, with counts and a percentage, not colour alone', async () => {
-    stub = stubFetch({ ...BASE });
-    renderDashboard();
-
-    // Scoped by the chart's own <figure>, not the card's title — a card's
-    // header and body are sibling elements, so climbing from the title with
-    // `closest('div')` lands on the header row, not the body beside it.
-    const caption = await screen.findByText(/stock health across 9 active products/i);
-    const stockChart = caption.closest('figure') as HTMLElement;
-
-    // Each label appears twice inside the figure: once in the visible legend,
-    // once in the sr-only table fallback beside it.
-    expect(within(stockChart).getAllByText('In stock').length).toBeGreaterThan(0);
-    expect(within(stockChart).getAllByText('Low stock').length).toBeGreaterThan(0);
-    expect(within(stockChart).getAllByText('Out of stock').length).toBeGreaterThan(0);
-    // The centre of the donut names the total the ring represents.
-    expect(within(stockChart).getByText('9')).toBeInTheDocument();
-  });
-
-  it('reports an all-stocked catalogue rather than showing a blank card', async () => {
-    stub = stubFetch({
-      ...BASE,
-      'GET /api/dashboard/summary': dataResponse({ ...summary, lowStockProducts: [] }),
-    });
-    renderDashboard();
-
-    expect(await screen.findByText('Everything is stocked')).toBeInTheDocument();
   });
 
   it('handles a completely empty system without showing blanks', async () => {
@@ -567,12 +464,12 @@ describe('DashboardPage', () => {
         cash: { inHand: '0', openingBalance: '0', openingDate: null, todayIn: '0', todayOut: '0' },
         receivables: { total: '0', parties: 0, over90: 0 },
         payables: { total: '0', parties: 0 },
+        netOwed: '0',
         counts: { customers: 0, products: 0, suppliers: 0 },
         stock: { inStock: 0, lowStock: 0, outOfStock: 0 },
         lowStockProducts: [],
         recentInvoices: [],
       }),
-      'GET /api/dashboard/charts': dataResponse({ ...charts(30), topProducts: [] }),
     });
     renderDashboard();
 
@@ -588,15 +485,27 @@ describe('DashboardPage', () => {
     const month = strip('This month');
     expect(within(figure(month, 'Net profit')).getByText('Gross profit less expenses')).toBeInTheDocument();
     expect(screen.getByText('No invoices yet')).toBeInTheDocument();
+    expect(screen.getByText('No active products yet')).toBeInTheDocument();
   });
 
-  it('links the balances to the screens behind them', async () => {
+  it('links the money position to the screens behind it', async () => {
     stub = stubFetch({ ...BASE });
     renderDashboard();
 
-    const balances = await screen.findByRole('region', { name: 'Balances' });
-    await userEvent.click(within(balances).getByRole('link', { name: 'Customers owe' }));
+    const position = await screen.findByRole('region', { name: 'Money position' });
+    await userEvent.click(within(position).getByRole('link', { name: 'Customers owe you' }));
     expect(await screen.findByText('Payments screen')).toBeInTheDocument();
+  });
+
+  it('opens a tab from a panel link, keeping the period', async () => {
+    stub = stubFetch({ ...BASE });
+    renderDashboard('/?days=7');
+
+    await screen.findByRole('heading', { name: 'Stock health' });
+    await userEvent.click(within(card('Stock health')).getByRole('link', { name: 'Stock tab' }));
+
+    expect(screen.getByRole('tab', { name: 'Stock' })).toHaveAttribute('aria-selected', 'true');
+    expect(address()).toHaveTextContent('?tab=stock&days=7');
   });
 
   it('opens each profit and sales figure on its own report, for the same days', async () => {
@@ -620,107 +529,5 @@ describe('DashboardPage', () => {
       'href',
       '/reports?report=sales-daily&from=2026-09-01&to=2026-09-02',
     );
-  });
-
-  it('puts the period control above the charts it scopes, not inside one of them', async () => {
-    // It drives every chart on the page, so sitting in the first chart's header
-    // claimed it belonged to that card alone.
-    stub = stubFetch({ ...BASE });
-    renderDashboard();
-
-    const group = await screen.findByRole('group', { name: /chart period/i });
-    // Not inside any card at all — Card marks itself, so this asks the real
-    // question rather than matching on a class name.
-    expect(screen.getAllByRole('heading', { name: 'Revenue & profit' })[0]!.closest('[data-slot="card"]')).not.toBeNull();
-    expect(group.closest('[data-slot="card"]')).toBeNull();
-    expect(screen.getByRole('heading', { name: 'Trends' })).toBeInTheDocument();
-  });
-
-  it('exposes every new chart as a table, so no value is reachable only by hovering', async () => {
-    stub = stubFetch({ ...BASE });
-    renderDashboard();
-
-    // Money received, day by day.
-    const received = await screen.findByRole('table', { name: /money received, last 30 days/i });
-    expect(within(received).getByText(/9,800\.00/)).toBeInTheDocument();
-
-    // Outstanding by age — every band present, including the empty ones, so the
-    // scale does not silently change shape.
-    const ageing = screen.getByRole('table', { name: /outstanding by time since last payment/i });
-    expect(within(ageing).getByRole('rowheader', { name: '0–30 days' })).toBeInTheDocument();
-    expect(within(ageing).getByRole('rowheader', { name: '31–60 days' })).toBeInTheDocument();
-    expect(within(ageing).getByRole('rowheader', { name: '61–90 days' })).toBeInTheDocument();
-    expect(within(ageing).getByRole('rowheader', { name: /90\+ days/ })).toBeInTheDocument();
-
-    expect(screen.getByRole('table', { name: /top customers, last 30 days/i })).toBeInTheDocument();
-    expect(screen.getByRole('table', { name: /receipts by payment method/i })).toBeInTheDocument();
-  });
-
-  it('reports the ageing bands as a decomposition of the receivable figure', async () => {
-    // The bands are the "Customers owe" figure taken apart. If they stopped
-    // adding up to it, one of the two would be deriving the number its own way.
-    stub = stubFetch({ ...BASE });
-    renderDashboard();
-
-    await screen.findByRole('table', { name: /outstanding by time since last payment/i });
-    expect(44226 + 0 + 0 + 36350).toBe(80576);
-
-    const owed = row(strip('Balances'), 'Customers owe');
-    expect(within(owed).getByText(/80,576\.00/)).toBeInTheDocument();
-  });
-
-  it('explains an empty ageing chart rather than drawing four bars of nothing', async () => {
-    stub = stubFetch({
-      ...BASE,
-      'GET /api/dashboard/charts': dataResponse({
-        ...charts(30),
-        receivablesAgeing: [
-          { bucket: 'DAYS_0_30', total: '0', customers: 0 },
-          { bucket: 'DAYS_31_60', total: '0', customers: 0 },
-          { bucket: 'DAYS_61_90', total: '0', customers: 0 },
-          { bucket: 'DAYS_90_PLUS', total: '0', customers: 0 },
-        ],
-      }),
-    });
-    renderDashboard();
-
-    expect(await screen.findByText('Nothing outstanding')).toBeInTheDocument();
-  });
-
-  it('ranks order bookers by sales and shows what each brought back', async () => {
-    // A long bar with nothing collected is the case this card exists to make
-    // visible, so the recovery figure rides beside the bar rather than being
-    // reachable only by hovering it.
-    stub = stubFetch({ ...BASE });
-    renderDashboard();
-
-    const table = await screen.findByRole('table', { name: /order booker performance, last 30 days/i });
-    const rows = within(table).getAllByRole('row').slice(1);
-    expect(within(rows[0]!).getByRole('rowheader').textContent).toBe('Imran Yousaf');
-
-    // Sold well, collected nothing — stated in words, not left to the eye.
-    // The figures sit in their own spans, so the row is what carries the claim.
-    const row = screen.getByText(/Sajid Ali · 4 invoices/).closest('li')!;
-    expect(row.textContent).toContain('21,400.00');
-    expect(row.textContent).toMatch(/sold/);
-    expect(row.textContent).toMatch(/0.00 collected/);
-  });
-
-  it('links through to the full report, landing on it rather than on the default', async () => {
-    stub = stubFetch({ ...BASE });
-    renderDashboard();
-
-    const link = await screen.findByRole('link', { name: /full report/i });
-    expect(link).toHaveAttribute('href', '/reports?report=order-booker-performance');
-  });
-
-  it('says so when every sale was a counter sale, rather than drawing an empty ranking', async () => {
-    stub = stubFetch({
-      ...BASE,
-      'GET /api/dashboard/charts': dataResponse({ ...charts(30), orderBookers: [] }),
-    });
-    renderDashboard();
-
-    expect(await screen.findByText('No sales credited to a booker')).toBeInTheDocument();
   });
 });
