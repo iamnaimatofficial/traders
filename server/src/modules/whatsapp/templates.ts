@@ -593,19 +593,19 @@ const NO_BOOKER_URDU = 'ہمارا نمائندہ جلد آپ سے رابطہ ک
 const REMINDER_1: Versions<ReminderCtx> = {
   ROMAN_URDU: [
     ({ amount, due }, s) =>
-      `👋 *Payment Reminder*\n\nAssalam o Alaikum!\n\nAap ki *${amount}* ki payment *${due}* se baqi hai. Jab sahulat ho, meherbani kar ke ada kar dein.\n\nAgar payment pehle hi bhej chuke hain to is message ko ignore kar dein ya humein bata dein taa-ke hum record check kar lein.\n\nBohat shukriya! 🙏${s}`,
+      `👋 *Payment Reminder*\n\nAssalam o Alaikum!\n\nAap ki *${amount}* ki payment *${due}* se baqi hai. Jab sahulat ho, meherbani kar ke ada kar dein.\n\nAgar payment pehle hi bhej chuke hain to is message ko ignore kar dein ya humein bata dein taa-ke hum record check kar lein.\n\nBohat shukriya! ${s}`,
     ({ amount, due }, s) =>
-      `🔔 *Payment Due*\n\nAssalam o Alaikum!\n\nAap ka *${amount}* ka hisaab *${due}* se baqi hai. Barah-e-karam apni sahulat ke mutabiq jald payment kar dein.\n\nAgar payment ho chuki hai to humein inform kar dein. Shukriya! 🙏${s}`,
+      `🔔 *Payment Due*\n\nAssalam o Alaikum!\n\nAap ka *${amount}* ka hisaab *${due}* se baqi hai. Barah-e-karam apni sahulat ke mutabiq jald payment kar dein.\n\nAgar payment ho chuki hai to humein inform kar dein. Shukriya! ${s}`,
     ({ amount, due }, s) =>
-      `📌 *Friendly Reminder*\n\nAssalam o Alaikum!\n\nYaad dehani ke liye message kar rahe hain: *${amount}* ki payment *${due}* se pending hai. Mumkin ho to is hafte ada kar dein.\n\nAap ke ta'awun ka shukriya! 🙏${s}`,
+      `📌 *Friendly Reminder*\n\nAssalam o Alaikum!\n\nYaad dehani ke liye message kar rahe hain: *${amount}* ki payment *${due}* se pending hai. Mumkin ho to is hafte ada kar dein.\n\nAap ke ta'awun ka shukriya! ${s}`,
   ],
   URDU: [
     ({ amount, due }, s) =>
-      `👋 *ادائیگی کی یاد دہانی*\n\nالسلام علیکم!\n\nآپ کی *${amount}* کی ادائیگی *${due}* سے باقی ہے۔ جب سہولت ہو، مہربانی فرما کر ادا کر دیجیے۔\n\nاگر آپ پہلے ہی ادائیگی کر چکے ہیں تو اس پیغام کو نظر انداز کر دیں یا ہمیں بتا دیں تاکہ ہم ریکارڈ چیک کر لیں۔\n\nبہت شکریہ! 🙏${s}`,
+      `👋 *ادائیگی کی یاد دہانی*\n\nالسلام علیکم!\n\nآپ کی *${amount}* کی ادائیگی *${due}* سے باقی ہے۔ جب سہولت ہو، مہربانی فرما کر ادا کر دیجیے۔\n\nاگر آپ پہلے ہی ادائیگی کر چکے ہیں تو اس پیغام کو نظر انداز کر دیں یا ہمیں بتا دیں تاکہ ہم ریکارڈ چیک کر لیں۔\n\nبہت شکریہ! ${s}`,
     ({ amount, due }, s) =>
-      `🔔 *ادائیگی واجب ہے*\n\nالسلام علیکم!\n\nآپ کا *${amount}* کا حساب *${due}* سے باقی ہے۔ براہِ کرم اپنی سہولت کے مطابق جلد ادائیگی کر دیں۔\n\nاگر ادائیگی ہو چکی ہے تو ہمیں اطلاع دے دیں۔ شکریہ! 🙏${s}`,
+      `🔔 *ادائیگی واجب ہے*\n\nالسلام علیکم!\n\nآپ کا *${amount}* کا حساب *${due}* سے باقی ہے۔ براہِ کرم اپنی سہولت کے مطابق جلد ادائیگی کر دیں۔\n\nاگر ادائیگی ہو چکی ہے تو ہمیں اطلاع دے دیں۔ شکریہ! ${s}`,
     ({ amount, due }, s) =>
-      `📌 *یاد دہانی*\n\nالسلام علیکم!\n\nیاد دہانی کے لیے پیغام کر رہے ہیں کہ *${amount}* کی ادائیگی *${due}* سے باقی ہے۔ ممکن ہو تو اس ہفتے ادا کر دیں۔\n\nآپ کے تعاون کا شکریہ! 🙏${s}`,
+      `📌 *یاد دہانی*\n\nالسلام علیکم!\n\nیاد دہانی کے لیے پیغام کر رہے ہیں کہ *${amount}* کی ادائیگی *${due}* سے باقی ہے۔ ممکن ہو تو اس ہفتے ادا کر دیں۔\n\nآپ کے تعاون کا شکریہ! ${s}`,
   ],
 };
 
@@ -615,11 +615,11 @@ const REMINDER_2: Versions<ReminderCtx> = {
       const visit = booker
         ? `Hamare numainde ${booker} is hafte aap ke paas aayenge. Meherbani kar ke payment tayyar rakhiye ga.`
         : NO_BOOKER_ROMAN;
-      return `🔔 *Payment Follow-up*\n\nAssalam o Alaikum!\n\nAap ki *${amount}* ki payment kaafi arsay se baqi hai.\n\n${visit}\n\nAgar koi masla ya payment ka schedule ho to barah-e-karam humein bata dein taa-ke mil kar hal nikal saken.\n\nShukriya! 🙏${s}`;
+      return `🔔 *Payment Follow-up*\n\nAssalam o Alaikum!\n\nAap ki *${amount}* ki payment kaafi arsay se baqi hai.\n\n${visit}\n\nAgar koi masla ya payment ka schedule ho to barah-e-karam humein bata dein taa-ke mil kar hal nikal saken.\n\nShukriya! ${s}`;
     },
     ({ amount, due, late, booker }, s) => {
       const visit = booker ? `${booker} jald aap se milenge. Meherbani kar ke payment unhein de dijiye ga.` : NO_BOOKER_ROMAN;
-      return `📌 *Pending Payment*\n\nAssalam o Alaikum!\n\nAap ka *${amount}* ka hisaab *${due}* se baqi hai — *${late} din* ho gaye hain.\n\n${visit}\n\nMeherbani kar ke payment jald ada kar dein. Shukriya! 🙏${s}`;
+      return `📌 *Pending Payment*\n\nAssalam o Alaikum!\n\nAap ka *${amount}* ka hisaab *${due}* se baqi hai — *${late} din* ho gaye hain.\n\n${visit}\n\nMeherbani kar ke payment jald ada kar dein. Shukriya! ${s}`;
     },
   ],
   URDU: [
@@ -627,29 +627,29 @@ const REMINDER_2: Versions<ReminderCtx> = {
       const visit = booker
         ? `ہمارے نمائندے ${booker} اس ہفتے آپ کے پاس آئیں گے۔ مہربانی فرما کر ادائیگی تیار رکھیے گا۔`
         : NO_BOOKER_URDU;
-      return `🔔 *ادائیگی کے بارے میں یاد دہانی*\n\nالسلام علیکم!\n\nآپ کی *${amount}* کی ادائیگی کافی عرصے سے باقی ہے۔\n\n${visit}\n\nاگر کوئی مسئلہ یا ادائیگی کا شیڈول ہو تو براہِ کرم ہمیں بتا دیں تاکہ مل کر حل نکال سکیں۔\n\nشکریہ! 🙏${s}`;
+      return `🔔 *ادائیگی کے بارے میں یاد دہانی*\n\nالسلام علیکم!\n\nآپ کی *${amount}* کی ادائیگی کافی عرصے سے باقی ہے۔\n\n${visit}\n\nاگر کوئی مسئلہ یا ادائیگی کا شیڈول ہو تو براہِ کرم ہمیں بتا دیں تاکہ مل کر حل نکال سکیں۔\n\nشکریہ! ${s}`;
     },
     ({ amount, due, late, booker }, s) => {
       const visit = booker ? `${booker} جلد آپ سے ملیں گے۔ مہربانی فرما کر ادائیگی انہیں دے دیجیے گا۔` : NO_BOOKER_URDU;
-      return `📌 *باقی ادائیگی*\n\nالسلام علیکم!\n\nآپ کا *${amount}* کا حساب *${due}* سے باقی ہے — *${late} دن* ہو گئے ہیں۔\n\n${visit}\n\nبراہِ کرم جلد ادائیگی کر دیں۔ شکریہ! 🙏${s}`;
+      return `📌 *باقی ادائیگی*\n\nالسلام علیکم!\n\nآپ کا *${amount}* کا حساب *${due}* سے باقی ہے — *${late} دن* ہو گئے ہیں۔\n\n${visit}\n\nبراہِ کرم جلد ادائیگی کر دیں۔ شکریہ! ${s}`;
     },
   ],
 };
 
 const REMINDER_SHORT: Versions<ReminderCtx> = {
   ROMAN_URDU: [
-    ({ amount }, s) => `🔔 *Payment Reminder*\n\nAssalam o Alaikum!\n\nAap ki *${amount}* ki payment abhi baqi hai. Meherbani kar ke jald ada kar dein.\n\nBohat shukriya! 🙏${s}`,
+    ({ amount }, s) => `🔔 *Payment Reminder*\n\nAssalam o Alaikum!\n\nAap ki *${amount}* ki payment abhi baqi hai. Meherbani kar ke jald ada kar dein.\n\nBohat shukriya! ${s}`,
     ({ amount }, s) =>
-      `💬 *Payment Update*\n\nAssalam o Alaikum!\n\n*${amount}* ki payment ka intezar hai. Jitni jaldi mumkin ho, payment bhej dein.\n\nAgar payment kar di hai to humein bata dein. Shukriya! 🙏${s}`,
+      `💬 *Payment Update*\n\nAssalam o Alaikum!\n\n*${amount}* ki payment ka intezar hai. Jitni jaldi mumkin ho, payment bhej dein.\n\nAgar payment kar di hai to humein bata dein. Shukriya! ${s}`,
     ({ amount, late }, s) =>
-      `📌 *Pending Balance*\n\nAssalam o Alaikum!\n\nAap ki *${amount}* ki payment *${late} din* se baqi hai. Agar koi masla hai to humein zaroor bata dein; warna meherbani kar ke jald ada kar dein.\n\nShukriya! 🙏${s}`,
+      `📌 *Pending Balance*\n\nAssalam o Alaikum!\n\nAap ki *${amount}* ki payment *${late} din* se baqi hai. Agar koi masla hai to humein zaroor bata dein; warna meherbani kar ke jald ada kar dein.\n\nShukriya! ${s}`,
   ],
   URDU: [
-    ({ amount }, s) => `🔔 *ادائیگی کی یاد دہانی*\n\nالسلام علیکم!\n\nآپ کی *${amount}* کی ادائیگی ابھی باقی ہے۔ مہربانی فرما کر جلد ادا کر دیں۔\n\nبہت شکریہ! 🙏${s}`,
+    ({ amount }, s) => `🔔 *ادائیگی کی یاد دہانی*\n\nالسلام علیکم!\n\nآپ کی *${amount}* کی ادائیگی ابھی باقی ہے۔ مہربانی فرما کر جلد ادا کر دیں۔\n\nبہت شکریہ! ${s}`,
     ({ amount }, s) =>
-      `💬 *ادائیگی کی معلومات*\n\nالسلام علیکم!\n\n*${amount}* کی ادائیگی کا انتظار ہے۔ براہِ کرم جتنی جلد ممکن ہو ادائیگی بھیج دیں۔\n\nاگر ادائیگی کر دی ہے تو ہمیں بتا دیں۔ شکریہ! 🙏${s}`,
+      `💬 *ادائیگی کی معلومات*\n\nالسلام علیکم!\n\n*${amount}* کی ادائیگی کا انتظار ہے۔ براہِ کرم جتنی جلد ممکن ہو ادائیگی بھیج دیں۔\n\nاگر ادائیگی کر دی ہے تو ہمیں بتا دیں۔ شکریہ! ${s}`,
     ({ amount, late }, s) =>
-      `📌 *باقی رقم*\n\nالسلام علیکم!\n\nآپ کی *${amount}* کی ادائیگی *${late} دن* سے باقی ہے۔ اگر کوئی مسئلہ ہے تو ہمیں ضرور بتائیں، ورنہ مہربانی فرما کر جلد ادا کر دیں۔\n\nشکریہ! 🙏${s}`,
+      `📌 *باقی رقم*\n\nالسلام علیکم!\n\nآپ کی *${amount}* کی ادائیگی *${late} دن* سے باقی ہے۔ اگر کوئی مسئلہ ہے تو ہمیں ضرور بتائیں، ورنہ مہربانی فرما کر جلد ادا کر دیں۔\n\nشکریہ! ${s}`,
   ],
 };
 
@@ -694,15 +694,15 @@ interface ThanksCtx {
 const THANKS: Versions<ThanksCtx> = {
   ROMAN_URDU: [
     ({ amount, balance }, s) =>
-      `✅ *Payment Received — Thank You*\n\nAap ki *${amount}* ki payment humein mil gayi hai. Bohat shukriya! 🙏\n\n*Remaining Balance:* *${balance}*\n\nAap ke ta'awun ka shukriya.${s}`,
+      `✅ *Payment Received — Thank You*\n\nAap ki *${amount}* ki payment humein mil gayi hai. Bohat shukriya! \n\n*Remaining Balance:* *${balance}*\n\nAap ke ta'awun ka shukriya.${s}`,
     ({ amount, balance }, s) =>
-      `💚 *Thank You for Your Payment*\n\n*${amount}* ki payment receive ho gayi hai.\n\n*Ab Baqi Hisaab:* *${balance}*\n\nBharosa karne aur saath dene ka bohat shukriya! 🙏${s}`,
+      `💚 *Thank You for Your Payment*\n\n*${amount}* ki payment receive ho gayi hai.\n\n*Ab Baqi Hisaab:* *${balance}*\n\nBharosa karne aur saath dene ka bohat shukriya! ${s}`,
   ],
   URDU: [
     ({ amount, balance }, s) =>
-      `✅ *ادائیگی موصول ہو گئی — شکریہ*\n\nآپ کی *${amount}* کی ادائیگی ہمیں موصول ہو گئی ہے۔ بہت شکریہ! 🙏\n\n*باقی رقم:* *${balance}*\n\nآپ کے تعاون کا شکریہ۔${s}`,
+      `✅ *ادائیگی موصول ہو گئی — شکریہ*\n\nآپ کی *${amount}* کی ادائیگی ہمیں موصول ہو گئی ہے۔ بہت شکریہ! \n\n*باقی رقم:* *${balance}*\n\nآپ کے تعاون کا شکریہ۔${s}`,
     ({ amount, balance }, s) =>
-      `💚 *ادائیگی کرنے کا شکریہ*\n\n*${amount}* کی ادائیگی موصول ہو گئی ہے۔\n\n*اب باقی حساب:* *${balance}*\n\nآپ کے اعتماد اور ساتھ دینے کا بہت شکریہ! 🙏${s}`,
+      `💚 *ادائیگی کرنے کا شکریہ*\n\n*${amount}* کی ادائیگی موصول ہو گئی ہے۔\n\n*اب باقی حساب:* *${balance}*\n\nآپ کے اعتماد اور ساتھ دینے کا بہت شکریہ! ${s}`,
   ],
 };
 
@@ -754,29 +754,29 @@ const INVOICE: Versions<InvoiceCtx> = {
   ROMAN_URDU: [
     ({ number, total, paid, balance, due }, s) => {
       const paidLine = paid ? `\n*Paid Today:* *${paid}*` : '';
-      return `🧾 *New Invoice — Bill #${number}*\n\nAssalam o Alaikum!\n\nAaj ki khareedari ka shukriya. Aap ka bill saath attach hai.\n\n*Bill Amount:* *${total}*${paidLine}\n*Total Outstanding Balance:* *${balance}*\n*Payment Due Date:* *${due}*\n\nMeherbani kar ke due date tak payment ada kar dein. Shukriya! 🙏${s}`;
+      return `🧾 *New Invoice — Bill #${number}*\n\nAssalam o Alaikum!\n\nAaj ki khareedari ka shukriya. Aap ka bill saath attach hai.\n\n*Bill Amount:* *${total}*${paidLine}\n*Total Outstanding Balance:* *${balance}*\n*Payment Due Date:* *${due}*\n\nMeherbani kar ke due date tak payment ada kar dein. Shukriya! ${s}`;
     },
     ({ number, total, balance, due }, s) =>
-      `🧾 *Your Invoice — #${number}*\n\nAssalam o Alaikum!\n\nAap ka bill saath bhej rahe hain.\n\n*Bill Amount:* *${total}*\n*Total Outstanding Balance:* *${balance}*\n*Due Date:* *${due}*\n\nBarah-e-karam due date tak adaigi kar dein. Bohat shukriya! 🙏${s}`,
+      `🧾 *Your Invoice — #${number}*\n\nAssalam o Alaikum!\n\nAap ka bill saath bhej rahe hain.\n\n*Bill Amount:* *${total}*\n*Total Outstanding Balance:* *${balance}*\n*Due Date:* *${due}*\n\nBarah-e-karam due date tak adaigi kar dein. Bohat shukriya! ${s}`,
   ],
   URDU: [
     ({ number, total, paid, balance, due }, s) => {
       const paidLine = paid ? `\n*آج ادا کی گئی رقم:* *${paid}*` : '';
-      return `🧾 *نیا بل — نمبر ${number}*\n\nالسلام علیکم!\n\nآج کی خریداری کا شکریہ۔ آپ کا بل ساتھ منسلک ہے۔\n\n*بل کی رقم:* *${total}*${paidLine}\n*کل باقی رقم:* *${balance}*\n*ادائیگی کی آخری تاریخ:* *${due}*\n\nبراہِ کرم آخری تاریخ تک ادائیگی کر دیں۔ شکریہ! 🙏${s}`;
+      return `🧾 *نیا بل — نمبر ${number}*\n\nالسلام علیکم!\n\nآج کی خریداری کا شکریہ۔ آپ کا بل ساتھ منسلک ہے۔\n\n*بل کی رقم:* *${total}*${paidLine}\n*کل باقی رقم:* *${balance}*\n*ادائیگی کی آخری تاریخ:* *${due}*\n\nبراہِ کرم آخری تاریخ تک ادائیگی کر دیں۔ شکریہ! ${s}`;
     },
     ({ number, total, balance, due }, s) =>
-      `🧾 *آپ کا بل — نمبر ${number}*\n\nالسلام علیکم!\n\nآپ کا بل ساتھ بھیج رہے ہیں۔\n\n*بل کی رقم:* *${total}*\n*کل باقی رقم:* *${balance}*\n*ادائیگی کی آخری تاریخ:* *${due}*\n\nبراہِ کرم آخری تاریخ تک ادائیگی کر دیں۔ بہت شکریہ! 🙏${s}`,
+      `🧾 *آپ کا بل — نمبر ${number}*\n\nالسلام علیکم!\n\nآپ کا بل ساتھ بھیج رہے ہیں۔\n\n*بل کی رقم:* *${total}*\n*کل باقی رقم:* *${balance}*\n*ادائیگی کی آخری تاریخ:* *${due}*\n\nبراہِ کرم آخری تاریخ تک ادائیگی کر دیں۔ بہت شکریہ! ${s}`,
   ],
 };
 
 const INVOICE_PAID: Versions<{ total: string }> = {
   ROMAN_URDU: [
     ({ total }, s) =>
-      `✅ *Invoice Paid in Full*\n\nAaj ki khareedari ka shukriya. *${total}* ka bill poori tarah ada ho chuka hai. Bill saath attach hai.\n\nDobara khidmat ka mauqa dene ka shukriya! 🙏${s}`,
+      `✅ *Invoice Paid in Full*\n\nAaj ki khareedari ka shukriya. *${total}* ka bill poori tarah ada ho chuka hai. Bill saath attach hai.\n\nDobara khidmat ka mauqa dene ka shukriya! ${s}`,
   ],
   URDU: [
     ({ total }, s) =>
-      `✅ *بل مکمل ادا ہو گیا*\n\nآج کی خریداری کا شکریہ۔ *${total}* کا بل مکمل طور پر ادا ہو چکا ہے۔ بل ساتھ منسلک ہے۔\n\nدوبارہ خدمت کا موقع دینے کا شکریہ! 🙏${s}`,
+      `✅ *بل مکمل ادا ہو گیا*\n\nآج کی خریداری کا شکریہ۔ *${total}* کا بل مکمل طور پر ادا ہو چکا ہے۔ بل ساتھ منسلک ہے۔\n\nدوبارہ خدمت کا موقع دینے کا شکریہ! ${s}`,
   ],
 };
 
@@ -825,9 +825,9 @@ const ROUTE: Record<MessageLanguage, RouteWording> = {
         ? `🔴 *${n}. ${name}* — *${amount}* — ${daysLate} din se baqi. Is customer se khaas taur par wasooli karni hai.`
         : `🟠 *${n}. ${name}* — ${amount} — ${daysLate} din se baqi`,
     rest: (count) => `📄 Baqi *${count}* customers challan mein dekh lein.`,
-    closing: (s) => `Shukriya! 🙏${s}`,
+    closing: (s) => `Shukriya! ${s}`,
     nothingLate: ({ bookerName, routeDay, areas }, s) =>
-      `📋 *Collection Route — ${routeDay}*\n\nAssalam o Alaikum ${bookerName}!\n\n📍 *Areas:* ${areas}\n📎 Challan upar bhej diya hai.\n\n✅ Is round mein koi late customer nahi. Mashallah!\n\nShukriya! 🙏${s}`,
+      `📋 *Collection Route — ${routeDay}*\n\nAssalam o Alaikum ${bookerName}!\n\n📍 *Areas:* ${areas}\n📎 Challan upar bhej diya hai.\n\n✅ Is round mein koi late customer nahi. Mashallah!\n\nShukriya! ${s}`,
   },
   URDU: {
     header: ({ bookerName, routeDay, areas }) =>
@@ -837,9 +837,9 @@ const ROUTE: Record<MessageLanguage, RouteWording> = {
         ? `🔴 *${n}. ${name}* — *${amount}* — ${daysLate} دن سے باقی۔ اس گاہک سے خاص طور پر وصولی کرنی ہے۔`
         : `🟠 *${n}. ${name}* — ${amount} — ${daysLate} دن سے باقی`,
     rest: (count) => `📄 باقی *${count}* گاہک چالان میں دیکھ لیں۔`,
-    closing: (s) => `شکریہ! 🙏${s}`,
+    closing: (s) => `شکریہ! ${s}`,
     nothingLate: ({ bookerName, routeDay, areas }, s) =>
-      `📋 *وصولی کا روٹ — ${routeDay}*\n\nالسلام علیکم ${bookerName}!\n\n📍 *علاقے:* ${areas}\n📎 چالان اوپر بھیج دیا ہے۔\n\n✅ اس روٹ میں کوئی تاخیر والا گاہک نہیں۔ ماشاءاللہ!\n\nشکریہ! 🙏${s}`,
+      `📋 *وصولی کا روٹ — ${routeDay}*\n\nالسلام علیکم ${bookerName}!\n\n📍 *علاقے:* ${areas}\n📎 چالان اوپر بھیج دیا ہے۔\n\n✅ اس روٹ میں کوئی تاخیر والا گاہک نہیں۔ ماشاءاللہ!\n\nشکریہ! ${s}`,
   },
 };
 
@@ -881,15 +881,15 @@ interface AlertCtx {
 const BOOKER_ALERT: Versions<AlertCtx> = {
   ROMAN_URDU: [
     ({ booker, name, area, amount, due, phone }, s) =>
-      `📞 *Collection Alert*\n\nAssalam o Alaikum ${booker}!\n\n*Customer:* ${name}\n*Area:* ${area}\n*Outstanding:* *${amount}*\n*Pending Since:* ${due}\n\nIs area mein jayen to meherbani kar ke payment collect kar lein.\n\n*Phone:* ${phone}\n\nShukriya! 🙏${s}`,
+      `📞 *Collection Alert*\n\nAssalam o Alaikum ${booker}!\n\n*Customer:* ${name}\n*Area:* ${area}\n*Outstanding:* *${amount}*\n*Pending Since:* ${due}\n\nIs area mein jayen to meherbani kar ke payment collect kar lein.\n\n*Phone:* ${phone}\n\nShukriya! ${s}`,
     ({ booker, name, area, amount, late, phone }, s) =>
-      `⚠️ *Priority Collection*\n\nAssalam o Alaikum ${booker}!\n\n*Customer:* ${name}\n*Area:* ${area}\n*Outstanding:* *${amount}*\n*Pending:* ${late} din se\n\nMeherbani kar ke is hafte payment collect kar lein.\n\n*Phone:* ${phone}\n\nShukriya! 🙏${s}`,
+      `⚠️ *Priority Collection*\n\nAssalam o Alaikum ${booker}!\n\n*Customer:* ${name}\n*Area:* ${area}\n*Outstanding:* *${amount}*\n*Pending:* ${late} din se\n\nMeherbani kar ke is hafte payment collect kar lein.\n\n*Phone:* ${phone}\n\nShukriya! ${s}`,
   ],
   URDU: [
     ({ booker, name, area, amount, due, phone }, s) =>
-      `📞 *وصولی کی اطلاع*\n\nالسلام علیکم ${booker}!\n\n*گاہک:* ${name}\n*علاقہ:* ${area}\n*باقی رقم:* *${amount}*\n*باقی ہونے کی تاریخ:* ${due}\n\nاس علاقے میں جائیں تو مہربانی فرما کر ادائیگی وصول کر لیں۔\n\n*فون نمبر:* ${phone}\n\nشکریہ! 🙏${s}`,
+      `📞 *وصولی کی اطلاع*\n\nالسلام علیکم ${booker}!\n\n*گاہک:* ${name}\n*علاقہ:* ${area}\n*باقی رقم:* *${amount}*\n*باقی ہونے کی تاریخ:* ${due}\n\nاس علاقے میں جائیں تو مہربانی فرما کر ادائیگی وصول کر لیں۔\n\n*فون نمبر:* ${phone}\n\nشکریہ! ${s}`,
     ({ booker, name, area, amount, late, phone }, s) =>
-      `⚠️ *اہم وصولی*\n\nالسلام علیکم ${booker}!\n\n*گاہک:* ${name}\n*علاقہ:* ${area}\n*باقی رقم:* *${amount}*\n*باقی مدت:* ${late} دن\n\nمہربانی فرما کر اس ہفتے ادائیگی وصول کر لیں۔\n\n*فون نمبر:* ${phone}\n\nشکریہ! 🙏${s}`,
+      `⚠️ *اہم وصولی*\n\nالسلام علیکم ${booker}!\n\n*گاہک:* ${name}\n*علاقہ:* ${area}\n*باقی رقم:* *${amount}*\n*باقی مدت:* ${late} دن\n\nمہربانی فرما کر اس ہفتے ادائیگی وصول کر لیں۔\n\n*فون نمبر:* ${phone}\n\nشکریہ! ${s}`,
   ],
 };
 
