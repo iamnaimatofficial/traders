@@ -23,11 +23,13 @@ const SPEC: PictureSpec = {
   business: { name: 'Naimat Traders', currency: 'PKR', timezone: 'Asia/Karachi', logo: null },
   customer: 'Ali Traders',
   paidOn: '2026-11-16',
+  paidAt: '15:45',
   method: 'Cash',
   cash: true,
   amount: '25000',
   balance: '55576',
   before: '80576',
+  receivedBy: 'Imran Yousaf',
 };
 
 const never = <T>(): Promise<T> => new Promise<T>(() => undefined);

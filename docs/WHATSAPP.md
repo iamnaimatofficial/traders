@@ -262,7 +262,10 @@ waiting. The pictures are:
 
 - **The payment receipt**: what was received, how and when, what is left, and what was
   owed before the payment. "Before" is left off once anything else has touched the
-  account, so the figures on a receipt always add up.
+  account, so the figures on a receipt always add up. Under the receipt's date it gives
+  the time the payment was recorded and the order booker who collected it, as chosen
+  under **Received by** when the payment was taken. That starts on the booker of the
+  customer's route; "Nobody, paid at the shop" leaves the line off.
 - **Account clear**: the same receipt when nothing is left to pay.
 - **The balance reminder**: what is still open, since when it has been late, and the
   order booker who will call (or "our representative" when nobody is known). A

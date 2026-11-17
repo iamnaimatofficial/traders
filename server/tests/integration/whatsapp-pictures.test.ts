@@ -3,7 +3,7 @@ import request from 'supertest';
 import { pino } from 'pino';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
-import { localDateKey } from '../../src/utils/date-range.js';
+import { localDateKey, localTimeKey } from '../../src/utils/date-range.js';
 import { refreshRecoveryCache } from '../../src/modules/recovery/status-cache.js';
 import { getRecoveryStatuses } from '../../src/modules/recovery/status.store.js';
 import { LadderSweeper, prismaLadderStore } from '../../src/modules/whatsapp/ladder.js';
@@ -144,12 +144,34 @@ suite('WhatsApp pictures', () => {
         before: '300',
         method: 'Cash',
         paidOn: localDateKey(new Date(), picture.business.timezone),
+        // Nobody was named as having collected it: money paid at the shop.
+        receivedBy: null,
       });
       // The logo from the system itself: the uploaded one, or the one the API ships with.
       expect(picture.business.name).toBe('Naimat Traders');
       expect(picture.business.logo).toMatch(/^data:image\/png;base64,/);
       // A picture is forwarded and kept: it carries no phone number or address of the shop's.
       expect(Object.keys(picture.business).sort()).toEqual(['currency', 'logo', 'name', 'timezone']);
+    });
+
+    it('name the booker who collected the payment, and the time it was made', async () => {
+      await settings();
+      const ali = await newCustomer('Ali Traders');
+      await entry(ali.id, 'INVOICE', '300', new Date(Date.now() - 60_000));
+      const imran = await createTestUser({ name: 'Imran Yousaf', role: 'order-booker' });
+      const response = await request(app)
+        .post('/api/payments')
+        .set('Cookie', staffCookies)
+        .send({ partyType: 'CUSTOMER', customerId: ali.id, amount: '100', paymentMethod: 'Cash', receivedById: imran.id })
+        .expect(201);
+      const paymentId = response.body.data.payment.id as string;
+
+      asImage(await renderOutgoing(await thanksRow(ali.id, paymentId)));
+
+      const { date } = await prisma.payment.findUniqueOrThrow({ where: { id: paymentId }, select: { date: true } });
+      const picture = drawn[0] as ThanksPicture;
+      expect(picture.receivedBy).toBe('Imran Yousaf');
+      expect(picture.paidAt).toBe(localTimeKey(date, picture.business.timezone));
     });
 
     it('leave out "before this payment" once anything else has touched the account, so the sums always add up', async () => {

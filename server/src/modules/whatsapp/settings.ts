@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
-import { localDateKey } from '../../utils/date-range.js';
+import { localDateKey, localTimeKey } from '../../utils/date-range.js';
 import { decimalToString, toDecimal } from '../../utils/numeric.js';
 import { getBusiness } from '../business/business.service.js';
 import { getRecoverySettings } from '../recovery/recovery-settings.js';
@@ -193,10 +193,12 @@ export async function previewPicture(picture: PreviewPictureName, language: Mess
     ...shared,
     kind: 'thanks',
     paidOn: today,
+    paidAt: localTimeKey(now, business.timezone),
     method: 'Cash',
     cash: true,
     amount: EXAMPLE.amount,
     balance,
     before: decimalToString(toDecimal(balance).plus(EXAMPLE.amount)),
+    receivedBy: EXAMPLE.booker,
   });
 }

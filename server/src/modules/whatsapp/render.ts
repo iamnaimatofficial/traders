@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
-import { localDateKey } from '../../utils/date-range.js';
+import { localDateKey, localTimeKey } from '../../utils/date-range.js';
 import { decimalToString, toDecimal } from '../../utils/numeric.js';
 import { buildInvoiceDocument } from '../documents/invoice-document.service.js';
 import { renderInvoicePdf } from '../documents/invoice-pdf.js';
@@ -165,7 +165,13 @@ async function renderThanks(message: Message): Promise<Outgoing> {
     }),
     prisma.payment.findUnique({
       where: { id: message.paymentId },
-      select: { amount: true, date: true, paymentMethod: true, method: { select: { isCash: true } } },
+      select: {
+        amount: true,
+        date: true,
+        paymentMethod: true,
+        method: { select: { isCash: true } },
+        receivedBy: { select: { name: true } },
+      },
     }),
   ]);
   if (!customer) return { type: 'skip', reason: 'The customer no longer exists.' };
@@ -186,11 +192,13 @@ async function renderThanks(message: Message): Promise<Outgoing> {
       business,
       customer: addressOf(customer),
       paidOn: localDateKey(payment.date, business.timezone),
+      paidAt: localTimeKey(payment.date, business.timezone),
       method: payment.paymentMethod,
       cash: payment.method?.isCash ?? false,
       amount,
       balance,
       before,
+      receivedBy: payment.receivedBy?.name ?? null,
     };
   });
 }

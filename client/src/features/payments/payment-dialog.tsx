@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { FormDialog } from '@/components/ui/form-dialog';
 import { Callout } from '@/components/ui/callout';
-import { Field, Input, Textarea } from '@/components/ui/field';
+import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { blankToNull, moneyInput, optionalTextInput, requiredText } from '@/lib/form-schema';
 import { useServerErrors } from '@/lib/use-server-errors';
 import { formatMoney } from '@/lib/format';
@@ -16,8 +16,8 @@ import { BankAccountSelect } from '@/features/bank-accounts/bank-account-select'
 import { useBankAccountPicker } from '@/features/bank-accounts/use-bank-account-picker';
 import { refreshBankAccountsAfterRefusal } from '@/features/bank-accounts/use-bank-accounts';
 import { bankAccountActivityQueryKey } from '@/features/bank-accounts/bank-accounts.api';
-import { ledgerQueryKey, recordPayment } from './payments.api';
-import type { OutstandingRow, PartyType } from './payments.api';
+import { fetchPaymentReceivers, ledgerQueryKey, paymentReceiversQueryKey, recordPayment } from './payments.api';
+import type { OutstandingRow, PartyType, PaymentReceiver } from './payments.api';
 
 /**
  * Receive a customer payment, or pay a supplier.
@@ -25,19 +25,28 @@ import type { OutstandingRow, PartyType } from './payments.api';
  * The dialog shows what is currently outstanding and what the payment will leave
  * behind, including when it creates an advance — the stated project policy is
  * that a payment larger than the balance is accepted rather than refused.
+ *
+ * A customer payment also says which order booker collected it, starting on the
+ * booker of the customer's round; their name goes on the WhatsApp receipt.
  */
 const paymentFormSchema = z.object({
   amount: moneyInput('Amount', { required: true }),
   paymentMethod: requiredText('Payment method', { min: 2, max: 30 }),
   /** Blank means no account: cash, or a shop that has none. */
   bankAccountId: z.string(),
+  /** Blank means nobody: the money was paid at the shop. */
+  receivedById: z.string(),
   reference: optionalTextInput('Reference', 100),
   notes: optionalTextInput('Notes', 500),
 });
 
 type PaymentFormValues = z.infer<typeof paymentFormSchema>;
 
-const FIELDS = ['amount', 'paymentMethod', 'bankAccountId', 'reference', 'notes'] as const;
+const FIELDS = ['amount', 'paymentMethod', 'bankAccountId', 'receivedById', 'reference', 'notes'] as const;
+
+/** "Imran Yousaf · Iqbal Town, Saddar": the rounds tell two bookers of one name apart. */
+const receiverLabel = (booker: PaymentReceiver) =>
+  booker.routes.length > 0 ? `${booker.name} · ${booker.routes.join(', ')}` : booker.name;
 
 export function PaymentDialog({
   open,
@@ -66,24 +75,43 @@ export function PaymentDialog({
 
   const form = useForm<PaymentFormValues>({
     resolver: zodResolver(paymentFormSchema),
-    defaultValues: { amount: '', paymentMethod: '', bankAccountId: '', reference: '', notes: '' },
+    defaultValues: { amount: '', paymentMethod: '', bankAccountId: '', receivedById: '', reference: '', notes: '' },
   });
 
   const { reset, setValue, control } = form;
+  /** Set once the person picks a booker, or nobody, themselves: the suggestion never overrides them. */
+  const receiverChosen = useRef(false);
   useEffect(() => {
     if (!open) return;
     setFormError(null);
     setClientRequestId(crypto.randomUUID());
+    receiverChosen.current = false;
     reset({
       amount: '',
       // Blank: the dropdown starts on the business default, or Cash.
       paymentMethod: '',
       // Blank: the picker, if it applies, starts on the default account.
       bankAccountId: '',
+      // Blank: starts on the booker of the customer's round once the list is in.
+      receivedById: '',
       reference: '',
       notes: '',
     });
   }, [open, business.data?.defaultPaymentMethod, reset]);
+
+  // Who can have collected a customer's money, and the booker of their round.
+  const receivers = useQuery({
+    queryKey: paymentReceiversQueryKey(party?.partyId ?? ''),
+    queryFn: ({ signal }) => fetchPaymentReceivers(party?.partyId ?? '', signal),
+    enabled: open && isCustomer && party !== null,
+    staleTime: 60_000,
+  });
+  const receivedById = useWatch({ control, name: 'receivedById' });
+  const suggestedId = receivers.data?.suggestedId ?? null;
+  useEffect(() => {
+    if (!open || receiverChosen.current || receivedById !== '' || suggestedId === null) return;
+    setValue('receivedById', suggestedId);
+  }, [open, receivedById, suggestedId, setValue]);
 
   const method = useWatch({ control, name: 'paymentMethod' });
   const bankAccountId = useWatch({ control, name: 'bankAccountId' });
@@ -105,6 +133,7 @@ export function PaymentDialog({
         // Only while the picker is on screen to show it: a value the user cannot see
         // could be refused, and they could not fix it.
         ...(asksForAccount && values.bankAccountId !== '' ? { bankAccountId: values.bankAccountId } : {}),
+        ...(isCustomer && values.receivedById !== '' ? { receivedById: values.receivedById } : {}),
         reference: blankToNull(values.reference),
         notes: blankToNull(values.notes),
         clientRequestId,
@@ -211,6 +240,34 @@ export function PaymentDialog({
               value={bankAccountId}
               onChange={(id) => setValue('bankAccountId', id, { shouldDirty: true, shouldValidate: true })}
             />
+          )}
+        </Field>
+      )}
+
+      {isCustomer && (
+        <Field
+          label="Received by"
+          description="The order booker who collected it. Their name goes on the WhatsApp receipt."
+          error={form.formState.errors.receivedById?.message}
+          span="full"
+        >
+          {(controlProps) => (
+            <Select
+              {...controlProps}
+              value={receivedById}
+              disabled={receivers.isPending}
+              onChange={(event) => {
+                receiverChosen.current = true;
+                setValue('receivedById', event.target.value, { shouldDirty: true, shouldValidate: true });
+              }}
+            >
+              <option value="">Nobody, paid at the shop</option>
+              {(receivers.data?.bookers ?? []).map((booker) => (
+                <option key={booker.id} value={booker.id}>
+                  {receiverLabel(booker)}
+                </option>
+              ))}
+            </Select>
           )}
         </Field>
       )}

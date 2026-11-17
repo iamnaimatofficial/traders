@@ -160,6 +160,8 @@ model User {
   /// Invoices this user booked, which is not always the user who keyed them in.
   bookedInvoices       Invoice[]             @relation("InvoiceOrderBooker")
   payments             Payment[]
+  /// Customer payments this user collected, which is not always the user who recorded them.
+  receivedPayments     Payment[]             @relation("PaymentReceiver")
   customerTransactions CustomerTransaction[]
   supplierTransactions SupplierTransaction[]
   expenses             Expense[]
@@ -777,11 +779,19 @@ model Payment {
   /// payment already recorded instead of taking the money twice.
   clientRequestId String? @unique @db.Uuid
 
+  /// The order booker who collected a customer's money, as named when it was recorded,
+  /// and printed on the WhatsApp receipt as "Received by". The same snapshot rule as an
+  /// invoice's booker: moving a route later never changes who collected yesterday's cash.
+  /// Null when nobody was named (money paid at the shop), for a supplier payment, and on
+  /// every payment recorded before this existed.
+  receivedById String? @db.Uuid
+
   createdById String         @db.Uuid
   createdAt   DateTime       @default(now())
   customer    Customer?      @relation(fields: [customerId], references: [id], onDelete: Restrict)
   supplier    Supplier?      @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   createdBy   User           @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  receivedBy  User?          @relation("PaymentReceiver", fields: [receivedById], references: [id], onDelete: Restrict)
   method      PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
   bankAccount BankAccount?   @relation(fields: [bankAccountId], references: [id], onDelete: Restrict)
 
@@ -794,6 +804,8 @@ model Payment {
   @@index([paymentMethodId, date])
   /// Supports the per-account totals and the list of one account's payments.
   @@index([bankAccountId, date])
+  /// What each booker collected over a period.
+  @@index([receivedById, date])
 }
 
 /// What a shop spends money on — rent, electricity, salaries, fuel. Configurable

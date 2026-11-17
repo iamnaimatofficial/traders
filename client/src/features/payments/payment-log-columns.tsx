@@ -26,7 +26,11 @@ export function paymentLogColumns(currency: string): Column<Payment>[] {
             )}
           </span>
           <span className="block text-xs text-muted-foreground">
-            {row.partyType === 'CUSTOMER' ? 'Received from customer' : 'Paid to supplier'}
+            {row.partyType === 'SUPPLIER'
+              ? 'Paid to supplier'
+              : row.receivedByName
+                ? `Received by ${row.receivedByName}`
+                : 'Received from customer'}
           </span>
         </>
       ),

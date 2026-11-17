@@ -32,8 +32,26 @@ export interface Payment {
   bankAccountLabel: string | null;
   reference: string | null;
   notes: string | null;
+  /** The order booker who collected a customer's money; null when nobody was named. */
+  receivedById: string | null;
+  receivedByName: string | null;
   createdByName: string;
   createdAt: string;
+}
+
+/** An order booker a customer payment can be received by. */
+export interface PaymentReceiver {
+  id: string;
+  name: string;
+  /** The rounds they work, by name. */
+  routes: string[];
+}
+
+export interface PaymentReceivers {
+  /** Everyone who can book orders, in name order. */
+  bookers: PaymentReceiver[];
+  /** The booker of the customer's round, to start on; null when there is none. */
+  suggestedId: string | null;
 }
 
 /** Where a customer stands against the agreed payment days. `CLEAR` and `NOT_DUE` need no attention. */
@@ -178,6 +196,8 @@ export interface RecordPaymentPayload {
   paymentMethod: string;
   /** Omitted for cash, and when the shop has no account: the server then applies its own rule. */
   bankAccountId?: string;
+  /** The order booker who collected a customer's money. Omitted when nobody did: paid at the shop. */
+  receivedById?: string;
   reference: string | null;
   notes: string | null;
   clientRequestId: string;
@@ -233,6 +253,12 @@ export const fetchPaymentStats = (scope: PaymentScope, signal?: AbortSignal) =>
 
 export const recordPayment = (payload: RecordPaymentPayload) =>
   apiRequest<RecordPaymentResult>('/payments', { method: 'POST', body: payload });
+
+export const paymentReceiversQueryKey = (customerId: string) => ['payments', 'receivers', customerId] as const;
+
+/** Who a customer's payment can be received by, and the booker of their round to start on. */
+export const fetchPaymentReceivers = (customerId: string, signal?: AbortSignal) =>
+  apiRequest<PaymentReceivers>('/payments/receivers', { signal, query: { customerId } });
 
 export const createAdjustment = (type: PartyType, partyId: string, payload: AdjustmentPayload) =>
   apiRequest<LedgerEntry>(`/credits/${party(type)}/${partyId}/adjustments`, { method: 'POST', body: payload });

@@ -59,6 +59,14 @@ export const createPaymentSchema = z
      */
     bankAccountId: z.string().uuid('Choose an active bank account.').optional(),
 
+    /**
+     * The order booker who collected a customer's money, printed on the WhatsApp receipt.
+     * Optional: money paid at the shop names nobody. Never inferred by the server: the
+     * payment screen suggests the booker of the customer's round, and the person recording
+     * it confirms or changes that.
+     */
+    receivedById: z.string().uuid('Choose an active order booker.').optional(),
+
     /** Cheque number, transfer reference, receipt number — whatever the business uses. */
     reference: optionalText(100, 'Reference'),
     notes: optionalText(500, 'Notes'),
@@ -82,7 +90,19 @@ export const createPaymentSchema = z
   .refine((value) => !value.date || value.date.getTime() <= Date.now() + 60_000, {
     path: ['date'],
     message: 'The payment date cannot be in the future.',
+  })
+  .refine((value) => value.partyType === PaymentPartyType.CUSTOMER || !value.receivedById, {
+    path: ['receivedById'],
+    message: 'Only money from a customer is collected by an order booker.',
   });
+
+/**
+ * The bookers a customer payment can be received by. With a customer, the answer also
+ * suggests the one who works that customer's round.
+ */
+export const paymentReceiversQuerySchema = z.object({
+  customerId: z.string().uuid('That customer is not valid.').optional(),
+});
 
 /**
  * What the payment log can be narrowed by, apart from which direction the money
@@ -141,3 +161,4 @@ export const paymentExportQuerySchema = z
 export type PaymentExportQuery = z.infer<typeof paymentExportQuerySchema>;
 export type ListPaymentsQuery = z.infer<typeof listPaymentsQuerySchema>;
 export type PaymentStatsQuery = z.infer<typeof paymentStatsQuerySchema>;
+export type PaymentReceiversQuery = z.infer<typeof paymentReceiversQuerySchema>;

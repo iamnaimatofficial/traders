@@ -2,16 +2,18 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { loadImage } from '@napi-rs/canvas';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import { describe, expect, it } from 'vitest';
 import {
   currencyLabel,
+  dayPart,
   initials,
   isClear,
   methodKind,
   pictureAmount,
   pictureDate,
   pictureLanguage,
+  pictureTime,
   stampDate,
 } from '../../src/modules/whatsapp/pictures/picture.js';
 import type { PictureBusiness, PictureSpec, ReminderPicture, ThanksPicture } from '../../src/modules/whatsapp/pictures/picture.js';
@@ -35,11 +37,13 @@ const thanks = (overrides: Partial<ThanksPicture> = {}): ThanksPicture => ({
   business,
   customer: 'Ali Traders',
   paidOn: '2026-11-16',
+  paidAt: '15:45',
   method: 'Cash',
   cash: true,
   amount: '25000',
   balance: '55576',
   before: '80576',
+  receivedBy: 'Imran Yousaf',
   ...overrides,
 });
 
@@ -65,6 +69,18 @@ const box = async (picture: PictureSpec, part: string): Promise<Box> => {
   return found;
 };
 
+/** Whether two boxes share any area. */
+const overlap = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** A logo as wide as the letterhead allows: four times as wide as it is tall. */
+const wideLogo = (): string => {
+  const canvas = createCanvas(400, 100);
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#13306F';
+  g.fillRect(0, 0, 400, 100);
+  return `data:image/png;base64,${canvas.toBuffer('image/png').toString('base64')}`;
+};
+
 describe('picture figures', () => {
   it('prints amounts with their thousands marked, no ".00", and never a sign', () => {
     expect(pictureAmount('25000')).toBe('25,000');
@@ -86,6 +102,26 @@ describe('picture figures', () => {
     expect(pictureDate('2026-10-26', 'en', false)).toBe('26 October');
     expect(pictureDate('2026-11-16', 'ur')).toBe('16 نومبر 2026');
     expect(stampDate('2026-03-05')).toBe('05.03.2026');
+  });
+
+  it('tells the time on the twelve-hour clock, and in Urdu by the part of the day', () => {
+    expect(pictureTime('15:45')).toBe('3:45 PM');
+    expect(pictureTime('00:05')).toBe('12:05 AM');
+    expect(pictureTime('09:30')).toBe('9:30 AM');
+    expect(pictureTime('12:00')).toBe('12:00 PM');
+    expect(pictureTime('23:59')).toBe('11:59 PM');
+    expect(['03:59', '04:00', '11:59', '12:00', '14:59', '15:00', '16:59', '17:00', '19:59', '20:00'].map(dayPart)).toEqual([
+      'رات',
+      'صبح',
+      'صبح',
+      'دوپہر',
+      'دوپہر',
+      'سہ پہر',
+      'سہ پہر',
+      'شام',
+      'شام',
+      'رات',
+    ]);
   });
 
   it('draws the Urdu picture for Urdu messages and the English one for Roman Urdu', () => {
@@ -152,10 +188,11 @@ describe('the stamp and the amount', () => {
 });
 
 describe('the thank-you picture', () => {
-  it('says what was received, how and when, what is left and what was owed before', async () => {
+  it('says what was received, how, when and by whom, what is left and what was owed before', async () => {
     expect(await says(thanks())).toEqual([
       'Payment receipt',
-      '16 November 2026',
+      '16 November 2026, 3:45 PM',
+      'Received by Imran Yousaf',
       'Dear Ali Traders,',
       'Thank you for your payment',
       'Amount received',
@@ -186,6 +223,82 @@ describe('the thank-you picture', () => {
     expect(await says(thanks({ before: null }))).not.toContain('Before this payment');
   });
 
+  it('leaves out who received it when nobody was named, and still tells the time', async () => {
+    const text = await says(thanks({ receivedBy: null }));
+
+    expect(text.join(' ')).not.toContain('Received by');
+    expect(text).toContain('16 November 2026, 3:45 PM');
+  });
+
+  it('names who received it under the date and time, in the letterhead, which keeps the logo’s height', async () => {
+    for (const language of ['en', 'ur'] as const) {
+      const named = await paintPicture(thanks({ language }));
+      const unnamed = await paintPicture(thanks({ language, receivedBy: null }));
+      const [date, received, logo] = [named.layout['.doc .d']![0]!, named.layout['.doc .r']![0]!, named.layout['.logo']![0]!];
+
+      expect(received.y, language).toBeCloseTo(date.y + date.h, 5);
+      expect(received.y + received.h).toBeLessThanOrEqual(logo.y + logo.h);
+      // Nothing under the letterhead moves for it: the panel and the band are as designed.
+      for (const part of ['.rule', '.sec', '.band']) expect(named.layout[part], `${language} ${part}`).toEqual(unnamed.layout[part]);
+    }
+  });
+
+  it('shortens a booker’s name too long for the letterhead, keeping it clear of the logo', async () => {
+    for (const language of ['en', 'ur'] as const) {
+      const receivedBy = 'Muhammad Abdullah Khan Niazi of the Saddar Bazaar Round';
+      const { layout, text } = await paintPicture(thanks({ language, receivedBy }));
+      const [received, logo] = [layout['.doc .r']![0]!, layout['.logo']![0]!];
+
+      expect(overlap(received, logo), language).toBe(false);
+      expect(text.find((line) => line.includes('Muhammad'))).toMatch(/…$/);
+    }
+  });
+
+  it('keeps the panel above the band, however tall the band runs', async () => {
+    const cases: Partial<ThanksPicture>[] = [
+      {},
+      { balance: '0', before: '25000' },
+      { amount: '1234567.50', balance: '98765432.10', before: '99999999.60' },
+      { receivedBy: null, before: null },
+    ];
+    for (const language of ['en', 'ur'] as const) {
+      for (const overrides of cases) {
+        const { layout } = await paintPicture(thanks({ language, ...overrides }));
+        const [panel, content, band] = [layout['.sec']![0]!, layout['.sec-in']![0]!, layout['.band']![0]!];
+
+        expect(panel.y + panel.h, `${language} ${JSON.stringify(overrides)}`).toBeLessThanOrEqual(band.y);
+        expect(content.y + content.h).toBeLessThanOrEqual(panel.y + panel.h);
+      }
+    }
+  });
+
+  it('keeps the date, time and booker clear of the logo or the shop’s name, giving the time its own line where they would meet', async () => {
+    const late = { paidOn: '2026-09-30', paidAt: '12:45' };
+    const marks = [
+      { shop: business, lines: { en: 1, ur: 1 } },
+      { shop: { ...business, logo: wideLogo() }, lines: { en: 2, ur: 1 } },
+      // Urdu's date and time are the narrower: they still fit beside the shop's name.
+      { shop: { ...business, logo: null, name: 'Muhammad Abdullah General Store' }, lines: { en: 2, ur: 1 } },
+    ];
+    for (const language of ['en', 'ur'] as const) {
+      for (const { shop, lines } of marks) {
+        const { layout, text } = await paintPicture(thanks({ ...late, language, business: shop }));
+        const mark = (layout['.logo'] ?? layout['.brand'])!;
+        const label = `${language} ${shop.logo ? 'logo' : 'name'}`;
+
+        for (const line of [...layout['.doc .d']!, ...layout['.doc .r']!]) {
+          for (const part of mark) {
+            const gap = language === 'en' ? line.x - (part.x + part.w) : part.x - (line.x + line.w);
+            expect(gap, label).toBeGreaterThanOrEqual(12);
+          }
+        }
+        expect(layout['.doc .d'], label).toHaveLength(lines[language]);
+        const time = language === 'en' ? '12:45 PM' : 'دوپہر 12:45';
+        expect(text.some((line) => line.endsWith(time))).toBe(true);
+      }
+    }
+  });
+
   it('names a method it does not know as it was recorded', async () => {
     expect(await says(thanks({ method: 'JazzCash', cash: false }))).toContain('Paid by JazzCash on 16 November 2026');
     expect(await says(thanks({ method: 'Bank', cash: false }))).toContain('Paid by bank transfer on 16 November 2026');
@@ -196,7 +309,8 @@ describe('the thank-you picture', () => {
 
     expect(await says(picture)).toEqual([
       'رسیدِ ادائیگی',
-      '16 نومبر 2026',
+      '16 نومبر 2026، سہ پہر 3:45',
+      'وصول کنندہ: Imran Yousaf',
       'محترم Ali Traders،',
       'ادائیگی کا بہت شکریہ',
       'وصول شدہ رقم',

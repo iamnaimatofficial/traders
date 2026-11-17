@@ -12,6 +12,7 @@ import type {
   createPaymentSchema,
   listPaymentsQuerySchema,
   paymentExportQuerySchema,
+  paymentReceiversQuerySchema,
   paymentStatsQuerySchema,
 } from './payment.schema.js';
 import type { idParamSchema } from '../../utils/query.js';
@@ -46,6 +47,12 @@ export async function exportLog(req: Request, res: Response): Promise<void> {
 export async function stats(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof paymentStatsQuerySchema }>(req);
   ok(res, await service.getPaymentStats(query));
+}
+
+export async function receivers(req: Request, res: Response): Promise<void> {
+  if (!req.user) throw unauthenticated();
+  const { query } = validated<{ query: typeof paymentReceiversQuerySchema }>(req);
+  ok(res, await service.listPaymentReceivers(query.customerId, req.user.id));
 }
 
 export async function detail(req: Request, res: Response): Promise<void> {

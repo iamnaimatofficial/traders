@@ -1,4 +1,16 @@
-import { currencyLabel, dateParts, initials, methodKind, monthName, pictureAmount, pictureDate, stampDate } from './picture.js';
+import {
+  clockTime,
+  currencyLabel,
+  dateParts,
+  dayPart,
+  initials,
+  methodKind,
+  monthName,
+  pictureAmount,
+  pictureDate,
+  pictureTime,
+  stampDate,
+} from './picture.js';
 import type { PictureLanguage, ReminderPicture, ThanksPicture } from './picture.js';
 
 /**
@@ -6,9 +18,10 @@ import type { PictureLanguage, ReminderPicture, ThanksPicture } from './picture.
  * into the pieces a line is drawn from.
  *
  * A plain string is set in the picture's own face, Sora for English and Noto Nastaliq
- * Urdu for Urdu. A `{ latin }` piece is a name or a figure inside Urdu text, set in Sora
- * as the design has it, so every number on the picture matches. A name written in Urdu
- * script stays in Nastaliq.
+ * Urdu for Urdu. A `{ latin }` piece is a name or a figure: inside Urdu text it is set in
+ * Sora, as the design has it, so every number on the picture matches, and a line may set
+ * it apart in weight and colour in either language. A name written in Urdu script stays
+ * in Nastaliq.
  *
  * Also the two sizing rules the design depends on: how large the amount may be beside
  * the stamp, and what goes round the stamp's ring.
@@ -33,6 +46,7 @@ export const COPY = {
     clearNote: 'Nothing is left to pay.',
     thanksSign: 'Thank you for always being with us.',
     reminderSign: 'Already paid? Let us know and we will check.',
+    receivedBy: 'Received by',
     stamp: 'RECEIVED',
     noBooker: 'Our representative will be in touch soon.',
     visitNote: 'Please hand the payment to them.',
@@ -50,6 +64,7 @@ export const COPY = {
     clearNote: 'اب کوئی رقم باقی نہیں',
     thanksSign: 'ہمیشہ ساتھ دینے کا شکریہ',
     reminderSign: 'اگر بھیج چکے ہیں تو بتا دیجیے، ہم چیک کر لیتے ہیں۔',
+    receivedBy: 'وصول کنندہ:',
     stamp: 'وصول',
     noBooker: 'ہمارا نمائندہ جلد آپ سے رابطہ کرے گا۔',
     visitNote: 'ادائیگی انہیں دے دیجیے گا۔',
@@ -98,6 +113,28 @@ export function paidLine(picture: ThanksPicture): Pieces {
   if (kind === 'bank') return [...date, ' کو بینک کے ذریعے وصول ہوئے'];
   if (kind === 'cheque') return [...date, ' کو چیک کے ذریعے وصول ہوئے'];
   return [...date, ' کو ', namePiece(picture.method, 'ur'), ' کے ذریعے وصول ہوئے'];
+}
+
+/**
+ * When a payment was made, as the receipt's letterhead prints it: "16 November 2026, 3:45 PM",
+ * or "16 نومبر 2026، سہ پہر 3:45"; and the date and time apart, for a line too narrow for both.
+ */
+export function receiptWhen(picture: ThanksPicture): { both: Pieces; date: Pieces; time: Pieces } {
+  if (picture.language === 'en') {
+    const [date, time] = [pictureDate(picture.paidOn, 'en'), pictureTime(picture.paidAt)];
+    return { both: [`${date}, ${time}`], date: [date], time: [time] };
+  }
+  const date = datePieces(picture.paidOn, 'ur');
+  const time = [`${dayPart(picture.paidAt)} `, figure(clockTime(picture.paidAt), 'ur')];
+  return { both: [...date, '، ', ...time], date, time };
+}
+
+/** Who collected the money: "Received by Imran Yousaf", or "وصول کنندہ: …"; null when nobody was named. */
+export function receivedLine(picture: ThanksPicture): Pieces | null {
+  const name = picture.receivedBy?.trim();
+  if (!name) return null;
+  const copy = COPY[picture.language];
+  return [`${copy.receivedBy} `, picture.language === 'en' ? { latin: name } : namePiece(name, 'ur')];
 }
 
 /** Since when a reminder's amount has been late: "Open since 26 October, 21 days". */

@@ -7,6 +7,7 @@ import { notFound, unprocessable } from '../../utils/app-error.js';
 import { localDateBounds } from '../../utils/date-range.js';
 import { decimalToString, toDecimal } from '../../utils/numeric.js';
 import { getBusinessTimezone } from '../business/business.service.js';
+import { PERMISSIONS } from '../roles/permissions.js';
 import type { ReportResult } from '../reports/report.service.js';
 import type {
   CreatePaymentInput,
@@ -63,6 +64,7 @@ export const paymentSelect = {
   customer: { select: { id: true, name: true, area: { select: { name: true } } } },
   supplier: { select: { id: true, companyName: true } },
   createdBy: { select: { name: true } },
+  receivedBy: { select: { id: true, name: true } },
 } satisfies Prisma.PaymentSelect;
 
 type PaymentRow = Prisma.PaymentGetPayload<{ select: typeof paymentSelect }>;
@@ -90,6 +92,9 @@ export interface PaymentView {
   bankAccountLabel: string | null;
   reference: string | null;
   notes: string | null;
+  /** The order booker who collected a customer's money; null when nobody was named. */
+  receivedById: string | null;
+  receivedByName: string | null;
   createdByName: string;
   createdAt: Date;
 }
@@ -110,6 +115,8 @@ export function toView(row: PaymentRow): PaymentView {
     bankAccountLabel: row.bankAccountLabel,
     reference: row.reference,
     notes: row.notes,
+    receivedById: row.receivedBy?.id ?? null,
+    receivedByName: row.receivedBy?.name ?? null,
     createdByName: row.createdBy.name,
     createdAt: row.createdAt,
   };
@@ -201,6 +208,7 @@ async function postPayment(input: CreatePaymentInput, actorId: string): Promise<
     // bank transfer, and normalises the snapshot to the method's own
     // spelling.
     const method = await resolvePaymentMethod(input, tx);
+    const receivedById = await resolveReceiver(tx, input.receivedById);
 
     const payment = await tx.payment.create({
       data: {
@@ -219,6 +227,7 @@ async function postPayment(input: CreatePaymentInput, actorId: string): Promise<
         reference: input.reference ?? null,
         clientRequestId: input.clientRequestId ?? null,
         notes: input.notes ?? null,
+        receivedById,
         createdById: actorId,
       },
       select: { id: true },
@@ -247,6 +256,84 @@ async function postPayment(input: CreatePaymentInput, actorId: string): Promise<
     );
     return payment.id;
   });
+}
+
+/**
+ * Who counts as an order booker: an active user whose active role can book orders. The
+ * same people the sale screen offers as a booker, by the same rule.
+ */
+const BOOKER = {
+  active: true,
+  role: { active: true, permissions: { some: { permission: PERMISSIONS.ORDERS_BOOK } } },
+} satisfies Prisma.UserWhereInput;
+
+/**
+ * The booker named as having collected the money, once confirmed to be one. Naming someone
+ * who is not is an error the person recording it sees, never a name quietly dropped.
+ */
+async function resolveReceiver(tx: Prisma.TransactionClient, receivedById: string | undefined): Promise<string | null> {
+  if (!receivedById) return null;
+  const booker = await tx.user.findFirst({ where: { id: receivedById, ...BOOKER }, select: { id: true } });
+  if (booker) return booker.id;
+  throw unprocessable('That user cannot be named as having received this payment.', {
+    fieldErrors: { receivedById: ['Choose an active order booker.'] },
+  });
+}
+
+export interface PaymentReceiver {
+  id: string;
+  name: string;
+  /** The rounds they work, by name, so two bookers of the same name can be told apart. */
+  routes: string[];
+}
+
+export interface PaymentReceivers {
+  bookers: PaymentReceiver[];
+  /** Who the payment screen starts on: the booker of the customer's round; null when there is none. */
+  suggestedId: string | null;
+}
+
+/**
+ * Everyone a customer payment can be received by, in name order, and the one to start on.
+ *
+ * The suggestion is the booker who works the customer's round. A round shared by several
+ * bookers needs a tie-break, taken in this order: the person recording the payment, when
+ * they work it themselves; then whoever booked the customer's latest order; then the first
+ * by name. It is only ever a suggestion: the payment records whoever the person confirms.
+ */
+export async function listPaymentReceivers(customerId: string | undefined, actorId: string): Promise<PaymentReceivers> {
+  const [rows, customer] = await Promise.all([
+    prisma.user.findMany({
+      where: BOOKER,
+      select: {
+        id: true,
+        name: true,
+        routes: { select: { areaId: true, area: { select: { name: true } } }, orderBy: { area: { name: 'asc' } } },
+      },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    }),
+    customerId ? prisma.customer.findUnique({ where: { id: customerId }, select: { areaId: true } }) : null,
+  ]);
+
+  const areaId = customer?.areaId;
+  const onRound = areaId ? rows.filter((row) => row.routes.some((route) => route.areaId === areaId)).map((row) => row.id) : [];
+
+  return {
+    bookers: rows.map((row) => ({ id: row.id, name: row.name, routes: row.routes.map((route) => route.area.name) })),
+    suggestedId: customerId ? await suggestReceiver(customerId, onRound, actorId) : null,
+  };
+}
+
+async function suggestReceiver(customerId: string, onRound: string[], actorId: string): Promise<string | null> {
+  const [first] = onRound;
+  if (first === undefined || onRound.length === 1) return first ?? null;
+  if (onRound.includes(actorId)) return actorId;
+  const latest = await prisma.invoice.findFirst({
+    where: { customerId, orderBookerId: { in: onRound } },
+    orderBy: [{ date: 'desc' }, { createdAt: 'desc' }],
+    select: { orderBookerId: true },
+  });
+  return latest?.orderBookerId ?? first;
 }
 
 export async function recordPayment(input: CreatePaymentInput, actorId: string): Promise<RecordPaymentResult> {

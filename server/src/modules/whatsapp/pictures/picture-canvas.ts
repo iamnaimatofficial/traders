@@ -13,6 +13,8 @@ import {
   namePiece,
   paidLine,
   pictureAmount,
+  receiptWhen,
+  receivedLine,
   stampDate,
   stampRing,
   visitLines,
@@ -115,7 +117,7 @@ interface TextStyle {
   letterSpacing?: number;
   /** Equal-width figures, as amounts and dates are set. */
   tabular?: boolean;
-  /** How a `{ latin }` piece inside Urdu text differs: the design sets names in a heavier Sora. */
+  /** How a `{ latin }` piece differs, in either language: the design sets names in a heavier Sora. */
   latin?: { weight?: number; color?: string };
   /** Space before the first `{ latin }` piece, in ems: Nastaliq's final letters sweep under the next word. */
   latinGap?: number;
@@ -221,8 +223,8 @@ class Writer {
           text: latin ? piece.latin : piece,
           face,
           size: style.size,
-          weight: inUrdu ? (style.latin?.weight ?? style.weight) : style.weight,
-          color: inUrdu ? (style.latin?.color ?? style.color) : style.color,
+          weight: latin ? (style.latin?.weight ?? style.weight) : style.weight,
+          color: latin ? (style.latin?.color ?? style.color) : style.color,
           spacing: (style.letterSpacing ?? 0) * style.size,
           tabular: face === 'sora' && style.tabular === true,
           gapBefore,
@@ -434,25 +436,24 @@ function paintHead(ctx: SKRSContext2D, writer: Writer, picture: PictureSpec, log
     color: C.navy,
     lineHeight: ur ? 1.9 : 'normal',
   });
-  const date = writer.line(datePieces(picture.kind === 'thanks' ? picture.paidOn : picture.today, picture.language), {
-    size: ur ? 10.5 : 10,
-    weight: 400,
-    color: C.muted,
-    lineHeight: ur ? 1.6 : 'normal',
-    tabular: true,
-  });
-  const dateGap = ur ? 0 : 2;
-  const docHeight = title.height + dateGap + date.height;
-  const docWidth = Math.max(title.width, date.width);
   const brand = logo
     ? []
     : wrapWords(writer, picture.business.name, { size: 17, weight: 800, color: C.navy, face: 'sora', lineHeight: 'normal', letterSpacing: -0.02 }, 190);
+  const boxWidth = logo ? Math.min((logo.width / logo.height) * 62, 170) : 0;
+  const markWidth = logo ? boxWidth : Math.max(0, ...brand.map((line) => line.width));
+  // Under the title: the date (and a receipt's time), then who received the money. Kept 12px clear of the mark.
+  const room = LINE - markWidth - 12;
+  const dates = dateLines(writer, picture, room);
+  const received = receivedBy(writer, picture, room);
+  const lines = received ? [...dates, received] : dates;
+  const dateGap = ur ? 0 : 2;
+  const docHeight = title.height + dateGap + lines.reduce((sum, line) => sum + line.height, 0);
+  const docWidth = Math.max(title.width, ...lines.map((line) => line.width));
   const markHeight = logo ? 62 : brand.reduce((sum, line) => sum + line.height, 0);
   const row = Math.max(markHeight, docHeight);
   const top = 16;
 
   if (logo) {
-    const boxWidth = Math.min((logo.width / logo.height) * 62, 170);
     const scale = Math.min(boxWidth / logo.width, 62 / logo.height);
     const width = logo.width * scale;
     const height = logo.height * scale;
@@ -477,8 +478,40 @@ function paintHead(ctx: SKRSContext2D, writer: Writer, picture: PictureSpec, log
   const docX = ur ? PAD : W - PAD - docWidth;
   const docTop = top + half(row - docHeight);
   note('.doc .t', writer.draw(title, docX, docTop, docWidth, 'end'));
-  note('.doc .d', writer.draw(date, docX, docTop + title.height + dateGap, docWidth, 'end'));
+  let lineTop = docTop + title.height + dateGap;
+  for (const line of dates) {
+    note('.doc .d', writer.draw(line, docX, lineTop, docWidth, 'end'));
+    lineTop += line.height;
+  }
+  if (received) note('.doc .r', writer.draw(received, docX, lineTop, docWidth, 'end'));
   return top + row + 12;
+}
+
+/** The letterhead's small print: muted, in the picture's face, figures of equal width. */
+const smallPrint = (ur: boolean): TextStyle => ({ size: ur ? 10.5 : 10, weight: 400, color: C.muted, lineHeight: ur ? 1.6 : 'normal', tabular: true });
+
+/**
+ * The paper's date: the day a reminder goes, or the day and time a payment was made. Both on
+ * one line where they fit beside the logo; otherwise the time takes a line of its own.
+ */
+function dateLines(writer: Writer, picture: PictureSpec, room: number): Line[] {
+  const style = smallPrint(writer.rtl);
+  if (picture.kind !== 'thanks') return [writer.line(datePieces(picture.today, picture.language), style)];
+  const when = receiptWhen(picture);
+  const both = writer.line(when.both, style);
+  return both.width <= room ? [both] : [writer.line(when.date, style), writer.line(when.time, style)];
+}
+
+/**
+ * Who received a payment, under its date and time, their name set apart as the greeting sets
+ * one. In Urdu the line is set close, so the letterhead stays the logo's height.
+ */
+function receivedBy(writer: Writer, picture: PictureSpec, room: number): Line | null {
+  const pieces = picture.kind === 'thanks' ? receivedLine(picture) : null;
+  if (!pieces) return null;
+  const ur = writer.rtl;
+  const style: TextStyle = { ...smallPrint(ur), lineHeight: ur ? 1.25 : 'normal', tabular: false, latin: { weight: 600, color: C.navy } };
+  return writer.fit(pieces, style, room);
 }
 
 /** Words wrapped to a width, for the shop's name where there is no logo: a name in Latin letters stays in Sora. */

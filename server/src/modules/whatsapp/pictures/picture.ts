@@ -29,6 +29,8 @@ export interface ThanksPicture {
   customer: string;
   /** The local day the payment was made, `YYYY-MM-DD`. */
   paidOn: string;
+  /** The local time it was made, `HH:mm` on the 24-hour clock. */
+  paidAt: string;
   /** The payment method's name, as recorded with the payment. */
   method: string;
   /** Whether the method is one that puts money in the drawer, as set in Payment methods. */
@@ -38,6 +40,8 @@ export interface ThanksPicture {
   balance: string;
   /** What was owed just before this payment, when nothing else has touched the account since; otherwise null. */
   before: string | null;
+  /** The order booker who collected the money, by name; null when nobody was named. */
+  receivedBy: string | null;
 }
 
 export interface ReminderPicture {
@@ -78,6 +82,33 @@ export const monthName = (month: number, language: PictureLanguage): string => M
 export function pictureDate(key: string, language: PictureLanguage, withYear = true): string {
   const { day, month, year } = dateParts(key);
   return `${day} ${monthName(month, language)}${withYear ? ` ${year}` : ''}`;
+}
+
+function timeParts(key: string): { hour: number; minute: number } {
+  const [hour = 0, minute = 0] = key.split(':').map(Number);
+  return { hour, minute };
+}
+
+/** A `HH:mm` key on the twelve-hour clock, as both pictures print its figures: "3:45", "12:05". */
+export function clockTime(key: string): string {
+  const { hour, minute } = timeParts(key);
+  return `${hour % 12 === 0 ? 12 : hour % 12}:${String(minute).padStart(2, '0')}`;
+}
+
+/** A `HH:mm` key as the English picture prints it: "3:45 PM". */
+export const pictureTime = (key: string): string => `${clockTime(key)} ${timeParts(key).hour < 12 ? 'AM' : 'PM'}`;
+
+/**
+ * The part of the day an Urdu reader gives a time on the twelve-hour clock: صبح from four in
+ * the morning, دوپہر from noon, سہ پہر from three, شام from five and رات from eight.
+ */
+export function dayPart(key: string): string {
+  const { hour } = timeParts(key);
+  if (hour >= 4 && hour < 12) return 'صبح';
+  if (hour >= 12 && hour < 15) return 'دوپہر';
+  if (hour >= 15 && hour < 17) return 'سہ پہر';
+  if (hour >= 17 && hour < 20) return 'شام';
+  return 'رات';
 }
 
 /** A date key as a stamp prints it: "16.11.2026". */
