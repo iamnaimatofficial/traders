@@ -44,9 +44,8 @@ type PaymentFormValues = z.infer<typeof paymentFormSchema>;
 
 const FIELDS = ['amount', 'paymentMethod', 'bankAccountId', 'receivedById', 'reference', 'notes'] as const;
 
-/** "Imran Yousaf · Iqbal Town, Saddar": the rounds tell two bookers of one name apart. */
-const receiverLabel = (booker: PaymentReceiver) =>
-  booker.routes.length > 0 ? `${booker.name} · ${booker.routes.join(', ')}` : booker.name;
+/** "Imran Yousaf": the rounds tell two bookers of one name apart. */
+const receiverLabel = (booker: PaymentReceiver) => booker.name;
 
 export function PaymentDialog({
   open,
