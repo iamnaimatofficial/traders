@@ -52,6 +52,13 @@ enum StockDirection {
   OUT
 }
 
+/// A thermal printer's roll width. A slip prints 72 mm wide on an 80 mm roll and 48 mm on a 58 mm one.
+enum SlipPaper {
+  OFF
+  MM80
+  MM58
+}
+
 enum StockMovementType {
   OPENING
   ENTRY
@@ -306,6 +313,12 @@ model Business {
   /// Shops that sell by name alone find it noise; shops picking from a
   /// warehouse need it. Off does not remove the SKU from the record.
   invoiceShowSku Boolean @default(true)
+
+  /// The roll in the counter's thermal printer, for printing an invoice as a slip.
+  /// OFF leaves printing as it was: the A4 invoice only.
+  slipPaper     SlipPaper @default(OFF)
+  /// Whether saving a sale opens its slip, ready to print.
+  slipAfterSale Boolean   @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

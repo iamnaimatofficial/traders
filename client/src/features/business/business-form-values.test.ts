@@ -70,6 +70,8 @@ describe('toFormValues', () => {
       openingCashDate: '2026-09-01T00:00:00.000Z',
       invoiceNote: null,
       invoiceShowSku: true,
+      slipPaper: 'MM58',
+      slipAfterSale: true,
       updatedAt: '2026-09-01T10:00:00.000Z',
     });
 
@@ -79,7 +81,16 @@ describe('toFormValues', () => {
       invoiceNote: '',
       openingCashDate: '2026-09-01',
       lowStockThreshold: 5,
+      slipPaper: 'MM58',
+      slipAfterSale: true,
     });
+  });
+});
+
+describe('the thermal printer settings', () => {
+  it('never sends the slip-after-sale switch on without a printer to print it', () => {
+    expect(toPayload({ ...values, slipPaper: 'OFF', slipAfterSale: true })).toMatchObject({ slipPaper: 'OFF', slipAfterSale: false });
+    expect(toPayload({ ...values, slipPaper: 'MM80', slipAfterSale: true })).toMatchObject({ slipPaper: 'MM80', slipAfterSale: true });
   });
 });
 

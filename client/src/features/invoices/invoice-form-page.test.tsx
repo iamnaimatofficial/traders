@@ -18,6 +18,7 @@ import { activeBankAccountsQueryKey } from '@/features/bank-accounts/use-bank-ac
 import { bankAccountActivityQueryKey } from '@/features/bank-accounts/bank-accounts.api';
 import { activePaymentMethodsQueryKey } from '@/features/payment-methods/use-payment-methods';
 import { businessQueryKey } from '@/features/business/business.api';
+import { Route, Routes, useLocation } from 'react-router-dom';
 import { activeCustomerOptionsQueryKey } from './customer-options';
 import { InvoiceFormPage } from './invoice-form-page';
 
@@ -654,6 +655,50 @@ const habib = bankAccount(HABIB, 'Habib Bank', '9876543210', false);
 
 const methodList = (rows: { name: string; isCash: boolean }[]): StubResponse =>
   page(rows.map((row) => ({ id: `m-${row.name}`, ...row, active: true, usageCount: 0 })));
+
+describe('InvoiceFormPage — the slip after a sale', () => {
+  /** Where the sale screen went, and what it carried there. */
+  function Arrived() {
+    const location = useLocation();
+    return <output data-testid="arrived">{`${location.pathname} ${JSON.stringify(location.state)}`}</output>;
+  }
+
+  const thermal = (slipAfterSale: boolean) =>
+    dataResponse({
+      id: 'b1',
+      name: 'Naimat Traders',
+      currency: 'PKR',
+      defaultPaymentMethod: 'Cash',
+      invoicePrefix: 'NT-',
+      slipPaper: 'MM80',
+      slipAfterSale,
+    });
+
+  async function sell(slipAfterSale: boolean) {
+    stubRandomUuid();
+    stub = stubFetch({ ...BASE, 'GET /api/business': thermal(slipAfterSale), ...posted() });
+    renderWithProviders(
+      <Routes>
+        <Route path="/" element={<InvoiceFormPage />} />
+        <Route path="/sales-invoices/:id" element={<Arrived />} />
+      </Routes>,
+      { user: staff },
+    );
+    await screen.findByLabelText(/line 1 product/i);
+    await pickCustomer();
+    await fillLine(0, RICE_ID, '2');
+    await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
+    return (await screen.findByTestId('arrived')).textContent;
+  }
+
+  it('opens the posted sale with its slip ready to print, when the shop asked for that', async () => {
+    expect(await sell(true)).toBe(`/sales-invoices/${createdInvoice.id} {"printSlip":true}`);
+  });
+
+  it('just shows the sale when the shop did not', async () => {
+    expect(await sell(false)).toBe(`/sales-invoices/${createdInvoice.id} null`);
+  });
+});
 
 describe('InvoiceFormPage — choosing the bank account', () => {
   const BANKING = {

@@ -129,6 +129,38 @@ suite('/api/business — settings', () => {
       expect(response.body.data.invoiceShowSku).toBe(false);
     });
 
+    it('starts with thermal printing off, and stores the roll and the after-sale switch', async () => {
+      const before = await request(app).get('/api/business').set('Cookie', adminCookies).expect(200);
+      expect(before.body.data).toMatchObject({ slipPaper: 'OFF', slipAfterSale: false });
+
+      const response = await request(app)
+        .put('/api/business')
+        .set('Cookie', adminCookies)
+        .send({ ...validSettings, slipPaper: 'MM58', slipAfterSale: true })
+        .expect(200);
+
+      expect(response.body.data).toMatchObject({ slipPaper: 'MM58', slipAfterSale: true });
+      expect(await prisma.business.findFirstOrThrow()).toMatchObject({ slipPaper: 'MM58', slipAfterSale: true });
+    });
+
+    it('leaves the printer settings alone when the body does not mention them, and refuses an unknown roll', async () => {
+      await request(app)
+        .put('/api/business')
+        .set('Cookie', adminCookies)
+        .send({ ...validSettings, slipPaper: 'MM80', slipAfterSale: true })
+        .expect(200);
+
+      const older = await request(app).put('/api/business').set('Cookie', adminCookies).send(validSettings).expect(200);
+      expect(older.body.data).toMatchObject({ slipPaper: 'MM80', slipAfterSale: true });
+
+      const refused = await request(app)
+        .put('/api/business')
+        .set('Cookie', adminCookies)
+        .send({ ...validSettings, slipPaper: 'MM110' })
+        .expect(422);
+      expect(refused.body.error.details.fieldErrors.slipPaper).toBeDefined();
+    });
+
     it('rejects Staff — the write is blocked on the server', async () => {
       await request(app).put('/api/business').set('Cookie', staffCookies).send(validSettings).expect(403);
       const stored = await prisma.business.findFirstOrThrow();

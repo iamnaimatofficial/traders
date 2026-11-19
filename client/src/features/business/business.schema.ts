@@ -81,6 +81,8 @@ export const businessFormSchema = z.object({
   defaultCustomerTypeId: z.string(),
   invoiceNote: z.string().trim().max(300, 'Invoice note must be 300 characters or fewer.'),
   invoiceShowSku: z.boolean(),
+  slipPaper: z.enum(['OFF', 'MM80', 'MM58']),
+  slipAfterSale: z.boolean(),
 });
 
 export type BusinessFormValues = z.infer<typeof businessFormSchema>;
