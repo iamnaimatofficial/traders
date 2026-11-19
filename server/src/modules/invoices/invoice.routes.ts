@@ -8,6 +8,7 @@ import {
   cancelInvoiceSchema,
   createInvoiceSchema,
   invoicePdfQuerySchema,
+  invoiceSlipQuerySchema,
   invoiceStatsQuerySchema,
   listInvoicesQuerySchema,
   replaceDraftSchema,
@@ -66,6 +67,14 @@ invoicesRouter.get(
   requirePermission(PERMISSIONS.INVOICES_VIEW),
   validate({ params: idParamSchema, query: invoicePdfQuerySchema }),
   asyncHandler(controller.pdf),
+);
+
+// The same invoice on a thermal printer's roll, behind the same permission as the A4.
+invoicesRouter.get(
+  '/:id/slip',
+  requirePermission(PERMISSIONS.INVOICES_VIEW),
+  validate({ params: idParamSchema, query: invoiceSlipQuerySchema }),
+  asyncHandler(controller.slip),
 );
 
 invoicesRouter.patch(

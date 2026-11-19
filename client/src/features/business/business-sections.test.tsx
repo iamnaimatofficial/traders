@@ -40,6 +40,8 @@ const settings = {
   openingCashDate: '2026-09-01T00:00:00.000Z',
   invoiceNote: 'Please check the stock and amount on the spot.',
   invoiceShowSku: true,
+  slipPaper: 'OFF',
+  slipAfterSale: false,
   updatedAt: '2026-09-01T10:00:00.000Z',
 };
 
@@ -210,6 +212,32 @@ describe('Invoices and printing', () => {
     // Sent explicitly rather than omitted: an absent boolean would be read as
     // "no opinion" and the server would reject the body.
     await waitFor(() => expect(sentBody()).toMatchObject({ invoiceShowSku: false }));
+  });
+
+  it('turns on the thermal printer with its roll, and the slip after each sale', async () => {
+    stub = stubFetch({
+      'GET /api/business': dataResponse(settings),
+      'PUT /api/business': dataResponse({ ...settings, slipPaper: 'MM80', slipAfterSale: true }),
+    });
+    renderWithProviders(<InvoicingSection />, { withSession: false });
+
+    const paper = await screen.findByLabelText('Thermal printer');
+    expect(paper).toHaveValue('OFF');
+    expect(within(paper).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Off: print A4 invoices only',
+      '80 mm roll',
+      '58 mm roll',
+    ]);
+    // With no printer there is no slip to open.
+    const afterSale = screen.getByLabelText(/open the slip after each sale/i);
+    expect(afterSale).toBeDisabled();
+
+    await userEvent.selectOptions(paper, 'MM80');
+    expect(afterSale).toBeEnabled();
+    await userEvent.click(afterSale);
+    await userEvent.click(saveButton());
+
+    await waitFor(() => expect(sentBody()).toMatchObject({ slipPaper: 'MM80', slipAfterSale: true }));
   });
 
   it('rejects an invalid invoice prefix before it reaches the API', async () => {

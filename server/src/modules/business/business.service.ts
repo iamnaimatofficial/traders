@@ -34,6 +34,8 @@ const businessSelect = {
   openingCashDate: true,
   invoiceNote: true,
   invoiceShowSku: true,
+  slipPaper: true,
+  slipAfterSale: true,
   updatedAt: true,
 } satisfies Prisma.BusinessSelect;
 
@@ -85,6 +87,12 @@ export async function getBusiness(): Promise<BusinessView> {
  * the shop was open, not about UTC. Read on its own, not through `getBusiness`,
  * because a list filter needs one column and should not pay for the phone list.
  */
+/** The thermal printer's roll, in millimetres; the common 80 mm when thermal printing is off. */
+export async function getSlipWidth(): Promise<80 | 58> {
+  const business = await prisma.business.findFirst({ select: { slipPaper: true }, orderBy: { createdAt: 'asc' } });
+  return business?.slipPaper === 'MM58' ? 58 : 80;
+}
+
 export async function getBusinessTimezone(): Promise<string> {
   const business = await prisma.business.findFirst({ select: { timezone: true }, orderBy: { createdAt: 'asc' } });
   if (!business) {
@@ -152,6 +160,8 @@ export async function updateBusiness(input: UpdateBusinessInput): Promise<Busine
         invoiceNote: input.invoiceNote ?? null,
         // Absent means unchanged — see the schema.
         invoiceShowSku: input.invoiceShowSku ?? current.invoiceShowSku,
+        slipPaper: input.slipPaper ?? current.slipPaper,
+        slipAfterSale: input.slipAfterSale ?? current.slipAfterSale,
       },
       select: businessSelect,
     });

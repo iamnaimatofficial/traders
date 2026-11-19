@@ -49,8 +49,15 @@ export interface BusinessSettings {
   invoiceNote: string | null;
   /** Whether the invoice prints each line's SKU beneath the product name. */
   invoiceShowSku: boolean;
+  /** The roll in the counter's thermal printer; OFF prints A4 invoices only. */
+  slipPaper: SlipPaper;
+  /** Whether saving a sale opens its slip, ready to print. */
+  slipAfterSale: boolean;
   updatedAt: string;
 }
+
+/** A thermal printer's roll: 80 mm prints 72 mm wide, 58 mm prints 48 mm. */
+export type SlipPaper = 'OFF' | 'MM80' | 'MM58';
 
 export interface BusinessSettingsPayload {
   name: string;
@@ -67,6 +74,8 @@ export interface BusinessSettingsPayload {
   openingCashDate: string | null;
   invoiceNote: string | null;
   invoiceShowSku: boolean;
+  slipPaper: SlipPaper;
+  slipAfterSale: boolean;
 }
 
 export const businessQueryKey = ['business'] as const;

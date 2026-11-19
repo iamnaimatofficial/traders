@@ -1,3 +1,4 @@
+import { SlipPaper } from '@prisma/client';
 import { z } from 'zod';
 import { moneyField } from '../../utils/numeric.js';
 
@@ -138,6 +139,14 @@ export const updateBusinessSchema = z.object({
 
   /** Standing note printed beneath the items on every invoice. Blank prints none. */
   invoiceNote: optionalText(300, 'Invoice note'),
+
+  /**
+   * The roll in the counter's thermal printer, or OFF for none. Optional for the same
+   * reason as `invoiceShowSku`: absent leaves it as it is.
+   */
+  slipPaper: z.nativeEnum(SlipPaper, { errorMap: () => ({ message: 'Choose Off, 80 mm or 58 mm.' }) }).optional(),
+  /** Whether saving a sale opens its slip, ready to print. Absent leaves it as it is. */
+  slipAfterSale: z.boolean({ invalid_type_error: 'Choose whether a slip opens after each sale.' }).optional(),
 });
 
 export type UpdateBusinessInput = z.infer<typeof updateBusinessSchema>;

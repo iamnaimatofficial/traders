@@ -24,7 +24,8 @@ export function createTestQueryClient(): QueryClient {
 }
 
 export interface RenderWithProvidersOptions extends Omit<RenderOptions, 'wrapper'> {
-  route?: string;
+  /** Where the page opens: a path, or a path with the state a navigation carried to it. */
+  route?: string | { pathname: string; state?: unknown };
   queryClient?: QueryClient;
   /** Omit the session provider for components tested in isolation. */
   withSession?: boolean;

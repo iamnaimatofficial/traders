@@ -215,6 +215,12 @@ export const invoicePdfQueryKey = (id: string) => ['invoices', 'pdf', id] as con
 export const fetchInvoicePdf = (id: string, signal?: AbortSignal): Promise<FileResponse> =>
   apiFile(`/invoices/${id}/pdf`, { signal });
 
+export const invoiceSlipQueryKey = (id: string) => ['invoices', 'slip', id] as const;
+
+/** The invoice as a thermal printer's slip, on the roll set in Business settings. */
+export const fetchInvoiceSlip = (id: string, signal?: AbortSignal): Promise<FileResponse> =>
+  apiFile(`/invoices/${id}/slip`, { signal });
+
 /** The invoice PDF's URL, for a plain link. `download` asks for an attachment. */
 export function invoicePdfUrl(invoiceId: string, options: { download?: boolean } = {}): string {
   const base = import.meta.env.VITE_API_BASE_URL ?? '/api';
