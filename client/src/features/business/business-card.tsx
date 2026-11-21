@@ -1,6 +1,5 @@
-import { useId } from 'react';
 import { Link } from 'react-router-dom';
-import { MapPin, Pencil, Phone, Printer } from 'lucide-react';
+import { MapPin, Pencil, Phone } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { formatMoney, timeZoneCity } from '@/lib/format';
 import type { BusinessSettings } from './business.api';
@@ -48,7 +47,6 @@ export function BusinessCard({
     : settings.phones.map((phone) => phone.number);
   const logo = settings.logoPath ?? SUPPLIED_LOGO;
   const openingSet = settings.openingCashDate !== null;
-  const captionId = useId();
 
   const facts = [
     ...(compact
