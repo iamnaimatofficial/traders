@@ -1,12 +1,18 @@
 import type { Request, Response } from 'express';
 import { hasPermission } from '../../middleware/authenticate.js';
-import { noContent, ok } from '../../utils/http.js';
+import { noContent, ok, sendDocument } from '../../utils/http.js';
 import { PERMISSIONS } from '../roles/permissions.js';
 import { validated } from '../../middleware/validate.js';
-import { unauthenticated } from '../../utils/app-error.js';
+import { conflict, unauthenticated } from '../../utils/app-error.js';
 import { whatsapp } from './connection.js';
-import type { previewQuerySchema, updateSettingsSchema } from './messages.schema.js';
-import { getSettings, previewMessages, updateSettings } from './settings.js';
+import type {
+  previewPictureParamsSchema,
+  previewPictureQuerySchema,
+  previewQuerySchema,
+  updateSettingsSchema,
+} from './messages.schema.js';
+import { PICTURE_MIMETYPE, PictureUnavailable } from './pictures/pictures.js';
+import { getSettings, previewMessages, previewPicture, updateSettings } from './settings.js';
 
 /**
  * The connection's state, for the settings page and for anything that wants to
@@ -44,4 +50,26 @@ export async function saveSettings(req: Request, res: Response): Promise<void> {
 export async function previewSettings(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof previewQuerySchema }>(req);
   ok(res, await previewMessages(query.language));
+}
+
+/**
+ * One of the pictures, drawn for the example customer. When pictures cannot be drawn on
+ * this server, the reason comes back as a 409 for the settings page to show, since the
+ * messages then go as text and the shop should know why.
+ */
+export async function previewSettingsPicture(req: Request, res: Response): Promise<void> {
+  const { params, query } = validated<{ params: typeof previewPictureParamsSchema; query: typeof previewPictureQuerySchema }>(req);
+  let picture: Buffer;
+  try {
+    picture = await previewPicture(params.picture, query.language);
+  } catch (error) {
+    if (error instanceof PictureUnavailable) throw conflict(error.message);
+    throw error;
+  }
+  sendDocument(res, picture, {
+    filename: `whatsapp-${params.picture}-${query.language.toLowerCase()}.jpg`,
+    contentType: PICTURE_MIMETYPE,
+    inline: true,
+    base64: query.encoding === 'base64',
+  });
 }

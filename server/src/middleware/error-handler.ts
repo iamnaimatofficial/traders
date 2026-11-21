@@ -60,9 +60,35 @@ function normalise(error: unknown): NormalisedError {
         return { status: 409, code: 'CONFLICT', message: 'This record is linked to other data and cannot be changed that way.', unexpected: false };
       case 'P2025':
         return { status: 404, code: 'NOT_FOUND', message: 'The requested record was not found.', unexpected: false };
+      case 'P2021':
+      case 'P2022':
+        // A table or column the code expects is not there: the app was updated and its
+        // migrations were not applied. Only whoever runs the app can fix that, and the
+        // generic message would hide how, so it is said outright. Still logged as a failure.
+        return {
+          status: 503,
+          code: 'DATABASE_OUT_OF_DATE',
+          message:
+            'The database is missing changes this version of the app needs. Run "npm run db:deploy" in the server folder, then restart the app.',
+          unexpected: false,
+        };
       default:
         break;
     }
+  }
+
+  if (error instanceof Prisma.PrismaClientValidationError && /Unknown (argument|field) `/.test(error.message)) {
+    // The code names a field the generated database client has never heard of. The
+    // compiler rules that out for code built against the current client, so in a running
+    // app it means the app was updated and the client not rebuilt (nor, usually, the
+    // database migrated). Said with the two commands that fix it; still logged.
+    return {
+      status: 503,
+      code: 'DATABASE_OUT_OF_DATE',
+      message:
+        'The app was updated but its database setup was not. Run "npm run db:generate" and then "npm run db:deploy" in the server folder, then restart the app.',
+      unexpected: false,
+    };
   }
 
   if (error instanceof SyntaxError && 'body' in error) {

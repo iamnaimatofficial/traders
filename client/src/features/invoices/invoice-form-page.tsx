@@ -534,7 +534,7 @@ export function InvoiceFormPage() {
         clearTimeout(timer);
       }
     },
-    onSuccess: async (result) => {
+    onSuccess: async (result, { draft }) => {
       // A sale moves stock and the customer ledger, so everything downstream of
       // it is refetched rather than left showing pre-sale figures.
       await Promise.all([
@@ -548,7 +548,11 @@ export function InvoiceFormPage() {
         queryClient.invalidateQueries({ queryKey: bankAccountActivityQueryKey }),
         queryClient.invalidateQueries({ queryKey: ['customers'] }),
       ]);
-      navigate(`/sales-invoices/${result.invoice.id}`, { replace: true });
+      // A posted sale opens its slip, ready to print, when the shop has asked for that.
+      const settings = business.data;
+      const openSlip =
+        !draft && result.invoice.status === 'POSTED' && settings?.slipAfterSale === true && settings.slipPaper !== 'OFF';
+      navigate(`/sales-invoices/${result.invoice.id}`, { replace: true, ...(openSlip ? { state: { printSlip: true } } : {}) });
     },
     onError: (error, { values, draft }) => {
       // An account the server calls closed is dropped from the picker, not offered again.

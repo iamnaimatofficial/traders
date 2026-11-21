@@ -8,6 +8,7 @@ import {
   createPaymentSchema,
   listPaymentsQuerySchema,
   paymentExportQuerySchema,
+  paymentReceiversQuerySchema,
   paymentStatsQuerySchema,
 } from './payment.schema.js';
 import * as controller from './payment.controller.js';
@@ -36,6 +37,13 @@ paymentsRouter.get(
   requirePermission(PERMISSIONS.PAYMENTS_VIEW),
   validate({ query: paymentStatsQuerySchema }),
   asyncHandler(controller.stats),
+);
+// Who a customer payment can be received by: part of receiving one, so behind the same permission.
+paymentsRouter.get(
+  '/receivers',
+  requirePermission(PERMISSIONS.PAYMENTS_RECEIVE),
+  validate({ query: paymentReceiversQuerySchema }),
+  asyncHandler(controller.receivers),
 );
 
 // The gate is inside the controller: receiving from a customer and paying a

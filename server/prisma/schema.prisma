@@ -52,6 +52,13 @@ enum StockDirection {
   OUT
 }
 
+/// A thermal printer's roll width. A slip prints 72 mm wide on an 80 mm roll and 48 mm on a 58 mm one.
+enum SlipPaper {
+  OFF
+  MM80
+  MM58
+}
+
 enum StockMovementType {
   OPENING
   ENTRY
@@ -160,6 +167,8 @@ model User {
   /// Invoices this user booked, which is not always the user who keyed them in.
   bookedInvoices       Invoice[]             @relation("InvoiceOrderBooker")
   payments             Payment[]
+  /// Customer payments this user collected, which is not always the user who recorded them.
+  receivedPayments     Payment[]             @relation("PaymentReceiver")
   customerTransactions CustomerTransaction[]
   supplierTransactions SupplierTransaction[]
   expenses             Expense[]
@@ -304,6 +313,12 @@ model Business {
   /// Shops that sell by name alone find it noise; shops picking from a
   /// warehouse need it. Off does not remove the SKU from the record.
   invoiceShowSku Boolean @default(true)
+
+  /// The roll in the counter's thermal printer, for printing an invoice as a slip.
+  /// OFF leaves printing as it was: the A4 invoice only.
+  slipPaper     SlipPaper @default(OFF)
+  /// Whether saving a sale opens its slip, ready to print.
+  slipAfterSale Boolean   @default(false)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -466,8 +481,9 @@ model PaymentMethod {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  payments Payment[]
-  expenses Expense[]
+  payments     Payment[]
+  expenses     Expense[]
+  bankAccounts BankAccount[]
 
   @@index([active, name])
 }
@@ -497,6 +513,17 @@ model BankAccount {
   /// Stored without spaces and in upper case; the request schema normalises it.
   iban String?
 
+  /// Which of the shop's payment methods reaches this account — Bank for a bank
+  /// account, JazzCash or Easypaisa for a mobile wallet. Never a cash method:
+  /// money in the drawer is in no account. A payment taken by a method that has
+  /// accounts of its own goes to one of those, so a JazzCash payment lands in the
+  /// JazzCash wallet rather than the default bank account.
+  ///
+  /// Required for every account created or edited since it was added. Null only
+  /// on an account from before, in a shop that had no method to backfill it from.
+  paymentMethodId String?        @db.Uuid
+  paymentMethod   PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
+
   /// The account preselected wherever one is chosen. Setting it clears the
   /// previous default in the same transaction.
   isDefault Boolean @default(false)
@@ -506,6 +533,9 @@ model BankAccount {
   updatedAt DateTime @updatedAt
 
   payments Payment[]
+
+  /// Finds a method's accounts when a payment taken by it names none.
+  @@index([paymentMethodId])
 }
 
 /// An additional selling unit of a product: a carton of 24 pieces, a bundle of
@@ -762,11 +792,19 @@ model Payment {
   /// payment already recorded instead of taking the money twice.
   clientRequestId String? @unique @db.Uuid
 
+  /// The order booker who collected a customer's money, as named when it was recorded,
+  /// and printed on the WhatsApp receipt as "Received by". The same snapshot rule as an
+  /// invoice's booker: moving a route later never changes who collected yesterday's cash.
+  /// Null when nobody was named (money paid at the shop), for a supplier payment, and on
+  /// every payment recorded before this existed.
+  receivedById String? @db.Uuid
+
   createdById String         @db.Uuid
   createdAt   DateTime       @default(now())
   customer    Customer?      @relation(fields: [customerId], references: [id], onDelete: Restrict)
   supplier    Supplier?      @relation(fields: [supplierId], references: [id], onDelete: Restrict)
   createdBy   User           @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  receivedBy  User?          @relation("PaymentReceiver", fields: [receivedById], references: [id], onDelete: Restrict)
   method      PaymentMethod? @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
   bankAccount BankAccount?   @relation(fields: [bankAccountId], references: [id], onDelete: Restrict)
 
@@ -779,6 +817,8 @@ model Payment {
   @@index([paymentMethodId, date])
   /// Supports the per-account totals and the list of one account's payments.
   @@index([bankAccountId, date])
+  /// What each booker collected over a period.
+  @@index([receivedById, date])
 }
 
 /// What a shop spends money on — rent, electricity, salaries, fuel. Configurable
@@ -1117,6 +1157,9 @@ model WhatsAppSettings {
   messageLanguage MessageLanguage @default(ROMAN_URDU)
   /// Who signs the messages. Null signs them with the shop's name alone.
   senderName      String?
+  /// Send thank-yous and reminders as a picture (the payment receipt or the balance reminder,
+  /// with the shop's logo), their wording as its caption. Off sends the wording alone.
+  sendPictures    Boolean         @default(true)
 
   /// Thank customers automatically after a payment.
   autoSendThankYou      Boolean   @default(false)

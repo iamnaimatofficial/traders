@@ -15,6 +15,7 @@ import {
 import type { DateRange } from '../../utils/date-range.js';
 import { utcInstant } from '../../utils/sql.js';
 import { getExpenseSummary } from '../expenses/expense.service.js';
+import { recoveryByBooker } from '../recovery/booker-recovery.store.js';
 import type { ExpenseSummary } from '../expenses/expense.service.js';
 import type { ChartsQuery } from './dashboard.schema.js';
 
@@ -38,13 +39,13 @@ import type { ChartsQuery } from './dashboard.schema.js';
  *     previous day.
  */
 
-interface BusinessContext {
+export interface BusinessContext {
   currency: string;
   timezone: string;
   lowStockThreshold: string;
 }
 
-async function businessContext(): Promise<BusinessContext> {
+export async function businessContext(): Promise<BusinessContext> {
   const business = await prisma.business.findFirst({
     select: { currency: true, timezone: true, lowStockThreshold: true },
     orderBy: { createdAt: 'asc' },
@@ -67,7 +68,7 @@ async function businessContext(): Promise<BusinessContext> {
  * day's trade actually turned into cash, which for a shop selling on credit is a
  * different question from how much it sold.
  */
-async function salesBetween(
+export async function salesBetween(
   start: Date,
   end: Date,
 ): Promise<{ total: string; paid: string; credit: string; count: number }> {
@@ -144,6 +145,66 @@ async function expensesBetween(start: Date, end: Date): Promise<{ total: string;
     total: decimalToString(result._sum.amount ?? new Prisma.Decimal(0)),
     count: result._count._all,
   };
+}
+
+/**
+ * What customers owe the business and what it owes its suppliers.
+ *
+ * The sum of *positive* balances only. Netting an advance held for one customer
+ * against what another owes would hide both, and neither figure would match its
+ * own ledger. Shared by the summary and the Money tab, so the two always agree.
+ */
+export async function owedTotals(): Promise<{
+  receivables: { total: string; parties: number };
+  payables: { total: string; parties: number };
+}> {
+  const [receivables, payables] = await Promise.all([
+    prisma.$queryRaw<[{ total: string; parties: number }]>`
+      SELECT
+        COALESCE(SUM(balance) FILTER (WHERE balance > 0), 0)::text AS "total",
+        COUNT(*) FILTER (WHERE balance > 0)::int                   AS "parties"
+      FROM (
+        SELECT COALESCE(SUM(t.amount), 0) AS balance
+        FROM "Customer" c
+        LEFT JOIN "CustomerTransaction" t ON t."customerId" = c.id
+        GROUP BY c.id
+      ) AS balances
+    `,
+    prisma.$queryRaw<[{ total: string; parties: number }]>`
+      SELECT
+        COALESCE(SUM(balance) FILTER (WHERE balance > 0), 0)::text AS "total",
+        COUNT(*) FILTER (WHERE balance > 0)::int                   AS "parties"
+      FROM (
+        SELECT COALESCE(SUM(t.amount), 0) AS balance
+        FROM "Supplier" s
+        LEFT JOIN "SupplierTransaction" t ON t."supplierId" = s.id
+        GROUP BY s.id
+      ) AS balances
+    `,
+  ]);
+  return {
+    receivables: { total: normaliseDecimalString(receivables[0].total), parties: receivables[0].parties },
+    payables: { total: normaliseDecimalString(payables[0].total), parties: payables[0].parties },
+  };
+}
+
+/** The level at or below which a product counts as low: its own minimum, or the shop-wide threshold. */
+export function effectiveThresholdSql(threshold: string): Prisma.Sql {
+  return Prisma.sql`CASE WHEN p."minimumStock" > 0 THEN p."minimumStock" ELSE ${threshold}::numeric END`;
+}
+
+/** Active products by stock status. Shared by the summary and the Stock tab. */
+export async function stockCounts(threshold: string): Promise<{ inStock: number; lowStock: number; outOfStock: number }> {
+  const effectiveThreshold = effectiveThresholdSql(threshold);
+  const [counts] = await prisma.$queryRaw<[{ inStock: number; lowStock: number; outOfStock: number }]>`
+      SELECT
+        COUNT(*) FILTER (WHERE p."currentStock" > ${effectiveThreshold})::int AS "inStock",
+        COUNT(*) FILTER (WHERE p."currentStock" > 0 AND p."currentStock" <= ${effectiveThreshold})::int AS "lowStock",
+        COUNT(*) FILTER (WHERE p."currentStock" <= 0)::int AS "outOfStock"
+      FROM "Product" p
+      WHERE p.active = true
+    `;
+  return counts;
 }
 
 /**
@@ -267,6 +328,8 @@ export interface DashboardSummary {
   /** `over90`: customers who have not paid anything in more than ninety days. */
   receivables: { total: string; parties: number; over90: number };
   payables: { total: string; parties: number };
+  /** What customers owe less what is owed to suppliers. */
+  netOwed: string;
   counts: { customers: number; products: number; suppliers: number };
   stock: { inStock: number; lowStock: number; outOfStock: number };
   lowStockProducts: {
@@ -302,7 +365,7 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
   const previousMonth = previousMonthToDate(now, business.timezone);
 
   const threshold = business.lowStockThreshold;
-  const effectiveThreshold = Prisma.sql`CASE WHEN p."minimumStock" > 0 THEN p."minimumStock" ELSE ${threshold}::numeric END`;
+  const effectiveThreshold = effectiveThresholdSql(threshold);
 
   const [
     todaySales,
@@ -311,8 +374,7 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
     todaySupplierPayments,
     todayExpenses,
     cash,
-    receivables,
-    payables,
+    owed,
     customers,
     products,
     suppliers,
@@ -338,44 +400,13 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
     // the only place that knows which methods touch the till.
     cashPosition(today),
 
-    // Receivables and payables are the sum of *positive* balances only. Netting
-    // an advance held for one customer against what another owes would hide
-    // both, and neither figure would match its own ledger.
-    prisma.$queryRaw<[{ total: string; parties: number }]>`
-      SELECT
-        COALESCE(SUM(balance) FILTER (WHERE balance > 0), 0)::text AS "total",
-        COUNT(*) FILTER (WHERE balance > 0)::int                   AS "parties"
-      FROM (
-        SELECT COALESCE(SUM(t.amount), 0) AS balance
-        FROM "Customer" c
-        LEFT JOIN "CustomerTransaction" t ON t."customerId" = c.id
-        GROUP BY c.id
-      ) AS balances
-    `,
-    prisma.$queryRaw<[{ total: string; parties: number }]>`
-      SELECT
-        COALESCE(SUM(balance) FILTER (WHERE balance > 0), 0)::text AS "total",
-        COUNT(*) FILTER (WHERE balance > 0)::int                   AS "parties"
-      FROM (
-        SELECT COALESCE(SUM(t.amount), 0) AS balance
-        FROM "Supplier" s
-        LEFT JOIN "SupplierTransaction" t ON t."supplierId" = s.id
-        GROUP BY s.id
-      ) AS balances
-    `,
+    owedTotals(),
 
     prisma.customer.count({ where: { active: true } }),
     prisma.product.count({ where: { active: true } }),
     prisma.supplier.count({ where: { active: true } }),
 
-    prisma.$queryRaw<[{ inStock: number; lowStock: number; outOfStock: number }]>`
-      SELECT
-        COUNT(*) FILTER (WHERE p."currentStock" > ${effectiveThreshold})::int AS "inStock",
-        COUNT(*) FILTER (WHERE p."currentStock" > 0 AND p."currentStock" <= ${effectiveThreshold})::int AS "lowStock",
-        COUNT(*) FILTER (WHERE p."currentStock" <= 0)::int AS "outOfStock"
-      FROM "Product" p
-      WHERE p.active = true
-    `,
+    stockCounts(threshold),
 
     // The products actually needing attention, worst first, so the card is
     // actionable rather than just a number.
@@ -471,16 +502,13 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
       todayOut: cash.out,
     },
     receivables: {
-      total: normaliseDecimalString(receivables[0].total),
-      parties: receivables[0].parties,
+      ...owed.receivables,
       over90: ageingBands.find((band) => band.bucket === 'DAYS_90_PLUS')?.customers ?? 0,
     },
-    payables: {
-      total: normaliseDecimalString(payables[0].total),
-      parties: payables[0].parties,
-    },
+    payables: owed.payables,
+    netOwed: decimalToString(toDecimal(owed.receivables.total).sub(toDecimal(owed.payables.total))),
     counts: { customers, products, suppliers },
-    stock: stock[0],
+    stock,
     lowStockProducts: lowStockProducts.map((row) => ({
       ...row,
       currentStock: normaliseDecimalString(row.currentStock),
@@ -649,10 +677,12 @@ export interface DashboardCharts {
   /**
    * How each order booker did over the window, best-selling first.
    *
-   * Sales are credited to the booker named on the invoice — frozen at posting,
-   * so reassigning a route never moves last month's figures. Recovery is
-   * credited to whoever recorded the receipt, which is the only thing the data
-   * knows about who collected it. Counter sales with no booker are left out
+   * Sales, credit and recovery all follow the booker named on the invoice —
+   * frozen at posting, so reassigning a route never moves last month's figures,
+   * and a customer on one booker's round who was sold to by another counts for
+   * the one who made the sale. A receipt pays the customer's oldest open credit
+   * first and counts for that sale's booker, whoever recorded it
+   * (`recovery/booker-recovery.ts`). Counter sales with no booker are left out
    * here: this chart ranks people, and "nobody" is not a person to rank.
    */
   orderBookers: {
@@ -680,6 +710,14 @@ export interface DashboardCharts {
   receivablesAgeing: { bucket: AgeingBucket; total: string; customers: number }[];
   /** Revenue, cost, expenses and what is left, over the same window as the charts above. */
   profitSummary: ExpenseSummary;
+  /**
+   * Money received in the window against the same number of local days just
+   * before it, as a percentage change; null when nothing came in before.
+   */
+  receivedChange: string | null;
+  /** Money received from customers in the window, and how many receipts it took. */
+  receivedTotal: string;
+  receiptCount: number;
 }
 
 export async function getCharts(query: ChartsQuery, now: Date = new Date()): Promise<DashboardCharts> {
@@ -695,9 +733,12 @@ export async function getCharts(query: ChartsQuery, now: Date = new Date()): Pro
     topProducts,
     topCustomers,
     orderBookers,
+    bookerRecovery,
     paymentMethods,
     receivablesAgeing,
     profitSummary,
+    receivedNow,
+    receivedBefore,
   ] = await Promise.all([
     dailySalesAndCost(window, business.timezone),
 
@@ -756,51 +797,26 @@ export async function getCharts(query: ChartsQuery, now: Date = new Date()): Pro
       LIMIT ${query.topProducts}
     `,
 
-    prisma.$queryRaw<
-      { userId: string; name: string; invoices: number; sales: string; credit: string; recovered: string }[]
-    >`
-      WITH sales AS (
-        SELECT
-          i."orderBookerId"     AS "userId",
-          COUNT(*)::int         AS "invoices",
-          SUM(i.total)          AS "sales",
-          SUM(i."creditAmount") AS "credit"
-        FROM "Invoice" i
-        WHERE i.status = 'POSTED'::"InvoiceStatus"
-          AND i."orderBookerId" IS NOT NULL
-          AND i.date >= ${utcInstant(window.start)}
-          AND i.date <  ${utcInstant(window.end)}
-        GROUP BY 1
-      ),
-      recovery AS (
-        SELECT
-          p."createdById" AS "userId",
-          SUM(p.amount)   AS "recovered"
-        FROM "Payment" p
-        WHERE p."partyType" = 'CUSTOMER'::"PaymentPartyType"
-          -- Receipts only: a till payment is already inside the invoice's own
-          -- figures, and counting it here would credit the same money twice.
-          AND EXISTS (
-            SELECT 1 FROM "CustomerTransaction" t
-            WHERE t."referenceType" = 'PAYMENT' AND t."referenceId" = p.id AND t."invoiceId" IS NULL
-          )
-          AND p.date >= ${utcInstant(window.start)}
-          AND p.date <  ${utcInstant(window.end)}
-        GROUP BY 1
-      )
+    prisma.$queryRaw<{ userId: string; name: string; invoices: number; sales: string; credit: string }[]>`
       SELECT
-        s."userId"::text                 AS "userId",
-        u.name                           AS "name",
-        s."invoices"                     AS "invoices",
-        s."sales"::text                  AS "sales",
-        s."credit"::text                 AS "credit",
-        COALESCE(r."recovered", 0)::text AS "recovered"
-      FROM sales s
-      JOIN "User" u ON u.id = s."userId"
-      LEFT JOIN recovery r ON r."userId" = s."userId"
-      ORDER BY s."sales" DESC, u.name ASC
+        i."orderBookerId"::text      AS "userId",
+        u.name                       AS "name",
+        COUNT(*)::int                AS "invoices",
+        SUM(i.total)::text           AS "sales",
+        SUM(i."creditAmount")::text  AS "credit"
+      FROM "Invoice" i
+      JOIN "User" u ON u.id = i."orderBookerId"
+      WHERE i.status = 'POSTED'::"InvoiceStatus"
+        AND i.date >= ${utcInstant(window.start)}
+        AND i.date <  ${utcInstant(window.end)}
+      GROUP BY i."orderBookerId", u.name
+      ORDER BY SUM(i.total) DESC, u.name ASC
       LIMIT ${query.topProducts}
     `,
+
+    // Recovery by the booker named on the sale each receipt paid off, the same
+    // definition the Order booker report uses.
+    recoveryByBooker(window),
 
     prisma.$queryRaw<{ method: string; total: string; count: number }[]>`
       SELECT
@@ -822,6 +838,9 @@ export async function getCharts(query: ChartsQuery, now: Date = new Date()): Pro
     // the charts above use — net profit has exactly one definition, called from
     // both places rather than reworked here.
     getExpenseSummary({ dateFrom: firstDate, dateTo: lastDate }),
+
+    receiptsBetween(window.start, window.end),
+    receiptsBetween(localDayOffset(window.start, -query.days, business.timezone).start, window.start),
   ]);
 
   // A day nobody paid on is a real zero, the same as a day nobody bought on.
@@ -850,10 +869,13 @@ export async function getCharts(query: ChartsQuery, now: Date = new Date()): Pro
       ...row,
       sales: normaliseDecimalString(row.sales),
       credit: normaliseDecimalString(row.credit),
-      recovered: normaliseDecimalString(row.recovered),
+      recovered: bookerRecovery.get(row.userId) ?? '0',
     })),
     paymentMethods: paymentMethods.map((row) => ({ ...row, total: normaliseDecimalString(row.total) })),
     receivablesAgeing,
     profitSummary,
+    receivedChange: percentChange(toDecimal(receivedNow.total), toDecimal(receivedBefore.total)),
+    receivedTotal: receivedNow.total,
+    receiptCount: receivedNow.count,
   };
 }

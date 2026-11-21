@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { localDateField } from '../../utils/query.js';
+import { documentEncodingSchema, localDateField } from '../../utils/query.js';
 
 const STATUSES = ['QUEUED', 'SENDING', 'SENT', 'FAILED', 'SKIPPED', 'CANCELLED'] as const;
 
@@ -58,11 +58,20 @@ export const updateSettingsSchema = z
       .nullable()
       .transform((value) => value || null)
       .optional(),
+    /** Thank-yous and reminders as a picture with the wording as its caption, or the wording alone. */
+    sendPictures: z.boolean().optional(),
   })
   .refine((value) => Object.keys(value).length > 0, { message: 'No changes were supplied.' });
 
 /** Which language the preview is written in. */
 export const previewQuerySchema = z.object({ language: messageLanguage });
+
+/** The pictures a customer can receive: the thank-you, its account-clear form, and the reminder. */
+export const PREVIEW_PICTURES = ['thanks', 'clear', 'reminder'] as const;
+export type PreviewPictureName = (typeof PREVIEW_PICTURES)[number];
+
+export const previewPictureParamsSchema = z.object({ picture: z.enum(PREVIEW_PICTURES) });
+export const previewPictureQuerySchema = previewQuerySchema.merge(documentEncodingSchema);
 
 export type ListMessagesQuery = z.infer<typeof listMessagesQuerySchema>;
 export type SendMessageInput = z.infer<typeof sendMessageSchema>;

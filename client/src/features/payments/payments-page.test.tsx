@@ -92,6 +92,8 @@ const BASE = {
       meta: { total: 1, page: 1, pageSize: 100, pageCount: 1 },
     },
   },
+  // Who a customer payment can be received by. No booker unless a test says so.
+  'GET /api/payments/receivers': dataResponse({ bookers: [], suggestedId: null }),
 };
 
 function stubRandomUuid(value = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa') {
@@ -308,6 +310,107 @@ describe('PaymentsPage — customer credits', () => {
 
     expect(await screen.findByText('The amount is greater than the outstanding balance.')).toBeInTheDocument();
     expect(screen.getByLabelText(/^amount$/i)).toHaveAttribute('aria-invalid', 'true');
+  });
+});
+
+describe('PaymentsPage — who received the payment', () => {
+  const IMRAN = '55555555-5555-4555-8555-555555555555';
+  const ZUBAIR = '66666666-6666-4666-8666-666666666666';
+
+  const RECEIVING = {
+    ...BASE,
+    'GET /api/payments/receivers': dataResponse({
+      bookers: [
+        { id: IMRAN, name: 'Imran Yousaf', routes: ['Iqbal Town'] },
+        { id: ZUBAIR, name: 'Zubair Ahmed', routes: [] },
+      ],
+      suggestedId: IMRAN,
+    }),
+    'POST /api/payments': dataResponse(
+      { payment: { id: 'p1' }, balanceBefore: '10000', balanceAfter: '7500', leavesAdvance: false, replayed: false },
+      201,
+    ),
+  };
+
+  const posted = () => stub?.calls.find((call) => call.key === 'POST /api/payments')?.body as Record<string, unknown> | undefined;
+
+  /** Opens Receive payment for Ali Traders and waits for the booker of their round to be chosen. */
+  async function openReceive() {
+    renderWithProviders(<PaymentsPage />, { user: admin });
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: /receive/i }));
+    const field = await screen.findByLabelText(/^received by$/i);
+    await waitFor(() => expect(field).toHaveValue(IMRAN));
+    return field;
+  }
+
+  async function receive(amount: string) {
+    await userEvent.type(screen.getByLabelText(/^amount$/i), amount);
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+    await waitFor(() => expect(posted()).toBeDefined());
+  }
+
+  it('starts on the booker of the customer’s round, lists every booker, and sends the one chosen', async () => {
+    stub = stubFetch({ ...RECEIVING });
+    const field = await openReceive();
+
+    expect(within(field).getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Nobody, paid at the shop',
+      'Imran Yousaf · Iqbal Town',
+      'Zubair Ahmed',
+    ]);
+    expect(stub.calls.find((call) => call.key === 'GET /api/payments/receivers')?.url).toContain(`customerId=${CUSTOMER_ID}`);
+
+    await receive('2500');
+    expect(posted()).toMatchObject({ customerId: CUSTOMER_ID, amount: '2500', receivedById: IMRAN });
+  });
+
+  it('sends another booker when the person chooses one', async () => {
+    stub = stubFetch({ ...RECEIVING });
+    const field = await openReceive();
+
+    await userEvent.selectOptions(field, 'Zubair Ahmed');
+    await receive('2500');
+
+    expect(posted()).toMatchObject({ receivedById: ZUBAIR });
+  });
+
+  it('names nobody for money paid at the shop', async () => {
+    stub = stubFetch({ ...RECEIVING });
+    const field = await openReceive();
+
+    await userEvent.selectOptions(field, 'Nobody, paid at the shop');
+    await receive('2500');
+
+    expect(posted()).not.toHaveProperty('receivedById');
+  });
+
+  it('shows the server’s reason under the field when that booker cannot be named', async () => {
+    stub = stubFetch({
+      ...RECEIVING,
+      'POST /api/payments': errorResponse(422, 'VALIDATION_ERROR', 'That user cannot be named as having received this payment.', {
+        receivedById: ['Choose an active order booker.'],
+      }),
+    });
+    const field = await openReceive();
+
+    await receive('2500');
+
+    expect(await screen.findByText('Choose an active order booker.')).toBeInTheDocument();
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('asks nothing of a payment to a supplier', async () => {
+    stub = stubFetch({ ...RECEIVING });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('tab', { name: /supplier credits/i }));
+    const row = (await screen.findByText('Metro Wholesale')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: /^pay$/i }));
+    await screen.findByLabelText(/^amount$/i);
+
+    expect(screen.queryByLabelText(/^received by$/i)).not.toBeInTheDocument();
+    expect(stub.calls.some((call) => call.key === 'GET /api/payments/receivers')).toBe(false);
   });
 });
 
@@ -806,6 +909,44 @@ describe('PaymentsPage — payment log', () => {
 
     const supplierRow = screen.getByText('Metro Wholesale').closest('tr') as HTMLElement;
     expect(within(supplierRow).getByText('Paid to supplier')).toBeInTheDocument();
+  });
+
+  it('names the booker who collected a customer’s payment', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/payments': {
+        status: 200,
+        body: {
+          data: [
+            {
+              id: 'p1',
+              partyType: 'CUSTOMER',
+              partyId: CUSTOMER_ID,
+              partyName: 'Ali Traders',
+              areaName: 'Iqbal Town',
+              amount: '2500',
+              date: '2026-09-02T10:00:00.000Z',
+              paymentMethod: 'Cash',
+              bankAccountId: null,
+              bankAccountLabel: null,
+              reference: null,
+              notes: null,
+              receivedById: '55555555-5555-4555-8555-555555555555',
+              receivedByName: 'Imran Yousaf',
+              createdByName: 'Owner',
+              createdAt: '2026-09-02T10:00:00.000Z',
+            },
+          ],
+          meta: { total: 1, page: 1, pageSize: 15, pageCount: 1 },
+        },
+      },
+    });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('tab', { name: /payment log/i }));
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    expect(within(row).getByText('Received by Imran Yousaf')).toBeInTheDocument();
   });
 
   it('payment log shows the Account column, with — when empty', async () => {

@@ -252,6 +252,47 @@ is on). It stops everything automatic: invoices, reminders and thank-yous. A mes
 hand from the Message, Send reminder or Send on WhatsApp buttons is a person's own
 decision and still goes.
 
+## Pictures
+
+Thank-yous and reminders go as a picture, with their wording as its caption. It is
+**on by default**, and switched off or on again in Settings → WhatsApp → **How the
+messages read** → **Send as pictures**. Off, the same messages go as their wording
+alone. The switch is read at the moment of sending, so it applies to everything still
+waiting. The pictures are:
+
+- **The payment receipt**: what was received, how and when, what is left, and what was
+  owed before the payment. "Before" is left off once anything else has touched the
+  account, so the figures on a receipt always add up. Under the receipt's date it gives
+  the time the payment was recorded and the order booker who collected it, as chosen
+  under **Received by** when the payment was taken. That starts on the booker of the
+  customer's route; "Nobody, paid at the shop" leaves the line off.
+- **Account clear**: the same receipt when nothing is left to pay.
+- **The balance reminder**: what is still open, since when it has been late, and the
+  order booker who will call (or "our representative" when nobody is known). A
+  reminder sent by hand is for the whole balance, so it has no "since" date.
+
+Each carries the customer's name and the logo from **Settings → Business**: the one
+uploaded there, or the one the app ships with. None carries the shop's phone numbers
+or address. The figures are the same ones the caption gives, read at the moment of
+sending.
+
+- **Language.** Urdu messages carry the Urdu picture, right to left in Nastaliq; Roman
+  Urdu messages carry the English one.
+- **Drawn by the server itself.** The server draws each picture on a worker thread of its
+  own, with the fonts it ships with: no browser, and nothing to install or download.
+  About half a second for the first picture, a tenth of a second after that; the app's
+  own pages are no slower while it draws (the server's thread never waits more than a
+  few milliseconds). The worker holds about 100 MB of memory and is ended a minute after
+  the last picture, so a run of reminders keeps one worker and an idle shop keeps none.
+  Each picture is a 1080 × 1350 JPEG of about 230 KB.
+- **Never in the way.** If a picture cannot be drawn, the message goes as text, exactly
+  as it did before pictures, and the reason is logged once.
+- **See them first.** Settings → WhatsApp → **Preview messages** shows all three for the
+  example customer, in either language, whether pictures are on or off; press one to
+  see it full size.
+- A reminder sent with the account statement stays one message: the statement PDF,
+  with the reminder as its caption.
+
 ## Permissions
 
 | Permission | Allows |

@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Ban, Check, Download, MessageCircle, Printer, Trash2 } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
@@ -52,9 +52,17 @@ export function InvoiceDetailPage() {
   const [cancelOpen, setCancelOpen] = useState(false);
   const [postOpen, setPostOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
-  const [printOpen, setPrintOpen] = useState(false);
   const [whatsappOpen, setWhatsappOpen] = useState(false);
   const whatsappAvailable = useWhatsAppAvailable();
+
+  // A sale saved with "open the slip after each sale" arrives asking for its slip. The request
+  // is taken off the history entry once read, so a reload does not open it again.
+  const location = useLocation();
+  const arrivedToPrint = (location.state as { printSlip?: boolean } | null)?.printSlip === true;
+  const [printing, setPrinting] = useState<'a4' | 'slip' | null>(arrivedToPrint ? 'slip' : null);
+  useEffect(() => {
+    if (arrivedToPrint) navigate(location.pathname, { replace: true, state: null });
+  }, [arrivedToPrint, location.pathname, navigate]);
 
   const invoice = useQuery({
     queryKey: invoiceQueryKey(id),
@@ -68,6 +76,8 @@ export function InvoiceDetailPage() {
     staleTime: 5 * 60_000,
   });
   const currency = business.data?.currency ?? 'PKR';
+  // With a thermal printer set, the slip is the everyday print and the A4 the other choice.
+  const slipPrinter = (business.data?.slipPaper ?? 'OFF') !== 'OFF';
 
   if (invoice.isPending) return <LoadingState label="Loading invoice…" />;
   if (invoice.isError) {
@@ -94,10 +104,23 @@ export function InvoiceDetailPage() {
                 page and saves them from a blob, so a download-manager extension
                 has no remote URL to intercept and the session cookie still
                 travels with the request. */}
-            <Button size="sm" onClick={() => setPrintOpen(true)}>
-              <Printer aria-hidden className="h-4 w-4" />
-              Print
-            </Button>
+            {slipPrinter ? (
+              <>
+                <Button size="sm" onClick={() => setPrinting('slip')}>
+                  <Printer aria-hidden className="h-4 w-4" />
+                  Print slip
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => setPrinting('a4')}>
+                  <Printer aria-hidden className="h-4 w-4" />
+                  Print A4
+                </Button>
+              </>
+            ) : (
+              <Button size="sm" onClick={() => setPrinting('a4')}>
+                <Printer aria-hidden className="h-4 w-4" />
+                Print
+              </Button>
+            )}
             <DownloadButton
               path={`/invoices/${data.id}/pdf`}
               // No download=true: the bytes come back as base64 in a JSON
@@ -239,10 +262,11 @@ export function InvoiceDetailPage() {
       </div>
 
       <InvoicePrintDialog
-        open={printOpen}
-        onClose={() => setPrintOpen(false)}
+        open={printing !== null}
+        onClose={() => setPrinting(null)}
         invoiceId={data.id}
         invoiceNumber={data.invoiceNumber}
+        format={printing ?? 'a4'}
       />
 
       {whatsappAvailable && (
@@ -575,14 +599,20 @@ function CancelInvoiceDialog({
     mutationFn: () => cancelInvoice(invoiceId, reason.trim() === '' ? null : reason.trim()),
     onSuccess: async (updated) => {
       queryClient.setQueryData(invoiceQueryKey(invoiceId), updated);
-      // Cancelling returns stock and reverses the ledger, so both are refetched —
-      // and with them what the customers owe. The payment log is left alone: the
-      // cash really did come in, and cancellation does not remove the Payment row.
+      // Cancelling returns stock, reverses the ledger and deletes the payment taken
+      // with the sale, so everything that reads any of those is refetched: stock,
+      // what customers owe, the payment log, the per-account bank totals, and the
+      // reports and dashboard (the cash book among them).
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['invoices'] }),
         queryClient.invalidateQueries({ queryKey: ['stock'] }),
         queryClient.invalidateQueries({ queryKey: ['products'] }),
         queryClient.invalidateQueries({ queryKey: ['customers'] }),
+        queryClient.invalidateQueries({ queryKey: ['credits'] }),
+        queryClient.invalidateQueries({ queryKey: ['payments'] }),
+        queryClient.invalidateQueries({ queryKey: bankAccountActivityQueryKey }),
+        queryClient.invalidateQueries({ queryKey: ['reports'] }),
+        queryClient.invalidateQueries({ queryKey: ['dashboard'] }),
       ]);
       onClose();
     },
@@ -594,7 +624,7 @@ function CancelInvoiceDialog({
       open={open}
       onClose={onClose}
       title={`Cancel ${invoiceNumber}?`}
-      description="Stock returns to the shelf and the customer's balance is reversed. The invoice itself is kept, along with everything it recorded."
+      description="Stock returns to the shelf and the customer's balance is reversed. Any payment taken with the sale is removed from the payment log and the cash book, as the money goes back to the customer. The invoice itself is kept as a cancelled record."
     >
       <div className="grid grid-cols-1 gap-4 p-5">
         <Field label="Reason" description="Recorded against the reversal so the history explains itself.">

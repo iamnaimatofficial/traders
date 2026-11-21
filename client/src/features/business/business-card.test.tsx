@@ -25,6 +25,8 @@ const settings: BusinessSettings = {
   openingCashDate: '2026-09-01T00:00:00.000Z',
   invoiceNote: 'Please check the stock and amount on the spot.',
   invoiceShowSku: true,
+  slipPaper: 'OFF',
+  slipAfterSale: false,
   updatedAt: '2026-09-01T10:00:00.000Z',
 };
 

@@ -396,10 +396,9 @@ suite('the totals bands — /api/invoices/stats and /api/payments/stats', () => 
       expect(money(stats.collected)).toBe(listed.total);
     });
 
-    it('keeps counting cash that came in with an invoice that was later cancelled', async () => {
-      // Cancellation reverses the ledger but leaves the Payment row, because the
-      // money really did arrive and a refund is a separate outgoing payment. The
-      // band has to agree with the log it sits above, which still lists it.
+    it('stops counting cash that came in with an invoice that was later cancelled', async () => {
+      // Cancellation deletes the payment taken with the sale, because the money
+      // goes back with it. The band and the log it sits above drop it together.
       await prisma.payment.deleteMany();
 
       const categoryId = (await createCategoryRecord({ name: 'Grains' })).id;
@@ -430,9 +429,9 @@ suite('the totals bands — /api/invoices/stats and /api/payments/stats', () => 
       const stats = (await get('/api/payments/stats').expect(200)).body.data;
       const listed = await listedCollection('');
 
-      expect(stats.collected).toBe('300');
-      expect(stats.receipts).toBe(1);
-      expect(listed).toEqual({ count: 1, total: '300' });
+      expect(stats.collected).toBe('0');
+      expect(stats.receipts).toBe(0);
+      expect(listed).toEqual({ count: 0, total: '0' });
     });
 
     it('requires a session and a well-formed date', async () => {

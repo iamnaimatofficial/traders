@@ -7,6 +7,7 @@ import {
   localDateBounds,
   localDateKey,
   localDayOffset,
+  localTimeKey,
   monthRange,
   previousMonthToDate,
   startOfDayUtc,
@@ -146,6 +147,16 @@ describe('localDateKey', () => {
 
   it('zero-pads month and day', () => {
     expect(localDateKey(new Date('2026-01-05T12:00:00.000Z'), 'UTC')).toBe('2026-01-05');
+  });
+});
+
+describe('localTimeKey', () => {
+  it('gives the local wall-clock time on the 24-hour clock', () => {
+    expect(localTimeKey(new Date('2026-11-16T10:45:30.000Z'), KARACHI)).toBe('15:45');
+    // Midnight is 00, never 24.
+    expect(localTimeKey(new Date('2026-11-16T19:00:00.000Z'), KARACHI)).toBe('00:00');
+    expect(localTimeKey(new Date('2026-11-16T03:05:00.000Z'), 'UTC')).toBe('03:05');
+    expect(localTimeKey(new Date('2026-11-16T00:00:00.000Z'), CHATHAM)).toBe('13:45');
   });
 });
 

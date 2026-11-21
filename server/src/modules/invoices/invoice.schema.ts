@@ -185,6 +185,17 @@ export const invoicePdfQuerySchema = documentEncodingSchema.extend({
 });
 
 /**
+ * The thermal slip: the PDF's options, and which roll to print on. Without one, the roll set in
+ * Business settings; with thermal printing off there, the common 80 mm.
+ */
+export const invoiceSlipQuerySchema = invoicePdfQuerySchema.extend({
+  paper: z
+    .enum(['80', '58'], { errorMap: () => ({ message: 'Choose an 80 mm or a 58 mm roll.' }) })
+    .optional()
+    .transform((value) => (value === undefined ? undefined : (Number(value) as 80 | 58))),
+});
+
+/**
  * What a sales screen can be narrowed by, apart from the lifecycle status.
  *
  * Shared between the list and the figures above it, so the two cannot be asked

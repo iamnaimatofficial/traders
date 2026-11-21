@@ -28,16 +28,11 @@ import { cashMethods } from '../payment-methods/payment-method.service.js';
  * `Payment` row — written by `createInvoice` — so reading payments is complete
  * and adding `Invoice.paidAmount` on top would double every counter sale.
  *
- * ## Two things it deliberately does not do
+ * A cancelled sale needs no special case: cancelling deletes the payment taken
+ * at the counter with it (`cancelInvoice`), because that money goes back to the
+ * customer, so its receipt simply stops being one of the payments read here.
  *
- * **It does not exclude a cancelled invoice's receipt.** Cancellation keeps the
- * `Payment` row on purpose, because the cash really was handed over. If it was
- * refunded, that refund has nowhere to be recorded today — `Payment.amount` must
- * be positive and direction comes only from `partyType` — so the figure will
- * overstate the drawer by any refunded cancellation. That is a known gap in the
- * payment model, not something this service can paper over.
- *
- * **It does not net a supplier advance against anything.** Money paid out is out,
+ * It does not net a supplier advance against anything. Money paid out is out,
  * whatever it buys.
  */
 

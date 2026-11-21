@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import type * as BaileysModule from '@whiskeysockets/baileys';
 import type { AuthenticationState } from '@whiskeysockets/baileys';
@@ -75,24 +76,24 @@ export async function loadAuthState(baileys: Baileys, cipher: AuthCipher): Promi
     },
 
     async set(data) {
-      const writes: ReturnType<typeof prisma.whatsAppAuth.upsert | typeof prisma.whatsAppAuth.deleteMany>[] = [];
+      const kept: { key: string; value: string }[] = [];
+      const forgotten: string[] = [];
       for (const [type, entries] of Object.entries(data)) {
         for (const [id, value] of Object.entries(entries ?? {})) {
           const key = keyName(type, id);
-          if (value) {
-            const sealed = seal(value);
-            writes.push(
-              prisma.whatsAppAuth.upsert({ where: { key }, create: { key, value: sealed }, update: { value: sealed } }),
-            );
-          } else {
-            // A null value is the library's way of saying "forget this key".
-            writes.push(prisma.whatsAppAuth.deleteMany({ where: { key } }));
-          }
+          // A null value is the library's way of saying "forget this key".
+          if (value) kept.push({ key, value: seal(value) });
+          else forgotten.push(key);
         }
       }
+      if (kept.length === 0 && forgotten.length === 0) return;
+
       // One transaction, so a crash mid-update cannot leave the session with half
-      // of a key rotation — which would break sending until the next link.
-      if (writes.length > 0) await prisma.$transaction(writes);
+      // of a key rotation — which would break sending until the next link. And a
+      // few statements, not one per key: linking saves 812 pre-keys at once, and a
+      // round trip each held the transaction past Prisma's 5-second limit wherever
+      // the database was a few milliseconds away, so the save failed every retry.
+      await prisma.$transaction([...keepStatements(kept), ...forgetStatements(forgotten)]);
     },
   };
 
@@ -104,6 +105,34 @@ export async function loadAuthState(baileys: Baileys, cipher: AuthCipher): Promi
     // The identity (`me`) is only filled in once the phone has approved the link.
     linked: Boolean(creds.me?.id),
   };
+}
+
+/**
+ * Keys per statement. The largest save, the 812 pre-keys of a new link, takes two;
+ * each stays far inside Postgres's limit of 65,535 values in one statement.
+ */
+const KEYS_PER_STATEMENT = 500;
+
+function inChunks<T>(items: T[]): T[][] {
+  const chunks: T[][] = [];
+  for (let start = 0; start < items.length; start += KEYS_PER_STATEMENT) {
+    chunks.push(items.slice(start, start + KEYS_PER_STATEMENT));
+  }
+  return chunks;
+}
+
+/** Stores keys, replacing any already held under the same name. */
+function keepStatements(rows: { key: string; value: string }[]): Prisma.PrismaPromise<number>[] {
+  return inChunks(rows).map(
+    (chunk) => prisma.$executeRaw`
+      INSERT INTO "WhatsAppAuth" ("key", "value", "updatedAt")
+      VALUES ${Prisma.join(chunk.map(({ key, value }) => Prisma.sql`(${key}, ${value}, now())`))}
+      ON CONFLICT ("key") DO UPDATE SET "value" = EXCLUDED."value", "updatedAt" = EXCLUDED."updatedAt"`,
+  );
+}
+
+function forgetStatements(keys: string[]): Prisma.PrismaPromise<Prisma.BatchPayload>[] {
+  return inChunks(keys).map((chunk) => prisma.whatsAppAuth.deleteMany({ where: { key: { in: chunk } } }));
 }
 
 /** Forgets the login entirely. After this the next connection starts from a QR code. */

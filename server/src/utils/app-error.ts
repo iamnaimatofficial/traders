@@ -22,6 +22,8 @@ export type ErrorCode =
   | 'RATE_LIMITED'
   /** The deployment cannot keep an uploaded file; the feature is off, not broken. */
   | 'STORAGE_READ_ONLY'
+  /** The code expects a table or column the database does not have: migrations were not applied. */
+  | 'DATABASE_OUT_OF_DATE'
   | 'PAYLOAD_TOO_LARGE'
   | 'INTERNAL_ERROR';
 

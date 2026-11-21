@@ -6,6 +6,7 @@ import type { Message, OutboxStore } from './outbox.js';
 import { toWhatsAppNumber } from './phone.js';
 import { POLICY, isInsideSendingWindow, randomGapMs, retryDelayMs, shopDay } from './policy.js';
 import { whatsapp } from './connection.js';
+import { PICTURE_MIMETYPE } from './pictures/pictures.js';
 import { renderOutgoing } from './render.js';
 import type { Outgoing, Renderer } from './render.js';
 
@@ -23,9 +24,10 @@ import type { Outgoing, Renderer } from './render.js';
  * every rule below can be tested without a phone.
  */
 
-/** What can be sent: text, or a document with a caption. */
+/** What can be sent: text, or a picture or a document with a caption. */
 export type Content =
   | { text: string }
+  | { image: Buffer; mimetype: string; caption?: string }
   | { document: Buffer; mimetype: string; fileName: string; caption?: string };
 
 /** The two things the worker needs from a live connection. */
@@ -222,8 +224,14 @@ export class OutboxWorker {
 }
 
 function toContent(outgoing: Exclude<Outgoing, { type: 'skip' }>): Content {
-  if (outgoing.type === 'text') return { text: outgoing.text };
-  return { document: outgoing.buffer, mimetype: 'application/pdf', fileName: outgoing.fileName, caption: outgoing.caption };
+  switch (outgoing.type) {
+    case 'text':
+      return { text: outgoing.text };
+    case 'image':
+      return { image: outgoing.buffer, mimetype: PICTURE_MIMETYPE, caption: outgoing.caption };
+    case 'document':
+      return { document: outgoing.buffer, mimetype: 'application/pdf', fileName: outgoing.fileName, caption: outgoing.caption };
+  }
 }
 
 /** What to tell a person. The full error is in the log; the screen gets a sentence. */

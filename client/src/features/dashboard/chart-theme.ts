@@ -104,3 +104,10 @@ export interface ChartTooltipProps {
   label?: unknown;
   payload?: readonly { payload?: unknown }[];
 }
+
+/** An axis amount in a few characters: 1.2M, 46k, 950. */
+export function compactNumber(value: number): string {
+  if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (value >= 1_000) return `${(value / 1_000).toFixed(value >= 10_000 ? 0 : 1)}k`;
+  return String(value);
+}

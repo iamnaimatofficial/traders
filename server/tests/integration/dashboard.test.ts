@@ -916,4 +916,58 @@ suite('/api/dashboard', () => {
       expect(byBucket.get('DAYS_90_PLUS')).toMatchObject({ total: '0', customers: 0 });
     });
   });
+
+  describe('money received against the period before', () => {
+    /** Records a customer receipt and moves it to `date`. */
+    const receive = async (amount: string, date: Date) => {
+      await request(app)
+        .post('/api/payments')
+        .set('Cookie', adminCookies)
+        .send({ partyType: PaymentPartyType.CUSTOMER, customerId, amount, paymentMethod: 'Cash' })
+        .expect(201);
+      const latest = await prisma.payment.findFirstOrThrow({ orderBy: { createdAt: 'desc' } });
+      await prisma.payment.update({ where: { id: latest.id }, data: { date } });
+    };
+
+    it('compares the window with the same number of days just before it', async () => {
+      // The 7 local days ending 20 Sep are 14 to 20 Sep; the 7 before are 7 to 13 Sep.
+      await receive('1000', new Date('2026-09-18T06:00:00.000Z'));
+      await receive('500', new Date('2026-09-10T06:00:00.000Z'));
+      // Outside both windows, so counted in neither.
+      await receive('9000', new Date('2026-09-01T06:00:00.000Z'));
+
+      const charts = await getCharts({ days: 7, topProducts: 5 }, new Date('2026-09-20T10:00:00.000Z'));
+
+      expect(charts.receivedChange).toBe('100.0');
+      expect(charts).toMatchObject({ receivedTotal: '1000', receiptCount: 1 });
+    });
+
+    it('has no change to show when nothing came in before', async () => {
+      await receive('1000', new Date('2026-09-18T06:00:00.000Z'));
+
+      const charts = await getCharts({ days: 7, topProducts: 5 }, new Date('2026-09-20T10:00:00.000Z'));
+
+      expect(charts.receivedChange).toBeNull();
+    });
+  });
+
+  describe('net owed', () => {
+    it('nets what customers owe against what is owed to suppliers', async () => {
+      const typeId = (await prisma.customerType.findFirstOrThrow()).id;
+      await request(app)
+        .post('/api/customers')
+        .set('Cookie', adminCookies)
+        .send({ name: 'Owes Money Ltd', typeId, openingBalance: '10000' })
+        .expect(201);
+      await request(app)
+        .post('/api/suppliers')
+        .set('Cookie', adminCookies)
+        .send({ companyName: 'Metro Wholesale', openingBalance: '4000' })
+        .expect(201);
+
+      const response = await summary();
+
+      expect(response.body.data.netOwed).toBe('6000');
+    });
+  });
 });

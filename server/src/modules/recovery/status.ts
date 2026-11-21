@@ -127,8 +127,11 @@ function byLedgerOrder(a: RecoveryEntry, b: RecoveryEntry): number {
 
 /**
  * A cancelled sale is an INVOICE plus a REVERSAL for the same invoice id. Everything
- * carrying that id (the invoice, the payment taken on the sale and both reversals)
- * sums to zero, so all of it is left out. Any other REVERSAL counts by its sign.
+ * carrying that id sums to zero, so all of it is left out. Today that is the sale
+ * and its reversal alone, since cancelling deletes the payment taken on the sale;
+ * a sale cancelled before then also carries that payment and a second, positive
+ * reversal of it, which cancel out the same way. Any other REVERSAL counts by its
+ * sign.
  */
 function withoutCancelledSales(entries: RecoveryEntry[]): RecoveryEntry[] {
   const idsOf = (type: LedgerEntryType) =>

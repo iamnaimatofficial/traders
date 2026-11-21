@@ -174,10 +174,15 @@ export interface WhatsAppSettings {
   messageLanguage: MessageLanguage;
   /** Who signs the messages. Null signs them with the shop's name alone. */
   senderName: string | null;
+  /** Thank-yous and reminders go as a picture with the message as its caption. On unless switched off. */
+  sendPictures: boolean;
 }
 
 export type WhatsAppSettingsChanges = Partial<
-  Pick<WhatsAppSettings, 'autoSendInvoices' | 'remindersEnabled' | 'autoSendThankYou' | 'messageLanguage' | 'senderName'>
+  Pick<
+    WhatsAppSettings,
+    'autoSendInvoices' | 'remindersEnabled' | 'autoSendThankYou' | 'messageLanguage' | 'senderName' | 'sendPictures'
+  >
 >;
 
 export const whatsAppSettingsQueryKey = ['whatsapp', 'settings'] as const;
@@ -201,6 +206,35 @@ export const messagePreviewQueryKey = (language?: MessageLanguage) =>
 
 export const fetchMessagePreview = (language: MessageLanguage, signal?: AbortSignal) =>
   apiRequest<MessagePreviewItem[]>('/whatsapp/settings/preview', { signal, query: { language } });
+
+/** The pictures thank-yous and reminders go as. */
+export type PreviewPicture = 'thanks' | 'clear' | 'reminder';
+
+export const PREVIEW_PICTURES: readonly { picture: PreviewPicture; label: string }[] = [
+  { picture: 'thanks', label: 'Thank-you' },
+  { picture: 'clear', label: 'Account clear' },
+  { picture: 'reminder', label: 'Reminder' },
+];
+
+/** Not under the settings key: a picture changes with the shop's name and logo, not with these settings. */
+export const messagePictureQueryKey = (picture: PreviewPicture, language: MessageLanguage) =>
+  ['whatsapp', 'pictures', picture, language] as const;
+
+/** A picture as the server sends it: base64 inside JSON, so no download manager mistakes it for a file. */
+interface EncodedPicture {
+  contentType: string;
+  data: string;
+}
+
+/** A picture drawn for the example customer, as a data URL for an `<img>`. */
+export async function fetchMessagePicture(picture: PreviewPicture, language: MessageLanguage, signal?: AbortSignal): Promise<string> {
+  const encoded = await apiRequest<EncodedPicture>(`/whatsapp/settings/pictures/${picture}`, {
+    signal,
+    query: { language, encoding: 'base64' },
+  });
+  if (!encoded?.data) throw new Error('The picture came back empty.');
+  return `data:${encoded.contentType};base64,${encoded.data}`;
+}
 
 // --- Bulk reminders ---------------------------------------------------------
 

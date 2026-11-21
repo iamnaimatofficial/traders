@@ -3,6 +3,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
 import { bankAccountLabel } from '../../src/modules/bank-accounts/bank-account.service.js';
+import { ensureDefaultPaymentMethods } from '../../src/modules/payment-methods/payment-method.service.js';
 import {
   SKIP_REASON,
   createBusinessRecord,
@@ -23,6 +24,7 @@ interface BankAccountBody {
   accountTitle: string;
   accountNumber: string;
   iban: string | null;
+  paymentMethod: { id: string; name: string } | null;
   isDefault: boolean;
   active: boolean;
 }
@@ -39,6 +41,8 @@ suite('bank accounts', () => {
   let app: Express;
   let adminCookies: string[];
   let staffCookies: string[];
+  /** The standard methods' ids, by name. */
+  let methodId: Record<string, string>;
 
   beforeAll(() => {
     migrateTestDatabase();
@@ -52,9 +56,15 @@ suite('bank accounts', () => {
     await createBusinessRecord();
     adminCookies = await signIn(app, await createTestUser({ name: 'Owner', role: 'administrator' }));
     staffCookies = await signIn(app, await createTestUser({ role: 'staff' }));
+
+    // `resetDatabase` truncates reference data; an account needs a method to name.
+    await ensureDefaultPaymentMethods();
+    const methods = await prisma.paymentMethod.findMany({ select: { id: true, name: true } });
+    methodId = Object.fromEntries(methods.map((method) => [method.name, method.id]));
   });
 
   const accountFixture = (overrides: Record<string, unknown> = {}) => ({
+    paymentMethodId: methodId.Bank,
     bankName: 'Meezan Bank',
     accountTitle: 'Naimat Traders',
     accountNumber: '0101-2345678',
@@ -465,6 +475,70 @@ suite('bank accounts', () => {
     });
   });
 
+  describe('the payment method', () => {
+    it('stores the method that reaches the account and answers with its name', async () => {
+      const response = await create({
+        paymentMethodId: methodId.JazzCash,
+        bankName: 'JazzCash',
+        accountNumber: '0300-1112223',
+      }).expect(201);
+
+      expect(response.body.data.paymentMethod).toEqual({ id: methodId.JazzCash, name: 'JazzCash' });
+    });
+
+    it('requires a method on create', async () => {
+      const response = await create({ paymentMethodId: undefined }).expect(422);
+      expect(response.body.error.details.fieldErrors.paymentMethodId).toBeDefined();
+      expect(await prisma.bankAccount.count()).toBe(0);
+    });
+
+    it('refuses cash, since money in the drawer is in no account', async () => {
+      const response = await create({ paymentMethodId: methodId.Cash }).expect(422);
+      expect(response.body.error.details.fieldErrors.paymentMethodId).toEqual([
+        'Cash does not go into a bank account. Choose Bank or a wallet.',
+      ]);
+      expect(await prisma.bankAccount.count()).toBe(0);
+    });
+
+    it('refuses a method that is retired or does not exist', async () => {
+      await prisma.paymentMethod.update({ where: { id: methodId.Easypaisa }, data: { active: false } });
+
+      for (const paymentMethodId of [methodId.Easypaisa, '2f0c3b5e-7c7a-4f0e-9a43-0a1f3a6f9b11']) {
+        const response = await create({ paymentMethodId }).expect(422);
+        expect(response.body.error.details.fieldErrors.paymentMethodId).toEqual(['Choose an active payment method.']);
+      }
+      expect(await prisma.bankAccount.count()).toBe(0);
+    });
+
+    it('changes the method on edit, and refuses cash there too', async () => {
+      const account = await make();
+
+      const moved = await patch(account.id, { paymentMethodId: methodId.Easypaisa }).expect(200);
+      expect(moved.body.data.paymentMethod).toEqual({ id: methodId.Easypaisa, name: 'Easypaisa' });
+
+      const refused = await patch(account.id, { paymentMethodId: methodId.Cash }).expect(422);
+      expect(refused.body.error.details.fieldErrors.paymentMethodId).toBeDefined();
+      expect((await prisma.bankAccount.findUniqueOrThrow({ where: { id: account.id } })).paymentMethodId).toBe(
+        methodId.Easypaisa,
+      );
+    });
+
+    it('still edits an account whose method has since been retired', async () => {
+      const account = await make({ paymentMethodId: methodId.JazzCash, bankName: 'JazzCash' });
+      await prisma.paymentMethod.update({ where: { id: methodId.JazzCash }, data: { active: false } });
+
+      // Sending the method it already has is not a change, so it is not checked.
+      const response = await patch(account.id, {
+        paymentMethodId: methodId.JazzCash,
+        accountTitle: 'Naimat Traders & Sons',
+      }).expect(200);
+      expect(response.body.data).toMatchObject({
+        accountTitle: 'Naimat Traders & Sons',
+        paymentMethod: { id: methodId.JazzCash, name: 'JazzCash' },
+      });
+    });
+  });
+
   describe('listing', () => {
     it('lists default first, then by bank name, with inactive accounts included by default', async () => {
       const zeta = await make({ bankName: 'Zeta Bank', accountNumber: '1000-0000001' });
@@ -517,8 +591,20 @@ suite('bank accounts', () => {
       const [row] = await list();
 
       expect(Object.keys(row!).sort()).toEqual(
-        ['accountNumber', 'accountTitle', 'active', 'bankName', 'createdAt', 'iban', 'id', 'isDefault', 'updatedAt'].sort(),
+        [
+          'accountNumber',
+          'accountTitle',
+          'active',
+          'bankName',
+          'createdAt',
+          'iban',
+          'id',
+          'isDefault',
+          'paymentMethod',
+          'updatedAt',
+        ].sort(),
       );
+      expect(row!.paymentMethod).toEqual({ id: methodId.Bank, name: 'Bank' });
     });
   });
 

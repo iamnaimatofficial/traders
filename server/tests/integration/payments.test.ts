@@ -237,6 +237,127 @@ suite('/api/payments and /api/credits', () => {
     });
   });
 
+  describe('who received a customer payment', () => {
+    const area = async (name: string): Promise<string> =>
+      (await prisma.recoveryArea.create({ data: { name, routeDay: 'MONDAY' } })).id;
+
+    /** An order booker working the given rounds. */
+    const booker = async (name: string, areaIds: string[] = []) => {
+      const user = await createTestUser({ name, role: 'order-booker' });
+      for (const areaId of areaIds) await prisma.userRoute.create({ data: { userId: user.id, areaId } });
+      return user;
+    };
+
+    const receivers = (customer: string | null, cookies = staffCookies) =>
+      request(app)
+        .get(`/api/payments/receivers${customer ? `?customerId=${customer}` : ''}`)
+        .set('Cookie', cookies);
+
+    it('records the booker who collected it, and returns them with the payment and in the log', async () => {
+      const imran = await booker('Imran Yousaf');
+
+      const response = await pay(customerPayment('2500', { receivedById: imran.id })).expect(201);
+
+      expect(response.body.data.payment).toMatchObject({ receivedById: imran.id, receivedByName: 'Imran Yousaf' });
+      expect((await prisma.payment.findFirstOrThrow()).receivedById).toBe(imran.id);
+      const log = await request(app).get('/api/payments').set('Cookie', staffCookies).expect(200);
+      expect(log.body.data[0]).toMatchObject({ receivedById: imran.id, receivedByName: 'Imran Yousaf' });
+    });
+
+    it('names nobody when none is chosen: money paid at the shop', async () => {
+      const response = await pay(customerPayment('2500')).expect(201);
+
+      expect(response.body.data.payment).toMatchObject({ receivedById: null, receivedByName: null });
+    });
+
+    it('refuses someone who cannot book orders, an inactive booker or an unknown user, and takes no money', async () => {
+      const clerk = await createTestUser({ name: 'Clerk', role: 'staff' });
+      const gone = await booker('Gone Booker');
+      await prisma.user.update({ where: { id: gone.id }, data: { active: false } });
+
+      for (const receivedById of [clerk.id, gone.id, randomUUID()]) {
+        const response = await pay(customerPayment('100', { receivedById })).expect(422);
+        expect(response.body.error.details.fieldErrors.receivedById).toBeDefined();
+      }
+
+      expect(await prisma.payment.count()).toBe(0);
+      expect(await customerBalance()).toBe('10000');
+    });
+
+    it('names nobody on a payment to a supplier', async () => {
+      const imran = await booker('Imran Yousaf');
+
+      const response = await pay(supplierPayment('100', { receivedById: imran.id }), adminCookies).expect(422);
+
+      expect(response.body.error.details.fieldErrors.receivedById).toBeDefined();
+      expect(await prisma.payment.count()).toBe(0);
+    });
+
+    it('lists the active users who can book orders, by name, with their rounds', async () => {
+      const saddar = await area('Saddar');
+      const gulberg = await area('Gulberg');
+      const zubair = await booker('Zubair Ahmed', [saddar, gulberg]);
+      const imran = await booker('Imran Yousaf');
+      const gone = await booker('Gone Booker');
+      await prisma.user.update({ where: { id: gone.id }, data: { active: false } });
+
+      const response = await receivers(null).expect(200);
+
+      // The administrator can book orders too, as every permission is theirs; the clerk cannot.
+      expect(response.body.data.bookers).toEqual([
+        { id: imran.id, name: 'Imran Yousaf', routes: [] },
+        { id: expect.any(String), name: 'Test User', routes: [] },
+        { id: zubair.id, name: 'Zubair Ahmed', routes: ['Gulberg', 'Saddar'] },
+      ]);
+      expect(response.body.data.suggestedId).toBeNull();
+    });
+
+    it('suggests the booker of the customer’s round, and nobody for a customer on no round', async () => {
+      const saddar = await area('Saddar');
+      await booker('Imran Yousaf');
+      const zubair = await booker('Zubair Ahmed', [saddar]);
+
+      expect((await receivers(customerId).expect(200)).body.data.suggestedId).toBeNull();
+
+      await prisma.customer.update({ where: { id: customerId }, data: { areaId: saddar } });
+      expect((await receivers(customerId).expect(200)).body.data.suggestedId).toBe(zubair.id);
+    });
+
+    it('on a shared round, suggests the booker recording it, then whoever last booked for the customer, then the first by name', async () => {
+      const saddar = await area('Saddar');
+      const asim = await booker('Asim Raza', [saddar]);
+      const zubair = await booker('Zubair Ahmed', [saddar]);
+      await prisma.customer.update({ where: { id: customerId }, data: { areaId: saddar } });
+
+      expect((await receivers(customerId).expect(200)).body.data.suggestedId).toBe(asim.id);
+
+      await prisma.invoice.create({
+        data: {
+          invoiceNumber: 'NT-000900',
+          customerId,
+          subtotal: '500',
+          total: '500',
+          createdById: zubair.id,
+          orderBookerId: zubair.id,
+        },
+      });
+      expect((await receivers(customerId).expect(200)).body.data.suggestedId).toBe(zubair.id);
+
+      const asimCookies = await signIn(app, asim);
+      expect((await receivers(customerId, asimCookies).expect(200)).body.data.suggestedId).toBe(asim.id);
+    });
+
+    it('is for those who receive customer payments', async () => {
+      const viewer = await prisma.role.create({
+        data: { slug: 'viewer', name: 'Viewer', permissions: { create: [{ permission: 'payments.view' }] } },
+      });
+      const viewerCookies = await signIn(app, await createTestUser({ roleId: viewer.id }));
+
+      await receivers(customerId, viewerCookies).expect(403);
+      await request(app).get('/api/payments/receivers').expect(401);
+    });
+  });
+
   describe('duplicate request safety', () => {
     it('returns the payment already recorded instead of taking the money twice', async () => {
       const clientRequestId = randomUUID();

@@ -238,6 +238,73 @@ it('fetches the PDF in the page rather than navigating to it', async () => {
     expect(stub.calls.map((call) => call.key)).toContain(`GET /api/invoices/${INVOICE_ID}/pdf`);
   });
 
+  describe('with a thermal printer set', () => {
+    const document = (filename: string) => dataResponse({ filename, contentType: 'application/pdf', data: btoa('%PDF-1.7') });
+    const routes = (slipAfterSale = false) => ({
+      'GET /api/auth/me': dataResponse(staff),
+      'GET /api/business': dataResponse({
+        id: 'b1',
+        name: 'Naimat Traders',
+        currency: 'PKR',
+        defaultPaymentMethod: 'Cash',
+        invoicePrefix: 'NT-',
+        slipPaper: 'MM80',
+        slipAfterSale,
+      }),
+      [`GET /api/invoices/${INVOICE_ID}`]: dataResponse(invoice),
+      [`GET /api/invoices/${INVOICE_ID}/slip`]: document('invoice-NT-000001-slip.pdf'),
+      [`GET /api/invoices/${INVOICE_ID}/pdf`]: document('invoice-NT-000001.pdf'),
+    });
+
+    const stubFrames = () => {
+      Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: () => 'blob:preview' });
+      Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: () => undefined });
+    };
+
+    it('prints the slip, or the A4 invoice as the other choice', async () => {
+      stubFrames();
+      stub = stubFetch(routes());
+      renderDetail(staff);
+
+      const printSlip = await screen.findByRole('button', { name: /^print slip$/i });
+      // The slip and the A4 invoice, each by name, rather than one plain Print.
+      expect(screen.getByRole('button', { name: /^print a4$/i })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^print$/i })).not.toBeInTheDocument();
+
+      await userEvent.click(printSlip);
+      expect(await screen.findByTitle('NT-000001 slip preview')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Print slip NT-000001' })).toBeInTheDocument();
+      expect(stub.calls.map((call) => call.key)).toContain(`GET /api/invoices/${INVOICE_ID}/slip`);
+      await userEvent.click(screen.getByRole('button', { name: /close dialog/i }));
+
+      await userEvent.click(screen.getByRole('button', { name: /^print a4$/i }));
+      expect(await screen.findByTitle('NT-000001 preview')).toBeInTheDocument();
+      expect(stub.calls.map((call) => call.key)).toContain(`GET /api/invoices/${INVOICE_ID}/pdf`);
+    });
+
+    it('opens the slip by itself when the sale was just saved to print', async () => {
+      stubFrames();
+      stub = stubFetch(routes(true));
+      renderWithProviders(
+        <Routes>
+          <Route path="/sales-invoices/:id" element={<InvoiceDetailPage />} />
+        </Routes>,
+        { user: staff, route: { pathname: `/sales-invoices/${INVOICE_ID}`, state: { printSlip: true } } },
+      );
+
+      expect(await screen.findByTitle('NT-000001 slip preview')).toBeInTheDocument();
+    });
+
+    it('opens nothing by itself on an ordinary visit', async () => {
+      stub = stubFetch(routes(true));
+      renderDetail(staff);
+
+      await screen.findByText('Items');
+      expect(screen.queryByTitle(/preview/)).not.toBeInTheDocument();
+      expect(stub.calls.some((call) => call.key === `GET /api/invoices/${INVOICE_ID}/slip`)).toBe(false);
+    });
+  });
+
   it('sends the cancellation reason and refreshes the invoice', async () => {
     stub = stubFetch({
       'GET /api/auth/me': dataResponse(admin),

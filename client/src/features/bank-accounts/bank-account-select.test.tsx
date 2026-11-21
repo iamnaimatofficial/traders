@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@/test/render';
 import { administrator } from '@/test/session';
 import { dataResponse, stubFetch } from '@/test/api-mock';
@@ -29,8 +30,8 @@ const method = (name: string, isCash: boolean) => ({
 const methods: StubResponse = {
   status: 200,
   body: {
-    data: [method('Cash', true), method('Bank', false)],
-    meta: { total: 2, page: 1, pageSize: 100, pageCount: 1 },
+    data: [method('Cash', true), method('Bank', false), method('JazzCash', false), method('Other', false)],
+    meta: { total: 4, page: 1, pageSize: 100, pageCount: 1 },
   },
 };
 
@@ -222,6 +223,79 @@ describe('BankAccountSelect', () => {
     renderWithProviders(<Form methodName=" bank " onChange={vi.fn()} />, { user: admin });
 
     expect(await screen.findByRole('combobox', { name: 'Bank account' })).toBeInTheDocument();
+  });
+
+  describe('by the method that reaches each account', () => {
+    const JAZZ = '44444444-4444-4444-8444-444444444444';
+    const reachedBy = <T extends object>(row: T, name: string) => ({ ...row, paymentMethod: { id: `m-${name}`, name } });
+    // Server order: the default first, then by name.
+    const shopAccounts = [
+      reachedBy(meezan, 'Bank'),
+      reachedBy(habib, 'Bank'),
+      reachedBy(account(JAZZ, 'JazzCash', '03001112223', false), 'JazzCash'),
+    ];
+
+    /** A payment form whose method can be changed after the account was chosen. */
+    function SwitchingForm({ onChange }: { onChange: (id: string) => void }) {
+      const [methodName, setMethodName] = useState('Bank');
+      return (
+        <>
+          <button type="button" onClick={() => setMethodName('JazzCash')}>
+            Pay by JazzCash
+          </button>
+          <Form methodName={methodName} onChange={onChange} />
+        </>
+      );
+    }
+
+    it('offers a wallet payment only the wallets, starting on the first even though it is not the default', async () => {
+      stub = stubFetch(routes(shopAccounts));
+      const onChange = vi.fn();
+      renderWithProviders(<Form methodName="JazzCash" onChange={onChange} />, { user: admin });
+
+      const select = await screen.findByRole('combobox', { name: 'Bank account' });
+      await waitFor(() => expect(select).toHaveValue(JAZZ));
+      expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual([
+        'JazzCash · 03001112223',
+      ]);
+      expect(onChange.mock.calls.map(([id]) => id)).toEqual([JAZZ]);
+    });
+
+    it('offers a bank payment only the bank accounts, on the default', async () => {
+      stub = stubFetch(routes(shopAccounts));
+      renderWithProviders(<Form methodName="Bank" onChange={vi.fn()} />, { user: admin });
+
+      const select = await screen.findByRole('combobox', { name: 'Bank account' });
+      await waitFor(() => expect(select).toHaveValue(MEEZAN));
+      expect(within(select).getAllByRole('option').map((option) => option.textContent)).toEqual([
+        'Meezan Bank · 0123456789 (default)',
+        'Habib Bank · 9876543210',
+      ]);
+    });
+
+    it('offers every account for a method that reaches none of its own', async () => {
+      stub = stubFetch(routes(shopAccounts));
+      renderWithProviders(<Form methodName="Other" onChange={vi.fn()} />, { user: admin });
+
+      const select = await screen.findByRole('combobox', { name: 'Bank account' });
+      await waitFor(() => expect(select).toHaveValue(MEEZAN));
+      expect(within(select).getAllByRole('option')).toHaveLength(3);
+    });
+
+    it('moves to the new method’s account when the method changes', async () => {
+      stub = stubFetch(routes(shopAccounts));
+      const onChange = vi.fn();
+      renderWithProviders(<SwitchingForm onChange={onChange} />, { user: admin });
+
+      const select = await screen.findByRole('combobox', { name: 'Bank account' });
+      await waitFor(() => expect(select).toHaveValue(MEEZAN));
+
+      await userEvent.click(screen.getByRole('button', { name: 'Pay by JazzCash' }));
+
+      // The bank account held is not one JazzCash reaches: cleared, then the wallet chosen.
+      await waitFor(() => expect(select).toHaveValue(JAZZ));
+      expect(onChange.mock.calls.map(([id]) => id)).toEqual([MEEZAN, '', JAZZ]);
+    });
   });
 
   it('is hidden for a method the shop does not have', async () => {

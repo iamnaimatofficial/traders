@@ -12,8 +12,10 @@ import type {
  * Bank-account administration.
  *
  * An account is where money goes into or comes out of; the payment method says
- * how it moved. Accounts are deactivated rather than deleted because payments
- * refer to them.
+ * how it moved. Each account also names the method that reaches it — Bank for a
+ * bank account, JazzCash or Easypaisa for a mobile wallet — so a payment taken by
+ * that method can be sent to it. Accounts are deactivated rather than deleted
+ * because payments refer to them.
  *
  * Three invariants hold the whole feature together, and all are guarded by
  * constraints in the migration rather than by a check here. A check written in
@@ -35,11 +37,23 @@ const bankAccountSelect = {
   accountTitle: true,
   accountNumber: true,
   iban: true,
+  paymentMethod: { select: { id: true, name: true } },
   isDefault: true,
   active: true,
   createdAt: true,
   updatedAt: true,
 } satisfies Prisma.BankAccountSelect;
+
+/**
+ * The default first, then by name. The list, the pickers and the choice of an
+ * account for a payment that names none all read accounts in this order, so the
+ * account a form starts on is the one the server would have chosen.
+ */
+const accountOrder = [
+  { isDefault: 'desc' },
+  { bankName: 'asc' },
+  { createdAt: 'asc' },
+] satisfies Prisma.BankAccountOrderByWithRelationInput[];
 
 export interface BankAccountView {
   id: string;
@@ -48,6 +62,11 @@ export interface BankAccountView {
   accountNumber: string;
   /** Stored without spaces and in upper case. */
   iban: string | null;
+  /**
+   * The method that reaches it: Bank, JazzCash, Easypaisa. Null only on an account
+   * from before accounts named one, that the migration could not place.
+   */
+  paymentMethod: { id: string; name: string } | null;
   /** At most one account is the default, and it is always active. */
   isDefault: boolean;
   active: boolean;
@@ -85,10 +104,14 @@ type Client = Prisma.TransactionClient | typeof prisma;
  *  - A non-cash payment naming an account needs that account to exist and be
  *    active. The two are one message on purpose; the operator's remedy is the
  *    same, and a retired account's existence is not worth distinguishing.
- *  - A non-cash payment naming none goes to the default account. With no default
- *    it is saved without one rather than refused, so a shop that has not set
- *    accounts up yet — or an older client, or the offline outbox — never has a
- *    payment turned away for it.
+ *  - A non-cash payment naming none goes to an account of its own method — a
+ *    JazzCash payment to the JazzCash wallet, the default if it is one, otherwise
+ *    the first in list order. A method with no accounts of its own (Other, a
+ *    cheque, free text) goes to the default account. With neither it is saved
+ *    without one rather than refused, so a shop that has not set accounts up
+ *    yet — or an older client, or the offline outbox — never has a payment
+ *    turned away for it. The payment forms start their account picker on the
+ *    same choice.
  */
 export async function resolveBankAccount(
   input: { paymentMethodId: string | null; bankAccountId?: string },
@@ -108,15 +131,18 @@ export async function resolveBankAccount(
     return { bankAccountId: null, bankAccountLabel: null };
   }
 
+  const select = { id: true, bankName: true, accountNumber: true, active: true } as const;
+  const methodAccount =
+    !input.bankAccountId && input.paymentMethodId
+      ? await client.bankAccount.findFirst({
+          where: { active: true, paymentMethodId: input.paymentMethodId },
+          select,
+          orderBy: accountOrder,
+        })
+      : null;
   const account = input.bankAccountId
-    ? await client.bankAccount.findUnique({
-        where: { id: input.bankAccountId },
-        select: { id: true, bankName: true, accountNumber: true, active: true },
-      })
-    : await client.bankAccount.findFirst({
-        where: { isDefault: true, active: true },
-        select: { id: true, bankName: true, accountNumber: true, active: true },
-      });
+    ? await client.bankAccount.findUnique({ where: { id: input.bankAccountId }, select })
+    : (methodAccount ?? (await client.bankAccount.findFirst({ where: { isDefault: true, active: true }, select })));
 
   if (input.bankAccountId && (!account || !account.active)) {
     throw unprocessable('Choose an active bank account.', {
@@ -179,6 +205,31 @@ function rethrowWriteError(error: unknown): never {
 }
 
 /**
+ * Checks the method an account is being given: one the shop offers, and not cash.
+ *
+ * "Missing" and "retired" are one message, as they are for the account on a
+ * payment — the administrator's remedy is the same. Cash is refused because money
+ * in the drawer is in no account, and an account reached by cash would never be
+ * offered: the payment forms ask for an account only when the method is not cash.
+ */
+async function assertAccountMethod(paymentMethodId: string, client: Client): Promise<void> {
+  const method = await client.paymentMethod.findUnique({
+    where: { id: paymentMethodId },
+    select: { isCash: true, active: true },
+  });
+  if (!method || !method.active) {
+    throw unprocessable('Choose an active payment method.', {
+      fieldErrors: { paymentMethodId: ['Choose an active payment method.'] },
+    });
+  }
+  if (method.isCash) {
+    throw unprocessable('Cash does not go into a bank account.', {
+      fieldErrors: { paymentMethodId: ['Cash does not go into a bank account. Choose Bank or a wallet.'] },
+    });
+  }
+}
+
+/**
  * Every account, or only the active or inactive ones, default first.
  *
  * Not paginated: a shop has a handful of accounts, and the list doubles as the
@@ -188,13 +239,15 @@ export async function listBankAccounts(query: ListBankAccountsQuery): Promise<Ba
   return prisma.bankAccount.findMany({
     where: query.active === undefined ? {} : { active: query.active },
     select: bankAccountSelect,
-    orderBy: [{ isDefault: 'desc' }, { bankName: 'asc' }, { createdAt: 'asc' }],
+    orderBy: accountOrder,
   });
 }
 
 export async function createBankAccount(input: CreateBankAccountInput): Promise<BankAccountView> {
   try {
     const row = await prisma.$transaction(async (tx) => {
+      await assertAccountMethod(input.paymentMethodId, tx);
+
       // The first account, or the first after the default was retired, becomes
       // the default. If two creates both see no default and both try, the unique
       // index lets one through and the other is told to try again.
@@ -206,6 +259,7 @@ export async function createBankAccount(input: CreateBankAccountInput): Promise<
           accountTitle: input.accountTitle,
           accountNumber: input.accountNumber,
           iban: input.iban ?? null,
+          paymentMethodId: input.paymentMethodId,
           isDefault: !hasDefault,
         },
         select: bankAccountSelect,
@@ -224,9 +278,14 @@ export async function updateBankAccount(id: string, input: UpdateBankAccountInpu
     const row = await prisma.$transaction(async (tx) => {
       const existing = await tx.bankAccount.findUnique({
         where: { id },
-        select: { isDefault: true, active: true },
+        select: { isDefault: true, active: true, paymentMethodId: true },
       });
       if (!existing) throw notFound('That bank account was not found.');
+
+      // Checked only when it changes, so an account whose method has since been
+      // retired can still be edited in every other respect.
+      const newMethodId = input.paymentMethodId === existing.paymentMethodId ? undefined : input.paymentMethodId;
+      if (newMethodId !== undefined) await assertAccountMethod(newMethodId, tx);
 
       const data: Prisma.BankAccountUpdateInput = {
         ...(input.bankName === undefined ? {} : { bankName: input.bankName }),
@@ -234,6 +293,7 @@ export async function updateBankAccount(id: string, input: UpdateBankAccountInpu
         ...(input.accountNumber === undefined ? {} : { accountNumber: input.accountNumber }),
         // `null` is a value here: it clears the IBAN. Only `undefined` leaves it alone.
         ...(input.iban === undefined ? {} : { iban: input.iban }),
+        ...(newMethodId === undefined ? {} : { paymentMethod: { connect: { id: newMethodId } } }),
         ...(input.active === undefined ? {} : { active: input.active }),
       };
 

@@ -2,12 +2,13 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@/test/render';
-import { administrator } from '@/test/session';
+import { administrator, staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub } from '@/test/api-mock';
+import { PERMISSIONS } from '@/features/auth/permissions';
 import { WhatsAppPanel } from './whatsapp-panel';
 import { statusRefetchInterval } from './whatsapp.api';
-import type { WhatsAppStatus } from './whatsapp.api';
+import type { WhatsAppSettings, WhatsAppStatus } from './whatsapp.api';
 
 let stub: FetchStub | undefined;
 
@@ -42,11 +43,23 @@ const summary = {
   nextWindowOpensAt: null,
 };
 
+const SETTINGS: WhatsAppSettings = {
+  autoSendInvoices: false,
+  autoSendInvoicesSince: null,
+  remindersEnabled: false,
+  remindersSince: null,
+  autoSendThankYou: false,
+  autoSendThankYouSince: null,
+  messageLanguage: 'ROMAN_URDU',
+  senderName: null,
+  sendPictures: true,
+};
+
 const BASE = {
   'GET /api/auth/me': dataResponse(admin),
   'GET /api/whatsapp/messages': emptyPage,
   'GET /api/whatsapp/messages/summary': dataResponse(summary),
-  'GET /api/whatsapp/settings': dataResponse({ autoSendInvoices: false, autoSendInvoicesSince: null }),
+  'GET /api/whatsapp/settings': dataResponse(SETTINGS),
 };
 
 const made = (key: string) => stub?.calls.some((call) => call.key === key) ?? false;
@@ -204,6 +217,67 @@ describe('WhatsAppPanel', () => {
 
     expect(await screen.findByText(/could not check whatsapp/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /try again/i })).toBeInTheDocument();
+  });
+});
+
+describe('WhatsAppPanel — Messages and Settings tabs', () => {
+  const connected = status({ state: 'CONNECTED', phone: '+92 ••••••4567', connectedAt: '2026-11-16T05:00:00.000Z' });
+
+  it('opens on Messages: sending by hand and the delivery log, under the connection', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/whatsapp/status': dataResponse(connected) });
+    renderWithProviders(<WhatsAppPanel />, { user: admin });
+
+    const tabs = await screen.findByRole('tablist', { name: 'WhatsApp sections' });
+    expect(within(tabs).getByRole('tab', { name: 'Messages' })).toHaveAttribute('aria-selected', 'true');
+    expect(within(tabs).getByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'false');
+    expect(await screen.findByText('Delivery log')).toBeInTheDocument();
+    expect(screen.getByText('Send a message')).toBeInTheDocument();
+    expect(screen.queryByText('Automatic sending')).not.toBeInTheDocument();
+    // The connection sits above the tabs, in view whichever is open: nothing goes while it is down.
+    expect(screen.getByText('+92 ••••••4567')).toBeInTheDocument();
+    // The settings are not read until their tab is opened.
+    expect(made('GET /api/whatsapp/settings')).toBe(false);
+  });
+
+  it('shows what goes out on its own, and how it reads, on the Settings tab', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/whatsapp/status': dataResponse(connected) });
+    renderWithProviders(<WhatsAppPanel />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('tab', { name: 'Settings' }));
+
+    expect(await screen.findByText('Automatic sending')).toBeInTheDocument();
+    expect(screen.getByText('How the messages read')).toBeInTheDocument();
+    expect(await screen.findByRole('switch', { name: 'Send thank-yous and reminders as pictures' })).toBeInTheDocument();
+    expect(screen.queryByText('Delivery log')).not.toBeInTheDocument();
+    expect(screen.getByText('+92 ••••••4567')).toBeInTheDocument();
+  });
+
+  it('opens the tab the address names, so a reload or a shared link lands in the same place', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/whatsapp/status': dataResponse(connected) });
+    renderWithProviders(<WhatsAppPanel />, { user: admin, route: '/settings/whatsapp?tab=settings' });
+
+    expect(await screen.findByRole('tab', { name: 'Settings' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByText('Automatic sending')).toBeInTheDocument();
+  });
+
+  it('shows someone who may only send their messages, without tabs or settings', async () => {
+    const sender = staffUser({ permissions: [PERMISSIONS.WHATSAPP_SEND] });
+    stub = stubFetch({ ...BASE, 'GET /api/auth/me': dataResponse(sender), 'GET /api/whatsapp/status': dataResponse(connected) });
+    renderWithProviders(<WhatsAppPanel />, { user: sender, route: '/settings/whatsapp?tab=settings' });
+
+    expect(await screen.findByText('Delivery log')).toBeInTheDocument();
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.queryByText('Automatic sending')).not.toBeInTheDocument();
+  });
+
+  it('shows someone who may only manage the settings, without the messages', async () => {
+    const manager = staffUser({ permissions: [PERMISSIONS.WHATSAPP_MANAGE] });
+    stub = stubFetch({ ...BASE, 'GET /api/auth/me': dataResponse(manager), 'GET /api/whatsapp/status': dataResponse(connected) });
+    renderWithProviders(<WhatsAppPanel />, { user: manager });
+
+    expect(await screen.findByText('Automatic sending')).toBeInTheDocument();
+    expect(screen.queryByRole('tablist')).not.toBeInTheDocument();
+    expect(screen.queryByText('Delivery log')).not.toBeInTheDocument();
   });
 });
 

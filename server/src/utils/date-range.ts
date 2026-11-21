@@ -161,6 +161,20 @@ export function localDateKey(instant: Date, timeZone: string): string {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+const timeFormatters = new Map<string, Intl.DateTimeFormat>();
+
+/** The local wall-clock time of an instant in `timeZone`, as `HH:mm` on the 24-hour clock. */
+export function localTimeKey(instant: Date, timeZone: string): string {
+  let formatter = timeFormatters.get(timeZone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+    timeFormatters.set(timeZone, formatter);
+  }
+  const parts = formatter.formatToParts(instant);
+  const read = (type: string) => parts.find((part) => part.type === type)?.value ?? '00';
+  return `${read('hour')}:${read('minute')}`;
+}
+
 /** Every local date key in a range, in order — used to fill gaps in a series. */
 export function enumerateDateKeys(range: DateRange, timeZone: string): string[] {
   const keys: string[] = [];

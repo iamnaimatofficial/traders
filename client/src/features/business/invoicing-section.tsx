@@ -1,6 +1,7 @@
 import { Printer } from 'lucide-react';
+import { useWatch } from 'react-hook-form';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
-import { Field, FormAlert, Input, SettingRow, Textarea } from '@/components/ui/field';
+import { Field, FormAlert, Input, Select, SettingRow, Textarea } from '@/components/ui/field';
 import { SaveBar } from '@/components/ui/save-bar';
 import { ErrorState, LoadingState } from '@/components/ui/states';
 import { INVOICING_FIELDS } from './business-form-values';
@@ -9,6 +10,7 @@ import { useBusinessSection } from './use-business-section';
 /** Invoices and printing: how invoice numbers are made, the currency, and what prints under the items. */
 export function InvoicingSection() {
   const { query, form, saveState, formError, submit, discard } = useBusinessSection(INVOICING_FIELDS);
+  const slipPaper = useWatch({ control: form.control, name: 'slipPaper' });
 
   if (query.isPending) return <LoadingState label="Loading business settings…" />;
   if (query.isError) return <ErrorState message={query.error.message} onRetry={() => void query.refetch()} />;
@@ -68,6 +70,38 @@ export function InvoicingSection() {
                 <span className="block text-xs font-normal text-muted-foreground">
                   Shows each line&rsquo;s product code beneath its name. Turning it off changes the printed invoice
                   only &mdash; the code stays on the record.
+                </span>
+              </span>
+            </label>
+          </SettingRow>
+
+          <Field
+            layout="row"
+            label="Thermal printer"
+            description="The roll in the counter's receipt printer. With one set, invoices also print as a slip."
+            error={errors.slipPaper?.message}
+          >
+            {(controlProps) => (
+              <Select {...controlProps} {...form.register('slipPaper')}>
+                <option value="OFF">Off: print A4 invoices only</option>
+                <option value="MM80">80 mm roll</option>
+                <option value="MM58">58 mm roll</option>
+              </Select>
+            )}
+          </Field>
+
+          <SettingRow title="After a sale" description="What happens once a sale is saved at the counter.">
+            <label className="flex items-start gap-2.5 text-sm font-medium">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-input accent-primary disabled:opacity-50"
+                disabled={slipPaper === 'OFF'}
+                {...form.register('slipAfterSale')}
+              />
+              <span>
+                Open the slip after each sale
+                <span className="block text-xs font-normal text-muted-foreground">
+                  The sale's slip opens ready to print, one click away. Needs a thermal printer set above.
                 </span>
               </span>
             </label>

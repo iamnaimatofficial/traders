@@ -88,11 +88,11 @@ suite('order bookers and area routes', () => {
     return { ...response.body.data, email, password: 'CorrectHorse1!' };
   };
 
-  const createCustomer = async (name: string, areaId: string | null) => {
+  const createCustomer = async (name: string, areaId: string | null, openingBalance = '0') => {
     const response = await request(app)
       .post('/api/customers')
       .set('Cookie', adminCookies)
-      .send({ name, typeId, areaId, openingBalance: '0' })
+      .send({ name, typeId, areaId, openingBalance })
       .expect(201);
     return response.body.data.id as string;
   };
@@ -630,17 +630,29 @@ suite('order bookers and area routes', () => {
         .expect(201);
     });
 
-    /** A sale credited to `bookerId`, with `paid` taken at the counter. */
-    const sellFor = (bookerId: string | null, unitPrice: string, paid: string) =>
+    /** A sale to `customer` credited to `bookerId`, with `paid` taken at the counter. */
+    const sellTo = (customer: string, bookerId: string | null, unitPrice: string, paid: string) =>
       request(app)
         .post('/api/invoices')
         .set('Cookie', adminCookies)
         .send({
-          customerId,
+          customerId: customer,
           items: [{ productId: riceId, quantity: '1', unitPrice }],
           paidAmount: paid,
           ...(bookerId ? { orderBookerId: bookerId } : {}),
         })
+        .expect(201);
+
+    /** The same, to Ali Traders. */
+    const sellFor = (bookerId: string | null, unitPrice: string, paid: string) =>
+      sellTo(customerId, bookerId, unitPrice, paid);
+
+    /** A receipt from `customer` recorded later, by the office unless someone else is named. */
+    const receive = (customer: string, amount: string, cookies: string[] = adminCookies) =>
+      request(app)
+        .post('/api/payments')
+        .set('Cookie', cookies)
+        .send({ partyType: 'CUSTOMER', customerId: customer, amount, paymentMethod: 'Cash' })
         .expect(201);
 
     const report = () =>
@@ -685,16 +697,11 @@ suite('order bookers and area routes', () => {
       });
     });
 
-    it('credits a later receipt to whoever recorded it', async () => {
+    it('credits a later receipt to the booker whose sale it pays', async () => {
       const imran = await createBooker('Imran Yousaf');
       await sellFor(imran.id, '4000', '0');
 
-      const cookies = await signIn(app, imran);
-      await request(app)
-        .post('/api/payments')
-        .set('Cookie', cookies)
-        .send({ partyType: 'CUSTOMER', customerId, amount: '1200', paymentMethod: 'Cash' })
-        .expect(201);
+      await receive(customerId, '1200', await signIn(app, imran));
 
       const response = await report();
       expect(rowFor(response.body, 'Imran Yousaf')).toMatchObject({
@@ -703,6 +710,71 @@ suite('order bookers and area routes', () => {
         // Credit added this period, less what came back in it.
         netCredit: '2800',
       });
+    });
+
+    it('credits the booker even when the office records the money', async () => {
+      // A booker hands the day's cash in and the office keys it. The money is
+      // still the booker's customer paying the booker's credit back.
+      const imran = await createBooker('Imran Yousaf');
+      await sellFor(imran.id, '4000', '0');
+
+      await receive(customerId, '900');
+
+      const response = await report();
+      expect(rowFor(response.body, 'Imran Yousaf')).toMatchObject({ credit: '4000', recovered: '900' });
+      // Keying a receipt in sells nothing and recovers nothing of one's own.
+      expect(rowFor(response.body, 'Owner')).toBeUndefined();
+      expect(response.body.data.totals.recovered).toBe('900');
+    });
+
+    it("counts sales and recovery for the booker on the invoice, not the one whose round the customer is on", async () => {
+      // The shop on Zubair's round was booked by Imran. Imran made the sale and
+      // gave the credit, so the sale and the money coming back are both his.
+      const iqbal = await createArea('Iqbal Town');
+      const zubair = await createBooker('Zubair Ali', [iqbal]);
+      const imran = await createBooker('Imran Yousaf');
+      const shop = await createCustomer('Madina Store', iqbal);
+
+      await sellTo(shop, imran.id, '4000', '0');
+      await receive(shop, '1500', await signIn(app, zubair));
+
+      const response = await report();
+      expect(rowFor(response.body, 'Imran Yousaf')).toMatchObject({ sales: '4000', credit: '4000', recovered: '1500' });
+      expect(rowFor(response.body, 'Zubair Ali')).toBeUndefined();
+
+      const charts = await getCharts({ days: 30, topProducts: 5 });
+      expect(charts.orderBookers).toEqual([
+        expect.objectContaining({ name: 'Imran Yousaf', sales: '4000', credit: '4000', recovered: '1500' }),
+      ]);
+    });
+
+    it('pays the oldest credit first, splitting a receipt between two bookers', async () => {
+      const imran = await createBooker('Imran Yousaf');
+      const zubair = await createBooker('Zubair Ali');
+      await sellFor(imran.id, '4000', '0');
+      await sellFor(zubair.id, '3000', '0');
+
+      await receive(customerId, '5000');
+
+      const response = await report();
+      expect(rowFor(response.body, 'Imran Yousaf')).toMatchObject({ recovered: '4000', netCredit: '0' });
+      expect(rowFor(response.body, 'Zubair Ali')).toMatchObject({ recovered: '1000', netCredit: '2000' });
+      expect(response.body.data.totals.recovered).toBe('5000');
+    });
+
+    it('keeps money an opening balance was owed under no order booker, so the totals still match', async () => {
+      // No invoice names a booker for an opening balance, so nobody sold it.
+      const imran = await createBooker('Imran Yousaf');
+      const shop = await createCustomer('Old Account', null, '2000');
+      await sellTo(shop, imran.id, '1000', '0');
+
+      // The opening balance is older, so it is paid first.
+      await receive(shop, '2500');
+
+      const response = await report();
+      expect(rowFor(response.body, 'No order booker')).toMatchObject({ invoices: 0, recovered: '2000' });
+      expect(rowFor(response.body, 'Imran Yousaf')).toMatchObject({ recovered: '500' });
+      expect(response.body.data.totals.recovered).toBe('2500');
     });
 
     it('keeps a counter sale in the report, so the totals still match the shop', async () => {
@@ -718,24 +790,20 @@ suite('order bookers and area routes', () => {
       expect(response.body.data.totals.sales).toBe('5000');
     });
 
-    it('shows somebody who only collected, even though they sold nothing', async () => {
-      // The office recording a recovery has no sales row at all. A plain join
-      // would drop them and lose the money; the report has to show it.
+    it('shows a booker whose old credit came back in a period they sold nothing', async () => {
+      // A booker with no sales row at all. A plain join would drop them and lose
+      // the money; the report has to show it.
       const imran = await createBooker('Imran Yousaf');
       await sellFor(imran.id, '4000', '0');
+      await receive(customerId, '900');
+      // The sale belongs to January; the money came back today.
+      await prisma.invoice.updateMany({ data: { date: new Date('2026-01-01T06:00:00.000Z') } });
 
-      await request(app)
-        .post('/api/payments')
+      const response = await request(app)
+        .get('/api/reports/order-booker-performance?dateFrom=2026-02-01')
         .set('Cookie', adminCookies)
-        .send({ partyType: 'CUSTOMER', customerId, amount: '900', paymentMethod: 'Cash' })
-        .expect(201);
-
-      const response = await report();
-      expect(rowFor(response.body, 'Owner')).toMatchObject({
-        invoices: 0,
-        sales: '0',
-        recovered: '900',
-      });
+        .expect(200);
+      expect(rowFor(response.body, 'Imran Yousaf')).toMatchObject({ invoices: 0, sales: '0', recovered: '900' });
       expect(response.body.data.totals.recovered).toBe('900');
     });
 

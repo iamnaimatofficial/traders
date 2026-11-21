@@ -1,9 +1,28 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { isCashMethod, usePaymentMethodOptions } from '@/features/payment-methods/use-payment-methods';
 import { useActiveBankAccounts } from './use-bank-accounts';
+import type { BankAccount } from './bank-accounts.api';
 
 /**
- * Whether a form should ask "which account" for the payment method it has.
+ * The accounts a payment by `methodName` may go to: the ones that method reaches —
+ * the JazzCash wallets for JazzCash, the bank accounts for Bank — or, when it
+ * reaches none of its own (Other, a cheque), every account.
+ *
+ * Matched by name, ignoring case and surrounding spaces, the way the method picker
+ * matches; the account carries its method's current name, so a renamed method
+ * still finds its accounts. The order is kept, so the default stays first and the
+ * account a form starts on is the one the server would choose for a payment that
+ * names none.
+ */
+export function accountsForMethod(accounts: readonly BankAccount[], methodName: string): readonly BankAccount[] {
+  const wanted = methodName.trim().toLowerCase();
+  const own = accounts.filter((account) => account.paymentMethod?.name.toLowerCase() === wanted);
+  return own.length > 0 ? own : accounts;
+}
+
+/**
+ * Whether a form should ask "which account" for the payment method it has, and
+ * which accounts it may offer.
  *
  * Only when the method is known not to be cash — money in the drawer is in no
  * account — and the shop has at least one active account to name. With none, the
@@ -11,8 +30,9 @@ import { useActiveBankAccounts } from './use-bank-accounts';
  */
 export function useBankAccountPickerState(methodName: string) {
   const { options } = usePaymentMethodOptions();
-  const { accounts, isReady } = useActiveBankAccounts();
+  const { accounts: active, isReady } = useActiveBankAccounts();
   const cash = isCashMethod(options, methodName);
+  const accounts = useMemo(() => accountsForMethod(active, methodName), [active, methodName]);
 
   return {
     accounts,

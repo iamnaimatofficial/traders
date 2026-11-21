@@ -3,7 +3,14 @@ import type { BusinessFormValues } from './business.schema';
 
 /** The fields each business section edits. Together they are the whole record. */
 export const DETAILS_FIELDS = ['name', 'address', 'phones'] as const;
-export const INVOICING_FIELDS = ['invoicePrefix', 'currency', 'invoiceNote', 'invoiceShowSku'] as const;
+export const INVOICING_FIELDS = [
+  'invoicePrefix',
+  'currency',
+  'invoiceNote',
+  'invoiceShowSku',
+  'slipPaper',
+  'slipAfterSale',
+] as const;
 export const DAY_AND_CASH_FIELDS = [
   'timezone',
   'defaultPaymentMethod',
@@ -32,6 +39,8 @@ export const EMPTY_BUSINESS_VALUES: BusinessFormValues = {
   defaultCustomerTypeId: '',
   invoiceNote: '',
   invoiceShowSku: true,
+  slipPaper: 'OFF',
+  slipAfterSale: false,
 };
 
 /** The saved record as the inputs edit it: nulls become blanks, and the date loses its time. */
@@ -52,6 +61,8 @@ export function toFormValues(settings: BusinessSettings): BusinessFormValues {
     defaultCustomerTypeId: settings.defaultCustomerTypeId ?? '',
     invoiceNote: settings.invoiceNote ?? '',
     invoiceShowSku: settings.invoiceShowSku,
+    slipPaper: settings.slipPaper,
+    slipAfterSale: settings.slipAfterSale,
   };
 }
 
@@ -82,6 +93,9 @@ export function toPayload(values: BusinessFormValues): BusinessSettingsPayload {
     openingCashDate: values.openingCashDate === '' ? null : values.openingCashDate,
     invoiceNote: values.invoiceNote.trim() === '' ? null : values.invoiceNote,
     invoiceShowSku: values.invoiceShowSku,
+    slipPaper: values.slipPaper,
+    // No printer, no slip to open: the switch is only kept on with a roll set.
+    slipAfterSale: values.slipPaper !== 'OFF' && values.slipAfterSale,
   };
 }
 

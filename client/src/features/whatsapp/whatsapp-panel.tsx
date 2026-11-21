@@ -1,16 +1,19 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link2, LoaderCircle, MessageCircle, Smartphone, Unlink } from 'lucide-react';
+import { Link2, ListChecks, LoaderCircle, MessageCircle, SlidersHorizontal, Smartphone, Unlink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge, Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Callout } from '@/components/ui/callout';
 import { Dialog } from '@/components/ui/dialog';
 import { FormAlert } from '@/components/ui/field';
 import { ErrorState, LoadingState } from '@/components/ui/states';
+import { Tabs } from '@/components/ui/tabs';
+import type { TabItem } from '@/components/ui/tabs';
 import { formatDateTime } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
-import { AutomaticSendingCard } from './automatic-sending-card';
+import { AutomaticSendingCard, MessageWordingCard } from './automatic-sending-card';
 import { MessageLog } from './message-log';
 import { SendMessageCard } from './send-message-card';
 import { useWhatsAppStatus } from './use-whatsapp-status';
@@ -36,20 +39,46 @@ const LABELS: Record<WhatsAppState, { label: string; tone: Tone }> = {
 /** States from which pressing Link starts a fresh pairing. */
 const CAN_LINK: ReadonlySet<WhatsAppState> = new Set(['NOT_LINKED', 'LOGGED_OUT', 'ERROR']);
 
+type Section = 'messages' | 'settings';
+
+const SECTIONS: Record<Section, TabItem<Section>> = {
+  messages: { id: 'messages', label: 'Messages', icon: ListChecks },
+  settings: { id: 'settings', label: 'Settings', icon: SlidersHorizontal },
+};
+
 /**
- * Settings → WhatsApp: link the shop's number, see whether it is connected.
+ * Settings → WhatsApp: the linked number, then two tabs.
  *
  * One account, linked once by scanning a QR code from the phone that holds it
- * (WhatsApp → Linked devices → Link a device). Everything else — whether the
- * connection is up, why it dropped, when it will retry — is the server's to
- * report and this page's only to show.
+ * (WhatsApp → Linked devices → Link a device). Whether it is connected, why it
+ * dropped and when it will retry are the server's to report and this page's only to
+ * show, at the top, whichever tab is open: nothing goes while it is down.
+ *
+ * Messages is the day's work: send one by hand, and the log of everything sent and
+ * what became of it. Settings is decided once: what goes out on its own, and how it
+ * reads. Each tab is there only for those allowed it, and the open one is kept in the
+ * address (`?tab=settings`), so a reload or a shared link opens the same view.
  */
 export function WhatsAppPanel() {
   const status = useWhatsAppStatus();
   const { can } = useSession();
+  const [params, setParams] = useSearchParams();
   // Linking the number and messaging with it are separate permissions.
   const canSend = can(PERMISSIONS.WHATSAPP_SEND);
   const canManage = can(PERMISSIONS.WHATSAPP_MANAGE);
+
+  const sections = [...(canSend ? [SECTIONS.messages] : []), ...(canManage ? [SECTIONS.settings] : [])];
+  const first = sections[0]?.id;
+  const section = sections.find((item) => item.id === params.get('tab'))?.id ?? first;
+
+  // A tab is a view of this page, not a page of its own: the address is swapped in place,
+  // so Back leaves WhatsApp instead of stepping through every tab clicked.
+  const show = (next: Section) => {
+    const search = new URLSearchParams(params);
+    if (next === first) search.delete('tab');
+    else search.set('tab', next);
+    setParams(search, { replace: true });
+  };
 
   if (status.isPending) return <LoadingState label="Checking WhatsApp…" />;
   if (status.isError) {
@@ -65,9 +94,32 @@ export function WhatsAppPanel() {
   return (
     <div className="grid grid-cols-1 gap-6">
       <Connection status={status.data} />
-      {canManage && <AutomaticSendingCard />}
-      {canSend && <SendMessageCard />}
-      {canSend && <MessageLog />}
+      {section &&
+        (sections.length > 1 ? (
+          <Tabs label="WhatsApp sections" tabs={sections} value={section} onChange={show} idPrefix="whatsapp-tab">
+            <SectionContent section={section} />
+          </Tabs>
+        ) : (
+          <SectionContent section={section} />
+        ))}
+    </div>
+  );
+}
+
+function SectionContent({ section }: { section: Section }) {
+  if (section === 'messages') {
+    return (
+      <div className="grid grid-cols-1 gap-6">
+        <SendMessageCard />
+        <MessageLog />
+      </div>
+    );
+  }
+  // Side by side where there is room for both; one above the other on a phone.
+  return (
+    <div className="grid grid-cols-1 gap-6 xl:grid-cols-2 xl:items-start">
+      <AutomaticSendingCard />
+      <MessageWordingCard />
     </div>
   );
 }
@@ -87,7 +139,7 @@ function Connection({ status }: { status: WhatsAppStatus }) {
 
   return (
     <>
-      <Card className="max-w-2xl">
+      <Card>
         <CardHeader
           icon={MessageCircle}
           tint="amber"
