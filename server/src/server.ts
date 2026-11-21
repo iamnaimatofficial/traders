@@ -32,7 +32,7 @@ async function start(): Promise<void> {
     logger.info({ port: env.PORT, env: env.NODE_ENV, origin: env.APP_ORIGIN }, 'Naimat Traders API started');
   });
 
-  // After the API is listening, and not awaited: the till must be up whether or not
+  // After the API is listening, and not awaited: the till must be up whether or not *
   // WhatsApp is. A no-op unless WHATSAPP_ENABLED=true, and it never throws — a
   // problem with the connection shows up in its status, not as a failed start.
   void whatsapp.start();
