@@ -74,21 +74,25 @@ A normal stop (PM2 restart, Ctrl+C) releases the lease and closes the connection
 | --- | --- | --- |
 | Off | `WHATSAPP_ENABLED` is false here | Nothing — this is the default |
 | Waiting | Another copy holds the connection | Normally nothing; it takes over if that copy stops |
-| Not linked | No account linked | Press **Link WhatsApp** |
+| Not linked | No account linked — including a link whose connection dropped before its code was scanned, which is never retried on its own (the message names WhatsApp's code) | Press **Link WhatsApp** |
 | Waiting for scan | QR code is showing | Scan it from the phone; the code refreshes itself |
-| Connecting / Reconnecting | Reaching WhatsApp; retries are automatic, 2 s growing to 60 s, and the screen shows which attempt is next | Normally nothing. **Reconnect now** skips the wait; if it keeps failing (the message changes after 5 tries), check the internet, then **Unlink and link again** |
+| Connecting / Reconnecting | Reaching WhatsApp with a linked account; retries are automatic, 2 s growing to 60 s, and the screen shows which attempt is next | Normally nothing. **Reconnect now** skips the wait; if it keeps failing (after 5 tries the message changes and names WhatsApp's code), check the internet, then **Unlink and link again** |
 | Connected | Ready to send | — |
-| Unlinked | The phone removed the device, or WhatsApp called the saved login broken (codes 500 / 411) three times in a row | Press **Link again** |
+| Unlinked | The phone logged the device out (WhatsApp's "device removed", whichever code it comes with), or WhatsApp called the saved login broken (codes 500 / 411) three times in a row | Press **Link again** |
 | Taken over | The same login was opened somewhere else | Close the other session, then press **Reconnect now**, or **Unlink and link again** |
 | Refused | WhatsApp refused the connection | Check the number is not restricted on the phone, then **Reconnect now**, or **Unlink and link again** |
 | Problem | The stored login could not be read (wrong key?) | Restore the key, or press **Link again** to start over |
 
+**Disconnect** logs the device out on WhatsApp first, while the connection is still
+open, so it leaves the phone's *Linked devices* too; then the login is forgotten.
+
 **Unlink and link again** forgets the saved login, working or not, and shows a new
-QR code straight away; the plain Link is refused while a login is still saved. A
-login that cannot connect cannot log itself out either, so its entry usually stays
-on the phone: remove it under *Linked devices* before scanning, since a phone holds
-only a few linked devices. Messages already waiting stay queued and go out once it is
-linked again.
+QR code straight away; the plain Link is refused while a login is still saved. If
+WhatsApp cannot be reached for the code, it stops at **Not linked** with the reason,
+never at Reconnecting. A login that cannot connect cannot log itself out either, so
+its entry usually stays on the phone: remove it under *Linked devices* before
+scanning, since a phone holds only a few linked devices. Messages already waiting
+stay queued and go out once it is linked again.
 
 The QR code is only ever sent to people with the `whatsapp.manage` permission.
 People with `whatsapp.send` can see the status but not the code, and are shown none

@@ -113,6 +113,27 @@ function statusCodeOf(error: unknown): number | undefined {
   return (error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
 }
 
+/**
+ * The phone logged this device out. WhatsApp says so with a stream error whose reason is a
+ * conflict of type "device_removed", which the library reports as a takeover (440) unless
+ * WhatsApp also attaches a 401 — so the reason is read, not only the code.
+ */
+function removedFromPhone(error: unknown): boolean {
+  const reason = (error as { data?: { tag?: string; attrs?: { type?: string } } } | undefined)?.data;
+  return reason?.tag === 'conflict' && reason.attrs?.type === 'device_removed';
+}
+
+/** How long a logout may take before the unlink goes ahead without it. */
+const LOGOUT_TIMEOUT_MS = 5_000;
+
+function endSocket(socket: Socket | null): void {
+  try {
+    socket?.end(undefined);
+  } catch {
+    // Already closed.
+  }
+}
+
 function maskPhone(jid: string | undefined): string | null {
   const digits = jid?.split(':')[0]?.split('@')[0]?.replace(/\D/g, '');
   if (!digits || digits.length < 6) return null;
@@ -265,15 +286,26 @@ export class WhatsAppConnection {
    */
   async unlink(): Promise<void> {
     this.assertRunnable();
-    const socket = this.socket;
-    this.closeSocket();
+    // Stop listening first, so the close the logout causes is not taken for the phone unlinking
+    // us; but end the socket only after the logout. A logout sent down a closed socket never
+    // arrives, and the phone keeps this device in its Linked devices.
+    const socket = this.detachSocket();
     this.clearTimers();
+    let giveUp: NodeJS.Timeout | undefined;
     try {
-      await socket?.logout();
+      await Promise.race([
+        socket?.logout(),
+        new Promise((_, reject) => {
+          giveUp = setTimeout(() => reject(new Error('timed out')), LOGOUT_TIMEOUT_MS);
+        }),
+      ]);
     } catch {
-      // Not connected, or already unlinked at the other end. Either way the goal
-      // — no login on this side — is met by what follows.
+      // Not connected, already unlinked at the other end, or too slow to answer. Either way the
+      // goal — no login on this side — is met by what follows.
+    } finally {
+      clearTimeout(giveUp);
     }
+    endSocket(socket);
     await this.deps.clearAuth();
     this.auth = null;
     this.qr = null;
@@ -511,24 +543,19 @@ export class WhatsAppConnection {
       this.deps.logger.info('WhatsApp connected');
     }
 
-    if (connection === 'close') await this.onClosed(generation, statusCodeOf(lastDisconnect?.error));
+    if (connection === 'close') await this.onClosed(generation, lastDisconnect?.error);
   }
 
-  private async onClosed(generation: number, code: number | undefined): Promise<void> {
+  /** A login worth reconnecting: linked before, or scanned just now and finishing its link. */
+  private hasLogin(): boolean {
+    return Boolean(this.auth?.linked || this.auth?.state.creds.me?.id);
+  }
+
+  private async onClosed(generation: number, error: unknown): Promise<void> {
+    const code = statusCodeOf(error);
     this.qr = null;
     this.connectedAt = null;
-    this.deps.logger.warn({ code }, 'WhatsApp connection closed');
-
-    if (code === REASON.loggedOut) {
-      // Removed from the phone's linked devices. The login is dead; keeping it
-      // would only make every later start fail the same way.
-      await this.deps.clearAuth().catch(() => undefined);
-      this.auth = null;
-      this.closeSocket();
-      this.state = 'LOGGED_OUT';
-      this.message = 'WhatsApp was unlinked from the phone. Link it again to resume sending.';
-      return;
-    }
+    this.deps.logger.warn({ code, removedFromPhone: removedFromPhone(error) || undefined }, 'WhatsApp connection closed');
 
     if (code === REASON.restartRequired) {
       // Expected, once, right after a successful scan: the link completes by
@@ -536,6 +563,36 @@ export class WhatsAppConnection {
       this.state = 'CONNECTING';
       this.message = null;
       await this.connect();
+      return;
+    }
+
+    if (!this.hasLogin()) {
+      // A link that never completed: no code was scanned, so there is no account to reconnect.
+      // Retrying would only show "Reconnecting" for nothing; the shop presses Link instead.
+      this.closeSocket();
+      this.attempts = 0;
+      this.brokenCloses = 0;
+      this.retryAt = null;
+      this.state = 'NOT_LINKED';
+      this.message =
+        code === REASON.timedOut
+          ? 'The QR code expired before it was scanned. Press Link WhatsApp for a new one.'
+          : `The connection to WhatsApp dropped before a QR code was scanned${code ? ` (WhatsApp code ${code})` : ''}. ` +
+            "Check this computer's internet connection, then press Link WhatsApp.";
+      return;
+    }
+
+    if (code === REASON.loggedOut || removedFromPhone(error)) {
+      // Removed from the phone's linked devices. The login is dead; keeping it
+      // would only make every later start fail the same way.
+      await this.deps.clearAuth().catch(() => undefined);
+      this.auth = null;
+      this.closeSocket();
+      this.attempts = 0;
+      this.brokenCloses = 0;
+      this.retryAt = null;
+      this.state = 'LOGGED_OUT';
+      this.message = 'WhatsApp was unlinked from the phone. Link it again to resume sending.';
       return;
     }
 
@@ -550,14 +607,6 @@ export class WhatsAppConnection {
       this.closeSocket();
       this.state = 'REJECTED';
       this.message = 'WhatsApp refused this connection. The number may be restricted — check the WhatsApp app on the phone.';
-      return;
-    }
-
-    if (code === REASON.timedOut && !this.auth?.linked) {
-      // Never got as far as a scan: the QR code ran out its time.
-      this.closeSocket();
-      this.state = 'NOT_LINKED';
-      this.message = 'The QR code expired before it was scanned. Press Link WhatsApp for a new one.';
       return;
     }
 
@@ -579,10 +628,11 @@ export class WhatsAppConnection {
       this.brokenCloses = 0;
     }
 
-    if (generation === this.generation) this.scheduleReconnect();
+    if (generation === this.generation) this.scheduleReconnect(code);
   }
 
-  private scheduleReconnect(): void {
+  /** `code` is WhatsApp's reason for the last close, when it gave one. */
+  private scheduleReconnect(code?: number): void {
     if (this.stopping || !this.hasLease) return;
     this.attempts += 1;
     // Doubling, capped, with a little jitter: a router coming back should not be
@@ -590,9 +640,12 @@ export class WhatsAppConnection {
     const base = Math.min(BACKOFF_CAP_MS, BACKOFF_START_MS * 2 ** (this.attempts - 1));
     const delay = Math.trunc(base * (0.8 + Math.random() * 0.4));
     this.state = 'RECONNECTING';
+    // Past a few tries the code is named, so whoever helps the shop can tell a blocked network
+    // from a refused version without the server's log.
     this.message =
       this.attempts >= SLOW_HINT_AFTER
-        ? `WhatsApp has not reconnected after ${this.attempts} tries. Check this computer's internet connection, or unlink and link again.`
+        ? `WhatsApp has not reconnected after ${this.attempts} tries${code ? ` (WhatsApp code ${code})` : ''}. ` +
+          "Check this computer's internet connection, or unlink and link again."
         : 'The connection to WhatsApp was lost. Retrying automatically.';
     this.retryAt = this.now() + delay;
 
@@ -607,14 +660,15 @@ export class WhatsAppConnection {
 
   /** Ends the socket *without* logging out, and makes anything it still emits ignorable. */
   private closeSocket(): void {
+    endSocket(this.detachSocket());
+  }
+
+  /** Lets go of the socket without ending it: whatever it emits from now on is ignored. */
+  private detachSocket(): Socket | null {
     const socket = this.socket;
     this.socket = null;
     this.generation += 1;
-    try {
-      socket?.end(undefined);
-    } catch {
-      // Already closed.
-    }
+    return socket;
   }
 }
 

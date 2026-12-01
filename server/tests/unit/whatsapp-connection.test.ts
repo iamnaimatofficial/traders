@@ -18,8 +18,16 @@ class FakeSocket {
   handlers = new Map<string, (payload: unknown) => void>();
   ev = { on: (event: string, handler: (payload: unknown) => void) => void this.handlers.set(event, handler) };
   user: { id: string } | undefined;
-  end = vi.fn();
-  logout = vi.fn(async () => undefined);
+  /** Ended by either side. As with the library, a closed socket cannot send a logout. */
+  closed = false;
+  end = vi.fn(() => {
+    this.closed = true;
+  });
+  logout = vi.fn(async () => {
+    if (this.closed) throw new Error('Connection Closed');
+    // As the library does: tells WhatsApp, then ends the socket with a logged-out close.
+    this.close(401);
+  });
 
   emit(event: string, payload?: unknown): void {
     this.handlers.get(event)?.(payload);
@@ -28,10 +36,12 @@ class FakeSocket {
     this.user = { id };
     this.emit('connection.update', { connection: 'open' });
   }
-  close(statusCode?: number): void {
+  /** `data` is what the library attaches to a stream error: its reason node. */
+  close(statusCode?: number, data?: unknown): void {
+    this.closed = true;
     this.emit('connection.update', {
       connection: 'close',
-      lastDisconnect: { error: { output: { statusCode } } },
+      lastDisconnect: { error: { output: { statusCode }, data } },
     });
   }
 }
@@ -337,6 +347,57 @@ describe('linking an account', () => {
     await r.conn.stop();
   });
 
+  it('stops at "not linked" when WhatsApp cannot be reached for a code, instead of retrying an account that is not there', async () => {
+    const r = rig({ linked: false });
+    await r.conn.start();
+    await r.conn.startLinking();
+
+    r.sockets[0]!.close(428);
+    await settle();
+
+    expect(r.conn.getStatus()).toMatchObject({ state: 'NOT_LINKED', qr: null, attempts: null, retryInSeconds: null });
+    expect(r.conn.getStatus().message).toMatch(/internet connection, then press Link WhatsApp/i);
+    // WhatsApp's own code is named, so whoever helps the shop can tell a blocked network from a refused version.
+    expect(r.conn.getStatus().message).toContain('428');
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(r.sockets).toHaveLength(1);
+    await r.conn.stop();
+  });
+
+  it('stops at "not linked" when the connection drops while a code is showing', async () => {
+    const r = rig({ linked: false });
+    await r.conn.start();
+    await r.conn.startLinking();
+    r.sockets[0]!.emit('connection.update', { qr: 'qr' });
+    await settle();
+
+    r.sockets[0]!.close(500);
+    await settle();
+
+    expect(r.conn.getStatus()).toMatchObject({ state: 'NOT_LINKED', qr: null });
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(r.sockets).toHaveLength(1);
+    await r.conn.stop();
+  });
+
+  it('keeps retrying a link that was just scanned, while it completes', async () => {
+    const r = rig({ linked: false });
+    await r.conn.start();
+    await r.conn.startLinking();
+    r.sockets[0]!.emit('connection.update', { qr: 'qr' });
+    await settle();
+    // Scanned: the library holds the new identity, and WhatsApp asks to restart.
+    r.auth.state.creds.me = { id: '923001234567:12@s.whatsapp.net' } as never;
+    r.sockets[0]!.close(515);
+    await settle();
+
+    r.sockets[1]!.close(428);
+    await settle();
+
+    expect(r.conn.getStatus().state).toBe('RECONNECTING');
+    await r.conn.stop();
+  });
+
   it('will not link over an account that is already linked', async () => {
     const r = rig();
     await r.conn.start();
@@ -472,6 +533,8 @@ describe('when the connection drops', () => {
     expect(status.attempts).toBe(5);
     expect(status.message).toMatch(/not reconnected after 5 tries/i);
     expect(status.message).toMatch(/unlink and link again/i);
+    // The last of WhatsApp's own codes, so whoever helps the shop can tell why it keeps failing.
+    expect(status.message).toContain('WhatsApp code 428');
     await r.conn.stop();
   });
 
@@ -539,6 +602,21 @@ describe('when WhatsApp ends the session', () => {
     expect(r.conn.getStatus().message).toMatch(/unlinked from the phone/i);
     expect(r.clearAuth).toHaveBeenCalledOnce();
     // And it does not hammer a login that can never work again.
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(r.sockets).toHaveLength(1);
+    await r.conn.stop();
+  });
+
+  it('treats being removed from the phone as an unlink, though WhatsApp words it as a conflict', async () => {
+    const r = await connected();
+
+    // The stream error WhatsApp sends when the phone logs this device out; the library calls it a takeover.
+    r.sockets[0]!.close(440, { tag: 'conflict', attrs: { type: 'device_removed' } });
+    await settle();
+
+    expect(r.conn.getStatus().state).toBe('LOGGED_OUT');
+    expect(r.conn.getStatus().message).toMatch(/unlinked from the phone/i);
+    expect(r.clearAuth).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(r.sockets).toHaveLength(1);
     await r.conn.stop();
@@ -636,8 +714,12 @@ describe('unlinking and linking again in one step', () => {
     await settle();
     r.sockets[0]!.close(code);
     await settle();
-    // What the next load finds once the old login has been cleared.
-    (r.deps.loadAuth as ReturnType<typeof vi.fn>).mockResolvedValue({ ...r.auth, linked: false });
+    // What the next load finds once the old login has been cleared: fresh keys, no identity.
+    (r.deps.loadAuth as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...r.auth,
+      linked: false,
+      state: { creds: {}, keys: {} } as never,
+    });
     return r;
   }
 
@@ -667,6 +749,20 @@ describe('unlinking and linking again in one step', () => {
     await settle();
 
     expect(r.conn.getStatus().state).toBe('WAITING_FOR_SCAN');
+    await r.conn.stop();
+  });
+
+  it('ends on "not linked" with a way to link, never on reconnecting, when WhatsApp cannot be reached for a code', async () => {
+    const r = await stuck(428);
+
+    await r.conn.relink();
+    r.sockets.at(-1)!.close(428);
+    await settle();
+
+    expect(r.conn.getStatus()).toMatchObject({ state: 'NOT_LINKED', attempts: null });
+    const sockets = r.sockets.length;
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(r.sockets).toHaveLength(sockets);
     await r.conn.stop();
   });
 
@@ -752,7 +848,7 @@ describe('shutting down and unlinking', () => {
     expect(r.sockets).toHaveLength(1);
   });
 
-  it('unlinks for good on request: tells WhatsApp, then forgets the login', async () => {
+  it('unlinks for good on request: tells WhatsApp, so the phone drops this device, then forgets the login', async () => {
     const r = rig();
     await r.conn.start();
     r.sockets[0]!.open();
@@ -761,6 +857,8 @@ describe('shutting down and unlinking', () => {
     await r.conn.unlink();
 
     expect(r.sockets[0]!.logout).toHaveBeenCalledOnce();
+    // Sent while the connection was still open: a logout sent down a closed socket never arrives.
+    await expect(r.sockets[0]!.logout.mock.results[0]!.value).resolves.toBeUndefined();
     expect(r.clearAuth).toHaveBeenCalledOnce();
     expect(r.conn.getStatus()).toMatchObject({ state: 'NOT_LINKED', phone: null, qr: null });
     expect(r.conn.isConnected()).toBe(false);
