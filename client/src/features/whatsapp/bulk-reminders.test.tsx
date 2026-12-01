@@ -63,7 +63,7 @@ const outstanding = (rows: unknown[]): StubResponse => ({
 });
 
 const status = (enabled: boolean) =>
-  dataResponse({ enabled, state: enabled ? 'CONNECTED' : 'DISABLED', qr: null, phone: null, connectedAt: null, message: null, retryInSeconds: null });
+  dataResponse({ enabled, state: enabled ? 'CONNECTED' : 'DISABLED', qr: null, phone: null, connectedAt: null, message: null, retryInSeconds: null, attempts: null });
 
 const BASE = (user = admin, enabled = true): RouteMap => ({
   'GET /api/auth/me': dataResponse(user),

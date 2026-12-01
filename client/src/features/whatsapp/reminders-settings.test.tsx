@@ -120,7 +120,7 @@ const CUSTOMER_BASE = {
   'GET /api/business': dataResponse({ id: 'b1', currency: 'PKR', name: 'Naimat Traders' }),
 };
 const status = (enabled: boolean) =>
-  dataResponse({ enabled, state: enabled ? 'CONNECTED' : 'DISABLED', qr: null, phone: null, connectedAt: null, message: null, retryInSeconds: null });
+  dataResponse({ enabled, state: enabled ? 'CONNECTED' : 'DISABLED', qr: null, phone: null, connectedAt: null, message: null, retryInSeconds: null, attempts: null });
 
 describe('"Don’t message" on a customer', () => {
   it('is offered on the form only where WhatsApp is on', async () => {

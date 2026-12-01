@@ -299,6 +299,8 @@ suite('WhatsApp: who can see and do what', () => {
     await request(app).get('/api/whatsapp/status').expect(401);
     await request(app).post('/api/whatsapp/link').expect(401);
     await request(app).post('/api/whatsapp/disconnect').expect(401);
+    await request(app).post('/api/whatsapp/relink').expect(401);
+    await request(app).post('/api/whatsapp/reconnect').expect(401);
   });
 
   it('gives the administrator the permissions through the migration, not just the catalogue', async () => {
@@ -319,6 +321,8 @@ suite('WhatsApp: who can see and do what', () => {
     await request(app).get('/api/whatsapp/status').set('Cookie', senderCookies).expect(200);
     await request(app).post('/api/whatsapp/link').set('Cookie', senderCookies).expect(403);
     await request(app).post('/api/whatsapp/disconnect').set('Cookie', senderCookies).expect(403);
+    await request(app).post('/api/whatsapp/relink').set('Cookie', senderCookies).expect(403);
+    await request(app).post('/api/whatsapp/reconnect').set('Cookie', senderCookies).expect(403);
   });
 
   it('shows the QR code to the manager and withholds it from a sender', async () => {
@@ -330,6 +334,7 @@ suite('WhatsApp: who can see and do what', () => {
       connectedAt: null,
       message: null,
       retryInSeconds: null,
+      attempts: null,
     });
 
     const manager = await request(app).get('/api/whatsapp/status').set('Cookie', adminCookies).expect(200);
@@ -361,6 +366,7 @@ suite('WhatsApp: who can see and do what', () => {
       connectedAt: null,
       message: null,
       retryInSeconds: null,
+      attempts: null,
     });
 
     const response = await request(app).post('/api/whatsapp/link').set('Cookie', adminCookies).expect(200);
@@ -375,6 +381,49 @@ suite('WhatsApp: who can see and do what', () => {
     await request(app).post('/api/whatsapp/disconnect').set('Cookie', adminCookies).expect(204);
 
     expect(unlink).toHaveBeenCalledOnce();
+  });
+
+  it('answers unlink-and-link-again and try-now with a clear conflict while it is switched off', async () => {
+    await request(app).post('/api/whatsapp/relink').set('Cookie', adminCookies).expect(409);
+    await request(app).post('/api/whatsapp/reconnect').set('Cookie', adminCookies).expect(409);
+  });
+
+  it('unlinks and starts a new link in one step, answering with the new status', async () => {
+    const relink = vi.spyOn(whatsapp, 'relink').mockResolvedValue(undefined);
+    vi.spyOn(whatsapp, 'getStatus').mockReturnValue({
+      enabled: true,
+      state: 'CONNECTING',
+      qr: null,
+      phone: null,
+      connectedAt: null,
+      message: null,
+      retryInSeconds: null,
+      attempts: null,
+    });
+
+    const response = await request(app).post('/api/whatsapp/relink').set('Cookie', adminCookies).expect(200);
+
+    expect(relink).toHaveBeenCalledOnce();
+    expect(response.body.data.state).toBe('CONNECTING');
+  });
+
+  it('tries to reconnect at once on request, answering with the new status', async () => {
+    const retryNow = vi.spyOn(whatsapp, 'retryNow').mockResolvedValue(undefined);
+    vi.spyOn(whatsapp, 'getStatus').mockReturnValue({
+      enabled: true,
+      state: 'CONNECTING',
+      qr: null,
+      phone: '+92 ••••••4567',
+      connectedAt: null,
+      message: null,
+      retryInSeconds: null,
+      attempts: 3,
+    });
+
+    const response = await request(app).post('/api/whatsapp/reconnect').set('Cookie', adminCookies).expect(200);
+
+    expect(retryNow).toHaveBeenCalledOnce();
+    expect(response.body.data).toMatchObject({ state: 'CONNECTING', attempts: 3 });
   });
 });
 

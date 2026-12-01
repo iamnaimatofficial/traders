@@ -65,6 +65,8 @@ export interface WhatsAppStatus {
   /** Plain-language explanation of the current state, when there is one worth giving. */
   message: string | null;
   retryInSeconds: number | null;
+  /** Tries in a row that have failed, while it is reconnecting; null otherwise. */
+  attempts: number | null;
 }
 
 export interface ConnectionDeps {
@@ -86,10 +88,19 @@ const REASON = {
   connectionReplaced: 440,
   forbidden: 403,
   restartRequired: 515,
+  badSession: 500,
+  multideviceMismatch: 411,
 } as const;
 
 const BACKOFF_START_MS = 2_000;
 const BACKOFF_CAP_MS = 60_000;
+/**
+ * WhatsApp calling the saved login broken this many times in a row means it is: retrying
+ * the same keys can only fail the same way. One such close alone may pass, so it is retried.
+ */
+const BROKEN_LOGIN_LIMIT = 3;
+/** After this many failed tries the message stops promising and says what to check. */
+const SLOW_HINT_AFTER = 5;
 const STANDBY_RETRY_MS = 30_000;
 const VERSION_CACHE_MS = 6 * 60 * 60_000;
 const VERSION_TIMEOUT_MS = 5_000;
@@ -126,6 +137,8 @@ export class WhatsAppConnection {
   /** Bumped whenever a socket is replaced, so a dying one cannot act on the new state. */
   private generation = 0;
   private attempts = 0;
+  /** Closes in a row that called the saved login broken. */
+  private brokenCloses = 0;
   private started = false;
   private stopping = false;
   private hasLease = false;
@@ -157,6 +170,9 @@ export class WhatsAppConnection {
       message: this.message,
       retryInSeconds:
         this.state === 'RECONNECTING' && this.retryAt ? Math.max(0, Math.ceil((this.retryAt - this.now()) / 1000)) : null,
+      // Still counting through the attempt itself, so the screen keeps the way out in view.
+      attempts:
+        this.state === 'RECONNECTING' || (this.state === 'CONNECTING' && this.attempts > 0) ? this.attempts : null,
     };
   }
 
@@ -265,8 +281,33 @@ export class WhatsAppConnection {
     this.connectedAt = null;
     this.retryAt = null;
     this.attempts = 0;
+    this.brokenCloses = 0;
     this.state = 'NOT_LINKED';
     this.message = 'WhatsApp was disconnected. Link an account to start sending again.';
+  }
+
+  /**
+   * Forgets whatever login is saved, working or not, and starts a fresh link with a new QR
+   * code. The way out of a connection that keeps failing: unlinking alone leaves the shop on
+   * "not linked", and linking alone is refused while a login is still saved.
+   */
+  async relink(): Promise<void> {
+    await this.unlink();
+    await this.startLinking();
+  }
+
+  /**
+   * Reconnects now with the saved login: past the wait while it is retrying, or after a takeover
+   * or a refusal, which are not retried on their own, once the person has dealt with the cause.
+   */
+  async retryNow(): Promise<void> {
+    this.assertRunnable();
+    if (this.state !== 'RECONNECTING' && this.state !== 'REPLACED' && this.state !== 'REJECTED') {
+      throw conflict('WhatsApp is not waiting to reconnect.');
+    }
+    this.state = 'CONNECTING';
+    this.message = null;
+    await this.connect();
   }
 
   // --- Internals --------------------------------------------------------------
@@ -462,6 +503,7 @@ export class WhatsAppConnection {
       this.qr = null;
       this.message = null;
       this.attempts = 0;
+      this.brokenCloses = 0;
       this.retryAt = null;
       this.connectedAt = this.now();
       this.phone = maskPhone(this.socket?.user?.id);
@@ -500,7 +542,7 @@ export class WhatsAppConnection {
     if (code === REASON.connectionReplaced) {
       this.closeSocket();
       this.state = 'REPLACED';
-      this.message = 'Another device or running copy took over this WhatsApp session. Close the other one, then link again.';
+      this.message = 'Another device or running copy took over this WhatsApp session. Close the other one, then reconnect.';
       return;
     }
 
@@ -519,6 +561,24 @@ export class WhatsAppConnection {
       return;
     }
 
+    if (code === REASON.badSession || code === REASON.multideviceMismatch) {
+      this.brokenCloses += 1;
+      if (this.brokenCloses >= BROKEN_LOGIN_LIMIT) {
+        // Retrying these keys every minute for ever is what left the shop stuck before.
+        await this.deps.clearAuth().catch(() => undefined);
+        this.auth = null;
+        this.closeSocket();
+        this.brokenCloses = 0;
+        this.attempts = 0;
+        this.retryAt = null;
+        this.state = 'LOGGED_OUT';
+        this.message = 'The saved WhatsApp login stopped working. Link it again to resume sending.';
+        return;
+      }
+    } else {
+      this.brokenCloses = 0;
+    }
+
     if (generation === this.generation) this.scheduleReconnect();
   }
 
@@ -530,7 +590,10 @@ export class WhatsAppConnection {
     const base = Math.min(BACKOFF_CAP_MS, BACKOFF_START_MS * 2 ** (this.attempts - 1));
     const delay = Math.trunc(base * (0.8 + Math.random() * 0.4));
     this.state = 'RECONNECTING';
-    this.message = 'The connection to WhatsApp was lost. Retrying automatically.';
+    this.message =
+      this.attempts >= SLOW_HINT_AFTER
+        ? `WhatsApp has not reconnected after ${this.attempts} tries. Check this computer's internet connection, or unlink and link again.`
+        : 'The connection to WhatsApp was lost. Retrying automatically.';
     this.retryAt = this.now() + delay;
 
     clearTimeout(this.reconnectTimer);

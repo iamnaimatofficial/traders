@@ -27,8 +27,12 @@ const status = (overrides: Partial<WhatsAppStatus> = {}): WhatsAppStatus => ({
   connectedAt: null,
   message: null,
   retryInSeconds: null,
+  attempts: null,
   ...overrides,
 });
+
+/** The buttons that start a first link from nothing, as opposed to linking again over a failing one. */
+const FRESH_LINK = /^link (whatsapp|again)$/i;
 
 const emptyPage = { status: 200, body: { data: [], meta: { total: 0, page: 1, pageSize: 10, pageCount: 1 } } };
 const summary = {
@@ -164,35 +168,188 @@ describe('WhatsAppPanel', () => {
     expect(screen.getByRole('button', { name: /link again/i })).toBeInTheDocument();
   });
 
-  it('shows when the next attempt is while reconnecting, without offering to re-link', async () => {
+  it('shows which attempt is next while reconnecting, with a way to reconnect now or link again', async () => {
     stub = stubFetch({
       ...BASE,
       'GET /api/whatsapp/status': dataResponse(
         status({
           state: 'RECONNECTING',
           phone: '+92 ••••••4567',
-          retryInSeconds: 8,
-          message: 'The connection to WhatsApp was lost. Retrying automatically.',
+          retryInSeconds: 48,
+          attempts: 7,
+          message: 'WhatsApp has not reconnected after 7 tries. Check this computer’s internet connection, or unlink and link again.',
         }),
       ),
     });
     renderWithProviders(<WhatsAppPanel />, { user: admin });
 
-    expect(await screen.findByText(/trying again in 8 seconds/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /link/i })).not.toBeInTheDocument();
+    expect(await screen.findByText(/trying again in 48 seconds \(attempt 7\)/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /reconnect now/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /unlink and link again/i })).toBeInTheDocument();
+    // A plain link is refused while a login is saved; linking again goes through the unlink.
+    expect(screen.queryByRole('button', { name: FRESH_LINK })).not.toBeInTheDocument();
   });
 
-  it('explains a takeover and does not offer a link that would fight the other device', async () => {
+  it('says "1 second", not "1 seconds"', async () => {
     stub = stubFetch({
       ...BASE,
-      'GET /api/whatsapp/status': dataResponse(
-        status({ state: 'REPLACED', message: 'Another device took over this WhatsApp session.' }),
+      'GET /api/whatsapp/status': dataResponse(status({ state: 'RECONNECTING', retryInSeconds: 1, attempts: 2 })),
+    });
+    renderWithProviders(<WhatsAppPanel />, { user: admin });
+
+    expect(await screen.findByText(/trying again in 1 second \(attempt 2\)/i)).toBeInTheDocument();
+  });
+
+  it('tries to reconnect at once when asked, without waiting out the delay', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/whatsapp/status': dataResponse(status({ state: 'RECONNECTING', retryInSeconds: 40, attempts: 3 })),
+      'POST /api/whatsapp/reconnect': dataResponse(status({ state: 'CONNECTING', attempts: 3 })),
+    });
+    renderWithProviders(<WhatsAppPanel />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('button', { name: /reconnect now/i }));
+
+    await waitFor(() => expect(made('POST /api/whatsapp/reconnect')).toBe(true));
+    expect(await screen.findByText(/connecting to whatsapp \(attempt 3\)/i)).toBeInTheDocument();
+    // The attempt is under way: nothing to hurry, but the way out stays in view.
+    expect(screen.queryByRole('button', { name: /reconnect now/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /unlink and link again/i })).toBeInTheDocument();
+  });
+
+  it('shows the server’s reason when reconnecting now fails', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/whatsapp/status': dataResponse(status({ state: 'RECONNECTING', retryInSeconds: 40, attempts: 3 })),
+      'POST /api/whatsapp/reconnect': errorResponse(409, 'CONFLICT', 'WhatsApp is not waiting to reconnect.'),
+    });
+    renderWithProviders(<WhatsAppPanel />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('button', { name: /reconnect now/i }));
+
+    expect(await screen.findByText('WhatsApp is not waiting to reconnect.')).toBeInTheDocument();
+  });
+
+  it('confirms before unlinking and linking again, then shows the new code to scan', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/whatsapp/status': dataResponse(status({ state: 'RECONNECTING', retryInSeconds: 50, attempts: 6 })),
+      'POST /api/whatsapp/relink': dataResponse(status({ state: 'WAITING_FOR_SCAN', qr: 'data:image/png;base64,BBBB' })),
+    });
+    renderWithProviders(<WhatsAppPanel />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('button', { name: /unlink and link again/i }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/new qr code/i)).toBeInTheDocument();
+    // The old entry stays on the phone when the connection is down, and a phone holds only a few.
+    expect(within(dialog).getByText(/linked devices/i)).toBeInTheDocument();
+    expect(made('POST /api/whatsapp/relink')).toBe(false);
+
+    await userEvent.click(within(dialog).getByRole('button', { name: /^unlink and link again$/i }));
+
+    await waitFor(() => expect(made('POST /api/whatsapp/relink')).toBe(true));
+    const image = await screen.findByRole('img', { name: /whatsapp qr code/i });
+    expect(image).toHaveAttribute('src', 'data:image/png;base64,BBBB');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('keeps the saved login when linking again is cancelled', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/whatsapp/status': dataResponse(status({ state: 'RECONNECTING', retryInSeconds: 50, attempts: 6 })),
+    });
+    renderWithProviders(<WhatsAppPanel />, { user: admin });
+
+    await userEvent.click(await screen.findByRole('button', { name: /unlink and link again/i }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /cancel/i }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(made('POST /api/whatsapp/relink')).toBe(false);
+  });
+
+  it('shows the server’s reason when linking again fails, and keeps the dialog open', async () => {
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/whatsapp/status': dataResponse(status({ state: 'RECONNECTING', retryInSeconds: 50, attempts: 6 })),
+      'POST /api/whatsapp/relink': errorResponse(
+        409,
+        'CONFLICT',
+        'WhatsApp is connected from another running copy of this application.',
       ),
     });
     renderWithProviders(<WhatsAppPanel />, { user: admin });
 
-    expect(await screen.findByText(/took over this whatsapp session/i)).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: /unlink and link again/i }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: /^unlink and link again$/i }));
+
+    expect(await within(dialog).findByText(/another running copy/i)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['REPLACED', 'Another device or running copy took over this WhatsApp session. Close the other one, then reconnect.'],
+    ['REJECTED', 'WhatsApp refused this connection. The number may be restricted — check the WhatsApp app on the phone.'],
+  ] as const)('explains %s, and offers to reconnect once the cause is dealt with, or to link again', async (state, message) => {
+    stub = stubFetch({ ...BASE, 'GET /api/whatsapp/status': dataResponse(status({ state, message })) });
+    renderWithProviders(<WhatsAppPanel />, { user: admin });
+
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /reconnect now/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /unlink and link again/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: FRESH_LINK })).not.toBeInTheDocument();
+  });
+
+  it('keeps the way out in view while a retry is under way', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/whatsapp/status': dataResponse(status({ state: 'CONNECTING', attempts: 4 })) });
+    renderWithProviders(<WhatsAppPanel />, { user: admin });
+
+    expect(await screen.findByText(/connecting to whatsapp \(attempt 4\)/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /unlink and link again/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /reconnect now/i })).not.toBeInTheDocument();
+  });
+
+  it('offers nothing to press while a first connection or a new link is starting', async () => {
+    stub = stubFetch({ ...BASE, 'GET /api/whatsapp/status': dataResponse(status({ state: 'CONNECTING' })) });
+    renderWithProviders(<WhatsAppPanel />, { user: admin });
+
+    expect(await screen.findByText(/^connecting to whatsapp…$/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /reconnect now/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /link/i })).not.toBeInTheDocument();
+  });
+
+  it('shows someone who may only send what is happening, without buttons the server would refuse them', async () => {
+    const sender = staffUser({ permissions: [PERMISSIONS.WHATSAPP_SEND] });
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/auth/me': dataResponse(sender),
+      'GET /api/whatsapp/status': dataResponse(status({ state: 'RECONNECTING', retryInSeconds: 30, attempts: 5 })),
+    });
+    renderWithProviders(<WhatsAppPanel />, { user: sender });
+
+    expect(await screen.findByText(/trying again in 30 seconds \(attempt 5\)/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /reconnect now/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /link/i })).not.toBeInTheDocument();
+  });
+
+  it('does not offer someone who may only send to link or disconnect the number', async () => {
+    const sender = staffUser({ permissions: [PERMISSIONS.WHATSAPP_SEND] });
+    stub = stubFetch({ ...BASE, 'GET /api/auth/me': dataResponse(sender), 'GET /api/whatsapp/status': dataResponse(status()) });
+    const { unmount } = renderWithProviders(<WhatsAppPanel />, { user: sender });
+
+    expect(await screen.findByText('Not linked')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /link whatsapp/i })).not.toBeInTheDocument();
+    unmount();
+    stub.restore();
+
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/auth/me': dataResponse(sender),
+      'GET /api/whatsapp/status': dataResponse(status({ state: 'CONNECTED', phone: '+92 ••••••4567' })),
+    });
+    renderWithProviders(<WhatsAppPanel />, { user: sender });
+
+    expect(await screen.findByText('+92 ••••••4567')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /disconnect/i })).not.toBeInTheDocument();
   });
 
   it('shows the server’s reason when linking fails', async () => {

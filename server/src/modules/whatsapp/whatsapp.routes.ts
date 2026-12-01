@@ -31,6 +31,9 @@ whatsappRouter.get(
 );
 whatsappRouter.post('/link', requirePermission(PERMISSIONS.WHATSAPP_MANAGE), asyncHandler(controller.link));
 whatsappRouter.post('/disconnect', requirePermission(PERMISSIONS.WHATSAPP_MANAGE), asyncHandler(controller.disconnect));
+// The way out of a connection that keeps failing, and the shortcut past its wait.
+whatsappRouter.post('/relink', requirePermission(PERMISSIONS.WHATSAPP_MANAGE), asyncHandler(controller.relink));
+whatsappRouter.post('/reconnect', requirePermission(PERMISSIONS.WHATSAPP_MANAGE), asyncHandler(controller.reconnect));
 
 // What WhatsApp does on its own. The manager's alone: switching on automatic sending
 // changes what customers receive, so it is the same decision as linking the number.

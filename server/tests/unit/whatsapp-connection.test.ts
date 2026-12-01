@@ -453,6 +453,71 @@ describe('when the connection drops', () => {
     expect(r.clearAuth).not.toHaveBeenCalled();
     await r.conn.stop();
   });
+
+  it('counts the tries, and after five says to check the internet or link again', async () => {
+    const r = await connected();
+    expect(r.conn.getStatus().attempts).toBeNull();
+
+    r.sockets.at(-1)!.close(428);
+    await settle();
+    expect(r.conn.getStatus()).toMatchObject({ attempts: 1, message: expect.stringMatching(/lost/i) });
+
+    for (let drop = 1; drop < 5; drop += 1) {
+      await vi.advanceTimersByTimeAsync(r.conn.getStatus().retryInSeconds! * 1000);
+      r.sockets.at(-1)!.close(428);
+      await settle();
+    }
+
+    const status = r.conn.getStatus();
+    expect(status.attempts).toBe(5);
+    expect(status.message).toMatch(/not reconnected after 5 tries/i);
+    expect(status.message).toMatch(/unlink and link again/i);
+    await r.conn.stop();
+  });
+
+  it('tries again at once when asked, without waiting out the delay', async () => {
+    const r = await connected();
+    r.sockets[0]!.close(428);
+    await settle();
+    expect(r.conn.getStatus().retryInSeconds).toBe(2);
+
+    await r.conn.retryNow();
+
+    expect(r.sockets).toHaveLength(2);
+    expect(r.conn.getStatus().state).toBe('CONNECTING');
+    // The waiting retry was called off, not left to open a third socket.
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(r.sockets).toHaveLength(2);
+    await r.conn.stop();
+  });
+
+  it('refuses to "try now" when it is not waiting to reconnect', async () => {
+    const r = await connected();
+
+    await expect(r.conn.retryNow()).rejects.toThrow(/not waiting to reconnect/i);
+    expect(r.sockets).toHaveLength(1);
+    await r.conn.stop();
+  });
+
+  // Neither retries on its own, but the login is still good: once the other copy is closed,
+  // or the phone sorted out, the person can reconnect with it rather than linking afresh.
+  for (const [code, state] of [
+    [440, 'REPLACED'],
+    [403, 'REJECTED'],
+  ] as const) {
+    it(`reconnects on request after ${state === 'REPLACED' ? 'a takeover' : 'a refusal'}, with the same login`, async () => {
+      const r = await connected();
+      r.sockets[0]!.close(code);
+      await settle();
+      expect(r.conn.getStatus().state).toBe(state);
+
+      await r.conn.retryNow();
+
+      expect(r.sockets).toHaveLength(2);
+      expect(r.clearAuth).not.toHaveBeenCalled();
+      await r.conn.stop();
+    });
+  }
 });
 
 describe('when WhatsApp ends the session', () => {
@@ -516,6 +581,102 @@ describe('when WhatsApp ends the session', () => {
     expect(r.conn.getStatus().message).toMatch(/refused/i);
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(r.sockets).toHaveLength(1);
+    await r.conn.stop();
+  });
+
+  // 500 is WhatsApp calling the saved login broken; 411, a mismatch between it and the phone.
+  for (const code of [500, 411]) {
+    it(`stops retrying a login WhatsApp calls broken (${code}) three times in a row, and asks for a new link`, async () => {
+      const r = await connected();
+
+      for (let close = 0; close < 3; close += 1) {
+        if (close > 0) await vi.advanceTimersByTimeAsync(r.conn.getStatus().retryInSeconds! * 1000);
+        r.sockets.at(-1)!.close(code);
+        await settle();
+      }
+
+      expect(r.conn.getStatus().state).toBe('LOGGED_OUT');
+      expect(r.conn.getStatus().message).toMatch(/saved WhatsApp login stopped working/i);
+      expect(r.clearAuth).toHaveBeenCalledOnce();
+      const sockets = r.sockets.length;
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+      expect(r.sockets).toHaveLength(sockets);
+      await r.conn.stop();
+    });
+  }
+
+  it('retries a single "broken" close like any other drop, in case it passes', async () => {
+    const r = await connected();
+
+    r.sockets[0]!.close(500);
+    await settle();
+    expect(r.conn.getStatus().state).toBe('RECONNECTING');
+    await vi.advanceTimersByTimeAsync(2_000);
+    r.sockets[1]!.open();
+    await settle();
+
+    // Connected again in between, so these two do not add up to "three in a row".
+    for (let close = 0; close < 2; close += 1) {
+      if (close > 0) await vi.advanceTimersByTimeAsync(r.conn.getStatus().retryInSeconds! * 1000);
+      r.sockets.at(-1)!.close(500);
+      await settle();
+    }
+
+    expect(r.conn.getStatus().state).toBe('RECONNECTING');
+    expect(r.clearAuth).not.toHaveBeenCalled();
+    await r.conn.stop();
+  });
+});
+
+describe('unlinking and linking again in one step', () => {
+  async function stuck(code: number) {
+    const r = rig();
+    await r.conn.start();
+    r.sockets[0]!.open();
+    await settle();
+    r.sockets[0]!.close(code);
+    await settle();
+    // What the next load finds once the old login has been cleared.
+    (r.deps.loadAuth as ReturnType<typeof vi.fn>).mockResolvedValue({ ...r.auth, linked: false });
+    return r;
+  }
+
+  it('from reconnecting: forgets the saved login, stops retrying it and shows a fresh QR code', async () => {
+    const r = await stuck(428);
+    expect(r.conn.getStatus().state).toBe('RECONNECTING');
+
+    await r.conn.relink();
+    r.sockets.at(-1)!.emit('connection.update', { qr: 'fresh-code' });
+    await settle();
+
+    expect(r.clearAuth).toHaveBeenCalled();
+    expect(r.conn.getStatus()).toMatchObject({ state: 'WAITING_FOR_SCAN', qr: 'data:image/png;base64,fresh-code' });
+    // The retry that was waiting for the old login never fires.
+    const sockets = r.sockets.length;
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(r.sockets).toHaveLength(sockets);
+    await r.conn.stop();
+  });
+
+  it('from taken over: links afresh rather than leaving the shop with no way back', async () => {
+    const r = await stuck(440);
+    expect(r.conn.getStatus().state).toBe('REPLACED');
+
+    await r.conn.relink();
+    r.sockets.at(-1)!.emit('connection.update', { qr: 'fresh-code' });
+    await settle();
+
+    expect(r.conn.getStatus().state).toBe('WAITING_FOR_SCAN');
+    await r.conn.stop();
+  });
+
+  it('is refused while another running copy holds the connection', async () => {
+    const r = rig();
+    r.lease.acquire.mockResolvedValue(false);
+    await r.conn.start();
+
+    await expect(r.conn.relink()).rejects.toThrow(/another running copy/i);
+    expect(r.clearAuth).not.toHaveBeenCalled();
     await r.conn.stop();
   });
 });

@@ -113,6 +113,7 @@ suite('WhatsApp documents', () => {
       connectedAt: null,
       message: null,
       retryInSeconds: null,
+      attempts: null,
     });
 
   /** A queued row as the worker would hold it. */

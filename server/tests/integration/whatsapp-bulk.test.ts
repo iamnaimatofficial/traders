@@ -71,6 +71,7 @@ suite('WhatsApp bulk reminders', () => {
       connectedAt: null,
       message: null,
       retryInSeconds: null,
+      attempts: null,
     });
 
   const customer = async (

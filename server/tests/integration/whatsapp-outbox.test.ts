@@ -426,6 +426,7 @@ suite('WhatsApp outbox: the routes', () => {
       connectedAt: null,
       message: null,
       retryInSeconds: null,
+      attempts: null,
     });
 
   it('requires sign-in and the right permission for every route', async () => {

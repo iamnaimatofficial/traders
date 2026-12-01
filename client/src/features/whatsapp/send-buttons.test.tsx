@@ -46,6 +46,7 @@ const status = (enabled: boolean): WhatsAppStatus => ({
   connectedAt: null,
   message: null,
   retryInSeconds: null,
+  attempts: null,
 });
 const ON = { 'GET /api/whatsapp/status': dataResponse(status(true)) };
 const OFF = { 'GET /api/whatsapp/status': dataResponse(status(false)) };

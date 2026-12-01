@@ -76,15 +76,23 @@ A normal stop (PM2 restart, Ctrl+C) releases the lease and closes the connection
 | Waiting | Another copy holds the connection | Normally nothing; it takes over if that copy stops |
 | Not linked | No account linked | Press **Link WhatsApp** |
 | Waiting for scan | QR code is showing | Scan it from the phone; the code refreshes itself |
-| Connecting / Reconnecting | Reaching WhatsApp; retries are automatic, 2 s growing to 60 s | Nothing |
+| Connecting / Reconnecting | Reaching WhatsApp; retries are automatic, 2 s growing to 60 s, and the screen shows which attempt is next | Normally nothing. **Reconnect now** skips the wait; if it keeps failing (the message changes after 5 tries), check the internet, then **Unlink and link again** |
 | Connected | Ready to send | — |
-| Unlinked | The phone removed the device | Link again |
-| Taken over | The same login was opened somewhere else | Close the other session, then restart the API |
-| Refused | WhatsApp refused the connection | Wait; check the number is not restricted |
+| Unlinked | The phone removed the device, or WhatsApp called the saved login broken (codes 500 / 411) three times in a row | Press **Link again** |
+| Taken over | The same login was opened somewhere else | Close the other session, then press **Reconnect now**, or **Unlink and link again** |
+| Refused | WhatsApp refused the connection | Check the number is not restricted on the phone, then **Reconnect now**, or **Unlink and link again** |
 | Problem | The stored login could not be read (wrong key?) | Restore the key, or press **Link again** to start over |
 
+**Unlink and link again** forgets the saved login, working or not, and shows a new
+QR code straight away; the plain Link is refused while a login is still saved. A
+login that cannot connect cannot log itself out either, so its entry usually stays
+on the phone: remove it under *Linked devices* before scanning, since a phone holds
+only a few linked devices. Messages already waiting stay queued and go out once it is
+linked again.
+
 The QR code is only ever sent to people with the `whatsapp.manage` permission.
-People with `whatsapp.send` can see the status but not the code.
+People with `whatsapp.send` can see the status but not the code, and are shown none
+of the buttons above.
 
 ## The send queue
 
@@ -297,7 +305,7 @@ sending.
 
 | Permission | Allows |
 | --- | --- |
-| `whatsapp.manage` | Link and unlink the number; see the QR code |
+| `whatsapp.manage` | Link, unlink and reconnect the number; see the QR code |
 | `whatsapp.send` | See the connection status, send messages, see the delivery log, retry and cancel |
 
 Both were added to the Administrator role by a migration. Staff and Order Booker
@@ -314,6 +322,9 @@ WhatsApp itself. After first linking, confirm by hand, using a spare number firs
 3. Disconnect the machine's network for a minute and reconnect it; the status
    should go **Reconnecting** and then **Connected** on its own.
 4. Remove the device from the phone (*Linked devices*) and see **Unlinked**.
+5. Turn the network off until it shows **Reconnecting**, then back on, and press
+   **Unlink and link again** before the next try: a new QR code appears; scan it and
+   see **Connected**.
 
 ## Pinned version
 

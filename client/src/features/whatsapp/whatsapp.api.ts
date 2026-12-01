@@ -32,6 +32,8 @@ export interface WhatsAppStatus {
   /** A sentence explaining the state, when there is something to explain. */
   message: string | null;
   retryInSeconds: number | null;
+  /** Which try this is, while it keeps failing to reconnect; null otherwise. */
+  attempts: number | null;
 }
 
 export const whatsAppStatusQueryKey = ['whatsapp', 'status'] as const;
@@ -42,6 +44,12 @@ export const fetchWhatsAppStatus = (signal?: AbortSignal) =>
 export const startWhatsAppLink = () => apiRequest<WhatsAppStatus>('/whatsapp/link', { method: 'POST' });
 
 export const disconnectWhatsApp = () => apiRequest<void>('/whatsapp/disconnect', { method: 'POST' });
+
+/** Forgets the saved login, working or not, and starts a new link with a fresh QR code. */
+export const relinkWhatsApp = () => apiRequest<WhatsAppStatus>('/whatsapp/relink', { method: 'POST' });
+
+/** Tries the saved login again now instead of waiting out the delay. */
+export const reconnectWhatsAppNow = () => apiRequest<WhatsAppStatus>('/whatsapp/reconnect', { method: 'POST' });
 
 /** States in which something is in motion, so the page should keep asking. */
 const MOVING: ReadonlySet<WhatsAppState> = new Set(['WAITING_FOR_SCAN', 'CONNECTING', 'RECONNECTING', 'STANDBY']);

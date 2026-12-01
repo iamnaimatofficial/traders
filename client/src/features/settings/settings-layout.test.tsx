@@ -54,7 +54,7 @@ const business = {
 
 const emptyList = { status: 200, body: { data: [], meta: { total: 0, page: 1, pageSize: 100, pageCount: 1 } } };
 
-const off = { enabled: false, state: 'DISABLED', qr: null, phone: null, connectedAt: null, message: null, retryInSeconds: null };
+const off = { enabled: false, state: 'DISABLED', qr: null, phone: null, connectedAt: null, message: null, retryInSeconds: null, attempts: null };
 
 const recoveryNumbers = {
   agreedDays: 7,

@@ -37,6 +37,18 @@ export async function disconnect(_req: Request, res: Response): Promise<void> {
   noContent(res);
 }
 
+/** Forgets the saved login and starts a new link: the way out of a connection that keeps failing. */
+export async function relink(_req: Request, res: Response): Promise<void> {
+  await whatsapp.relink();
+  ok(res, whatsapp.getStatus());
+}
+
+/** Tries to reconnect now instead of waiting out the delay. */
+export async function reconnect(_req: Request, res: Response): Promise<void> {
+  await whatsapp.retryNow();
+  ok(res, whatsapp.getStatus());
+}
+
 export async function settings(_req: Request, res: Response): Promise<void> {
   ok(res, await getSettings());
 }
