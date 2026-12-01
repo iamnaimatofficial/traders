@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { createCanvas, GlobalFonts, loadImage } from '@napi-rs/canvas';
+import { createCanvas, loadImage } from '@napi-rs/canvas';
 import PDFDocument from 'pdfkit';
 import { toDecimal } from '../../utils/numeric.js';
 import { formatDate, formatMoney, formatQuantity } from './format.js';
 import type { InvoiceDocument, InvoiceDocumentLine } from './invoice-document.service.js';
 import { toBuffer } from './pdf.js';
 import type { Pdf } from './pdf.js';
+import { URDU, urduPicture, type Picture } from './urdu-text.js';
 
 /**
  * The invoice as a thermal printer's slip: the approved design, printed 72 mm wide on an
@@ -55,8 +56,6 @@ const BOTTOM = 8;
 const LEADING = 1.38;
 const SORA_LINE = 1.26;
 
-const URDU = /\p{Script=Arabic}/u;
-
 type Weight = 400 | 600 | 700 | 800;
 
 interface Style {
@@ -92,28 +91,7 @@ async function loadSora(): Promise<Map<Weight, Buffer>> {
 
 const face = (weight: Weight): string => `Sora-${weight}`;
 
-/** Nastaliq for Urdu and Sora for the Latin inside it, for Skia; once per thread. */
-let canvasFontsReady = false;
-function registerCanvasFonts(): void {
-  if (canvasFontsReady) return;
-  for (const weight of [400, 600, 700] as const) {
-    GlobalFonts.registerFromPath(
-      require.resolve(`@fontsource/noto-nastaliq-urdu/files/noto-nastaliq-urdu-arabic-${weight}-normal.woff2`),
-      'Noto Nastaliq Urdu',
-    );
-  }
-  for (const weight of WEIGHTS) GlobalFonts.registerFromPath(soraFile(weight, 'woff2'), 'Sora');
-  canvasFontsReady = true;
-}
-
 // --- Pictures inside the slip --------------------------------------------------------------
-
-interface Picture {
-  png: Buffer;
-  /** In points. */
-  width: number;
-  height: number;
-}
 
 /** What both layout passes share, so nothing is drawn twice to be measured. */
 interface Art {
@@ -164,53 +142,8 @@ async function toBlackAndWhite(bytes: Buffer): Promise<{ png: Buffer; width: num
   }
 }
 
-/** Pixels to the point for Urdu set by Skia: about 576 dots to the inch, well past the printer's. */
-const URDU_SCALE = 8;
-
-/**
- * Urdu set by Skia, wrapped to a width, each line right to left. Drawn between right-to-left
- * marks so a stray comma or space lands on the correct side, as the pictures do.
- */
-function urduPicture(text: string, style: Style, maxWidth: number): Picture {
-  registerCanvasFonts();
-  const px = style.size * URDU_SCALE;
-  const weight = Math.min(style.weight, 700);
-  const font = `${weight} ${px}px "Noto Nastaliq Urdu", "Sora"`;
-  const probe = createCanvas(1, 1).getContext('2d');
-  probe.font = font;
-  probe.direction = 'rtl';
-  const marked = (line: string): string => `‏${line}‏`;
-  const limit = maxWidth * URDU_SCALE;
-
-  const lines: string[] = [];
-  let current = '';
-  for (const word of text.trim().split(/\s+/)) {
-    const next = current ? `${current} ${word}` : word;
-    if (current && probe.measureText(marked(next)).width > limit) {
-      lines.push(current);
-      current = word;
-    } else current = next;
-  }
-  if (current) lines.push(current);
-
-  const metrics = lines.map((line) => probe.measureText(marked(line)));
-  const pad = px * 0.12;
-  const heights = metrics.map((m) => m.actualBoundingBoxAscent + m.actualBoundingBoxDescent + 2 * pad);
-  const width = Math.min(limit, Math.max(...metrics.map((m) => m.width)));
-  const canvas = createCanvas(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(heights.reduce((a, b) => a + b, 0))));
-  const g = canvas.getContext('2d');
-  g.font = font;
-  g.direction = 'rtl';
-  g.textAlign = 'right';
-  g.fillStyle = style.color ?? '#000000';
-  let top = 0;
-  lines.forEach((line, index) => {
-    const m = metrics[index]!;
-    g.fillText(marked(line), canvas.width, top + pad + m.actualBoundingBoxAscent);
-    top += heights[index]!;
-  });
-  return { png: canvas.toBuffer('image/png'), width: canvas.width / URDU_SCALE, height: canvas.height / URDU_SCALE };
-}
+// Urdu in the slip is set by `urduPicture` from './urdu-text.js', shared with the report PDF, at
+// its default of about 576 dots to the inch: past what the thermal printer can show.
 
 // --- The pen -------------------------------------------------------------------------------
 

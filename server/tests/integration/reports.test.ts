@@ -1,6 +1,7 @@
 import type { Express } from 'express';
 import request from 'supertest';
-import { loadSheet } from '../helpers/spreadsheet.js';
+import { headingRow, loadSheet, textAbove } from '../helpers/spreadsheet.js';
+import { formatByType } from '../../src/modules/documents/format.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
 import { ensureDefaultPaymentMethods } from '../../src/modules/payment-methods/payment-method.service.js';
@@ -1057,15 +1058,16 @@ suite('/api/reports', () => {
 
       const sheet = await loadSheet(Buffer.from(response.body));
 
-      // Row 4 is the header; data starts at 5.
+      // The headings sit beneath the letterhead, where the panes are frozen; the data follows.
+      const heading = headingRow(sheet);
       body.columns.forEach((column, index) => {
-        expect(sheet.getRow(4).getCell(index + 1).value).toBe(column.header);
+        expect(sheet.getRow(heading).getCell(index + 1).value).toBe(column.header);
       });
 
       expect(body.rows).toHaveLength(1);
       body.rows.forEach((row, rowIndex) => {
         body.columns.forEach((column, columnIndex) => {
-          const cell = sheet.getRow(5 + rowIndex).getCell(columnIndex + 1);
+          const cell = sheet.getRow(heading + 1 + rowIndex).getCell(columnIndex + 1);
           const expected = row[column.key];
 
           if (expected === null || expected === undefined) {
@@ -1073,14 +1075,17 @@ suite('/api/reports', () => {
           } else if (column.format === 'money' || column.format === 'quantity' || column.format === 'number') {
             expect(Number(cell.value), column.key).toBeCloseTo(Number(expected), 2);
           } else if (column.format === 'datetime' || column.format === 'date') {
-            expect(new Date(cell.value as Date).toISOString(), column.key).toBe(String(expected));
+            // A sheet has no time zone, so it holds the time as the shop's clock shows it.
+            expect(formatByType((cell.value as Date).toISOString(), column.format, 'UTC'), column.key).toBe(
+              formatByType(expected, column.format, body.timezone),
+            );
           } else {
             expect(String(cell.value), column.key).toBe(String(expected));
           }
         });
       });
 
-      const totalsRow = sheet.getRow(5 + body.rows.length);
+      const totalsRow = sheet.getRow(heading + 1 + body.rows.length);
       body.columns.forEach((column, index) => {
         const total = body.totals[column.key];
         if (total !== undefined) {
@@ -1101,12 +1106,13 @@ suite('/api/reports', () => {
 
       const sheet = await loadSheet(Buffer.from(response.body));
 
-      // With no data rows, row 5 is the totals row — reading zero, not the
-      // unfiltered figures.
-      expect(sheet.getRow(5).getCell(1).value).toBe('Total');
-      expect(Number(sheet.getRow(5).getCell(4).value)).toBe(0);
-      expect(sheet.getRow(6).getCell(1).value).toBeNull();
-      expect(String(sheet.getCell(3, 1).value)).toContain('2020-01-01 to 2020-01-31');
+      // With no data rows, the row under the headings is the totals row — reading
+      // zero, not the unfiltered figures.
+      const totals = headingRow(sheet) + 1;
+      expect(sheet.getRow(totals).getCell(1).value).toBe('Total');
+      expect(Number(sheet.getRow(totals).getCell(4).value)).toBe(0);
+      expect(sheet.getRow(totals + 1).getCell(1).value).toBeNull();
+      expect(textAbove(sheet)).toContain('2020-01-01 to 2020-01-31');
     });
 
     it('exports every report in both formats', async () => {

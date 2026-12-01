@@ -6,6 +6,7 @@ import { CONTENT_TYPES, created, ok, paginationMeta, sendDocument } from '../../
 import { forbidden, unauthenticated } from '../../utils/app-error.js';
 import { PERMISSIONS } from '../roles/permissions.js';
 import * as service from './payment.service.js';
+import { loadBusiness } from '../documents/invoice-document.service.js';
 import { renderReportExcel } from '../documents/report-excel.js';
 import { renderReportPdf } from '../documents/report-pdf.js';
 import type {
@@ -25,11 +26,12 @@ export async function list(req: Request, res: Response): Promise<void> {
 
 export async function exportLog(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof paymentExportQuerySchema }>(req);
-  const result = await service.getPaymentLogExport(query);
+  // The log prints on the shop's letterhead, as the reports do.
+  const [result, shop] = await Promise.all([service.getPaymentLogExport(query), loadBusiness()]);
   const base = `payment-log-${result.generatedAt.toISOString().slice(0, 10)}`;
 
   if (query.format === 'pdf') {
-    sendDocument(res, await renderReportPdf(result), {
+    sendDocument(res, await renderReportPdf(result, shop), {
       filename: `${base}.pdf`,
       contentType: CONTENT_TYPES.pdf,
       inline: query.inline,
@@ -37,7 +39,7 @@ export async function exportLog(req: Request, res: Response): Promise<void> {
     });
     return;
   }
-  sendDocument(res, await renderReportExcel(result), {
+  sendDocument(res, await renderReportExcel(result, shop), {
     filename: `${base}.xlsx`,
     contentType: CONTENT_TYPES.xlsx,
     base64: query.encoding === 'base64',

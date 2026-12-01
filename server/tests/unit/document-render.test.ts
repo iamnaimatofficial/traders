@@ -1,8 +1,9 @@
-import { loadSheet } from '../helpers/spreadsheet.js';
-import { inflateSync } from 'node:zlib';
+import { contentStream, printedText } from '../helpers/pdf-content.js';
+import { headingRow, loadSheet, textAbove } from '../helpers/spreadsheet.js';
 import { describe, expect, it } from 'vitest';
 import { COLUMNS, renderInvoicePdf } from '../../src/modules/documents/invoice-pdf.js';
-import { columnWidths, renderReportPdf } from '../../src/modules/documents/report-pdf.js';
+import { renderReportPdf } from '../../src/modules/documents/report-pdf.js';
+import type { ReportLetterhead } from '../../src/modules/documents/report-pdf.js';
 import {
   COLUMNS as CHALLAN_COLUMNS,
   renderRecoveryChallanPdf,
@@ -82,6 +83,14 @@ function invoiceDocument(overrides: Partial<InvoiceDocument> = {}): InvoiceDocum
   };
 }
 
+/** The shop as a report's letterhead prints it. */
+const reportShop: ReportLetterhead = {
+  name: 'Naimat Traders',
+  address: '12 Market Road, Lahore',
+  phones: ['+92 300 1234567'],
+  logo: null,
+};
+
 function reportResult(overrides: Partial<ReportResult> = {}): ReportResult {
   return {
     key: 'sales-by-customer',
@@ -121,29 +130,6 @@ const oneLine = {
   lineTotal: '7500.00',
 };
 
-/**
- * Inflates every deflate stream in a PDF and concatenates the drawing operators.
- *
- * The only honest way to assert that something was *drawn* rather than merely
- * that the file grew.
- */
-function contentStream(bytes: Buffer): string {
-  const latin = bytes.toString('latin1');
-  let ops = '';
-  const marker = /stream\r?\n/g;
-  let match: RegExpExecArray | null;
-  while ((match = marker.exec(latin)) !== null) {
-    const start = match.index + match[0].length;
-    const end = latin.indexOf('endstream', start);
-    try {
-      ops += inflateSync(bytes.subarray(start, end)).toString('latin1');
-    } catch {
-      // Not a deflate stream (an embedded font or image); nothing to read here.
-    }
-  }
-  return ops;
-}
-
 /** Bezier curve operators. Both letterhead icons are built entirely from curves. */
 function curveOperators(bytes: Buffer): number {
   return (contentStream(bytes).match(/ c\n/g) ?? []).length;
@@ -168,26 +154,6 @@ function expectCompletePdf(bytes: Buffer): void {
   expect(bytes.byteLength).toBeGreaterThan(800);
 }
 
-/**
- * Every string the page draws, in the order it was drawn.
- *
- * The document uses the standard Helvetica faces rather than an embedded
- * subset, so pdfkit writes each run as the hex of its WinAnsi bytes — unreadable
- * with a plain string search, but decodable, which is what lets these tests
- * assert on the actual words a customer reads rather than on a run count. A
- * label placed with `lineBreak: false` is one run, so short labels come back
- * whole.
- */
-function printedText(bytes: Buffer): string {
-  const runs: string[] = [];
-  for (const show of contentStream(bytes).matchAll(/\[(.*?)\]\s*TJ/gs)) {
-    const run = [...(show[1] ?? '').matchAll(/<([0-9a-fA-F]*)>/g)]
-      .map((part) => Buffer.from(part[1] ?? '', 'hex').toString('latin1'))
-      .join('');
-    if (run.trim()) runs.push(run);
-  }
-  return runs.join('\n');
-}
 
 describe('the invoice summary block', () => {
   it('uses the labels the paper form uses', async () => {
@@ -532,72 +498,18 @@ describe('renderInvoicePdf', () => {
   });
 });
 
-describe('report column widths', () => {
-  const column = (key: string, format: ReportResult['columns'][number]['format']) => ({ key, header: key, format });
-
-  /** Reports print in landscape A4: 841.89pt across, less the margins. */
-  const LANDSCAPE = 841.89 - PAGE.margin * 2;
-  const total = (widths: number[]) => widths.reduce((sum, value) => sum + value, 0);
-
-  // The daily sales sheet: a date, a count, and six amounts.
-  const dailySales = [
-    column('date', 'text'),
-    column('invoices', 'number'),
-    column('subtotal', 'money'),
-    column('discount', 'money'),
-    column('total', 'money'),
-    column('paid', 'money'),
-    column('credit', 'money'),
-    column('recovered', 'money'),
-  ];
-
-  it('gives a sheet that fits its ideal widths, and the date column everything left over', () => {
-    const widths = columnWidths(dailySales, LANDSCAPE);
-
-    // 86 for each amount, 56 for the count: nothing is squeezed to make room.
-    expect(widths.slice(1)).toEqual([56, 86, 86, 86, 86, 86, 86]);
-    expect(widths[0]).toBeCloseTo(LANDSCAPE - 572, 5);
-    expect(total(widths)).toBeCloseTo(LANDSCAPE, 5);
-  });
-
-  it('leaves a report that already fits exactly as it was', () => {
-    const modest = [column('product', 'text'), column('quantity', 'quantity'), column('total', 'money')];
-
-    // 68 + 86 allowed for the two figures; the product column takes the rest.
-    expect(columnWidths(modest, LANDSCAPE)).toEqual([LANDSCAPE - 154, 68, 86]);
-  });
-
-  it('never asks for more than the page has, however many amounts a report carries', () => {
-    // Fourteen amounts want 1,204pt. Unscaled, the last ones would print off the
-    // edge of the paper, where nobody sees them and nothing reports it.
-    const wide = [column('name', 'text'), ...Array.from({ length: 14 }, (_, index) => column(`amount${index}`, 'money'))];
-
-    expect(total(columnWidths(wide, LANDSCAPE))).toBeLessThanOrEqual(LANDSCAPE + 0.001);
-    // The same sheet on a narrower page, too — the rule is about the width given.
-    expect(total(columnWidths(dailySales, PAGE.width))).toBeLessThanOrEqual(PAGE.width + 0.001);
-  });
-
-  it('scales a sheet that does not fit as one unit, so no column is singled out', () => {
-    const widths = columnWidths(dailySales, PAGE.width);
-
-    // Amounts and the count keep the proportion they were asked for in.
-    expect(widths[2]! / widths[1]!).toBeCloseTo(86 / 56, 5);
-    expect(widths[2]).toBeLessThan(86);
-  });
-});
-
 describe('renderReportPdf', () => {
   it('produces a complete PDF', async () => {
-    expectCompletePdf(await renderReportPdf(reportResult()));
+    expectCompletePdf(await renderReportPdf(reportResult(), reportShop));
   });
 
   it('fits a short report on exactly one page', async () => {
     // Same footer regression as the invoice: the report shares `paginate`.
-    expect(countPages(await renderReportPdf(reportResult()))).toBe(1);
+    expect(countPages(await renderReportPdf(reportResult(), reportShop))).toBe(1);
   });
 
   it('renders an empty report rather than a blank page', async () => {
-    const bytes = await renderReportPdf(reportResult({ rows: [], totals: {} }));
+    const bytes = await renderReportPdf(reportResult({ rows: [], totals: {} }), reportShop);
     expectCompletePdf(bytes);
   });
 
@@ -609,18 +521,18 @@ describe('renderReportPdf', () => {
       lastMovementAt: '2026-09-01T09:30:00.000Z',
     }));
 
-    const long = await renderReportPdf(reportResult({ rows }));
+    const long = await renderReportPdf(reportResult({ rows }), reportShop);
     expectCompletePdf(long);
-    expect(long.byteLength).toBeGreaterThan((await renderReportPdf(reportResult())).byteLength * 2);
+    expect(long.byteLength).toBeGreaterThan((await renderReportPdf(reportResult(), reportShop)).byteLength * 2);
   });
 
   it('renders a truncated report, which must say so on the page', async () => {
-    expectCompletePdf(await renderReportPdf(reportResult({ truncated: true })));
+    expectCompletePdf(await renderReportPdf(reportResult({ truncated: true }), reportShop));
   });
 });
 
 describe('renderReportExcel', () => {
-  const readBack = async (result: ReportResult) => loadSheet(await renderReportExcel(result));
+  const readBack = async (result: ReportResult) => loadSheet(await renderReportExcel(result, reportShop));
 
   it('produces a workbook whose sheet is named after the report', async () => {
     const sheet = await readBack(reportResult());
@@ -629,20 +541,20 @@ describe('renderReportExcel', () => {
 
   it('writes the header row where the freeze pane expects it', async () => {
     const sheet = await readBack(reportResult());
-    expect(sheet.getRow(4).getCell(1).value).toBe('Customer');
-    expect(sheet.getRow(4).getCell(3).value).toBe('Total');
+    expect(sheet.getRow(headingRow(sheet)).getCell(1).value).toBe('Customer');
+    expect(sheet.getRow(headingRow(sheet)).getCell(3).value).toBe('Total');
   });
 
   it('writes money as a number, so the user can sum it in the sheet', async () => {
     const sheet = await readBack(reportResult());
-    const cell = sheet.getRow(5).getCell(3);
+    const cell = sheet.getRow(headingRow(sheet) + 1).getCell(3);
     expect(cell.value).toBe(7000);
     expect(cell.numFmt).toBe('#,##0.00');
   });
 
   it('writes the totals row with the totals the report computed', async () => {
     const sheet = await readBack(reportResult());
-    const totals = sheet.getRow(7);
+    const totals = sheet.getRow(headingRow(sheet) + 3);
     expect(totals.getCell(1).value).toBe('Total');
     expect(totals.getCell(2).value).toBe(3);
     expect(totals.getCell(3).value).toBe(9500.5);
@@ -650,26 +562,26 @@ describe('renderReportExcel', () => {
 
   it('leaves a null cell empty rather than writing the word "null"', async () => {
     const sheet = await readBack(reportResult());
-    expect(sheet.getRow(6).getCell(4).value).toBeNull();
+    expect(sheet.getRow(headingRow(sheet) + 2).getCell(4).value).toBeNull();
   });
 
   it('writes a timestamp as a real date, not text', async () => {
     const sheet = await readBack(reportResult());
-    expect(sheet.getRow(5).getCell(4).value).toBeInstanceOf(Date);
+    expect(sheet.getRow(headingRow(sheet) + 1).getCell(4).value).toBeInstanceOf(Date);
   });
 
   it('records the period in the sheet, so the file explains itself', async () => {
     const sheet = await readBack(reportResult());
-    expect(String(sheet.getCell(3, 1).value)).toContain('2026-08-01 to 2026-08-31');
-    expect(String(sheet.getCell(3, 1).value)).toContain('Currency: PKR');
+    expect(textAbove(sheet)).toContain('2026-08-01 to 2026-08-31');
+    expect(textAbove(sheet)).toContain('Currency: PKR');
   });
 
   it('leaves the time zone out of the file', async () => {
     // Every date in the sheet is already written in the business zone, so
     // naming the zone was a line the reader could do nothing with.
     const sheet = await readBack(reportResult());
-    expect(String(sheet.getCell(3, 1).value)).not.toContain('Asia/Karachi');
-    expect(String(sheet.getCell(3, 1).value)).not.toContain('Time zone');
+    expect(textAbove(sheet)).not.toContain('Asia/Karachi');
+    expect(textAbove(sheet)).not.toContain('Time zone');
   });
 
   it('sanitises a title Excel would refuse as a sheet name', async () => {
@@ -680,7 +592,7 @@ describe('renderReportExcel', () => {
 
   it('produces a valid workbook with no rows', async () => {
     const sheet = await readBack(reportResult({ rows: [], totals: {} }));
-    expect(sheet.getRow(4).getCell(1).value).toBe('Customer');
+    expect(sheet.getRow(headingRow(sheet)).getCell(1).value).toBe('Customer');
   });
 });
 

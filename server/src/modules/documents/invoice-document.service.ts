@@ -5,6 +5,7 @@ import { conflict } from '../../utils/app-error.js';
 import { decimalToString, toDecimal } from '../../utils/numeric.js';
 import { amountInWords } from '../../utils/amount-in-words.js';
 import { defaultLogo, keyFromUrl, readStoredFile } from '../storage/storage.service.js';
+import { printableLogo } from './logo.js';
 
 /**
  * The invoice document DTO.
@@ -182,7 +183,8 @@ export async function loadBusiness(): Promise<InvoiceDocumentBusiness> {
     // The shop's own logo when it has uploaded one, otherwise the one shipped
     // with the API. A deployment that cannot accept uploads still prints a
     // letterhead, and a shop that simply has not got round to it gets one too.
-    logo: (key ? await readStoredFile('business', key) : null) ?? (await defaultLogo()),
+    // A WebP upload is redrawn as a PNG, the only kinds a PDF or a workbook embeds.
+    logo: await printableLogo((key ? await readStoredFile('business', key) : null) ?? (await defaultLogo())),
     note: business.invoiceNote,
     showSku: business.invoiceShowSku,
   };

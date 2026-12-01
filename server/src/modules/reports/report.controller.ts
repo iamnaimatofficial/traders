@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { validated } from '../../middleware/validate.js';
 import { CONTENT_TYPES, ok, sendDocument } from '../../utils/http.js';
+import { loadBusiness } from '../documents/invoice-document.service.js';
 import { renderReportExcel } from '../documents/report-excel.js';
 import { renderReportPdf } from '../documents/report-pdf.js';
 import { safeSlug } from '../documents/format.js';
@@ -29,13 +30,14 @@ export async function run(req: Request, res: Response): Promise<void> {
  */
 export async function exportReport(req: Request, res: Response): Promise<void> {
   const { params, query } = validated<ExportRequest>(req);
-  const result = await service.runReport(params.report, query);
+  // The same letterhead the invoice and the statement carry: the shop's name, logo and contact.
+  const [result, shop] = await Promise.all([service.runReport(params.report, query), loadBusiness()]);
 
   const stamp = result.generatedAt.toISOString().slice(0, 10);
   const base = `${safeSlug(result.key)}-${stamp}`;
 
   if (query.format === 'pdf') {
-    sendDocument(res, await renderReportPdf(result), {
+    sendDocument(res, await renderReportPdf(result, shop), {
       filename: `${base}.pdf`,
       contentType: CONTENT_TYPES.pdf,
       inline: query.inline,
@@ -45,7 +47,7 @@ export async function exportReport(req: Request, res: Response): Promise<void> {
   }
 
   // A spreadsheet has nothing to preview, so it is always saved.
-  sendDocument(res, await renderReportExcel(result), {
+  sendDocument(res, await renderReportExcel(result, shop), {
     filename: `${base}.xlsx`,
     contentType: CONTENT_TYPES.xlsx,
     base64: query.encoding === 'base64',

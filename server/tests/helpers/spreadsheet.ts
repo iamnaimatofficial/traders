@@ -21,3 +21,18 @@ export async function loadSheet(bytes: Buffer): Promise<ExcelJS.Worksheet> {
   if (!sheet) throw new Error('The generated workbook has no sheets.');
   return sheet;
 }
+
+/**
+ * The row a report sheet's column headings are on: the panes are frozen beneath it. Found
+ * rather than fixed, since the letterhead above it is taller with a logo than without.
+ */
+export function headingRow(sheet: ExcelJS.Worksheet): number {
+  const row = Number((sheet.views[0] as { ySplit?: number } | undefined)?.ySplit);
+  if (!Number.isInteger(row) || row < 1) throw new Error('The sheet has no frozen heading row.');
+  return row;
+}
+
+/** Everything a report sheet says above its column headings, one row a line. */
+export function textAbove(sheet: ExcelJS.Worksheet): string {
+  return Array.from({ length: headingRow(sheet) - 1 }, (_, index) => String(sheet.getRow(index + 1).getCell(1).value ?? '')).join('\n');
+}

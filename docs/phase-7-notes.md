@@ -128,9 +128,13 @@ float, because a spreadsheet cell *is* a float — the stored value keeps its fu
 precision, and `Decimal(14,2)` sits inside a double's exact integer range once
 scaled.
 
-Rows 1–3 carry the title, description, period, currency, time zone and generation
-time, so a file that leaves the app still says what it is. Row 4 is the header,
-frozen; the totals row follows the data.
+Above the table sit the shop's letterhead (logo, name, address and phones) and the
+title, description, period, currency and generation time, so a file that leaves
+the app still says whose it is and what it covers. The header row follows, frozen —
+its row number depends on whether there is a logo, so tests find it from the frozen
+pane — and the totals row follows the data. A spreadsheet has no time zone, so a
+date and time is written as the shop's clock showed it, the time the screen and the
+PDF print. Text columns are sized to what they hold, up to 50 characters, and wrap.
 
 ## Truncation is stated, never implied
 
