@@ -85,6 +85,8 @@ export interface ConnectionDeps {
 const REASON = {
   timedOut: 408,
   loggedOut: 401,
+  /** "Connection Failure": WhatsApp turned away the version of WhatsApp Web presented. */
+  versionRefused: 405,
   connectionReplaced: 440,
   forbidden: 403,
   restartRequired: 515,
@@ -125,6 +127,9 @@ function removedFromPhone(error: unknown): boolean {
 
 /** How long a logout may take before the unlink goes ahead without it. */
 const LOGOUT_TIMEOUT_MS = 5_000;
+
+/** What a 405 means, said where it is shown: the network is fine, the version was not. */
+const VERSION_REFUSED = 'WhatsApp did not accept the version of WhatsApp Web this app presented (WhatsApp code 405).';
 
 function endSocket(socket: Socket | null): void {
   try {
@@ -443,20 +448,33 @@ export class WhatsAppConnection {
     }
   }
 
+  /**
+   * The version of WhatsApp Web to present.
+   *
+   * WhatsApp turns away a client presenting an out-of-date version with "Connection Failure"
+   * (405), at the QR code and at every reconnect alike, and retires versions often. So the
+   * version WhatsApp Web itself serves comes first. The library's repository is the fallback:
+   * it has lagged behind what WhatsApp accepts — that lag is what left the shop unable to link.
+   * Both lookups answer "not the latest" rather than throwing when they cannot read it; only a
+   * version that is the latest is kept, and when neither is, the library's own is used.
+   */
   private async waVersion(library: Baileys): Promise<[number, number, number] | undefined> {
     if (this.versionCache && this.now() - this.versionCache.at < VERSION_CACHE_MS) return this.versionCache.version;
-    try {
-      // WhatsApp retires old protocol versions, so the one baked into the library
-      // goes stale. If the lookup fails, the baked-in one is the fallback.
-      const result = await Promise.race([
-        library.fetchLatestBaileysVersion(),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timed out')), VERSION_TIMEOUT_MS).unref()),
-      ]);
-      this.versionCache = { version: result.version, at: this.now() };
-      return result.version;
-    } catch {
-      return undefined;
+    for (const lookup of [library.fetchLatestWaWebVersion, library.fetchLatestBaileysVersion]) {
+      try {
+        const result = await Promise.race([
+          lookup(),
+          new Promise<never>((_, reject) => setTimeout(() => reject(new Error('timed out')), VERSION_TIMEOUT_MS).unref()),
+        ]);
+        if (result.isLatest) {
+          this.versionCache = { version: result.version, at: this.now() };
+          return result.version;
+        }
+      } catch {
+        // Unreachable or too slow: the next source.
+      }
     }
+    return undefined;
   }
 
   /** Opens a socket, replacing whichever one is current. */
@@ -556,6 +574,9 @@ export class WhatsAppConnection {
     this.qr = null;
     this.connectedAt = null;
     this.deps.logger.warn({ code, removedFromPhone: removedFromPhone(error) || undefined }, 'WhatsApp connection closed');
+    // The version was turned away: look it up again before the next try instead of presenting
+    // the refused one for the rest of the cache's six hours.
+    if (code === REASON.versionRefused) this.versionCache = null;
 
     if (code === REASON.restartRequired) {
       // Expected, once, right after a successful scan: the link completes by
@@ -577,8 +598,11 @@ export class WhatsAppConnection {
       this.message =
         code === REASON.timedOut
           ? 'The QR code expired before it was scanned. Press Link WhatsApp for a new one.'
-          : `The connection to WhatsApp dropped before a QR code was scanned${code ? ` (WhatsApp code ${code})` : ''}. ` +
-            "Check this computer's internet connection, then press Link WhatsApp.";
+          : code === REASON.versionRefused
+            ? `${VERSION_REFUSED} It looks the current version up on each try: press Link WhatsApp again, ` +
+              'and if it keeps happening, the app needs an update.'
+            : `The connection to WhatsApp dropped before a QR code was scanned${code ? ` (WhatsApp code ${code})` : ''}. ` +
+              "Check this computer's internet connection, then press Link WhatsApp.";
       return;
     }
 
@@ -643,10 +667,12 @@ export class WhatsAppConnection {
     // Past a few tries the code is named, so whoever helps the shop can tell a blocked network
     // from a refused version without the server's log.
     this.message =
-      this.attempts >= SLOW_HINT_AFTER
-        ? `WhatsApp has not reconnected after ${this.attempts} tries${code ? ` (WhatsApp code ${code})` : ''}. ` +
-          "Check this computer's internet connection, or unlink and link again."
-        : 'The connection to WhatsApp was lost. Retrying automatically.';
+      this.attempts < SLOW_HINT_AFTER
+        ? 'The connection to WhatsApp was lost. Retrying automatically.'
+        : code === REASON.versionRefused
+          ? `WhatsApp has not reconnected after ${this.attempts} tries. ${VERSION_REFUSED} If it keeps happening, the app needs an update.`
+          : `WhatsApp has not reconnected after ${this.attempts} tries${code ? ` (WhatsApp code ${code})` : ''}. ` +
+            "Check this computer's internet connection, or unlink and link again.";
     this.retryAt = this.now() + delay;
 
     clearTimeout(this.reconnectTimer);

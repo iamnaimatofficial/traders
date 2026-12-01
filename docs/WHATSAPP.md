@@ -333,3 +333,13 @@ WhatsApp itself. After first linking, confirm by hand, using a spare number firs
 ## Pinned version
 
 The library is pinned to an exact release (`7.0.0-rc14`, a release candidate). Upgrade deliberately and re-run the checks above; do not let it float.
+
+The *WhatsApp Web* version the app presents is a different thing, and it is not pinned:
+WhatsApp turns an out-of-date one away with "Connection Failure" (**WhatsApp code
+405**) — at the QR code and at every reconnect — however good the internet is. The
+app presents the version WhatsApp Web itself serves (`fetchLatestWaWebVersion`),
+looked up at start and again after any 405; the library repository's version is the
+fallback, then the library's own. The repository's lagged behind (December 2026:
+`2.3000.1043857760` refused, WhatsApp Web's `2.3000.1056658690` accepted), which is
+what stopped new links and kept a linked number reconnecting. A 405 that persists
+means neither lookup can be read from that computer, or the library needs updating.

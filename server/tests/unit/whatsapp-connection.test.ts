@@ -55,7 +55,11 @@ interface Rig {
   lease: { acquire: ReturnType<typeof vi.fn>; release: ReturnType<typeof vi.fn> };
   clearAuth: ReturnType<typeof vi.fn>;
   loadLibrary: ReturnType<typeof vi.fn>;
-  library: { makeWASocket: ReturnType<typeof vi.fn>; fetchLatestBaileysVersion: ReturnType<typeof vi.fn> };
+  library: {
+    makeWASocket: ReturnType<typeof vi.fn>;
+    fetchLatestBaileysVersion: ReturnType<typeof vi.fn>;
+    fetchLatestWaWebVersion: ReturnType<typeof vi.fn>;
+  };
 }
 
 function rig({ linked = true, enabled = true }: { linked?: boolean; enabled?: boolean } = {}): Rig {
@@ -70,7 +74,10 @@ function rig({ linked = true, enabled = true }: { linked?: boolean; enabled?: bo
       return socket;
     }),
     makeCacheableSignalKeyStore: (keys: unknown) => keys,
+    // The library's repository, which has lagged behind what WhatsApp accepts…
     fetchLatestBaileysVersion: vi.fn(async () => ({ version: [2, 3000, 1] as [number, number, number], isLatest: true })),
+    // …and WhatsApp Web itself. Both answer "not latest" with the built-in version when they cannot read it.
+    fetchLatestWaWebVersion: vi.fn(async () => ({ version: [2, 3000, 9] as [number, number, number], isLatest: true })),
   };
 
   const auth: LoadedAuth = {
@@ -229,7 +236,6 @@ describe('what the socket is configured to do', () => {
       syncFullHistory: false,
       markOnlineOnConnect: false,
       generateHighQualityLinkPreview: false,
-      version: [2, 3000, 1],
     });
     const config = r.configs[0] as { shouldSyncHistoryMessage: () => boolean; getMessage: () => Promise<unknown> };
     expect(config.shouldSyncHistoryMessage()).toBe(false);
@@ -258,14 +264,51 @@ describe('what the socket is configured to do', () => {
     await r.conn.stop();
   });
 
-  it('falls back to the library’s own protocol version if the lookup fails', async () => {
+  it('presents the version WhatsApp Web itself serves, since WhatsApp turns an outdated one away (405)', async () => {
     const r = rig();
+
+    await r.conn.start();
+
+    expect(r.configs[0]).toMatchObject({ version: [2, 3000, 9] });
+    await r.conn.stop();
+  });
+
+  it('falls back to the library’s repository when WhatsApp Web cannot be read', async () => {
+    const r = rig();
+    // How the lookup answers when it fails: the built-in version, flagged as not the latest.
+    r.library.fetchLatestWaWebVersion.mockResolvedValue({ version: [2, 3000, 5], isLatest: false });
+
+    await r.conn.start();
+
+    expect(r.configs[0]).toMatchObject({ version: [2, 3000, 1] });
+    await r.conn.stop();
+  });
+
+  it('falls back to the library’s own protocol version if both lookups fail', async () => {
+    const r = rig();
+    r.library.fetchLatestWaWebVersion.mockRejectedValue(new Error('offline'));
     r.library.fetchLatestBaileysVersion.mockRejectedValue(new Error('offline'));
 
     await r.conn.start();
 
     expect(r.configs[0]).not.toHaveProperty('version');
     expect(r.sockets).toHaveLength(1);
+    await r.conn.stop();
+  });
+
+  it('asks again after WhatsApp turns the version away, rather than presenting it for six more hours', async () => {
+    const r = rig();
+    await r.conn.start();
+    r.sockets[0]!.open();
+    await settle();
+    expect(r.library.fetchLatestWaWebVersion).toHaveBeenCalledTimes(1);
+
+    r.sockets[0]!.close(405);
+    await settle();
+    await vi.advanceTimersByTimeAsync(r.conn.getStatus().retryInSeconds! * 1000);
+
+    expect(r.sockets).toHaveLength(2);
+    expect(r.library.fetchLatestWaWebVersion).toHaveBeenCalledTimes(2);
     await r.conn.stop();
   });
 });
@@ -361,6 +404,22 @@ describe('linking an account', () => {
     expect(r.conn.getStatus().message).toContain('428');
     await vi.advanceTimersByTimeAsync(5 * 60_000);
     expect(r.sockets).toHaveLength(1);
+    await r.conn.stop();
+  });
+
+  it('says WhatsApp turned the app’s version away (405), not that the internet is down', async () => {
+    const r = rig({ linked: false });
+    await r.conn.start();
+    await r.conn.startLinking();
+
+    r.sockets[0]!.close(405);
+    await settle();
+
+    const status = r.conn.getStatus();
+    expect(status.state).toBe('NOT_LINKED');
+    expect(status.message).toMatch(/did not accept the version of WhatsApp Web/i);
+    expect(status.message).toContain('405');
+    expect(status.message).not.toMatch(/internet/i);
     await r.conn.stop();
   });
 
@@ -535,6 +594,22 @@ describe('when the connection drops', () => {
     expect(status.message).toMatch(/unlink and link again/i);
     // The last of WhatsApp's own codes, so whoever helps the shop can tell why it keeps failing.
     expect(status.message).toContain('WhatsApp code 428');
+    await r.conn.stop();
+  });
+
+  it('after five refusals of its version, says so rather than blaming the internet', async () => {
+    const r = await connected();
+
+    for (let drop = 0; drop < 5; drop += 1) {
+      if (drop > 0) await vi.advanceTimersByTimeAsync(r.conn.getStatus().retryInSeconds! * 1000);
+      r.sockets.at(-1)!.close(405);
+      await settle();
+    }
+
+    const status = r.conn.getStatus();
+    expect(status.attempts).toBe(5);
+    expect(status.message).toMatch(/did not accept the version of WhatsApp Web/i);
+    expect(status.message).not.toMatch(/internet/i);
     await r.conn.stop();
   });
 
