@@ -1,4 +1,4 @@
-import { apiList } from '@/lib/api';
+import { apiListAll } from '@/lib/api';
 import type { ProductUnit } from '@/features/products/products.api';
 
 /**
@@ -47,35 +47,15 @@ export const activeProductOptionsQueryKey = ['products', 'options'] as const;
  * The server caps `pageSize` at 100, and this used to request exactly one page.
  * That was not a display limit: a shop with more than 100 active products simply
  * could not sell the ones past the first page, because they never appeared in
- * the invoice picker. The pages are walked instead.
+ * the invoice picker. Every page is read instead.
  *
  * The ceiling exists so a runaway catalogue cannot pull an unbounded list into
  * the browser; 20 pages is 2,000 products, well past anything this MVP targets,
  * and the sale screen's scan box searches the server directly so nothing is
  * unreachable even beyond it.
  */
-const PAGE_SIZE = 100;
-const MAX_PAGES = 20;
-
-export async function fetchActiveProductOptions(signal?: AbortSignal): Promise<ProductOption[]> {
-  const first = await apiList<ProductOption>('/products', {
-    signal,
-    query: { status: 'active', pageSize: PAGE_SIZE, page: 1 },
-  });
-
-  const options = [...first.data];
-  const pages = Math.min(first.meta.pageCount, MAX_PAGES);
-
-  for (let page = 2; page <= pages; page += 1) {
-    const next = await apiList<ProductOption>('/products', {
-      signal,
-      query: { status: 'active', pageSize: PAGE_SIZE, page },
-    });
-    options.push(...next.data);
-  }
-
-  return options;
-}
+export const fetchActiveProductOptions = (signal?: AbortSignal): Promise<ProductOption[]> =>
+  apiListAll<ProductOption>('/products', { signal, query: { status: 'active' }, pageSize: 100, maxPages: 20 });
 
 /** Every unit a product can be sold in, base unit first. */
 export function sellingUnitsOf(product: ProductOption): SellingUnit[] {

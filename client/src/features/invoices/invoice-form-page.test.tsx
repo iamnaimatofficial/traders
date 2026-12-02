@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { onlineManager } from '@tanstack/react-query';
 import type { QueryClient } from '@tanstack/react-query';
 import { createTestQueryClient, renderWithProviders } from '@/test/render';
+import { createQueryClient } from '@/app/query-client';
 import { staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub, StubResponse } from '@/test/api-mock';
@@ -20,6 +21,7 @@ import { activePaymentMethodsQueryKey } from '@/features/payment-methods/use-pay
 import { businessQueryKey } from '@/features/business/business.api';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { activeCustomerOptionsQueryKey } from './customer-options';
+import { InvoiceDetailPage } from './invoice-detail-page';
 import { InvoiceFormPage } from './invoice-form-page';
 
 let stub: FetchStub | undefined;
@@ -700,6 +702,44 @@ describe('InvoiceFormPage — the slip after a sale', () => {
   });
 });
 
+describe('InvoiceFormPage — after the sale is saved', () => {
+  it('opens the sale straight from the answer, without waiting on the lists it is leaving', async () => {
+    stubRandomUuid();
+    let sold = false;
+    // From the moment the sale is posted, every list this form reads answers only
+    // after a minute: a save that waited for them to refresh would get nowhere.
+    const slowOnceSold = (response: StubResponse) => () => (sold ? { ...response, delay: 60_000 } : response);
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/customers': slowOnceSold(customers),
+      'GET /api/products': slowOnceSold(products),
+      [`GET /api/invoices/customer-credit/${CUSTOMER_ID}`]: slowOnceSold(credit),
+      'POST /api/invoices': () => {
+        sold = true;
+        return dataResponse({ invoice: createdInvoice, credit: credit.body, replayed: false }, 201);
+      },
+    });
+    renderWithProviders(
+      <Routes>
+        <Route path="/" element={<InvoiceFormPage />} />
+        <Route path="/sales-invoices/:id" element={<InvoiceDetailPage />} />
+      </Routes>,
+      // The app's own cache rather than the test one, which forgets everything at
+      // once: whether the page has to ask again is decided by these settings.
+      { user: staff, queryClient: createQueryClient() },
+    );
+
+    await screen.findByLabelText(/line 1 product/i);
+    await pickCustomer();
+    await fillLine(0, RICE_ID, '2');
+    await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
+
+    // Drawn from the answer: `GET /api/invoices/:id` is not a declared route, so a
+    // page that asked for the invoice again would show an error instead.
+    expect(await screen.findByRole('heading', { name: createdInvoice.invoiceNumber })).toBeInTheDocument();
+  });
+});
+
 describe('InvoiceFormPage — choosing the bank account', () => {
   const BANKING = {
     ...BASE,
@@ -784,7 +824,7 @@ describe('InvoiceFormPage — choosing the bank account', () => {
     await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
 
     // Left alone, the page would show the totals from before this sale for up to the cache's lifetime.
-    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: bankAccountActivityQueryKey }));
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith(expect.objectContaining({ queryKey: bankAccountActivityQueryKey })));
   });
 
   it('sale form: sends no account for a cash sale', async () => {

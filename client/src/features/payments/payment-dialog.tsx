@@ -137,12 +137,14 @@ export function PaymentDialog({
         notes: blankToNull(values.notes),
         clientRequestId,
       }),
-    onSuccess: async () => {
+    onSuccess: () => {
       // A payment changes the outstanding list, the party's ledger and the
       // payment log, so all three are refetched rather than left stale. It also
       // moves what a customer owes or a supplier is owed, which the totals bands
-      // on the Customers and Suppliers screens add up.
-      await Promise.all([
+      // on the Customers and Suppliers screens add up. The dialog does not wait
+      // for them: the payment is already recorded, and the list behind it
+      // catches up a moment after it closes.
+      void Promise.all([
         queryClient.invalidateQueries({ queryKey: ['credits'] }),
         queryClient.invalidateQueries({ queryKey: ['payments'] }),
         // ...and the totals per bank account, when the money went through one.

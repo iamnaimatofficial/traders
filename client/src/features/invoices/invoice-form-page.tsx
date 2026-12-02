@@ -46,7 +46,7 @@ import {
 } from '@/features/stock/product-options';
 import type { ProductOption, SellingUnit } from '@/features/stock/product-options';
 import { activeCustomerOptionsQueryKey, fetchActiveCustomerOptions } from './customer-options';
-import { createInvoice, customerCreditQueryKey, fetchCustomerCredit } from './invoices.api';
+import { createInvoice, customerCreditQueryKey, fetchCustomerCredit, invoiceQueryKey } from './invoices.api';
 import type { CreateInvoicePayload } from './invoices.api';
 import { computeTotals } from './invoice-totals';
 import { InvoiceProductPicker } from './invoice-product-picker';
@@ -534,20 +534,29 @@ export function InvoiceFormPage() {
         clearTimeout(timer);
       }
     },
-    onSuccess: async (result, { draft }) => {
+    onSuccess: (result, { draft }) => {
       // A sale moves stock and the customer ledger, so everything downstream of
-      // it is refetched rather than left showing pre-sale figures.
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['invoices'] }),
-        queryClient.invalidateQueries({ queryKey: ['stock'] }),
-        queryClient.invalidateQueries({ queryKey: ['products'] }),
+      // it is marked out of date rather than left showing pre-sale figures. Not
+      // read again here: this screen is closing, and each screen that shows those
+      // figures reads them when it next opens. Waiting for this screen's own
+      // lists — every customer and every product — to be read again was most of
+      // the time a cashier watched a spinner over a sale that was already saved.
+      const outOfDate = { refetchType: 'none' } as const;
+      void Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['invoices'], ...outOfDate }),
+        queryClient.invalidateQueries({ queryKey: ['stock'], ...outOfDate }),
+        queryClient.invalidateQueries({ queryKey: ['products'], ...outOfDate }),
         // Counter cash is a payment, and the sale moves the customer's balance:
         // the payment log's collection and the customers' receivable both change.
-        queryClient.invalidateQueries({ queryKey: ['payments'] }),
+        queryClient.invalidateQueries({ queryKey: ['payments'], ...outOfDate }),
         // ...and the totals per bank account, when the money went through one.
-        queryClient.invalidateQueries({ queryKey: bankAccountActivityQueryKey }),
-        queryClient.invalidateQueries({ queryKey: ['customers'] }),
+        queryClient.invalidateQueries({ queryKey: bankAccountActivityQueryKey, ...outOfDate }),
+        queryClient.invalidateQueries({ queryKey: ['customers'], ...outOfDate }),
       ]);
+      // The sale's own page is drawn from the answer, so it opens at once instead
+      // of asking for the invoice it was just handed. Set after the line above,
+      // which would otherwise mark it out of date as well.
+      queryClient.setQueryData(invoiceQueryKey(result.invoice.id), result.invoice);
       // A posted sale opens its slip, ready to print, when the shop has asked for that.
       const settings = business.data;
       const openSlip =

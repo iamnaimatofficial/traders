@@ -23,33 +23,13 @@ export const authenticate: RequestHandler = asyncHandler(async (req, _res, next)
   if (!token) throw unauthenticated();
 
   const payload = verifySessionToken(token);
-
-  const user = await prisma.user.findUnique({
-    where: { id: payload.sub },
-    select: {
-      id: true,
-      name: true,
-      phone: true,
-      email: true,
-      active: true,
-      tokenVersion: true,
-      role: {
-        select: {
-          id: true,
-          slug: true,
-          name: true,
-          active: true,
-          permissions: { select: { permission: true } },
-        },
-      },
-    },
-  });
+  const user = await readSessionUser(payload.sub);
 
   if (!user || !user.active) throw invalidSession('Your account is no longer active. Please contact an administrator.');
   if (user.tokenVersion !== payload.tokenVersion) throw invalidSession();
   // A deactivated role takes its holders with it. Without this an administrator
   // could retire a role and its users would keep working until they signed out.
-  if (!user.role.active) {
+  if (!user.roleActive) {
     throw invalidSession('Your role is no longer active. Please contact an administrator.');
   }
 
@@ -58,11 +38,48 @@ export const authenticate: RequestHandler = asyncHandler(async (req, _res, next)
     name: user.name,
     phone: user.phone,
     email: user.email,
-    role: { id: user.role.id, slug: user.role.slug, name: user.role.name },
-    permissions: user.role.permissions.map((entry) => entry.permission),
+    role: { id: user.roleId, slug: user.roleSlug, name: user.roleName },
+    permissions: user.permissions,
   };
   next();
 });
+
+interface SessionUserRow {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  active: boolean;
+  tokenVersion: number;
+  roleId: string;
+  roleSlug: string;
+  roleName: string;
+  roleActive: boolean;
+  permissions: string[];
+}
+
+/**
+ * The user, their role and its permissions, in one statement.
+ *
+ * Prisma loads a nested select as one query per relation, sent one after the
+ * other: three here, before every protected request. On a database across a
+ * network each is a round trip, and round trips are most of what a request
+ * costs, so the join is written out. The FILTER keeps a role that grants
+ * nothing from reading as a single blank permission.
+ */
+async function readSessionUser(userId: string): Promise<SessionUserRow | undefined> {
+  const rows = await prisma.$queryRaw<SessionUserRow[]>`
+    SELECT u.id, u.name, u.phone, u.email, u.active, u."tokenVersion",
+           r.id AS "roleId", r.slug AS "roleSlug", r.name AS "roleName", r.active AS "roleActive",
+           COALESCE(array_agg(p.permission) FILTER (WHERE p.permission IS NOT NULL), '{}') AS permissions
+    FROM "User" u
+    JOIN "Role" r ON r.id = u."roleId"
+    LEFT JOIN "RolePermission" p ON p."roleId" = r.id
+    WHERE u.id = ${userId}::uuid
+    GROUP BY u.id, r.id
+  `;
+  return rows[0];
+}
 
 /**
  * Permission gate. Applied on the server for every protected action — hiding a

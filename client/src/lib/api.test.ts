@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from 'vitest';
-import { ApiError, apiFile, apiList, apiRequest } from './api';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ApiError, apiFile, apiList, apiListAll, apiRequest } from './api';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub } from '@/test/api-mock';
 
@@ -81,6 +81,59 @@ describe('apiList', () => {
     stub = stubFetch({ 'GET /api/customer-types': dataResponse([{ id: 'c1' }, { id: 'c2' }]) });
     const result = await apiList('/customer-types');
     expect(result.meta).toEqual({ total: 2, page: 1, pageSize: 2, pageCount: 1 });
+  });
+});
+
+describe('apiListAll', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** Answers `/products` one row a page, `pageCount` pages; `hold` may delay a page. */
+  const pagedProducts = (pageCount: number, hold: (page: number) => Promise<void> = async () => {}) => {
+    const requested: number[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const page = Number(new URL(String(input), 'http://localhost').searchParams.get('page'));
+        requested.push(page);
+        await hold(page);
+        return {
+          ok: true,
+          status: 200,
+          headers: new Headers(),
+          json: async () => ({ data: [`row ${page}`], meta: { total: pageCount, page, pageSize: 1, pageCount } }),
+        } as unknown as Response;
+      }),
+    );
+    return requested;
+  };
+
+  it('asks for the pages after the first together, and keeps their rows in page order', async () => {
+    let release = () => {};
+    const bothAsked = new Promise<void>((resolve) => (release = resolve));
+    // Page 2 is answered only once page 3 has been asked for: walked one after
+    // another, the list would never come back.
+    const requested = pagedProducts(3, async (page) => {
+      if (page === 1) return;
+      if (requested.filter((asked) => asked > 1).length === 2) release();
+      await bothAsked;
+    });
+
+    await expect(apiListAll<string>('/products', { pageSize: 1, maxPages: 20 })).resolves.toEqual([
+      'row 1',
+      'row 2',
+      'row 3',
+    ]);
+  });
+
+  it('stops at the ceiling it is given, however many pages the server reports', async () => {
+    const requested = pagedProducts(50);
+
+    await expect(apiListAll<string>('/products', { pageSize: 1, maxPages: 3 })).resolves.toEqual([
+      'row 1',
+      'row 2',
+      'row 3',
+    ]);
+    expect([...requested].sort()).toEqual([1, 2, 3]);
   });
 });
 

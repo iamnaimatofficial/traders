@@ -15,8 +15,8 @@ import { conflict, notFound, unprocessable } from '../../utils/app-error.js';
 import { localDateBounds } from '../../utils/date-range.js';
 import { decimalToString, optionalDecimalToString } from '../../utils/numeric.js';
 import { getBusinessTimezone } from '../business/business.service.js';
-import { PERMISSIONS } from '../roles/permissions.js';
-import { lockProducts, postStockTransaction } from '../stock/stock.service.js';
+import { ORDER_BOOKER } from '../roles/order-booker.js';
+import { lockProducts, postStockMovements } from '../stock/stock.service.js';
 import { calculateInvoiceTotals, formatDraftNumber, formatInvoiceNumber } from './invoice-totals.js';
 import type {
   CreateInvoiceInput,
@@ -68,12 +68,13 @@ const CREDIT_LIMIT_ENFORCEMENT: 'advisory' | 'blocking' = 'advisory';
 /**
  * Transaction limits for the two invoice operations that scale with line count.
  *
- * An invoice may hold 200 items (`invoice.schema.ts`), and each line costs
- * several round trips inside the transaction — the stock service locks, reads,
- * updates the cache and inserts a movement for every one of them. Prisma's
- * default interactive-transaction timeout is 5 seconds, which a large wholesale
- * order can exceed on a busy or remote database. The whole sale then rolls back
- * and the counter sees a failure with nothing obviously wrong.
+ * An invoice may hold 200 items (`invoice.schema.ts`). The stock for all of them
+ * moves in a fixed handful of statements (`postStockMovements`), so the number
+ * of round trips no longer grows with the lines, but the statements do: two
+ * hundred lines are two hundred rows to lock, insert and update. Prisma's default
+ * interactive-transaction timeout is 5 seconds, which a large wholesale order on
+ * a busy or remote database can still exceed. The whole sale then rolls back and
+ * the counter sees a failure with nothing obviously wrong.
  *
  * The ceiling is raised rather than removed: a transaction that has genuinely
  * hung still has to end, because it holds product row locks that every other
@@ -338,28 +339,20 @@ async function resolveOrderBooker(
 ): Promise<string | null> {
   const candidateId = requestedId ?? actorId;
 
-  const candidate = await tx.user.findUnique({
-    where: { id: candidateId },
-    select: {
-      active: true,
-      role: { select: { active: true, permissions: { select: { permission: true } } } },
-      _count: { select: { routes: true } },
-    },
+  // Found only if they can book; their routes are counted in the same statement.
+  const booker = await tx.user.findFirst({
+    where: { id: candidateId, ...ORDER_BOOKER },
+    select: { _count: { select: { routes: true } } },
   });
 
-  const canBook =
-    candidate?.active === true &&
-    candidate.role.active &&
-    candidate.role.permissions.some((entry) => entry.permission === PERMISSIONS.ORDERS_BOOK);
-
   if (requestedId) {
-    if (canBook) return requestedId;
+    if (booker) return requestedId;
     throw unprocessable('That user cannot be credited as the order booker.', {
       fieldErrors: { orderBookerId: ['Choose an active user whose role can book orders.'] },
     });
   }
 
-  return canBook && (candidate?._count.routes ?? 0) > 0 ? candidateId : null;
+  return booker && booker._count.routes > 0 ? candidateId : null;
 }
 
 /**
@@ -604,8 +597,9 @@ export async function createInvoice(input: CreateInvoiceInput, actorId: string):
       // Stock out, one movement per line, through the shared stock service.
       // A line that exceeds available stock throws here and takes the whole
       // invoice with it.
-      for (const [index, item] of input.items.entries()) {
-        await postStockTransaction(tx, {
+      await postStockMovements(
+        tx,
+        input.items.map((item, index) => ({
           productId: item.productId,
           // Stock is kept in the base unit: two cartons of 24 leave as 48.
           quantity: totals.lines[index]!.quantity.mul(soldUnits[index]!.conversion).toDecimalPlaces(3).toString(),
@@ -622,8 +616,8 @@ export async function createInvoice(input: CreateInvoiceInput, actorId: string):
           referenceId: invoice.id,
           notes: invoice.invoiceNumber,
           createdById: actorId,
-        });
-      }
+        })),
+      );
 
       // Customer ledger: the sale is a receivable of the full total.
       await tx.customerTransaction.create({
@@ -693,8 +687,7 @@ export async function createInvoice(input: CreateInvoiceInput, actorId: string):
       return invoice.id;
     }, INVOICE_TRANSACTION_OPTIONS);
 
-    const invoice = await getInvoice(invoiceId);
-    return { invoice, credit: await evaluateCreditLimit(input.customerId), replayed: false };
+    return { ...(await readBack(invoiceId, input.customerId)), replayed: false };
   } catch (error) {
     // Two identical requests racing past the pre-check both reach the insert;
     // the unique index rejects the loser, which then returns the winner's
@@ -712,6 +705,17 @@ export async function createInvoice(input: CreateInvoiceInput, actorId: string):
     }
     throw error;
   }
+}
+
+/**
+ * The invoice as saved and where its customer now stands, for the answer to a write.
+ *
+ * Two reads of committed data that do not depend on each other, so they go out
+ * together on separate connections instead of one after the other.
+ */
+async function readBack(invoiceId: string, customerId: string): Promise<Omit<CreateInvoiceResult, 'replayed'>> {
+  const [invoice, credit] = await Promise.all([getInvoice(invoiceId), evaluateCreditLimit(customerId)]);
+  return { invoice, credit };
 }
 
 async function replayed(invoiceId: string): Promise<CreateInvoiceResult> {
@@ -938,8 +942,7 @@ export async function replaceDraft(
     logger.info({ invoiceId: draft.id, invoiceNumber: draft.invoiceNumber, by: actorId }, 'Invoice draft updated');
   }, INVOICE_TRANSACTION_OPTIONS);
 
-  const invoice = await getInvoice(id);
-  return { invoice, credit: await evaluateCreditLimit(invoice.customerId), replayed: false };
+  return { ...(await readBack(id, input.customerId)), replayed: false };
 }
 
 /**
@@ -952,7 +955,7 @@ export async function replaceDraft(
  * from under it, and posting then fails rather than driving stock negative.
  */
 export async function postDraft(id: string, actorId: string): Promise<CreateInvoiceResult> {
-  await prisma.$transaction(async (tx) => {
+  const customerId = await prisma.$transaction(async (tx) => {
     const draft = await lockDraft(tx, id, 'posted');
 
     const items = await tx.invoiceItem.findMany({
@@ -1050,15 +1053,22 @@ export async function postDraft(id: string, actorId: string): Promise<CreateInvo
     // reads it as the cost of goods sold on this sale and the sale is happening
     // now. The pack the line was billed in is NOT re-derived: `conversion` stays
     // as snapshotted, so a product repacked since the draft was saved still
-    // bills the cartons the operator quoted.
-    for (const item of items) {
-      const product = productById.get(item.productId)!;
-      const refreshed = product.purchasePrice.mul(item.conversion).toDecimalPlaces(2);
-      await tx.invoiceItem.update({ where: { id: item.id }, data: { purchasePrice: refreshed } });
-    }
+    // bills the cartons the operator quoted. One statement for every line, as
+    // the stock below is: a long draft must not cost a round trip per line.
+    const refreshedCosts = items.map((item) => {
+      const cost = productById.get(item.productId)!.purchasePrice.mul(item.conversion).toDecimalPlaces(2);
+      return Prisma.sql`(${item.id}::uuid, ${cost.toString()}::numeric)`;
+    });
+    await tx.$executeRaw`
+      UPDATE "InvoiceItem" AS i
+      SET "purchasePrice" = v.cost
+      FROM (VALUES ${Prisma.join(refreshedCosts)}) AS v(id, cost)
+      WHERE i.id = v.id
+    `;
 
-    for (const item of items) {
-      await postStockTransaction(tx, {
+    await postStockMovements(
+      tx,
+      items.map((item) => ({
         productId: item.productId,
         quantity: item.baseQuantity.toString(),
         entered: { unitName: item.unitName, conversion: item.conversion, quantity: item.quantity },
@@ -1068,8 +1078,8 @@ export async function postDraft(id: string, actorId: string): Promise<CreateInvo
         referenceId: draft.id,
         notes: invoiceNumber,
         createdById: actorId,
-      });
-    }
+      })),
+    );
 
     await tx.customerTransaction.create({
       data: {
@@ -1121,10 +1131,10 @@ export async function postDraft(id: string, actorId: string): Promise<CreateInvo
       { invoiceId: draft.id, draftNumber: draft.invoiceNumber, invoiceNumber, by: actorId },
       'Invoice draft posted',
     );
+    return customer.id;
   }, INVOICE_TRANSACTION_OPTIONS);
 
-  const invoice = await getInvoice(id);
-  return { invoice, credit: await evaluateCreditLimit(invoice.customerId), replayed: false };
+  return { ...(await readBack(id, customerId)), replayed: false };
 }
 
 /**
@@ -1206,8 +1216,9 @@ export async function cancelInvoice(id: string, reason: string | null, actorId: 
     // Stock returns to the shelf. `allowInactiveProduct` is set because a
     // product may have been deactivated after the sale, and that must not
     // block undoing it.
-    for (const item of invoice.items) {
-      await postStockTransaction(tx, {
+    await postStockMovements(
+      tx,
+      invoice.items.map((item) => ({
         productId: item.productId,
         // The base-unit quantity the sale removed, so a carton comes back as
         // the pieces it left as.
@@ -1223,8 +1234,8 @@ export async function cancelInvoice(id: string, reason: string | null, actorId: 
         notes: note,
         createdById: actorId,
         allowInactiveProduct: true,
-      });
-    }
+      })),
+    );
 
     // Reverse the receivable.
     await tx.customerTransaction.create({

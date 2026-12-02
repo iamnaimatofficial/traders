@@ -7,7 +7,7 @@ import { notFound, unprocessable } from '../../utils/app-error.js';
 import { localDateBounds } from '../../utils/date-range.js';
 import { decimalToString, toDecimal } from '../../utils/numeric.js';
 import { getBusinessTimezone } from '../business/business.service.js';
-import { PERMISSIONS } from '../roles/permissions.js';
+import { ORDER_BOOKER } from '../roles/order-booker.js';
 import type { ReportResult } from '../reports/report.service.js';
 import type {
   CreatePaymentInput,
@@ -259,21 +259,12 @@ async function postPayment(input: CreatePaymentInput, actorId: string): Promise<
 }
 
 /**
- * Who counts as an order booker: an active user whose active role can book orders. The
- * same people the sale screen offers as a booker, by the same rule.
- */
-const BOOKER = {
-  active: true,
-  role: { active: true, permissions: { some: { permission: PERMISSIONS.ORDERS_BOOK } } },
-} satisfies Prisma.UserWhereInput;
-
-/**
  * The booker named as having collected the money, once confirmed to be one. Naming someone
  * who is not is an error the person recording it sees, never a name quietly dropped.
  */
 async function resolveReceiver(tx: Prisma.TransactionClient, receivedById: string | undefined): Promise<string | null> {
   if (!receivedById) return null;
-  const booker = await tx.user.findFirst({ where: { id: receivedById, ...BOOKER }, select: { id: true } });
+  const booker = await tx.user.findFirst({ where: { id: receivedById, ...ORDER_BOOKER }, select: { id: true } });
   if (booker) return booker.id;
   throw unprocessable('That user cannot be named as having received this payment.', {
     fieldErrors: { receivedById: ['Choose an active order booker.'] },
@@ -304,7 +295,7 @@ export interface PaymentReceivers {
 export async function listPaymentReceivers(customerId: string | undefined, actorId: string): Promise<PaymentReceivers> {
   const [rows, customer] = await Promise.all([
     prisma.user.findMany({
-      where: BOOKER,
+      where: ORDER_BOOKER,
       select: {
         id: true,
         name: true,

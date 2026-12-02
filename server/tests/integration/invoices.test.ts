@@ -24,6 +24,7 @@ import { localDateKey } from '../../src/utils/date-range.js';
 import { getCurrentStock } from '../../src/modules/stock/stock.service.js';
 import { getCustomerBalance } from '../../src/modules/invoices/invoice.service.js';
 import { buildInvoiceDocument } from '../../src/modules/documents/invoice-document.service.js';
+import { countRoundTrips } from '../helpers/round-trips.js';
 
 const suite = databaseAvailable ? describe : describe.skip;
 if (!databaseAvailable) console.warn(SKIP_REASON);
@@ -468,9 +469,9 @@ suite('/api/invoices', () => {
     const LINES = 200;
 
     it('posts the documented maximum of 200 lines, and cancels it, in one transaction each', async () => {
-      // Nothing else exercises the ceiling the schema allows. Each line costs
-      // several round trips inside the transaction — lock, read, update the
-      // cache, insert a movement — so this is the case that runs closest to the
+      // Nothing else exercises the ceiling the schema allows, and its statements
+      // are the largest a sale sends — two hundred rows locked, inserted and
+      // updated at once — so this is the case that runs closest to the
       // interactive-transaction timeout.
       //
       // Honest scope note: this does not by itself prove the raised timeout is
@@ -511,6 +512,57 @@ suite('/api/invoices', () => {
       expect(await getCurrentStock(productIds[0] as string)).toBe('10');
     });
   });
+
+  describe('database round trips', () => {
+    // Where the database is not on the same machine, a round trip is what a sale
+    // waits on, so their number must not grow with the lines: at five a line, a
+    // 30-line order spent most of its seconds on the wire before the counter saw it.
+    const LINES = 20;
+    let productIds: string[];
+
+    beforeEach(async () => {
+      const categoryId = (await createCategoryRecord({ name: 'Round trips' })).id;
+      productIds = [];
+      for (let index = 0; index < LINES; index += 1) {
+        const product = await createProductRecord(categoryId, { name: `Item ${index}`, sku: `TRIP-${index}`, currentStock: '50' });
+        productIds.push(product.id);
+      }
+    });
+
+    const lines = (count: number) =>
+      productIds.slice(0, count).map((productId) => ({ productId, quantity: '2', unitPrice: '10' }));
+
+    it('costs as many to post a sale of twenty lines as a sale of one', async () => {
+      const one = await countRoundTrips(() => createInvoice({ customerId, items: lines(1), paidAmount: '5' }).expect(201));
+      const twenty = await countRoundTrips(() =>
+        createInvoice({ customerId, items: lines(LINES), paidAmount: '5' }).expect(201),
+      );
+
+      expect(twenty).toBe(one);
+    });
+
+    it('costs as many to post a draft of twenty lines as a draft of one', async () => {
+      const draft = async (count: number) =>
+        (await createInvoice({ customerId, items: lines(count), draft: true }).expect(201)).body.data.invoice.id as string;
+      const small = await draft(1);
+      const large = await draft(LINES);
+      const post = (id: string) => request(app).post(`/api/invoices/${id}/post`).set('Cookie', staffCookies).expect(200);
+
+      expect(await countRoundTrips(() => post(large))).toBe(await countRoundTrips(() => post(small)));
+    });
+
+    it('costs as many to cancel a sale of twenty lines as a sale of one', async () => {
+      const sale = async (count: number) =>
+        (await createInvoice({ customerId, items: lines(count) }).expect(201)).body.data.invoice.id as string;
+      const small = await sale(1);
+      const large = await sale(LINES);
+      const cancel = (id: string) =>
+        request(app).post(`/api/invoices/${id}/cancel`).set('Cookie', adminCookies).send({}).expect(200);
+
+      expect(await countRoundTrips(() => cancel(large))).toBe(await countRoundTrips(() => cancel(small)));
+    });
+  });
+
   describe('cancellation', () => {
     let invoiceId: string;
 

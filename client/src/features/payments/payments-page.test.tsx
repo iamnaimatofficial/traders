@@ -227,6 +227,39 @@ describe('PaymentsPage — customer credits', () => {
     });
   });
 
+  it('closes as soon as the payment is recorded, and refreshes the list behind it', async () => {
+    stubRandomUuid();
+    let recorded = false;
+    // Once the payment is in, the list behind the dialog takes five seconds to answer:
+    // a dialog that waited for the refresh would stay open all that time.
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/credits/customers': () =>
+        recorded
+          ? { ...outstanding([{ ...ali, balance: '7500' }], customerSummary), delay: 5_000 }
+          : outstanding([ali], customerSummary),
+      'POST /api/payments': () => {
+        recorded = true;
+        return dataResponse(
+          { payment: { id: 'p1' }, balanceBefore: '10000', balanceAfter: '7500', leavesAdvance: false, replayed: false },
+          201,
+        );
+      },
+    });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: /receive/i }));
+    await userEvent.type(await screen.findByLabelText(/^amount$/i), '2500');
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /receive payment from ali traders/i })).not.toBeInTheDocument(),
+    );
+    // The list on screen is read again, not merely marked out of date.
+    expect(stub.calls.filter((call) => call.key === 'GET /api/credits/customers')).toHaveLength(2);
+  });
+
   it('offers the shop’s payment methods as a dropdown that starts on the business default', async () => {
     stub = stubFetch({
       ...BASE,

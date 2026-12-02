@@ -210,3 +210,26 @@ export async function apiList<T>(path: string, options: RequestOptions = {}): Pr
     meta: payload.meta ?? { total: payload.data.length, page: 1, pageSize: payload.data.length, pageCount: 1 },
   };
 }
+
+/**
+ * Every row of a list, for a screen that needs the whole of it, such as the sale
+ * screen's customer and product pickers.
+ *
+ * The first page says how many there are, and the rest are asked for together.
+ * Walked one after another, a shop of a thousand customers and eight hundred
+ * products made the sale screen wait on ten requests in a row before it opened.
+ *
+ * `maxPages` is a ceiling, so a runaway list cannot be pulled into the browser
+ * unbounded.
+ */
+export async function apiListAll<T>(
+  path: string,
+  options: Omit<RequestOptions, 'method' | 'body'> & { pageSize: number; maxPages: number },
+): Promise<T[]> {
+  const { pageSize, maxPages, query, signal } = options;
+  const page = (number: number) => apiList<T>(path, { signal, query: { ...query, pageSize, page: number } });
+
+  const first = await page(1);
+  const rest = Array.from({ length: Math.min(first.meta.pageCount, maxPages) - 1 }, (_, index) => page(index + 2));
+  return [first, ...(await Promise.all(rest))].flatMap((result) => result.data);
+}

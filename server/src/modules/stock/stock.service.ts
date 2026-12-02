@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { LedgerEntryType, Prisma, StockDirection, StockMovementType } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
@@ -22,8 +23,9 @@ import type { CreateMovementInput, ListMovementsQuery, ListStockQuery } from './
  *     SERIALIZABLE transaction, which would push spurious retry handling onto
  *     every caller for no extra safety here.
  *
- * Invoices, returns and reversals in later phases call `postStockTransaction`
- * inside their own transaction. No other module may write `currentStock`.
+ * Invoices, returns and reversals call `postStockMovements` (or, for a single
+ * movement, `postStockTransaction`) inside their own transaction. No other
+ * module may write `currentStock`.
  */
 
 type Tx = Prisma.TransactionClient;
@@ -105,53 +107,84 @@ export async function lockProducts(tx: Tx, productIds: readonly string[]): Promi
  * have the whole set roll back together.
  */
 export async function postStockTransaction(tx: Tx, input: PostStockInput): Promise<StockMovementResult> {
-  const quantity = toDecimal(input.quantity);
-  if (quantity.lte(0)) {
-    throw unprocessable('Stock quantity must be greater than zero.', {
-      fieldErrors: { quantity: ['Quantity must be greater than zero.'] },
-    });
-  }
+  const [result] = await postStockMovements(tx, [input]);
+  return result!;
+}
 
-  await lockProducts(tx, [input.productId]);
+/**
+ * Applies several stock movements inside an existing transaction, in three
+ * statements however many there are: one that locks and reads every product,
+ * one that writes their new quantities, one that records the movements.
+ *
+ * Each movement is checked exactly as if it were posted on its own, in the order
+ * given, and the first that fails throws before anything is written. A product
+ * named twice is checked the second time against what the first left, which is
+ * what posting them one by one would have seen.
+ *
+ * Batched because a sale's lines used to cost five round trips each — lock,
+ * read, read the unit, update, insert — and on a database across a network those
+ * trips were most of the time a cashier waited for a long order to save.
+ */
+export async function postStockMovements(tx: Tx, inputs: readonly PostStockInput[]): Promise<StockMovementResult[]> {
+  if (inputs.length === 0) return [];
 
-  const product = await tx.product.findUnique({
-    where: { id: input.productId },
-    select: { id: true, name: true, active: true, currentStock: true, baseUnit: { select: { name: true } } },
-  });
-  if (!product) throw notFound('That product was not found.');
-  if (!product.active && !input.allowInactiveProduct) {
-    throw unprocessable('That product is inactive, so its stock cannot be changed.', {
-      fieldErrors: { productId: ['Choose an active product.'] },
-    });
-  }
+  // Locked in sorted order, as `lockProducts` does, so two callers moving the
+  // same products queue rather than deadlock. Read in the same statement, so the
+  // figures checked below cannot change before they are written back.
+  const ids = [...new Set(inputs.map((input) => input.productId))].sort();
+  const rows = await tx.$queryRaw<{ id: string; name: string; active: boolean; stock: string; baseUnitName: string }[]>`
+    SELECT p.id, p.name, p.active, p."currentStock"::text AS stock, u.name AS "baseUnitName"
+    FROM "Product" p
+    JOIN "Unit" u ON u.id = p."baseUnitId"
+    WHERE p.id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
+    ORDER BY p.id
+    FOR UPDATE OF p
+  `;
+  const products = new Map(rows.map((row) => [row.id, { ...row, stock: toDecimal(row.stock) }]));
 
-  const resultingStock =
-    input.direction === StockDirection.IN ? product.currentStock.add(quantity) : product.currentStock.sub(quantity);
+  const movements: Prisma.StockTransactionCreateManyInput[] = [];
+  const results: StockMovementResult[] = [];
 
-  // Stock may never go negative. This is the invariant the row lock exists to
-  // protect: without it, two concurrent requests could each pass this check
-  // against the same stale figure.
-  if (resultingStock.lt(0)) {
-    throw conflict(
-      `Only ${decimalToString(product.currentStock)} ${product.baseUnit.name} of ${product.name} is available.`,
-      'CONFLICT',
-      { fieldErrors: { quantity: ['There is not enough stock for this movement.'] } },
-    );
-  }
+  for (const input of inputs) {
+    const quantity = toDecimal(input.quantity);
+    if (quantity.lte(0)) {
+      throw unprocessable('Stock quantity must be greater than zero.', {
+        fieldErrors: { quantity: ['Quantity must be greater than zero.'] },
+      });
+    }
 
-  await tx.product.update({ where: { id: product.id }, data: { currentStock: resultingStock } });
+    const product = products.get(input.productId);
+    if (!product) throw notFound('That product was not found.');
+    if (!product.active && !input.allowInactiveProduct) {
+      throw unprocessable('That product is inactive, so its stock cannot be changed.', {
+        fieldErrors: { productId: ['Choose an active product.'] },
+      });
+    }
 
-  // Every movement records the unit it was entered in, even a base-unit one:
-  // a log where some rows carry their unit and others do not is a log you have
-  // to reason about before you can read it.
-  const entered = input.entered ?? {
-    unitName: product.baseUnit.name,
-    conversion: new Prisma.Decimal(1),
-    quantity,
-  };
+    const resultingStock = input.direction === StockDirection.IN ? product.stock.add(quantity) : product.stock.sub(quantity);
 
-  const movement = await tx.stockTransaction.create({
-    data: {
+    // Stock may never go negative. This is the invariant the row lock exists to
+    // protect: without it, two concurrent requests could each pass this check
+    // against the same stale figure.
+    if (resultingStock.lt(0)) {
+      throw conflict(
+        `Only ${decimalToString(product.stock)} ${product.baseUnitName} of ${product.name} is available.`,
+        'CONFLICT',
+        { fieldErrors: { quantity: ['There is not enough stock for this movement.'] } },
+      );
+    }
+    product.stock = resultingStock;
+
+    // Every movement records the unit it was entered in, even a base-unit one:
+    // a log where some rows carry their unit and others do not is a log you have
+    // to reason about before you can read it.
+    const entered = input.entered ?? { unitName: product.baseUnitName, conversion: new Prisma.Decimal(1), quantity };
+
+    // The id is made here rather than by the insert, so each result names its
+    // own movement without depending on the order rows come back in.
+    const movementId = randomUUID();
+    movements.push({
+      id: movementId,
       productId: product.id,
       movementType: input.movementType,
       direction: input.direction,
@@ -164,22 +197,24 @@ export async function postStockTransaction(tx: Tx, input: PostStockInput): Promi
       referenceId: input.referenceId ?? null,
       notes: input.notes ?? null,
       createdById: input.createdById,
-      ...(input.purchase
-        ? {
-            unitCost: input.purchase.unitCost,
-            totalCost: input.purchase.totalCost,
-            supplierId: input.purchase.supplierId,
-          }
-        : {}),
-    },
-    select: { id: true },
-  });
+      unitCost: input.purchase?.unitCost ?? null,
+      totalCost: input.purchase?.totalCost ?? null,
+      supplierId: input.purchase?.supplierId ?? null,
+    });
+    results.push({ movementId, productId: product.id, resultingStock: decimalToString(resultingStock) });
+  }
 
-  return {
-    movementId: movement.id,
-    productId: product.id,
-    resultingStock: decimalToString(resultingStock),
-  };
+  // Each product's last figure is the one it ends on.
+  const settled = [...new Set(inputs.map((input) => input.productId))].map((id) => products.get(id)!);
+  await tx.$executeRaw`
+    UPDATE "Product" AS p
+    SET "currentStock" = v.stock, "updatedAt" = NOW()
+    FROM (VALUES ${Prisma.join(settled.map((product) => Prisma.sql`(${product.id}::uuid, ${product.stock.toString()}::numeric)`))}) AS v(id, stock)
+    WHERE p.id = v.id
+  `;
+  await tx.stockTransaction.createMany({ data: movements });
+
+  return results;
 }
 
 /** Convenience wrapper for an inbound movement. */

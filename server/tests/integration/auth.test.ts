@@ -1,7 +1,10 @@
-import type { Express } from 'express';
+import type { Express, Request, Response } from 'express';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { prisma } from '../../src/config/prisma.js';
+import { authenticate } from '../../src/middleware/authenticate.js';
+import { SESSION_COOKIE, issueSessionToken } from '../../src/modules/auth/session.js';
+import { countRoundTrips } from '../helpers/round-trips.js';
 import {
   SKIP_REASON,
   createBusinessRecord,
@@ -201,6 +204,54 @@ suite('POST /api/auth — sessions', () => {
 
       const response = await request(app).get('/api/auth/me').set('Cookie', cookies).expect(200);
       expect(response.body.data).toMatchObject({ id: user.id, name: 'Sara', role: { slug: 'staff' } });
+    });
+
+    describe('reading the session on each request', () => {
+      /** The middleware on its own: `pass` runs it, resolving once it has passed the request on. */
+      const authenticated = (token: string) => {
+        const req = { cookies: { [SESSION_COOKIE]: token } } as unknown as Request;
+        const pass = () =>
+          new Promise<void>((resolve, reject) =>
+            authenticate(req, {} as Response, (error?: unknown) => (error ? reject(error) : resolve())),
+          );
+        return { req, pass };
+      };
+
+      const tokenFor = async (userId: string) => {
+        const { tokenVersion } = await prisma.user.findUniqueOrThrow({ where: { id: userId }, select: { tokenVersion: true } });
+        return issueSessionToken({ sub: userId, tokenVersion });
+      };
+
+      // Every protected request starts here, so each statement it sends is paid on
+      // every click — on a hosted database, three of them were a third of a list page.
+      it('reads the user, their role and its permissions in one round trip', async () => {
+        const user = await createTestUser({ name: 'Sara', role: 'staff' });
+        const role = await prisma.role.findUniqueOrThrow({
+          where: { id: user.roleId },
+          select: { name: true, permissions: { select: { permission: true } } },
+        });
+        const { req, pass } = authenticated(await tokenFor(user.id));
+
+        expect(await countRoundTrips(pass)).toBe(1);
+        expect(req.user).toEqual({
+          id: user.id,
+          name: 'Sara',
+          phone: user.phone,
+          email: user.email,
+          role: { id: user.roleId, slug: 'staff', name: role.name },
+          permissions: expect.any(Array),
+        });
+        expect([...(req.user?.permissions ?? [])].sort()).toEqual(role.permissions.map((entry) => entry.permission).sort());
+      });
+
+      it('reads a role that grants nothing as no permissions, not as one blank one', async () => {
+        const bare = await prisma.role.create({ data: { slug: 'bare', name: 'Bare' }, select: { id: true } });
+        const user = await createTestUser({ roleId: bare.id });
+        const { req, pass } = authenticated(await tokenFor(user.id));
+
+        await pass();
+        expect(req.user?.permissions).toEqual([]);
+      });
     });
 
     it('rejects /me without a session', async () => {
