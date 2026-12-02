@@ -9,6 +9,7 @@ import type { FetchStub, RouteMap, StubResponse } from '@/test/api-mock';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { InvoiceDetailPage } from '@/features/invoices/invoice-detail-page';
 import { LedgerPage } from '@/features/payments/ledger-page';
+import { PaymentsPage } from '@/features/payments/payments-page';
 import { CustomersPage } from '@/features/customers/customers-page';
 import type { QueuedMessage, WhatsAppStatus } from './whatsapp.api';
 
@@ -424,5 +425,106 @@ describe('Send on WhatsApp — customers', () => {
       body: 'Your order is ready',
       customerId: CUSTOMER_ID,
     });
+  });
+});
+
+// --- Customer credits ------------------------------------------------------------
+
+const credit = (overrides: Record<string, unknown> = {}) => ({
+  partyId: CUSTOMER_ID,
+  name: 'Ali Traders',
+  // A customer's contact is their phone number.
+  contact: '03001234567',
+  address: 'Shop 14, Iqbal Town Main Bazaar',
+  areaName: null,
+  balance: '10000',
+  creditLimit: null,
+  active: true,
+  lastMovementAt: '2026-09-01T09:00:00.000Z',
+  recovery: null,
+  ...overrides,
+});
+const settledStore = credit({ partyId: '55555555-5555-4555-8555-555555555555', name: 'Settled Store', balance: '0' });
+const advanceMart = credit({ partyId: '66666666-6666-4666-8666-666666666666', name: 'Advance Mart', balance: '-500' });
+const oldShop = credit({ partyId: '77777777-7777-4777-8777-777777777777', name: 'Old Shop', active: false });
+
+const credits = (rows: unknown[]): StubResponse => ({
+  status: 200,
+  body: {
+    data: rows,
+    meta: {
+      total: rows.length,
+      page: 1,
+      pageSize: 15,
+      pageCount: 1,
+      summary: { totalOutstanding: '10000', totalAdvance: '500', partiesOwing: 1, partiesInAdvance: 1 },
+    },
+  },
+});
+
+function renderCredits(routes: RouteMap, user = admin) {
+  stub = stubFetch({
+    'GET /api/auth/me': dataResponse(user),
+    'GET /api/business': business,
+    'GET /api/credits/customers': credits([credit(), settledStore, advanceMart, oldShop]),
+    'GET /api/credits/suppliers': credits([credit({ partyId: '88888888-8888-4888-8888-888888888888', name: 'Punjab Mills', contact: 'Imran' })]),
+    'GET /api/recovery-areas': page([]),
+    ...routes,
+  });
+  return renderWithProviders(<PaymentsPage />, { user });
+}
+
+describe('Send on WhatsApp — customer credits', () => {
+  it('offers a reminder on the row of each active customer who owes', async () => {
+    renderCredits(ON);
+
+    expect(await screen.findByRole('button', { name: 'Remind Ali Traders on WhatsApp' })).toBeInTheDocument();
+    // Nothing owed, money held in advance, or a closed account: nothing to remind them of.
+    expect(screen.getByText('Settled Store')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /remind settled store/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /remind advance mart/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /remind old shop/i })).not.toBeInTheDocument();
+  });
+
+  it('queues a balance reminder for that customer, on the number on file', async () => {
+    renderCredits({
+      ...ON,
+      [`POST /api/whatsapp/customers/${CUSTOMER_ID}/reminder`]: dataResponse(queued({ kind: 'REMINDER', summary: 'Balance reminder' }), 201),
+    });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Remind Ali Traders on WhatsApp' }));
+    const dialog = await screen.findByRole('dialog', { name: /send a balance reminder/i });
+    expect(within(dialog).getByText('Ali Traders')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/whatsapp number/i)).toHaveValue('03001234567');
+    await userEvent.click(within(dialog).getByRole('button', { name: /send reminder/i }));
+
+    expect(await within(dialog).findByText(/queued for/i)).toBeInTheDocument();
+    expect(calls(`POST /api/whatsapp/customers/${CUSTOMER_ID}/reminder`)[0]?.body).toEqual({ phone: '03001234567' });
+  });
+
+  it('offers none when WhatsApp is off', async () => {
+    renderCredits(OFF);
+
+    await screen.findByText('Ali Traders');
+    await waitFor(() => expect(calls('GET /api/whatsapp/status')).toHaveLength(1));
+    expect(screen.queryByRole('button', { name: /on whatsapp/i })).not.toBeInTheDocument();
+  });
+
+  it('offers none on a supplier, who is owed rather than owing', async () => {
+    renderCredits(ON);
+
+    await screen.findByRole('button', { name: 'Remind Ali Traders on WhatsApp' });
+    await userEvent.click(screen.getByRole('tab', { name: /supplier credits/i }));
+
+    await screen.findByText('Punjab Mills');
+    expect(screen.queryByRole('button', { name: /on whatsapp/i })).not.toBeInTheDocument();
+  });
+
+  it('is hidden from staff, who may not send', async () => {
+    renderCredits({}, staff);
+
+    await screen.findByText('Ali Traders');
+    expect(screen.queryByRole('button', { name: /on whatsapp/i })).not.toBeInTheDocument();
+    expect(calls('GET /api/whatsapp/status')).toHaveLength(0);
   });
 });

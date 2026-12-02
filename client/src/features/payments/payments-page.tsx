@@ -20,6 +20,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
+import { BalanceReminderDialog } from '@/features/whatsapp/balance-reminder-dialog';
 import { BulkReminderDialog } from '@/features/whatsapp/bulk-reminder-dialog';
 import { useWhatsAppAvailable } from '@/features/whatsapp/use-whatsapp-available';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
@@ -119,6 +120,7 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
   const [paymentFor, setPaymentFor] = useState<OutstandingRow | null>(null);
   const [adjustFor, setAdjustFor] = useState<OutstandingRow | null>(null);
   const [remindOpen, setRemindOpen] = useState(false);
+  const [remindFor, setRemindFor] = useState<OutstandingRow | null>(null);
   const whatsappAvailable = useWhatsAppAvailable();
 
   const query: OutstandingQuery = {
@@ -253,6 +255,20 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
             <Button size="sm" variant="ghost" onClick={() => setAdjustFor(row)}>
               <SlidersHorizontal aria-hidden className="h-3.5 w-3.5" />
               Adjust
+            </Button>
+          )}
+          {/* A reminder is for someone who owes: with nothing owed there is nothing
+              to say, and the server refuses it too. Beside pause and resume, so the
+              reminder controls sit together. */}
+          {isCustomer && whatsappAvailable && row.active && Number(row.balance) > 0 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`Remind ${row.name} on WhatsApp`}
+              title="Send reminder"
+              onClick={() => setRemindFor(row)}
+            >
+              <BellRing aria-hidden className="h-3.5 w-3.5" />
             </Button>
           )}
           {canPauseReminders && row.active && <ReminderToggle row={row} reminders={reminders} />}
@@ -438,6 +454,16 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
           // The same filters the list is showing: "everyone on this list" is literal.
           filter={{ search: debouncedSearch, status: filters.status, areaId: query.areaId }}
           scope={scopeLabels}
+        />
+      )}
+      {remindFor && (
+        <BalanceReminderDialog
+          open
+          onClose={() => setRemindFor(null)}
+          customerId={remindFor.partyId}
+          customerName={remindFor.name}
+          // A customer's contact is their phone number.
+          phone={remindFor.contact}
         />
       )}
 

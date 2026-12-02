@@ -33,9 +33,10 @@ import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { reminderAction, usePauseReminders } from '@/features/recovery/use-pause-reminders';
+import { BalanceReminderDialog } from '@/features/whatsapp/balance-reminder-dialog';
 import { SendOnWhatsAppDialog } from '@/features/whatsapp/send-on-whatsapp-dialog';
 import { useWhatsAppAvailable } from '@/features/whatsapp/use-whatsapp-available';
-import { sendReminderOnWhatsApp, sendStatementOnWhatsApp } from '@/features/whatsapp/whatsapp.api';
+import { sendStatementOnWhatsApp } from '@/features/whatsapp/whatsapp.api';
 import { LEDGER_ENTRY_LABELS, RECOVERY_STATUS_LABELS, fetchLedger, ledgerQueryKey } from './payments.api';
 import type { LedgerEntry, OutstandingRow, PartyType, RecoveryDetail } from './payments.api';
 import { PaymentDialog } from './payment-dialog';
@@ -367,15 +368,12 @@ export function LedgerPage() {
               })
             }
           />
-          <SendOnWhatsAppDialog
+          <BalanceReminderDialog
             open={reminderOpen}
             onClose={() => setReminderOpen(false)}
-            title="Send a balance reminder"
-            description="A short message with what this customer owes today."
-            recipientName={data.name}
-            defaultPhone={data.phone}
-            confirmLabel="Send reminder"
-            send={(values) => sendReminderOnWhatsApp(partyId, { phone: values.phone || undefined })}
+            customerId={partyId}
+            customerName={data.name}
+            phone={data.phone}
           />
         </>
       )}
