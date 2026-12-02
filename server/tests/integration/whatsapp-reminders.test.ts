@@ -10,6 +10,8 @@ import { LadderSweeper, REMINDER_PRIORITY, prismaLadderStore } from '../../src/m
 import { prismaOutbox } from '../../src/modules/whatsapp/outbox.js';
 import type { Message } from '../../src/modules/whatsapp/outbox.js';
 import { renderOutgoing } from '../../src/modules/whatsapp/render.js';
+import { reminderMessage } from '../../src/modules/whatsapp/templates.js';
+import type { Voice } from '../../src/modules/whatsapp/templates.js';
 import {
   SKIP_REASON,
   createBusinessRecord,
@@ -24,6 +26,16 @@ import { createCategoryRecord, createCustomerTypeRecord, createProductRecord, cu
 
 const suite = databaseAvailable ? describe : describe.skip;
 if (!databaseAvailable) console.warn(SKIP_REASON);
+
+/**
+ * The wording itself is pinned in tests/unit/whatsapp-templates.test.ts. Here the question is
+ * whether the right step, amount, due date, booker, language and version reach it.
+ */
+const SIGNED: Voice = { language: 'ROMAN_URDU', sender: 'Naimat', shop: 'Naimat Traders', currency: 'PKR' };
+
+/** A reminder in a version that names the amount and, when given, the due date, but no booker or days late. */
+const reminderText = (step: number | null, amount: string, dueDate: string | null, voice = SIGNED, sentBefore = 0) =>
+  reminderMessage(step, { amount, dueDate, daysLate: 0, booker: null }, voice, sentBefore).text;
 
 /**
  * The reminder ladder against the database: what the sweeper queues, and what is
@@ -225,7 +237,7 @@ suite('WhatsApp reminder ladder', () => {
   });
 
   describe('what is sent', () => {
-    it('renders reminder 1 in Roman Urdu with addressAs, the overdue amount, the due date and the signature', async () => {
+    it('renders reminder 1 in Roman Urdu with the overdue amount, the due date and the signature, and no name', async () => {
       const ali = await customer('Ali Traders', '12500', { addressAs: 'Ali bhai' });
       // Bought again yesterday: part of the balance, not yet overdue.
       await entry(ali.id, 'INVOICE', '3000', DAY7);
@@ -234,14 +246,7 @@ suite('WhatsApp reminder ladder', () => {
 
       const out = await textOf(await ladderRow(ali.id), DAY8);
 
-      expect(out).toEqual({
-        type: 'text',
-        templateGroup: 'reminder1',
-        text:
-          'Assalam o Alaikum Ali bhai, kaise hain aap? Bas yaad dilana tha ke aap ka Rs 12,500 ka hisaab 8 October se baqi hai. ' +
-          'Jab sahulat ho, ada kar dijiye ga. Agar bhej chuke hain to bata dijiye, hum check kar lete hain. Shukriya\n' +
-          '— Naimat, Naimat Traders',
-      });
+      expect(out).toEqual({ type: 'text', templateGroup: 'reminder1', text: reminderText(1, '12500', '2026-10-08') });
     });
 
     it('uses the short wording for every step of a resumed round', async () => {
@@ -254,11 +259,7 @@ suite('WhatsApp reminder ladder', () => {
 
       const row = await ladderRow(ali.id);
       expect(row.reminderStep).toBe(1);
-      expect(await textOf(row, RESUMED)).toEqual({
-        type: 'text',
-        templateGroup: 'reminderShort',
-        text: 'Ali, Rs 1,000 abhi tak baqi hain. Aaj kal mein ada kar dein to bohat meherbani hogi.\n— Naimat',
-      });
+      expect(await textOf(row, RESUMED)).toEqual({ type: 'text', templateGroup: 'reminderShort', text: reminderText(3, '1000', null) });
     });
 
     it('renders reminder 2 with the booker of the latest invoice, else the area booker, else the no-booker line', async () => {
@@ -293,10 +294,8 @@ suite('WhatsApp reminder ladder', () => {
       expect((await textOf(row, DAY15)).text).toContain('Hamare numainde Imran is hafte');
 
       await prisma.userRoute.deleteMany({});
-      expect((await textOf(row, DAY15)).text).toBe(
-        'Assalam o Alaikum Ali, aap ka Rs 1,000 ka payment kaafi din se ruka hua hai. Hamara numainda jald aap se raabta karega. ' +
-          'Koi masla ho to mujhe bata dein, mil kar hal nikal lete hain.\n— Naimat',
-      );
+      // Version a names no due date, so the no-booker line is all that differs.
+      expect((await textOf(row, DAY15)).text).toBe(reminderText(2, '1000', '2026-10-08'));
     });
 
     it('renders in Urdu when the setting is Urdu', async () => {
@@ -306,10 +305,7 @@ suite('WhatsApp reminder ladder', () => {
 
       const out = await textOf(await ladderRow(ali.id), DAY8);
 
-      expect(out.text).toBe(
-        'السلام علیکم علی بھائی، کیسے ہیں آپ؟ بس یاد دلانا تھا کہ آپ کا 12,500 روپے کا حساب 8 اکتوبر سے باقی ہے۔ ' +
-          'جب سہولت ہو، ادا کر دیجیے گا۔ اگر بھیج چکے ہیں تو بتا دیجیے، ہم چیک کر لیتے ہیں۔ شکریہ\n— Naimat, Naimat Traders',
-      );
+      expect(out.text).toBe(reminderText(1, '12500', '2026-10-08', { ...SIGNED, language: 'URDU' }));
     });
 
     it('rotates: the second reminder-1 text to a customer is version b', async () => {
@@ -331,7 +327,7 @@ suite('WhatsApp reminder ladder', () => {
       await prisma.whatsAppMessage.create({ data: { ...sent, customerId: other.id } });
       await sweep(DAY8);
 
-      expect((await textOf(await ladderRow(ali.id), DAY8)).text).toMatch(/^Assalam o Alaikum Ali, umeed hai sab khairiyat hai\./);
+      expect((await textOf(await ladderRow(ali.id), DAY8)).text).toBe(reminderText(1, '1000', '2026-10-08', SIGNED, 1));
     });
 
     it('skips at send time when the customer has paid, been paused, opted out or been deactivated, with a reason', async () => {
@@ -370,7 +366,7 @@ suite('WhatsApp reminder ladder', () => {
       const statementRow = await prisma.whatsAppMessage.create({
         data: { ...manual, customerId: ali.id, withStatement: true, rangeFrom: '2026-07-01' },
       });
-      const expected = 'Ali bhai, Rs 4,000 abhi tak baqi hain. Aaj kal mein ada kar dein to bohat meherbani hogi.\n— Naimat';
+      const expected = reminderText(null, '4000', null);
 
       expect(await renderOutgoing(textRow, DAY8)).toEqual({ type: 'text', text: expected, templateGroup: 'reminderShort' });
 

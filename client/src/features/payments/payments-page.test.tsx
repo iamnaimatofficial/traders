@@ -11,6 +11,8 @@ import { toIsoDate } from '@/lib/date-ranges';
 import { BankAccountsPage } from '@/features/bank-accounts/bank-accounts-page';
 import { activeBankAccountsQueryKey } from '@/features/bank-accounts/use-bank-accounts';
 import { activePaymentMethodsQueryKey } from '@/features/payment-methods/use-payment-methods';
+import { createQueryClient } from '@/app/query-client';
+import { activeCustomerOptionsQueryKey } from '@/features/invoices/customer-options';
 import { PaymentsPage } from './payments-page';
 
 let stub: FetchStub | undefined;
@@ -260,6 +262,33 @@ describe('PaymentsPage — customer credits', () => {
     expect(stub.calls.filter((call) => call.key === 'GET /api/credits/customers')).toHaveLength(2);
   });
 
+  it('leaves the customer list the sale screen picks from as it is', async () => {
+    stubRandomUuid();
+    stub = stubFetch({
+      ...BASE,
+      'GET /api/credits/customers': outstanding([ali], customerSummary),
+      'POST /api/payments': dataResponse(
+        { payment: { id: 'p1' }, balanceBefore: '10000', balanceAfter: '7500', leavesAdvance: false, replayed: false },
+        201,
+      ),
+    });
+    const queryClient = createQueryClient();
+    queryClient.setQueryData(activeCustomerOptionsQueryKey, []);
+    renderWithProviders(<PaymentsPage />, { user: admin, queryClient });
+
+    const row = (await screen.findByText('Ali Traders')).closest('tr') as HTMLElement;
+    await userEvent.click(within(row).getByRole('button', { name: /receive/i }));
+    await userEvent.type(await screen.findByLabelText(/^amount$/i), '2500');
+    await userEvent.click(screen.getByRole('button', { name: /receive payment/i }));
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: /receive payment from ali traders/i })).not.toBeInTheDocument(),
+    );
+
+    // A payment changes balances, not anyone's name, phone, address or credit limit: the
+    // next sale need not download every customer again.
+    expect(queryClient.getQueryState(activeCustomerOptionsQueryKey)?.isInvalidated).toBe(false);
+  });
+
   it('offers the shop’s payment methods as a dropdown that starts on the business default', async () => {
     stub = stubFetch({
       ...BASE,
@@ -387,9 +416,10 @@ describe('PaymentsPage — who received the payment', () => {
     stub = stubFetch({ ...RECEIVING });
     const field = await openReceive();
 
+    // Bookers by name alone: the shop took the round names off the list on 19 November 2026.
     expect(within(field).getAllByRole('option').map((option) => option.textContent)).toEqual([
       'Nobody, paid at the shop',
-      'Imran Yousaf · Iqbal Town',
+      'Imran Yousaf',
       'Zubair Ahmed',
     ]);
     expect(stub.calls.find((call) => call.key === 'GET /api/payments/receivers')?.url).toContain(`customerId=${CUSTOMER_ID}`);

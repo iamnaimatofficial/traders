@@ -9,6 +9,8 @@ import { ThankYouSweeper, prismaThanksStore } from '../../src/modules/whatsapp/a
 import { LadderSweeper, prismaLadderStore } from '../../src/modules/whatsapp/ladder.js';
 import type { Message } from '../../src/modules/whatsapp/outbox.js';
 import { renderOutgoing } from '../../src/modules/whatsapp/render.js';
+import { invoiceMessage, thankYouMessage } from '../../src/modules/whatsapp/templates.js';
+import type { Voice } from '../../src/modules/whatsapp/templates.js';
 import {
   SKIP_REASON,
   createBusinessRecord,
@@ -26,6 +28,14 @@ if (!databaseAvailable) console.warn(SKIP_REASON);
 
 const MINUTE = 60_000;
 const GONE = 'The payment is no longer on the customer’s account.';
+
+/**
+ * The wording itself is pinned in tests/unit/whatsapp-templates.test.ts. Here the question is
+ * whether the right amounts, balance, language, version and signer reach it, so a message is
+ * compared with the template given exactly those.
+ */
+const SIGNED: Voice = { language: 'ROMAN_URDU', sender: 'Naimat', shop: 'Naimat Traders', currency: 'PKR' };
+const UNSIGNED: Voice = { ...SIGNED, sender: null };
 
 /**
  * Thank-you messages for payments, and the new invoice caption, against a real database.
@@ -301,7 +311,7 @@ suite('WhatsApp thank-you messages and the new invoice caption', () => {
 
       expect(out).toEqual({
         type: 'text',
-        text: 'Ali Traders, Rs 100 mil gaye, bohat shukriya! Ab Rs 200 baqi hain.\n— Naimat',
+        text: thankYouMessage({ amount: '100', balance: '200' }, SIGNED, 0).text,
         templateGroup: 'thanks',
       });
     });
@@ -316,7 +326,7 @@ suite('WhatsApp thank-you messages and the new invoice caption', () => {
 
       expect(out).toEqual({
         type: 'text',
-        text: 'Ali Traders, Rs 200 mil gaye. Aap ka hisaab bilkul clear hai, hamesha saath dene ka shukriya!\n— Naimat',
+        text: thankYouMessage({ amount: '200', balance: '0' }, SIGNED, 0).text,
         templateGroup: 'thanksClear',
       });
     });
@@ -331,7 +341,7 @@ suite('WhatsApp thank-you messages and the new invoice caption', () => {
       expect(out).toMatchObject({ type: 'text', templateGroup: 'thanksClear' });
     });
 
-    it('addresses the customer the way the shop does, and in the chosen language', async () => {
+    it('writes in the chosen language, and leaves out the name the shop calls the customer', async () => {
       await switchOn(new Date(Date.now() - 10 * MINUTE), { messageLanguage: 'URDU' });
       await prisma.customer.update({ where: { id: customerId }, data: { addressAs: 'Ahmed bhai' } });
       await sell();
@@ -339,9 +349,10 @@ suite('WhatsApp thank-you messages and the new invoice caption', () => {
 
       const out = await renderOutgoing(await queued(paymentId));
 
+      // The template is given no name at all, so this also proves "Ahmed bhai" is not sent.
       expect(out).toMatchObject({
         type: 'text',
-        text: 'Ahmed bhai، 100 روپے مل گئے، بہت شکریہ! اب 200 روپے باقی ہیں۔\n— Naimat',
+        text: thankYouMessage({ amount: '100', balance: '200' }, { ...SIGNED, language: 'URDU' }, 0).text,
       });
     });
 
@@ -361,7 +372,7 @@ suite('WhatsApp thank-you messages and the new invoice caption', () => {
 
       expect(out).toMatchObject({
         type: 'text',
-        text: 'Shukriya Ali Traders, aap ki payment Rs 100 pohanch gayi hai. Baqi hisaab Rs 200 hai.\n— Naimat',
+        text: thankYouMessage({ amount: '100', balance: '200' }, SIGNED, 1).text,
       });
     });
 
@@ -408,15 +419,16 @@ suite('WhatsApp thank-you messages and the new invoice caption', () => {
       return out;
     };
 
-    it('uses the new wording, with the due date the invoice date plus the agreed days', async () => {
+    it('captions the bill with what was paid, the balance, and a due date of the invoice date plus the agreed days', async () => {
       await prisma.whatsAppSettings.create({ data: { id: 1, senderName: 'Naimat' } });
-      const message = await dated(await sell('100'));
+      const invoiceId = await sell('100');
+      const message = await dated(invoiceId);
+      const { invoiceNumber } = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
 
       const out = await caption(message);
 
       expect(out.caption).toBe(
-        'Assalam o Alaikum Ali Traders, aaj ki khareedari ka shukriya. Bill saath hai: Rs 300 ka, aap ne Rs 100 de diye. ' +
-          'Ab kul hisaab Rs 200 hai, 8 October tak clear kar dijiye ga.\n— Naimat, Naimat Traders',
+        invoiceMessage({ invoiceNumber, total: '300', paid: '100', balance: '200', dueDate: '2026-10-08' }, SIGNED, 0).text,
       );
       expect(out.templateGroup).toBe('invoice');
     });
@@ -425,7 +437,7 @@ suite('WhatsApp thank-you messages and the new invoice caption', () => {
       await prisma.recoverySettings.create({ data: { id: 1, agreedDays: 20 } });
       const message = await dated(await sell('100'));
 
-      expect((await caption(message)).caption).toContain('21 October tak clear kar dijiye ga');
+      expect((await caption(message)).caption).toContain('*Payment Due Date:* *21 October*');
     });
 
     it('shows the customer’s whole balance now, not just this sale', async () => {
@@ -444,29 +456,30 @@ suite('WhatsApp thank-you messages and the new invoice caption', () => {
 
       const out = await caption(message);
 
-      expect(out.caption).toContain('Bill saath hai: Rs 300 ka, aap ne Rs 100 de diye.');
-      expect(out.caption).toContain('Ab kul hisaab Rs 1,150 hai');
+      expect(out.caption).toContain('*Bill Amount:* *Rs 300*\n*Paid Today:* *Rs 100*');
+      expect(out.caption).toContain('*Total Outstanding Balance:* *Rs 1,150*');
     });
 
     it('says it is paid in full when nothing is owed', async () => {
-      const message = await dated(await sell('300'));
+      const invoiceId = await sell('300');
+      const message = await dated(invoiceId);
+      const { invoiceNumber } = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
 
       const out = await caption(message);
 
       expect(out.caption).toBe(
-        'Assalam o Alaikum Ali Traders, aaj ki khareedari ka shukriya. Bill saath hai, Rs 300 ka, poora ada ho gaya. ' +
-          'Phir khidmat ka mauqa dijiye ga.\n— Naimat Traders',
+        invoiceMessage({ invoiceNumber, total: '300', paid: '300', balance: '0', dueDate: '2026-10-08' }, UNSIGNED, 0).text,
       );
       expect(out.templateGroup).toBe('invoicePaid');
     });
 
-    it('leaves out the paid clause when nothing was paid on the sale', async () => {
+    it('leaves out the paid line when nothing was paid on the sale', async () => {
       const message = await dated(await sell());
 
       const out = await caption(message);
 
-      expect(out.caption).toContain('Bill saath hai: Rs 300 ka. Ab kul hisaab Rs 300 hai, 8 October tak');
-      expect(out.caption).not.toContain('de diye');
+      expect(out.caption).toContain('*Bill Amount:* *Rs 300*\n*Total Outstanding Balance:* *Rs 300*\n*Payment Due Date:* *8 October*');
+      expect(out.caption).not.toContain('Paid Today');
     });
 
     it('rotates the wording by the invoices already sent to this customer', async () => {
@@ -480,9 +493,11 @@ suite('WhatsApp thank-you messages and the new invoice caption', () => {
       const out = await caption(message);
 
       expect(out.caption).toBe(
-        `Ali Traders, aap ka aaj ka bill (${invoice.invoiceNumber}) saath bhej rahe hain. ` +
-          'Bill Rs 300 ka hai aur ab tak ka kul hisaab Rs 200 ban gaya hai. 8 October tak ada kar dein to meherbani. ' +
-          'Shukriya\n— Naimat Traders',
+        invoiceMessage(
+          { invoiceNumber: invoice.invoiceNumber, total: '300', paid: '100', balance: '200', dueDate: '2026-10-08' },
+          UNSIGNED,
+          1,
+        ).text,
       );
     });
   });

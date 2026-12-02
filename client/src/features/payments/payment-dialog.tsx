@@ -16,6 +16,7 @@ import { BankAccountSelect } from '@/features/bank-accounts/bank-account-select'
 import { useBankAccountPicker } from '@/features/bank-accounts/use-bank-account-picker';
 import { refreshBankAccountsAfterRefusal } from '@/features/bank-accounts/use-bank-accounts';
 import { bankAccountActivityQueryKey } from '@/features/bank-accounts/bank-accounts.api';
+import { customerQueriesExceptPicker } from '@/features/invoices/customer-options';
 import { fetchPaymentReceivers, ledgerQueryKey, paymentReceiversQueryKey, recordPayment } from './payments.api';
 import type { OutstandingRow, PartyType, PaymentReceiver } from './payments.api';
 
@@ -150,7 +151,7 @@ export function PaymentDialog({
         // ...and the totals per bank account, when the money went through one.
         queryClient.invalidateQueries({ queryKey: bankAccountActivityQueryKey }),
         queryClient.invalidateQueries({ queryKey: ['invoices', 'credit'] }),
-        queryClient.invalidateQueries({ queryKey: ['customers'] }),
+        queryClient.invalidateQueries(customerQueriesExceptPicker),
         queryClient.invalidateQueries({ queryKey: ['suppliers'] }),
       ]);
       if (party)

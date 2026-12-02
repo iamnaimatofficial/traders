@@ -57,17 +57,33 @@ export const routeFilterField = z
   .union([z.string().uuid('That route is not valid.'), z.literal('all'), z.literal('none')])
   .default('all');
 
+/** A `pageSize` of 1 to `max`, 25 when not given. */
+export function pageSizeField(max: number) {
+  return z.coerce
+    .number()
+    .int()
+    .min(1, 'Page size must be at least 1.')
+    .max(max, `Page size may not exceed ${max}.`)
+    .default(25);
+}
+
+/**
+ * The largest page the customer and product lists hand out, for a picker that holds the
+ * whole active list: the sale screen searches it, and sells from it offline.
+ *
+ * At 100 a page, the picker read a shop's customers and products as one request per hundred,
+ * and read the products again after every sale (they show stock). Each request counts against
+ * the rate limit, so a busy counter spent most of its allowance on that. 2,000 is the ceiling
+ * the pickers always had (20 pages of 100), now in one request.
+ */
+export const PICKER_PAGE_SIZE = 2000;
+
 const baseListShape = {
   search: z.string().trim().max(100, 'Search term is too long.').default(''),
   /** `all` is the default so a screen decides its own filtering, not the API. */
   status: z.enum(['active', 'inactive', 'all']).default('all'),
   page: z.coerce.number().int().positive('Page must be 1 or greater.').default(1),
-  pageSize: z.coerce
-    .number()
-    .int()
-    .min(1, 'Page size must be at least 1.')
-    .max(100, 'Page size may not exceed 100.')
-    .default(25),
+  pageSize: pageSizeField(100),
 };
 
 export const listQuerySchema = z.object(baseListShape);

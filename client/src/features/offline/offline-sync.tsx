@@ -8,7 +8,11 @@ import { connectionState, markReachable, markUnreachable, pingServer, useConnect
 import { loadOutbox, outboxSnapshot, pendingCount, syncOutbox } from './outbox';
 import { plural, registerSyncHandler, setOutboxPanelOpen } from './outbox-ui-state';
 import { loadSnapshots, setSnapshotOwner, snapshotSavedAt, withOfflineCopy } from './snapshots';
-import { activeCustomerOptionsQueryKey, fetchActiveCustomerOptions } from '@/features/invoices/customer-options';
+import {
+  activeCustomerOptionsQueryKey,
+  customerQueriesExceptPicker,
+  fetchActiveCustomerOptions,
+} from '@/features/invoices/customer-options';
 import { activeProductOptionsQueryKey, fetchActiveProductOptions } from '@/features/stock/product-options';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { fetchUsers, usersQueryKey } from '@/features/users/users.api';
@@ -80,9 +84,10 @@ export function OfflineSync() {
         markReachable();
         // Synced sales moved stock, the ledger and the cash: everything that
         // shows those is refetched, exactly as after a sale made online.
-        for (const key of ['invoices', 'stock', 'products', 'payments', 'customers']) {
+        for (const key of ['invoices', 'stock', 'products', 'payments']) {
           void queryClient.invalidateQueries({ queryKey: [key] });
         }
+        void queryClient.invalidateQueries(customerQueriesExceptPicker);
         // A synced sale's payment may have gone through a bank account.
         void queryClient.invalidateQueries({ queryKey: bankAccountActivityQueryKey });
         const only = result.synced.length === 1 ? result.synced[0] : null;

@@ -7,6 +7,7 @@ import { FormDialog } from '@/components/ui/form-dialog';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { blankToNull, moneyInput, optionalTextInput, requiredText } from '@/lib/form-schema';
 import { useServerErrors } from '@/lib/use-server-errors';
+import { customerQueriesExceptPicker } from '@/features/invoices/customer-options';
 import { createAdjustment } from './payments.api';
 import type { OutstandingRow, PartyType } from './payments.api';
 
@@ -70,7 +71,7 @@ export function AdjustmentDialog({
       // those balances up.
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['credits'] }),
-        queryClient.invalidateQueries({ queryKey: ['customers'] }),
+        queryClient.invalidateQueries(customerQueriesExceptPicker),
         queryClient.invalidateQueries({ queryKey: ['suppliers'] }),
       ]);
       onClose();

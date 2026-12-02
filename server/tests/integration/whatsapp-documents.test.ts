@@ -5,7 +5,7 @@ import { prisma } from '../../src/config/prisma.js';
 import { addDaysToKey } from '../../src/modules/recovery/status.js';
 import { PERMISSIONS } from '../../src/modules/roles/permissions.js';
 import { localDateKey } from '../../src/utils/date-range.js';
-import { formatDueDate } from '../../src/modules/whatsapp/templates.js';
+import { invoiceMessage } from '../../src/modules/whatsapp/templates.js';
 import { whatsapp } from '../../src/modules/whatsapp/connection.js';
 import { renderOutgoing } from '../../src/modules/whatsapp/render.js';
 import type { Message } from '../../src/modules/whatsapp/outbox.js';
@@ -132,11 +132,15 @@ suite('WhatsApp documents', () => {
       expect(out.buffer.length).toBeGreaterThan(1000);
       expect(out.fileName).toMatch(/^invoice-.*\.pdf$/);
       // 600 for the invoice, 200 paid: 400 is what is owed, due the invoice date plus the 7 agreed days.
-      const { date } = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId }, select: { date: true } });
-      const due = formatDueDate(addDaysToKey(localDateKey(date, 'Asia/Karachi'), 7), 'ROMAN_URDU');
+      // The wording is pinned in the templates' own tests; this is about what reaches it.
+      const { date, invoiceNumber } = await prisma.invoice.findUniqueOrThrow({
+        where: { id: invoiceId },
+        select: { date: true, invoiceNumber: true },
+      });
+      const dueDate = addDaysToKey(localDateKey(date, 'Asia/Karachi'), 7);
+      const shopSigned = { language: 'ROMAN_URDU', sender: null, shop: 'Naimat Traders', currency: 'PKR' } as const;
       expect(out.caption).toBe(
-        'Assalam o Alaikum Ali Traders, aaj ki khareedari ka shukriya. Bill saath hai: Rs 600 ka, aap ne Rs 200 de diye. ' +
-          `Ab kul hisaab Rs 400 hai, ${due} tak clear kar dijiye ga.\n— Naimat Traders`,
+        invoiceMessage({ invoiceNumber, total: '600', paid: '200', balance: '400', dueDate }, shopSigned, 0).text,
       );
     });
 
@@ -180,12 +184,12 @@ suite('WhatsApp documents', () => {
       expect(out.caption).toContain('Baqaya raqam: PKR 400.00');
     });
 
-    it('words the reminder with the customer, the shop and the balance', async () => {
+    it('words the reminder with the shop and the balance, and not the customer’s name', async () => {
       const out = await renderOutgoing(await row({ kind: 'REMINDER' }));
 
       expect(out.type).toBe('text');
       if (out.type !== 'text') return;
-      expect(out.text).toContain('Ali Traders');
+      expect(out.text).not.toContain('Ali Traders');
       expect(out.text).toContain('Naimat Traders');
       expect(out.text).toContain('Rs 400');
     });

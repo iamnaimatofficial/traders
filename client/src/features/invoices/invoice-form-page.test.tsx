@@ -738,6 +738,34 @@ describe('InvoiceFormPage — after the sale is saved', () => {
     // page that asked for the invoice again would show an error instead.
     expect(await screen.findByRole('heading', { name: createdInvoice.invoiceNumber })).toBeInTheDocument();
   });
+
+  it('keeps the customer list for the next sale, and marks the product list out of date for its stock', async () => {
+    stubRandomUuid();
+    stub = stubFetch({
+      ...BASE,
+      'POST /api/invoices': dataResponse({ invoice: createdInvoice, credit: credit.body, replayed: false }, 201),
+    });
+    const queryClient = createQueryClient();
+    renderWithProviders(
+      <Routes>
+        <Route path="/" element={<InvoiceFormPage />} />
+        <Route path="/sales-invoices/:id" element={<InvoiceDetailPage />} />
+      </Routes>,
+      { user: staff, queryClient },
+    );
+
+    await screen.findByLabelText(/line 1 product/i);
+    await pickCustomer();
+    await fillLine(0, RICE_ID, '2');
+    await userEvent.click(screen.getByRole('button', { name: /create invoice/i }));
+    await screen.findByRole('heading', { name: createdInvoice.invoiceNumber });
+
+    // A sale changes no customer's name, phone, address or credit limit, so the next sale
+    // picks from the list it has rather than downloading every customer again. It did
+    // change stock, which the product list shows.
+    expect(queryClient.getQueryState(activeCustomerOptionsQueryKey)?.isInvalidated).toBe(false);
+    expect(queryClient.getQueryState(activeProductOptionsQueryKey)?.isInvalidated).toBe(true);
+  });
 });
 
 describe('InvoiceFormPage — choosing the bank account', () => {

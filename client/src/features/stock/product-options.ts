@@ -1,4 +1,4 @@
-import { apiListAll } from '@/lib/api';
+import { apiPickerList } from '@/lib/api';
 import type { ProductUnit } from '@/features/products/products.api';
 
 /**
@@ -44,18 +44,19 @@ export interface SellingUnit {
 export const activeProductOptionsQueryKey = ['products', 'options'] as const;
 
 /**
- * The server caps `pageSize` at 100, and this used to request exactly one page.
+ * The server once capped `pageSize` at 100 and this requested exactly one page.
  * That was not a display limit: a shop with more than 100 active products simply
  * could not sell the ones past the first page, because they never appeared in
- * the invoice picker. Every page is read instead.
+ * the invoice picker. The whole list comes in one request now, read again after
+ * every sale because it carries stock.
  *
- * The ceiling exists so a runaway catalogue cannot pull an unbounded list into
- * the browser; 20 pages is 2,000 products, well past anything this MVP targets,
- * and the sale screen's scan box searches the server directly so nothing is
- * unreachable even beyond it.
+ * The ceiling (PICKER_PAGE_SIZE, 2,000 products) exists so a runaway catalogue
+ * cannot pull an unbounded list into the browser; it is well past anything this
+ * MVP targets, and the sale screen's scan box searches the server directly so
+ * nothing is unreachable even beyond it.
  */
 export const fetchActiveProductOptions = (signal?: AbortSignal): Promise<ProductOption[]> =>
-  apiListAll<ProductOption>('/products', { signal, query: { status: 'active' }, pageSize: 100, maxPages: 20 });
+  apiPickerList<ProductOption>('/products', { signal, query: { status: 'active' } });
 
 /** Every unit a product can be sold in, base unit first. */
 export function sellingUnitsOf(product: ProductOption): SellingUnit[] {

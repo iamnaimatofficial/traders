@@ -146,15 +146,15 @@ describe('Business details', () => {
     expect(saveButton()).toBeDisabled();
   });
 
-  it('the invoice preview follows the name as it is typed', async () => {
+  it('the business card follows the name as it is typed', async () => {
     stub = stubFetch({ 'GET /api/business': dataResponse(settings) });
     renderWithProviders(<BusinessDetailsSection />, { withSession: false });
 
     const name = await screen.findByLabelText(/business name/i);
     await userEvent.type(name, ' & Sons');
 
-    const preview = screen.getByRole('figure', { name: 'How it prints on every invoice' });
-    expect(within(preview).getByText('Naimat Traders & Sons')).toBeInTheDocument();
+    const card = screen.getByRole('region', { name: 'Your business' });
+    expect(within(card).getByText('Naimat Traders & Sons')).toBeInTheDocument();
   });
 
   it('rejects an oversized logo in the browser before uploading', async () => {

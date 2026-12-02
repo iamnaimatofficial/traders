@@ -319,8 +319,22 @@ suite('/api/customers', () => {
       expect(byType.body.data).toHaveLength(2);
     });
 
+    it('reads a picker’s whole list, past 100 customers, in one page of up to 2,000', async () => {
+      // The sale screen keeps every active customer to search and to sell from offline. At
+      // 100 a page that was a request per hundred, each one counted against the rate limit.
+      await prisma.customer.createMany({
+        data: Array.from({ length: 150 }, (_, i) => ({ code: customerCodeFixture(), name: `Picker ${i}`, typeId })),
+      });
+
+      const response = await request(app).get('/api/customers?status=active&pageSize=2000').set('Cookie', staffCookies).expect(200);
+
+      expect(response.body.data).toHaveLength(152);
+      expect(response.body.meta).toMatchObject({ total: 152, page: 1, pageSize: 2000, pageCount: 1 });
+    });
+
     it('rejects an out-of-range page size', async () => {
-      await request(app).get('/api/customers?pageSize=1000').set('Cookie', staffCookies).expect(422);
+      await request(app).get('/api/customers?pageSize=2001').set('Cookie', staffCookies).expect(422);
+      await request(app).get('/api/customers?pageSize=0').set('Cookie', staffCookies).expect(422);
     });
   });
 });

@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiRequest } from '@/lib/api';
 import { toast } from '@/lib/toast';
+import { customerQueriesExceptPicker } from '@/features/invoices/customer-options';
 import type { RecoveryBrief } from '@/features/payments/payments.api';
 
 export interface ReminderState {
@@ -32,7 +33,8 @@ export function reminderAction(recovery: RecoveryBrief | null | undefined): 'pau
  * Pause or resume a customer's recovery reminders.
  *
  * Both refresh the credits lists and ledgers (`['credits']`) and the customer lists
- * (`['customers']`), since the badge and the buttons read from them.
+ * (`['customers']`, all but the sale screen's picker), since the badge and the
+ * buttons read from them.
  */
 export function usePauseReminders() {
   const queryClient = useQueryClient();
@@ -43,7 +45,7 @@ export function usePauseReminders() {
     onSuccess: async (_state, { action }) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ['credits'] }),
-        queryClient.invalidateQueries({ queryKey: ['customers'] }),
+        queryClient.invalidateQueries(customerQueriesExceptPicker),
       ]);
       toast({ tone: 'success', title: action === 'pause' ? 'Reminders paused' : 'Reminders resumed' });
     },

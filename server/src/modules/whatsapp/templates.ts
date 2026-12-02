@@ -569,11 +569,18 @@ export function variantIndex(sentBefore: number, versions: number): number {
 type Version<C> = (c: C, signature: string) => string;
 type Versions<C> = Record<MessageLanguage, readonly Version<C>[]>;
 
+/**
+ * Drops spaces left at the end of a line. Wording such as "Shukriya! ${s}" puts one before the
+ * signature's line break: WhatsApp does not show it, but it travels with a copied message and
+ * makes two identical-looking texts differ.
+ */
+const tidy = (text: string): string => text.replace(/[ \t]+\n/g, '\n');
+
 function render<C>(group: TemplateGroup, versions: Versions<C>, ctx: C, voice: Voice, sentBefore: number): Rendered {
   const list = versions[voice.language];
   const version = list[variantIndex(sentBefore, list.length)];
   if (!version) throw new Error(`No versions of ${group} in ${voice.language}`);
-  return { group, text: version(ctx, `\n${signatureLine(voice, FULL_SIGNATURE.has(group))}`) };
+  return { group, text: tidy(version(ctx, `\n${signatureLine(voice, FULL_SIGNATURE.has(group))}`)) };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -858,14 +865,14 @@ export function bookerRouteList(
 ): string {
   const words = ROUTE[voice.language];
   const signature = `\n${signatureLine(voice, false)}`;
-  if (v.customers.length === 0) return words.nothingLate(v, signature);
+  if (v.customers.length === 0) return tidy(words.nothingLate(v, signature));
 
   const byLateness = [...v.customers].sort((a, b) => b.daysLate - a.daysLate);
   const lines = byLateness
     .slice(0, MAX_ROUTE_LINES)
     .map((c, i) => words.line(i + 1, c.name, formatAmount(c.amount, voice), c.daysLate, c.serious));
   if (byLateness.length > MAX_ROUTE_LINES) lines.push(words.rest(byLateness.length - MAX_ROUTE_LINES));
-  return [words.header(v), ...lines, words.closing(signature)].join('\n\n');
+  return tidy([words.header(v), ...lines, words.closing(signature)].join('\n\n'));
 }
 
 interface AlertCtx {

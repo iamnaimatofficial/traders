@@ -30,6 +30,7 @@ import {
   updateInvoiceNotes,
 } from './invoices.api';
 import { INVOICE_STATUS } from './invoice-status';
+import { customerQueriesExceptPicker } from './customer-options';
 import type { InvoiceItem } from './invoices.api';
 import { InvoicePrintDialog } from './invoice-print-dialog';
 
@@ -347,7 +348,7 @@ function PostDraftDialog({
         queryClient.invalidateQueries({ queryKey: ['payments'] }),
         // ...and the totals per bank account, when the money went through one.
         queryClient.invalidateQueries({ queryKey: bankAccountActivityQueryKey }),
-        queryClient.invalidateQueries({ queryKey: ['customers'] }),
+        queryClient.invalidateQueries(customerQueriesExceptPicker),
       ]);
       onClose();
     },
@@ -607,7 +608,7 @@ function CancelInvoiceDialog({
         queryClient.invalidateQueries({ queryKey: ['invoices'] }),
         queryClient.invalidateQueries({ queryKey: ['stock'] }),
         queryClient.invalidateQueries({ queryKey: ['products'] }),
-        queryClient.invalidateQueries({ queryKey: ['customers'] }),
+        queryClient.invalidateQueries(customerQueriesExceptPicker),
         queryClient.invalidateQueries({ queryKey: ['credits'] }),
         queryClient.invalidateQueries({ queryKey: ['payments'] }),
         queryClient.invalidateQueries({ queryKey: bankAccountActivityQueryKey }),

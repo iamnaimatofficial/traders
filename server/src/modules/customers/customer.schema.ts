@@ -1,5 +1,13 @@
 import { z } from 'zod';
-import { hasAnyChange, listQuerySchema, listQuerySchemaWith, nameField, optionalText } from '../../utils/query.js';
+import {
+  PICKER_PAGE_SIZE,
+  hasAnyChange,
+  listQuerySchema,
+  listQuerySchemaWith,
+  nameField,
+  optionalText,
+  pageSizeField,
+} from '../../utils/query.js';
 import { moneyField, optionalMoneyField } from '../../utils/numeric.js';
 
 /** What narrows the customer list; the totals band above it takes the same set. */
@@ -16,7 +24,8 @@ const customerScopeShape = {
     .default('all'),
 };
 
-export const listCustomersQuerySchema = listQuerySchemaWith(customerScopeShape);
+/** Pages up to PICKER_PAGE_SIZE: the sale screen's customer picker reads the whole active list at once. */
+export const listCustomersQuerySchema = listQuerySchemaWith({ ...customerScopeShape, pageSize: pageSizeField(PICKER_PAGE_SIZE) });
 
 /**
  * The totals band over the customer list: every filter the list has, none of its

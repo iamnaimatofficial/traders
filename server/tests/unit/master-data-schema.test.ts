@@ -82,7 +82,9 @@ describe('customer schema', () => {
 
   it('defaults the list query to page 1 with a capped page size', () => {
     expect(listCustomersQuerySchema.parse({})).toMatchObject({ page: 1, pageSize: 25, status: 'all', typeId: 'all' });
-    expect(listCustomersQuerySchema.safeParse({ pageSize: 500 }).success).toBe(false);
+    // The cap is the picker's, 2,000, so the sale screen reads every customer in one request.
+    expect(listCustomersQuerySchema.parse({ pageSize: 2000 }).pageSize).toBe(2000);
+    expect(listCustomersQuerySchema.safeParse({ pageSize: 2001 }).success).toBe(false);
   });
 
   it('accepts a type filter only as a UUID or the literal "all"', () => {

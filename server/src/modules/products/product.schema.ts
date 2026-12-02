@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import {
+  PICKER_PAGE_SIZE,
   documentEncodingSchema,
   hasAnyChange,
   listQuerySchema,
   listQuerySchemaWith,
   nameField,
   optionalText,
+  pageSizeField,
 } from '../../utils/query.js';
 import { moneyField, optionalMoneyField, quantityField } from '../../utils/numeric.js';
 
@@ -74,7 +76,8 @@ const productScopeShape = {
   categoryId: z.union([z.string().uuid('That category is not valid.'), z.literal('all')]).default('all'),
 };
 
-export const listProductsQuerySchema = listQuerySchemaWith(productScopeShape);
+/** Pages up to PICKER_PAGE_SIZE: the sale screen's product picker reads the whole active list at once. */
+export const listProductsQuerySchema = listQuerySchemaWith({ ...productScopeShape, pageSize: pageSizeField(PICKER_PAGE_SIZE) });
 
 /**
  * The totals band over the product list: every filter the list has, none of its

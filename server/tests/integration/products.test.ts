@@ -262,6 +262,24 @@ suite('/api/products', () => {
       expect(response.body.data).toHaveLength(1);
     });
 
+    it('reads a picker’s whole list, past 100 products, in one page of up to 2,000', async () => {
+      // The sale screen keeps every active product, stock and all, and reads it again after
+      // each sale. At 100 a page that was a request per hundred, each counted against the limit.
+      for (let i = 0; i < 110; i++) {
+        await createProductRecord(categoryId, { name: `Picker ${i}`, sku: `PICKER-${i}` });
+      }
+
+      const response = await request(app).get('/api/products?status=active&pageSize=2000').set('Cookie', staffCookies).expect(200);
+
+      expect(response.body.data).toHaveLength(112);
+      expect(response.body.meta).toMatchObject({ total: 112, page: 1, pageSize: 2000, pageCount: 1 });
+    });
+
+    it('rejects an out-of-range page size', async () => {
+      await request(app).get('/api/products?pageSize=2001').set('Cookie', staffCookies).expect(422);
+      await request(app).get('/api/products?pageSize=0').set('Cookie', staffCookies).expect(422);
+    });
+
     it('searches by name and by SKU', async () => {
       const byName = await request(app).get('/api/products?search=milk').set('Cookie', staffCookies).expect(200);
       expect(byName.body.data).toHaveLength(1);

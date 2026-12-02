@@ -184,7 +184,8 @@ suite('WhatsApp settings', () => {
         'New invoice (paid in full)',
       ]);
       for (const item of roman.body.data as { text: string }[]) {
-        expect(item.text).toContain('Ahmed bhai');
+        // The preview is what a customer gets, and the shop's wording names no customer.
+        expect(item.text).not.toContain('Ahmed bhai');
         expect(item.text).toMatch(/— Naimat Traders$/);
         expect(item.text).toContain('Rs ');
         expect(item.text).not.toContain('روپے');

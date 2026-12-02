@@ -1,4 +1,5 @@
-import { apiListAll } from '@/lib/api';
+import type { InvalidateQueryFilters } from '@tanstack/react-query';
+import { apiPickerList } from '@/lib/api';
 
 /** Active customers as picker options, read from the customer endpoint. */
 export interface CustomerOption {
@@ -17,10 +18,24 @@ export interface CustomerOption {
 export const activeCustomerOptionsQueryKey = ['customers', 'options'] as const;
 
 /**
- * The server caps `pageSize` at 100, and this used to request one page. A shop
- * with more than 100 active customers could not invoice the ones past the first
- * page, because they never appeared in the picker. Every page is read, with a
- * ceiling so a runaway list cannot be pulled into the browser unbounded.
+ * The server once capped `pageSize` at 100 and this requested one page, so a shop
+ * with more than 100 active customers could not invoice the ones past it: they
+ * never appeared in the picker. The whole list comes in one request now.
  */
 export const fetchActiveCustomerOptions = (signal?: AbortSignal): Promise<CustomerOption[]> =>
-  apiListAll<CustomerOption>('/customers', { signal, query: { status: 'active' }, pageSize: 100, maxPages: 20 });
+  apiPickerList<CustomerOption>('/customers', { signal, query: { status: 'active' } });
+
+/**
+ * Every customer query except the picker list: what goes out of date when money
+ * moves (a sale, a payment, an adjustment, a cancellation) or reminders are paused.
+ *
+ * Those change balances, statements and recovery status, and none of what the
+ * picker holds: name, phone, address, credit limit. Marked out of date with the
+ * rest, the whole list would be downloaded again before the next sale for nothing.
+ * Editing a customer is the one change that reaches the picker, and it marks all
+ * of `['customers']`.
+ */
+export const customerQueriesExceptPicker = {
+  queryKey: ['customers'],
+  predicate: (query) => query.queryKey[1] !== activeCustomerOptionsQueryKey[1],
+} satisfies InvalidateQueryFilters;

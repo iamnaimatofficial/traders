@@ -212,24 +212,22 @@ export async function apiList<T>(path: string, options: RequestOptions = {}): Pr
 }
 
 /**
- * Every row of a list, for a screen that needs the whole of it, such as the sale
- * screen's customer and product pickers.
- *
- * The first page says how many there are, and the rest are asked for together.
- * Walked one after another, a shop of a thousand customers and eight hundred
- * products made the sale screen wait on ten requests in a row before it opened.
- *
- * `maxPages` is a ceiling, so a runaway list cannot be pulled into the browser
- * unbounded.
+ * The most rows a picker reads, in one page: the server's PICKER_PAGE_SIZE, which only the
+ * customer and product lists accept.
  */
-export async function apiListAll<T>(
-  path: string,
-  options: Omit<RequestOptions, 'method' | 'body'> & { pageSize: number; maxPages: number },
-): Promise<T[]> {
-  const { pageSize, maxPages, query, signal } = options;
-  const page = (number: number) => apiList<T>(path, { signal, query: { ...query, pageSize, page: number } });
+export const PICKER_PAGE_SIZE = 2000;
 
-  const first = await page(1);
-  const rest = Array.from({ length: Math.min(first.meta.pageCount, maxPages) - 1 }, (_, index) => page(index + 2));
-  return [first, ...(await Promise.all(rest))].flatMap((result) => result.data);
+/**
+ * A whole list for a picker that holds all of it, such as the sale screen's customers and
+ * products, in one request.
+ *
+ * Read 100 a page, a shop of a thousand customers and eight hundred products cost eighteen
+ * requests every time the sale screen refreshed them, each counted against the API's rate
+ * limit. Past PICKER_PAGE_SIZE rows the rest are left out, the ceiling these pickers have
+ * always had (the sale screen's scan box still searches the server for them).
+ */
+export async function apiPickerList<T>(path: string, options: Omit<RequestOptions, 'method' | 'body'> = {}): Promise<T[]> {
+  const { query, signal } = options;
+  const result = await apiList<T>(path, { signal, query: { ...query, page: 1, pageSize: PICKER_PAGE_SIZE } });
+  return result.data;
 }

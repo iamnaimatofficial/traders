@@ -45,7 +45,7 @@ import {
   sellingUnitsOf,
 } from '@/features/stock/product-options';
 import type { ProductOption, SellingUnit } from '@/features/stock/product-options';
-import { activeCustomerOptionsQueryKey, fetchActiveCustomerOptions } from './customer-options';
+import { activeCustomerOptionsQueryKey, customerQueriesExceptPicker, fetchActiveCustomerOptions } from './customer-options';
 import { createInvoice, customerCreditQueryKey, fetchCustomerCredit, invoiceQueryKey } from './invoices.api';
 import type { CreateInvoicePayload } from './invoices.api';
 import { computeTotals } from './invoice-totals';
@@ -551,7 +551,9 @@ export function InvoiceFormPage() {
         queryClient.invalidateQueries({ queryKey: ['payments'], ...outOfDate }),
         // ...and the totals per bank account, when the money went through one.
         queryClient.invalidateQueries({ queryKey: bankAccountActivityQueryKey, ...outOfDate }),
-        queryClient.invalidateQueries({ queryKey: ['customers'], ...outOfDate }),
+        // All but the picker this form reads from: a sale changes no customer's
+        // details, so the next sale need not download every customer again.
+        queryClient.invalidateQueries({ ...customerQueriesExceptPicker, ...outOfDate }),
       ]);
       // The sale's own page is drawn from the answer, so it opens at once instead
       // of asking for the invoice it was just handed. Set after the line above,

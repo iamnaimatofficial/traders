@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import { renderWithProviders } from '@/test/render';
 import { formatMoney, timeZoneCity } from '@/lib/format';
-import { BusinessCard } from './business-card';
+import { BusinessCard, InvoicePreview } from './business-card';
 import type { BusinessSettings } from './business.api';
 
 const settings: BusinessSettings = {
@@ -31,7 +31,25 @@ const settings: BusinessSettings = {
 };
 
 const card = () => screen.getByRole('region', { name: 'Your business' });
-const preview = () => screen.getByRole('figure', { name: 'How it prints on every invoice' });
+
+/**
+ * The invoice sample on its own. The card stopped showing it beside the details on 14 November
+ * 2026; the sample is kept, and drawn here directly, for when it comes back.
+ */
+const renderPreview = (overrides: Partial<Parameters<typeof InvoicePreview>[0]> = {}) =>
+  renderWithProviders(
+    <InvoicePreview
+      name="Naimat Traders"
+      address="12 Market Road, Lahore"
+      phones={['+92 300 1234567', '+92 321 7654321']}
+      logoSrc="/logo.png"
+      prefix="NT-"
+      note="Please check the stock and amount on the spot."
+      currency="PKR"
+      {...overrides}
+    />,
+    { withSession: false },
+  );
 
 describe('timeZoneCity', () => {
   it.each([
@@ -62,29 +80,32 @@ describe('BusinessCard', () => {
   });
 
   it('prints every phone and the note in the invoice preview', () => {
-    renderWithProviders(<BusinessCard settings={settings} />, { withSession: false });
+    renderPreview();
 
-    expect(within(preview()).getByText('+92 300 1234567')).toBeInTheDocument();
-    expect(within(preview()).getByText('+92 321 7654321')).toBeInTheDocument();
-    expect(within(preview()).getByText('Please check the stock and amount on the spot.')).toBeInTheDocument();
+    expect(screen.getByText('+92 300 1234567')).toBeInTheDocument();
+    expect(screen.getByText('+92 321 7654321')).toBeInTheDocument();
+    expect(screen.getByText('Please check the stock and amount on the spot.')).toBeInTheDocument();
   });
 
   it('points to where the note is set when there is none', () => {
-    renderWithProviders(<BusinessCard settings={{ ...settings, invoiceNote: null }} />, { withSession: false });
+    renderPreview({ note: null });
 
-    expect(within(preview()).getByRole('link', { name: 'Add one in Invoices and printing' })).toHaveAttribute(
-      'href',
-      '/settings/invoicing',
-    );
+    expect(screen.getByRole('link', { name: 'Add one in Invoices and printing' })).toHaveAttribute('href', '/settings/invoicing');
   });
 
-  it('leaves no empty lines for a business with no address and no phones', () => {
+  it('leaves out the address line for a business with no address and no phones', () => {
     renderWithProviders(<BusinessCard settings={{ ...settings, address: null, phones: [] }} />, { withSession: false });
 
-    // In the preview the letterhead is the name alone.
-    const name = within(preview()).getByText('Naimat Traders');
-    expect(name.parentElement?.children).toHaveLength(1);
+    expect(within(card()).getByText('Naimat Traders')).toBeInTheDocument();
     expect(within(card()).queryByText('12 Market Road, Lahore')).not.toBeInTheDocument();
+    expect(within(card()).queryByText('+92 300 1234567')).not.toBeInTheDocument();
+  });
+
+  it('leaves no empty lines in the preview’s letterhead for a business with no address and no phones', () => {
+    renderPreview({ address: '', phones: [] });
+
+    // The letterhead is the name alone.
+    expect(screen.getByText('Naimat Traders').parentElement?.children).toHaveLength(1);
   });
 
   it('follows unsaved edits, and falls back to the saved name while the name is blank', () => {
@@ -92,10 +113,10 @@ describe('BusinessCard', () => {
       <BusinessCard settings={settings} live={{ name: 'Naimat & Sons', address: '', phones: [] }} />,
       { withSession: false },
     );
-    expect(within(preview()).getByText('Naimat & Sons')).toBeInTheDocument();
+    expect(within(card()).getByText('Naimat & Sons')).toBeInTheDocument();
 
     rerender(<BusinessCard settings={settings} live={{ name: '  ', address: '', phones: [] }} />);
-    expect(within(preview()).getByText('Naimat Traders')).toBeInTheDocument();
+    expect(within(card()).getByText('Naimat Traders')).toBeInTheDocument();
   });
 
   it('offers a way in on the compact card only when it is given one', () => {
