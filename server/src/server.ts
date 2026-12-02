@@ -10,6 +10,8 @@ import { invoiceSweeper, startInvoiceSweeper } from './modules/whatsapp/auto-inv
 import { startThankYouSweeper, thankYouSweeper } from './modules/whatsapp/auto-thanks.js';
 import { ladderSweeper, startLadderSweeper } from './modules/whatsapp/ladder.js';
 import { outboxWorker, startOutboxWorker } from './modules/whatsapp/worker.js';
+import { exitProcess } from './utils/exit-process.js';
+import { onStdinClose } from './utils/stdin-close.js';
 
 /**
  * Process entry point.
@@ -28,9 +30,13 @@ async function start(): Promise<void> {
   await ensureStorageReady();
 
   const app = createApp();
-  server = app.listen(env.PORT, () => {
-    logger.info({ port: env.PORT, env: env.NODE_ENV, origin: env.APP_ORIGIN }, 'Naimat Traders API started');
-  });
+  const onListening = () => {
+    logger.info(
+      { port: env.PORT, host: env.HOST ?? 'all', env: env.NODE_ENV, origin: env.APP_ORIGIN, webApp: env.WEB_APP_ROOT ?? null },
+      'Naimat Traders API started',
+    );
+  };
+  server = env.HOST ? app.listen(env.PORT, env.HOST, onListening) : app.listen(env.PORT, onListening);
 
   // After the API is listening, and not awaited: the till must be up whether or not *
   // WhatsApp is. A no-op unless WHATSAPP_ENABLED=true, and it never throws — a
@@ -66,7 +72,7 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
 
   const forceExit = setTimeout(() => {
     logger.error('Graceful shutdown timed out; forcing exit');
-    process.exit(1);
+    exitProcess(1);
   }, 10_000);
   forceExit.unref();
 
@@ -85,15 +91,19 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
     await disconnectDatabase();
   } catch (error) {
     logger.error({ err: error }, 'Error during shutdown');
-    process.exit(1);
+    exitProcess(1);
+    return;
   }
 
   clearTimeout(forceExit);
-  process.exit(exitCode);
+  // Not process.exit directly: see exit-process.ts for the exit that would not end.
+  exitProcess(exitCode);
 }
 
 process.on('SIGINT', () => void shutdown('SIGINT'));
 process.on('SIGTERM', () => void shutdown('SIGTERM'));
+// The Windows app's stop signal: it closes our stdin. See STOP_WHEN_STDIN_CLOSES.
+if (env.STOP_WHEN_STDIN_CLOSES) onStdinClose(process.stdin, () => void shutdown('stdin closed'));
 
 // An unhandled rejection means an await was missed somewhere; the process state
 // is no longer trustworthy, so it is logged and the process is replaced by PM2.

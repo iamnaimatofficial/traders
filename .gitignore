@@ -21,6 +21,11 @@ backups/
 # Upload root used by the integration suite (UPLOAD_DIR in .env.test).
 server/tests/.tmp-uploads/
 .pm2/
+# The Windows app: its program is compiled on each PC (windows-app/build.cmd), and
+# it builds the screens beside client/dist before swapping them in.
+windows-app/bin/
+client/dist-next/
+client/dist-old/
 
 # Editor / OS
 .DS_Store

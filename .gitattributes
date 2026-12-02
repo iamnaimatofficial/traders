@@ -12,3 +12,11 @@
 # patience for a stray carriage return than the host's does.
 Dockerfile text eol=lf
 .dockerignore text eol=lf
+
+# The other way round for Windows scripts: cmd.exe misreads labels and blocks in
+# a file with LF endings, so these keep CRLF on every checkout.
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# The Windows app's icon.
+*.ico binary

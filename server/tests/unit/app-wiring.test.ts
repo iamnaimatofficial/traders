@@ -1,6 +1,9 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import request from 'supertest';
 import type { Express } from 'express';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../../src/app.js';
 import { env } from '../../src/config/env.js';
 
@@ -43,6 +46,38 @@ describe('application wiring', () => {
     it('does not serve the SPA or any HTML from the API process', async () => {
       const response = await request(app).get('/');
       expect(response.headers['content-type'] ?? '').not.toMatch(/text\/html/);
+    });
+  });
+
+  // The Windows app runs the whole system as this one process, so there the API
+  // serves the built screens too (WEB_APP_DIR).
+  describe('with the built web app (the Windows app)', () => {
+    let webAppDir: string;
+    let withWebApp: Express;
+
+    beforeAll(() => {
+      webAppDir = mkdtempSync(join(tmpdir(), 'naimat-wiring-'));
+      writeFileSync(join(webAppDir, 'index.html'), '<!doctype html><title>Naimat Traders</title><div id="root"></div>');
+      withWebApp = createApp({ webAppDir });
+    });
+
+    afterAll(() => {
+      rmSync(webAppDir, { recursive: true, force: true });
+    });
+
+    it('answers a client route with the page', async () => {
+      const response = await request(withWebApp).get('/sales/new').expect(200);
+      expect(response.headers['content-type']).toMatch(/text\/html/);
+      expect(response.headers['content-security-policy']).toContain("default-src 'self'");
+    });
+
+    it('keeps the API in front of the page', async () => {
+      const live = await request(withWebApp).get('/api/health/live').expect(200);
+      expect(live.body.data).toMatchObject({ status: 'ok' });
+
+      const unknown = await request(withWebApp).get('/api/not-a-real-route').expect(404);
+      expect(unknown.headers['content-type']).toMatch(/application\/json/);
+      expect(unknown.body.error).toMatchObject({ code: 'NOT_FOUND' });
     });
   });
 

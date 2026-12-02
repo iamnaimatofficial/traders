@@ -189,6 +189,10 @@ not write the development password, which is published in this repository. Set
 administrator through the first-run setup screen instead — the rest of the
 starting data is seeded either way.
 
+## The Windows app
+
+On the shop's PC, double-click `install-windows-app.cmd` once. It adds a Naimat Traders program with the NT icon (Desktop, Start menu, Start with Windows) that runs the fast production build of the screens and keeps the server running from an icon by the clock. See [docs/WINDOWS_APP.md](docs/WINDOWS_APP.md).
+
 ## Scripts
 
 Run from the repository root.

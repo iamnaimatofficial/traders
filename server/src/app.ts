@@ -7,6 +7,7 @@ import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { apiRateLimiter } from './middleware/rate-limit.js';
+import { webApp } from './middleware/web-app.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
@@ -45,7 +46,12 @@ import { whatsappRouter } from './modules/whatsapp/whatsapp.routes.js';
 /** All API routes live under this prefix; the SPA owns every other path. */
 export const API_PREFIX = '/api';
 
-export function createApp(): Express {
+export interface CreateAppOptions {
+  /** Serve the built web app from this folder too. Defaults to WEB_APP_DIR; tests pass their own. */
+  webAppDir?: string;
+}
+
+export function createApp({ webAppDir = env.WEB_APP_ROOT }: CreateAppOptions = {}): Express {
   const app = express();
 
   app.disable('x-powered-by');
@@ -59,8 +65,9 @@ export function createApp(): Express {
 
   app.use(
     helmet({
-      // The API serves JSON and uploaded images, never HTML, so the default
-      // CSP would only produce noise. Nginx sets the document CSP for the SPA.
+      // The API's own answers are JSON and uploaded images, never HTML, so the
+      // default CSP would only produce noise. The page's CSP is set by Nginx in a
+      // deployment, and by middleware/web-app.ts in the Windows app.
       contentSecurityPolicy: false,
       crossOriginResourcePolicy: { policy: 'cross-origin' },
       referrerPolicy: { policy: 'no-referrer' },
@@ -135,6 +142,11 @@ export function createApp(): Express {
   api.use('/recovery-settings', recoverySettingsRouter);
   api.use('/settings', settingsRouter);
   app.use(API_PREFIX, api);
+
+  // The Windows app's one process serves the screens as well. After the API, so
+  // no path of the app can shadow one of the API's; before the 404, so a route of
+  // the app (/sales/new) gets the page rather than a JSON error.
+  if (webAppDir) app.use(webApp(webAppDir));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

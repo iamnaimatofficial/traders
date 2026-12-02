@@ -67,6 +67,32 @@ const envSchema = z.object({
    */
   TRUST_PROXY_HOPS: z.coerce.number().int().min(0).max(10).default(1),
   /**
+   * The address the API listens on. Unset, it listens on every interface, as it
+   * always has. The Windows app sets 127.0.0.1: there the API is the whole
+   * system on one PC, and nothing else on the shop's network should reach it.
+   */
+  HOST: z.string().min(1).optional(),
+  /**
+   * Serve the built web app (`client/dist`) from this process as well.
+   *
+   * Set only by the Windows app. Deployments serve the web app from Nginx or
+   * Vercel and leave this unset. A relative path is read from the server
+   * folder, like UPLOAD_DIR.
+   */
+  WEB_APP_DIR: z.string().min(1).optional(),
+  /**
+   * Shut down gracefully when standard input closes.
+   *
+   * How the Windows app stops the API: a windowless child on Windows receives
+   * no Ctrl+C or SIGTERM, but closing its stdin works, and Windows closes it
+   * for the app if the app itself is killed. Off by default, because under a
+   * terminal or PM2 stdin is not a lifeline.
+   */
+  STOP_WHEN_STDIN_CLOSES: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
+  /**
    * Whether this process may hold the shop's WhatsApp connection.
    *
    * Off unless set, and it is meant to be on in exactly one place: the machine
@@ -124,6 +150,8 @@ export const env = {
   ...data,
   /** Absolute upload root — resolved once so no module has to guess the cwd. */
   UPLOAD_ROOT: path.resolve(serverRoot, data.UPLOAD_DIR),
+  /** Absolute web app folder, when this process serves the screens too. */
+  WEB_APP_ROOT: data.WEB_APP_DIR ? path.resolve(serverRoot, data.WEB_APP_DIR) : undefined,
   isProduction: data.NODE_ENV === 'production',
   isTest: data.NODE_ENV === 'test',
   paths: { serverRoot, repositoryRoot },

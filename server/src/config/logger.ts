@@ -30,7 +30,9 @@ export const logger = pino({
     : {
         transport: {
           target: 'pino-pretty',
-          options: { colorize: true, translateTime: 'HH:MM:ss', ignore: 'pid,hostname,service' },
+          // SYS: the PC's own clock. Without it the times are UTC, hours off from
+          // the shop's, and from the Windows app's notes in the same log file.
+          options: { colorize: true, translateTime: 'SYS:HH:MM:ss', ignore: 'pid,hostname,service' },
         },
       }),
 });
