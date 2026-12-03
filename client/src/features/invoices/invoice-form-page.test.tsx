@@ -1282,3 +1282,111 @@ describe('InvoiceFormPage from the copies kept on this device', () => {
     expect(await screen.findByText('7 ctn available')).toBeInTheDocument();
   });
 });
+
+/**
+ * The scan box, for a counter with a barcode scanner: the scanner types a code and
+ * presses Enter. Shown only when the shop turns it on in Settings, Invoicing.
+ */
+describe('InvoiceFormPage — barcode scanner', () => {
+  const scannerSetting = (barcodeScanner: boolean) =>
+    dataResponse({
+      id: 'b1',
+      name: 'Naimat Traders',
+      currency: 'PKR',
+      defaultPaymentMethod: 'Cash',
+      invoicePrefix: 'NT-',
+      barcodeScanner,
+    });
+
+  function renderSale({ scanner = true, catalogue = [rice, flour] as unknown[] } = {}) {
+    stub = stubFetch({ ...BASE, 'GET /api/business': scannerSetting(scanner), 'GET /api/products': page(catalogue) });
+    renderWithProviders(<InvoiceFormPage />, { user: staff });
+  }
+
+  const scanBox = () => screen.findByLabelText(/scan barcode or sku/i);
+
+  async function scan(code: string) {
+    await userEvent.type(await scanBox(), `${code}{Enter}`);
+  }
+
+  const lineQuantity = (index: number) => (screen.getAllByLabelText(/^quantity$/i)[index] as HTMLInputElement).value;
+
+  it('shows no scan box until the shop turns the scanner on', async () => {
+    renderSale({ scanner: false });
+
+    await screen.findByLabelText(/line 1 product/i);
+    await waitFor(() => expect(stub?.calls.some((call) => call.key === 'GET /api/business')).toBe(true));
+    expect(screen.queryByLabelText(/scan barcode or sku/i)).not.toBeInTheDocument();
+  });
+
+  it('has the cursor in the scan box when the sale opens, ready for the first item', async () => {
+    renderSale();
+
+    await waitFor(async () => expect(await scanBox()).toHaveFocus());
+  });
+
+  it('adds a scanned product as a line of one, and a second scan of it makes that line two', async () => {
+    renderSale();
+
+    await scan('111');
+    expect(screen.getByLabelText(/line 1 product/i)).toHaveValue(RICE_ID);
+    expect(screen.getByLabelText(/line 1 unit/i)).toHaveValue(BAG);
+    expect(screen.getByLabelText(/^price$/i)).toHaveValue('125.50');
+    expect(lineQuantity(0)).toBe('1');
+
+    await scan('111');
+    expect(screen.getAllByLabelText(/line \d+ product/i)).toHaveLength(1);
+    expect(lineQuantity(0)).toBe('2');
+
+    // Cleared and still focused, for the next item.
+    expect(await scanBox()).toHaveValue('');
+    expect(await scanBox()).toHaveFocus();
+    // The scanner's Enter adds an item; it never submits the sale.
+    expect(stub?.calls.some((call) => call.key === 'POST /api/invoices')).toBe(false);
+  });
+
+  it('adds the unit a unit barcode belongs to, at that unit’s price', async () => {
+    renderSale();
+
+    await scan('222');
+
+    expect(screen.getByLabelText(/line 1 product/i)).toHaveValue(RICE_ID);
+    expect(screen.getByLabelText(/line 1 unit/i)).toHaveValue(CTN);
+    expect(screen.getByLabelText(/^price$/i)).toHaveValue('1200.00');
+  });
+
+  it('takes a typed SKU as well, for a label the scanner cannot read', async () => {
+    renderSale();
+
+    await scan('flour-10kg');
+
+    expect(screen.getByLabelText(/line 1 product/i)).toHaveValue(FLOUR_ID);
+  });
+
+  it('says so when nothing matches, and adds nothing', async () => {
+    renderSale();
+
+    await scan('999');
+
+    expect(await screen.findByText(/nothing matched “999”/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/line 1 product/i)).toHaveValue('');
+  });
+
+  it('says a product is out of stock rather than that it does not exist', async () => {
+    renderSale({ catalogue: [rice, flour, { ...sugar, barcode: '333' }] });
+
+    await scan('333');
+
+    expect(await screen.findByText(/brown sugar 1kg is out of stock/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/line 1 product/i)).toHaveValue('');
+  });
+
+  it('moves the cursor back to the scan box once a customer is chosen', async () => {
+    renderSale();
+
+    await screen.findByLabelText(/line 1 product/i);
+    await pickCustomer();
+
+    await waitFor(async () => expect(await scanBox()).toHaveFocus());
+  });
+});

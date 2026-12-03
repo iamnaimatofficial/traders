@@ -107,6 +107,23 @@ export function InvoicingSection() {
             </label>
           </SettingRow>
 
+          <SettingRow title="Barcode scanner" description="For a counter with a scanner plugged in.">
+            <label className="flex items-start gap-2.5 text-sm font-medium">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 shrink-0 rounded border-input accent-primary"
+                {...form.register('barcodeScanner')}
+              />
+              <span>
+                Show a scan box on New sale
+                <span className="block text-xs font-normal text-muted-foreground">
+                  Scanning a product&rsquo;s barcode adds it to the sale, in the unit that barcode belongs to;
+                  scanning it again adds one more. Off keeps New sale as it is.
+                </span>
+              </span>
+            </label>
+          </SettingRow>
+
           {formError && <FormAlert>{formError}</FormAlert>}
         </CardBody>
         <SaveBar state={saveState} onDiscard={discard} />

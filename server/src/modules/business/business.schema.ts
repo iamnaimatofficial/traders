@@ -147,6 +147,11 @@ export const updateBusinessSchema = z.object({
   slipPaper: z.nativeEnum(SlipPaper, { errorMap: () => ({ message: 'Choose Off, 80 mm or 58 mm.' }) }).optional(),
   /** Whether saving a sale opens its slip, ready to print. Absent leaves it as it is. */
   slipAfterSale: z.boolean({ invalid_type_error: 'Choose whether a slip opens after each sale.' }).optional(),
+  /**
+   * Whether New sale shows the scan box for a barcode scanner. Optional for the same
+   * reason as `invoiceShowSku`: absent leaves it as it is.
+   */
+  barcodeScanner: z.boolean({ invalid_type_error: 'Choose whether New sale shows the scan box.' }).optional(),
 });
 
 export type UpdateBusinessInput = z.infer<typeof updateBusinessSchema>;

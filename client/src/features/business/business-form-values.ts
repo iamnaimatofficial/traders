@@ -10,6 +10,7 @@ export const INVOICING_FIELDS = [
   'invoiceShowSku',
   'slipPaper',
   'slipAfterSale',
+  'barcodeScanner',
 ] as const;
 export const DAY_AND_CASH_FIELDS = [
   'timezone',
@@ -41,6 +42,7 @@ export const EMPTY_BUSINESS_VALUES: BusinessFormValues = {
   invoiceShowSku: true,
   slipPaper: 'OFF',
   slipAfterSale: false,
+  barcodeScanner: false,
 };
 
 /** The saved record as the inputs edit it: nulls become blanks, and the date loses its time. */
@@ -63,6 +65,7 @@ export function toFormValues(settings: BusinessSettings): BusinessFormValues {
     invoiceShowSku: settings.invoiceShowSku,
     slipPaper: settings.slipPaper,
     slipAfterSale: settings.slipAfterSale,
+    barcodeScanner: settings.barcodeScanner,
   };
 }
 
@@ -96,6 +99,7 @@ export function toPayload(values: BusinessFormValues): BusinessSettingsPayload {
     slipPaper: values.slipPaper,
     // No printer, no slip to open: the switch is only kept on with a roll set.
     slipAfterSale: values.slipPaper !== 'OFF' && values.slipAfterSale,
+    barcodeScanner: values.barcodeScanner,
   };
 }
 

@@ -320,6 +320,11 @@ model Business {
   /// Whether saving a sale opens its slip, ready to print.
   slipAfterSale Boolean   @default(false)
 
+  /// Whether New sale shows a scan box for a barcode scanner, which types a code
+  /// and presses Enter. Off by default: a counter without a scanner keeps the
+  /// screen as it was.
+  barcodeScanner Boolean @default(false)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }

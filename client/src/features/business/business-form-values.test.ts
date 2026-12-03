@@ -72,6 +72,7 @@ describe('toFormValues', () => {
       invoiceShowSku: true,
       slipPaper: 'MM58',
       slipAfterSale: true,
+      barcodeScanner: true,
       updatedAt: '2026-09-01T10:00:00.000Z',
     });
 
@@ -83,7 +84,17 @@ describe('toFormValues', () => {
       lowStockThreshold: 5,
       slipPaper: 'MM58',
       slipAfterSale: true,
+      barcodeScanner: true,
     });
+  });
+});
+
+describe('the barcode scanner switch', () => {
+  it('is off until a shop turns it on, and is sent as it stands', () => {
+    expect(EMPTY_BUSINESS_VALUES.barcodeScanner).toBe(false);
+    expect(toPayload({ ...values, barcodeScanner: true })).toMatchObject({ barcodeScanner: true });
+    // Sent when off too: an absent switch would leave the stored one as it was.
+    expect(toPayload({ ...values, barcodeScanner: false })).toMatchObject({ barcodeScanner: false });
   });
 });
 

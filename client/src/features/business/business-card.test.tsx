@@ -27,6 +27,7 @@ const settings: BusinessSettings = {
   invoiceShowSku: true,
   slipPaper: 'OFF',
   slipAfterSale: false,
+  barcodeScanner: false,
   updatedAt: '2026-09-01T10:00:00.000Z',
 };
 

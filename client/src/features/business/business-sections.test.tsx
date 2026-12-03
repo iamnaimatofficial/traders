@@ -42,6 +42,7 @@ const settings = {
   invoiceShowSku: true,
   slipPaper: 'OFF',
   slipAfterSale: false,
+  barcodeScanner: false,
   updatedAt: '2026-09-01T10:00:00.000Z',
 };
 
@@ -238,6 +239,22 @@ describe('Invoices and printing', () => {
     await userEvent.click(saveButton());
 
     await waitFor(() => expect(sentBody()).toMatchObject({ slipPaper: 'MM80', slipAfterSale: true }));
+  });
+
+  it('turns on the scan box for a barcode scanner on New sale', async () => {
+    stub = stubFetch({
+      'GET /api/business': dataResponse(settings),
+      'PUT /api/business': dataResponse({ ...settings, barcodeScanner: true }),
+    });
+    renderWithProviders(<InvoicingSection />, { withSession: false });
+
+    const scanner = await screen.findByLabelText(/show a scan box on new sale/i);
+    expect(scanner).not.toBeChecked();
+
+    await userEvent.click(scanner);
+    await userEvent.click(saveButton());
+
+    await waitFor(() => expect(sentBody()).toMatchObject({ barcodeScanner: true }));
   });
 
   it('rejects an invalid invoice prefix before it reaches the API', async () => {

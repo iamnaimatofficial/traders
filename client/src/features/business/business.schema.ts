@@ -83,6 +83,7 @@ export const businessFormSchema = z.object({
   invoiceShowSku: z.boolean(),
   slipPaper: z.enum(['OFF', 'MM80', 'MM58']),
   slipAfterSale: z.boolean(),
+  barcodeScanner: z.boolean(),
 });
 
 export type BusinessFormValues = z.infer<typeof businessFormSchema>;

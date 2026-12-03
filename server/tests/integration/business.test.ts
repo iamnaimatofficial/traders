@@ -143,6 +143,30 @@ suite('/api/business — settings', () => {
       expect(await prisma.business.findFirstOrThrow()).toMatchObject({ slipPaper: 'MM58', slipAfterSale: true });
     });
 
+    it('starts with the barcode scanner off, stores the switch, and leaves it alone when a body does not mention it', async () => {
+      const before = await request(app).get('/api/business').set('Cookie', adminCookies).expect(200);
+      expect(before.body.data.barcodeScanner).toBe(false);
+
+      const on = await request(app)
+        .put('/api/business')
+        .set('Cookie', adminCookies)
+        .send({ ...validSettings, barcodeScanner: true })
+        .expect(200);
+      expect(on.body.data.barcodeScanner).toBe(true);
+      expect((await prisma.business.findFirstOrThrow()).barcodeScanner).toBe(true);
+
+      // An older screen that knows nothing of the scanner must not switch it off.
+      const older = await request(app).put('/api/business').set('Cookie', adminCookies).send(validSettings).expect(200);
+      expect(older.body.data.barcodeScanner).toBe(true);
+
+      const refused = await request(app)
+        .put('/api/business')
+        .set('Cookie', adminCookies)
+        .send({ ...validSettings, barcodeScanner: 'yes' })
+        .expect(422);
+      expect(refused.body.error.details.fieldErrors.barcodeScanner).toBeDefined();
+    });
+
     it('leaves the printer settings alone when the body does not mention them, and refuses an unknown roll', async () => {
       await request(app)
         .put('/api/business')

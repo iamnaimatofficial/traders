@@ -52,8 +52,9 @@ export const activeProductOptionsQueryKey = ['products', 'options'] as const;
  *
  * The ceiling (PICKER_PAGE_SIZE, 2,000 products) exists so a runaway catalogue
  * cannot pull an unbounded list into the browser; it is well past anything this
- * MVP targets, and the sale screen's scan box searches the server directly so
- * nothing is unreachable even beyond it.
+ * MVP targets. The line dropdowns, the Ctrl+P picker and the scan box all search
+ * this list, so a product beyond it could not be sold from New sale: raise the
+ * ceiling before a catalogue gets near it.
  */
 export const fetchActiveProductOptions = (signal?: AbortSignal): Promise<ProductOption[]> =>
   apiPickerList<ProductOption>('/products', { signal, query: { status: 'active' } });

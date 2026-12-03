@@ -36,6 +36,7 @@ const businessSelect = {
   invoiceShowSku: true,
   slipPaper: true,
   slipAfterSale: true,
+  barcodeScanner: true,
   updatedAt: true,
 } satisfies Prisma.BusinessSelect;
 
@@ -162,6 +163,7 @@ export async function updateBusiness(input: UpdateBusinessInput): Promise<Busine
         invoiceShowSku: input.invoiceShowSku ?? current.invoiceShowSku,
         slipPaper: input.slipPaper ?? current.slipPaper,
         slipAfterSale: input.slipAfterSale ?? current.slipAfterSale,
+        barcodeScanner: input.barcodeScanner ?? current.barcodeScanner,
       },
       select: businessSelect,
     });

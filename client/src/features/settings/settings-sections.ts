@@ -92,7 +92,7 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         slug: 'invoicing',
         label: 'Invoices and printing',
         icon: Printer,
-        keywords: ['invoice', 'prefix', 'currency', 'note', 'sku', 'print'],
+        keywords: ['invoice', 'prefix', 'currency', 'note', 'sku', 'print', 'barcode', 'scanner', 'scan'],
         allowed: holds(PERMISSIONS.BUSINESS_MANAGE),
       },
       {

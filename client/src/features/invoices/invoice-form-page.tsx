@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useFieldArray, useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Keyboard, Minus, Plus, Trash2 } from 'lucide-react';
+import { Keyboard, Minus, Plus, ScanLine, Trash2 } from 'lucide-react';
 import { z } from 'zod';
 import { PageHeading } from '@/components/app-shell';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -41,6 +41,7 @@ import {
   activeProductOptionsQueryKey,
   availableIn,
   fetchActiveProductOptions,
+  matchProduct,
   sellingUnitOf,
   sellingUnitsOf,
 } from '@/features/stock/product-options';
@@ -65,9 +66,10 @@ import type { PickedLine } from './invoice-product-picker';
  * quantity is expressed in the chosen unit, from the base-unit figure and the
  * conversion, and is advisory — the server checks stock again on save.
  *
- * Three ways in: the per-line dropdowns, the scan box (a barcode scanner is a
- * keyboard that types a code and presses Enter), and the Ctrl+P picker for
- * keyboard-first entry without a scanner.
+ * Three ways in: the per-line dropdowns, the Ctrl+P picker for keyboard-first
+ * entry, and the scan box (a barcode scanner is a keyboard that types a code and
+ * presses Enter). The scan box shows only when the shop has turned it on in
+ * Settings, Invoicing: a counter without a scanner keeps the screen as it was.
  */
 const lineSchema = z.object({
   productId: requiredSelect('product'),
@@ -192,6 +194,8 @@ export function InvoiceFormPage() {
     staleTime: 5 * 60_000,
   });
   const currency = business.data?.currency ?? 'PKR';
+  // The scan box, for a counter with a barcode scanner: on in Settings, Invoicing.
+  const scannerOn = business.data?.barcodeScanner === true;
 
   const form = useForm<InvoiceFormValues>({
     resolver: zodResolver(invoiceFormSchema),
@@ -392,6 +396,43 @@ export function InvoiceFormPage() {
         setValue(`items.${blank}.${key}`, line[key], { shouldDirty: true, shouldValidate: key === 'productId' });
       }
     }
+  };
+
+  const scanRef = useRef<HTMLInputElement | null>(null);
+  const [scanTerm, setScanTerm] = useState('');
+  const [scanError, setScanError] = useState<string | null>(null);
+
+  /** The scan box takes the cursor when it appears, so the first scan lands in it. */
+  const attachScanBox = useCallback((node: HTMLInputElement | null) => {
+    scanRef.current = node;
+    node?.focus();
+  }, []);
+
+  /**
+   * Adds what the scan box holds: what a scanner typed, or a code typed by hand.
+   *
+   * A unit's own barcode adds that unit; then the product barcode, the SKU, and a
+   * name only one product has (`matchProduct`). A product with no stock left is
+   * named rather than reported missing: the operator is holding it, and "nothing
+   * matched" would send them looking for a typo. The box is emptied either way, so
+   * the next scan does not land on the end of the last code.
+   */
+  const addByScan = () => {
+    const term = scanTerm.trim();
+    if (!term) return;
+
+    const match = matchProduct(products.data ?? [], term);
+    if (!match) {
+      setScanError(`Nothing matched “${term}”. Try the barcode, the SKU, or press Ctrl+P to search.`);
+    } else if (!sellableProducts.some((product) => product.id === match.product.id)) {
+      setScanError(`${match.product.name} is out of stock.`);
+    } else {
+      addLine(match.product, sellingUnitOf(match.product, match.unitId));
+      setScanError(null);
+    }
+    setScanTerm('');
+    // Back to the scanner, so the next item can go straight in.
+    scanRef.current?.focus();
   };
 
   /** Scopes the focus move after Add line to this table. */
@@ -713,7 +754,15 @@ export function InvoiceFormPage() {
                   <Combobox
                     {...controlProps}
                     value={customerId}
-                    onChange={(next) => form.setValue('customerId', next, { shouldValidate: true })}
+                    onChange={(next) => {
+                      form.setValue('customerId', next, { shouldValidate: true });
+                      // With a scanner the items come next, so the cursor goes where they
+                      // are scanned. Left here, the next scan would be typed into this search.
+                      // A timeout, not a frame: the combobox puts the cursor back in its own
+                      // input as it closes, so this must run after that, and frames do not
+                      // run at all in a window that is not being painted.
+                      if (next && scannerOn) setTimeout(() => scanRef.current?.focus(), 0);
+                    }}
                     options={customerOptions}
                     loading={customers.isPending}
                     placeholder="Search customers…"
@@ -773,6 +822,41 @@ export function InvoiceFormPage() {
               description="Prices follow the unit chosen and can be adjusted per line."
             />
             <CardBody className="grid grid-cols-1 gap-4">
+              {scannerOn && (
+                <div className="grid gap-2">
+                  <div className="flex flex-wrap items-end gap-2 rounded-md border border-line bg-surface-sunken p-3">
+                    <Field label="Scan barcode or SKU" className="min-w-56 flex-1">
+                      {(controlProps) => (
+                        <Input
+                          {...controlProps}
+                          ref={attachScanBox}
+                          value={scanTerm}
+                          autoComplete="off"
+                          placeholder="Scan, or type a code and press Enter"
+                          onChange={(event) => {
+                            setScanTerm(event.target.value);
+                            if (scanError) setScanError(null);
+                          }}
+                          onKeyDown={(event) => {
+                            if (event.key !== 'Enter') return;
+                            // A scanner ends every code with Enter, and a form with a
+                            // submit button submits on Enter: without this, each scan
+                            // would try to save the sale.
+                            event.preventDefault();
+                            addByScan();
+                          }}
+                        />
+                      )}
+                    </Field>
+                    <Button size="sm" variant="secondary" onClick={addByScan} disabled={scanTerm.trim() === ''}>
+                      <ScanLine aria-hidden className="h-4 w-4" />
+                      Add
+                    </Button>
+                  </div>
+                  {scanError && <Callout tone="warning">{scanError}</Callout>}
+                </div>
+              )}
+
               <div ref={itemsRef} className="overflow-x-auto">
                 {/* Below `2xl` each line is a stacked card, not a row of eight cramped cells: the
                     table is restyled with display utilities only, so its markup, labels and

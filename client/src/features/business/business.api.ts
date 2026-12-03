@@ -53,6 +53,8 @@ export interface BusinessSettings {
   slipPaper: SlipPaper;
   /** Whether saving a sale opens its slip, ready to print. */
   slipAfterSale: boolean;
+  /** Whether New sale shows the scan box for a barcode scanner. */
+  barcodeScanner: boolean;
   updatedAt: string;
 }
 
@@ -76,6 +78,7 @@ export interface BusinessSettingsPayload {
   invoiceShowSku: boolean;
   slipPaper: SlipPaper;
   slipAfterSale: boolean;
+  barcodeScanner: boolean;
 }
 
 export const businessQueryKey = ['business'] as const;
