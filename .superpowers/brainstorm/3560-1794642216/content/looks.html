@@ -1,0 +1,386 @@
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+  .look { margin: 0 0 3rem; }
+  .look-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: .75rem 2rem; margin-bottom: .9rem; }
+  .look-head h3 { margin: 0 0 .2rem; font-size: 1.15rem; }
+  .look-head p { margin: 0; color: var(--text-secondary); font-size: .9rem; max-width: 46rem; }
+  .swatches { display: flex; flex-wrap: wrap; gap: .45rem .9rem; }
+  .sw { display: inline-flex; align-items: center; gap: .4rem; font-size: .75rem; color: var(--text-secondary); white-space: nowrap; }
+  .sw i { width: 18px; height: 18px; border-radius: 5px; display: inline-block; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+  .frame-scroll { overflow-x: auto; padding: 4px 4px 24px; }
+
+  /* ---------- the mockup ---------- */
+  .m { display: grid; grid-template-columns: 210px minmax(0, 1fr); min-width: 1060px; background: var(--canvas); color: var(--ink);
+       font: 13px/1.45 Inter, "Segoe UI", system-ui, sans-serif; border-radius: 14px; overflow: hidden; text-align: left;
+       box-shadow: 0 1px 2px rgba(15,20,30,.08), 0 22px 48px -24px rgba(15,20,30,.38); }
+  .m * { box-sizing: border-box; }
+  .m .sb { background: linear-gradient(180deg, var(--brand-hi), var(--brand)); color: var(--sb-ink); padding: 16px 12px; display: flex; flex-direction: column; gap: 12px; }
+  .m .logo { display: flex; gap: 10px; align-items: center; padding: 4px 6px 10px; }
+  .m .mark { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font-weight: 700; font-size: 12px;
+             background: var(--accent); color: var(--accent-ink); box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 3px 8px rgba(0,0,0,.35); }
+  .m .logo b { display: block; color: #fff; font-size: 13px; }
+  .m .logo small { display: block; color: var(--sb-muted); font-size: 11px; }
+  .m .nav { display: flex; flex-direction: column; gap: 2px; }
+  .m .nav span { display: block; padding: 7px 10px; border-radius: 8px; color: var(--sb-ink); font-size: 12.5px; position: relative; }
+  .m .nav span.on { background: rgba(255,255,255,.10); color: #fff; font-weight: 600; box-shadow: inset 0 1px 0 rgba(255,255,255,.07), 0 1px 2px rgba(0,0,0,.25); }
+  .m .nav span.on::before { content: ""; position: absolute; left: -12px; top: 7px; bottom: 7px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+  .m .grp { font-size: 11px; color: var(--sb-muted); padding: 12px 10px 4px; font-weight: 500; }
+  .m .main { min-width: 0; }
+  .m .top { display: flex; align-items: center; gap: 12px; padding: 10px 22px; background: var(--surface); border-bottom: 1px solid var(--line); box-shadow: 0 1px 3px rgba(15,20,30,.05); }
+  .m .crumb { font-weight: 600; flex: 1; }
+  .m .search { display: flex; align-items: center; justify-content: space-between; width: 230px; padding: 6px 10px; border-radius: 8px; background: var(--canvas);
+               color: var(--muted); border: 1px solid var(--line); box-shadow: inset 0 1px 2px rgba(15,20,30,.08); }
+  .m .kbd { font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 4px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); }
+  .m .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 8px; font-weight: 600; font-size: 12.5px; background: var(--surface);
+            color: var(--ink); border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(15,20,30,.07), inset 0 -1px 0 rgba(15,20,30,.05); }
+  .m .btn.primary { background: var(--primary); color: #fff; border-color: transparent;
+                    box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 1px 2px rgba(0,0,0,.25), 0 6px 14px -6px var(--brand-shadow); }
+  .m .page { padding: 22px; }
+  .m .title-row { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 18px; }
+  .m .h1 { font-size: 21px; font-weight: 700; letter-spacing: -.02em; }
+  .m .sub { color: var(--muted); margin-top: 2px; }
+  .m .actions { display: flex; gap: 8px; }
+
+  .m .hero { background: linear-gradient(180deg, var(--brand-hi), var(--brand)); border-radius: 14px; padding: 15px 4px 18px; color: #fff; margin-bottom: 16px;
+             box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 18px 34px -20px var(--brand-shadow); }
+  .m .hero-title { font-weight: 600; font-size: 12.5px; color: var(--hero-muted); padding: 0 18px 10px; display: flex; justify-content: space-between; }
+  .m .hero-grid { display: grid; grid-template-columns: repeat(4, 1fr); }
+  .m .hero-grid > div { padding: 2px 18px; border-left: 1px solid rgba(255,255,255,.10); }
+  .m .hero-grid > div:first-child { border-left: 0; }
+  .m .hero .l { font-size: 12px; color: var(--hero-muted); }
+  .m .hero .v { font-size: 23px; font-weight: 700; letter-spacing: -.02em; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .m .hero .v.profit { color: var(--hero-accent); }
+  .m .hero .d { font-size: 11.5px; color: var(--hero-muted); margin-top: 3px; }
+
+  .m .card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+             box-shadow: 0 1px 2px rgba(15,20,30,.05), 0 10px 26px -16px rgba(15,20,30,.25); }
+  .m .card-h { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-bottom: 1px solid var(--line-soft); }
+  .m .card-h .t { font-size: 13.5px; font-weight: 650; }
+  .m .chip { font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--tint); color: var(--tint-ink); }
+  .m .row4 { display: grid; grid-template-columns: repeat(4, 1fr); }
+  .m .row4 > div { padding: 14px 16px; border-left: 1px solid var(--line-soft); }
+  .m .row4 > div:first-child { border-left: 0; }
+  .m .row4 .l { color: var(--muted); font-size: 12px; }
+  .m .row4 .v { font-size: 19px; font-weight: 700; letter-spacing: -.015em; margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .m .row4 .v.pos { color: var(--pos); }
+  .m .row4 .d { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+
+  .m .two { display: grid; grid-template-columns: 1.55fr 1fr; gap: 16px; margin-top: 16px; }
+  .m .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; font-size: 11px; box-shadow: 0 1px 2px rgba(15,20,30,.05); }
+  .m .seg span { padding: 3px 9px; color: var(--muted); }
+  .m .seg span.on { background: var(--primary); color: #fff; font-weight: 600; }
+  .m .chart { padding: 12px 16px 14px; }
+  .m .chart svg { display: block; width: 100%; height: auto; }
+  .m .bar { fill: var(--bar); }
+  .m .bar.today { fill: var(--bar-today); }
+  .m .pline { fill: none; stroke: var(--chart-line); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+  .m .pdot { fill: var(--surface); stroke: var(--chart-line); stroke-width: 2; }
+  .m .axis { fill: var(--muted); font-size: 10px; }
+  .m .grid { stroke: var(--line-soft); }
+  .m .legend { display: flex; gap: 16px; font-size: 11px; color: var(--muted); margin-top: 4px; }
+  .m .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .m .bal > div { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; border-top: 1px solid var(--line-soft); }
+  .m .bal > div:first-child { border-top: 0; }
+  .m .bal .l { color: var(--muted); font-size: 12px; }
+  .m .bal .sl { color: var(--muted); font-size: 11px; }
+  .m .bal .v { font-weight: 700; font-size: 15.5px; font-variant-numeric: tabular-nums; text-align: right; }
+  .m .pill { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 6px; margin-left: 8px; }
+  .m .pill.warn { background: var(--warn-bg); color: var(--warn); }
+  .m .pill.bad { background: var(--bad-bg); color: var(--bad); }
+
+  /* ---------- the three palettes ---------- */
+  .m.navy  { --brand:#131624; --brand-hi:#1E2444; --brand-shadow:rgba(19,22,36,.6);
+             --sb-ink:#C4C9DC; --sb-muted:#8189A8; --accent:#34D399; --accent-ink:#06281B;
+             --hero-muted:#A3AAC7; --hero-accent:#4AE3A7;
+             --canvas:#F1F3F8; --surface:#FFFFFF; --line:#E0E4EE; --line-soft:#ECEFF5; --ink:#131624; --muted:#5D6480;
+             --primary:#131624; --pos:#047857; --tint:#E3F6EE; --tint-ink:#047857;
+             --warn:#B45309; --warn-bg:#FEF3C7; --bad:#C81E1E; --bad-bg:#FDE8E8;
+             --bar:#CDD3E6; --bar-today:#131624; --chart-line:#10B981; }
+  .m.green { --brand:#0D3B2E; --brand-hi:#15503F; --brand-shadow:rgba(13,59,46,.6);
+             --sb-ink:#C2D6CD; --sb-muted:#86A99B; --accent:#D9A441; --accent-ink:#2A1D05;
+             --hero-muted:#A9C6BA; --hero-accent:#F2C66B;
+             --canvas:#EFF3F0; --surface:#FFFFFF; --line:#DAE3DD; --line-soft:#E8EFEA; --ink:#10231C; --muted:#56685F;
+             --primary:#0D3B2E; --pos:#1E7F55; --tint:#F7EDD5; --tint-ink:#85600F;
+             --warn:#B54708; --warn-bg:#FEF0C7; --bad:#B42318; --bad-bg:#FEE4E2;
+             --bar:#C7D9CF; --bar-today:#0D3B2E; --chart-line:#C08A2B; }
+  .m.maroon{ --brand:#4A1525; --brand-hi:#621E33; --brand-shadow:rgba(74,21,37,.6);
+             --sb-ink:#E6CDD4; --sb-muted:#B5909B; --accent:#E5B54E; --accent-ink:#2E1A03;
+             --hero-muted:#DDBAC4; --hero-accent:#F6CF72;
+             --canvas:#F4F2F4; --surface:#FFFFFF; --line:#E6DFE3; --line-soft:#F0EAED; --ink:#2A1720; --muted:#6C5A62;
+             --primary:#4A1525; --pos:#1F7A4D; --tint:#FBF0D9; --tint-ink:#8C6414;
+             --warn:#B54708; --warn-bg:#FEF0C7; --bad:#E0261B; --bad-bg:#FEE4E2;
+             --bar:#E7D0D7; --bar-today:#4A1525; --chart-line:#C8962E; }
+</style>
+
+<h2>Pick a look for Naimat Traders</h2>
+<p class="subtitle">The same dashboard three times, with the same figures, so only the colours change. All three have the same depth: a dark "Today" panel, raised white cards with soft shadows, solid buttons and a sunken search box. Tables, forms and the sign-in page would follow whichever you pick, and each gets a matching dark mode.</p>
+
+<!-- ======================= A ======================= -->
+<section class="look">
+  <div class="look-head">
+    <div>
+      <h3>A. Navy and emerald</h3>
+      <p>Keeps your navy (#131624). Emerald marks money coming in and profit. Calm, familiar, closest to what you have now.</p>
+    </div>
+    <div class="swatches">
+      <span class="sw"><i style="background:#131624"></i>Navy #131624</span>
+      <span class="sw"><i style="background:#34D399"></i>Emerald #34D399</span>
+      <span class="sw"><i style="background:#F1F3F8"></i>Page #F1F3F8</span>
+      <span class="sw"><i style="background:#047857"></i>Profit #047857</span>
+    </div>
+  </div>
+  <div class="frame-scroll"><div class="m navy">
+    <div class="sb">
+      <div class="logo"><span class="mark">NT</span><span><b>Naimat Traders</b><small>Store management</small></span></div>
+      <div class="nav">
+        <span class="on">Dashboard</span>
+        <span class="grp">Operations</span>
+        <span>Sales invoices</span><span>Payments &amp; credits</span><span>Bank accounts</span><span>Stock</span><span>Expenses</span><span>Recovery</span>
+        <span class="grp">Records</span>
+        <span>Customers</span><span>Products</span><span>Suppliers</span>
+      </div>
+    </div>
+    <div class="main">
+      <div class="top"><span class="crumb">Dashboard</span><span class="search">Search…<span class="kbd">Ctrl K</span></span><span class="btn primary">+ New sale</span></div>
+      <div class="page">
+        <div class="title-row">
+          <div><div class="h1">Dashboard</div><div class="sub">Figures for 14-Nov-2026, in Asia/Karachi.</div></div>
+          <div class="actions"><span class="btn">Payments</span><span class="btn">Stock</span></div>
+        </div>
+        <div class="hero">
+          <div class="hero-title"><span>Today</span><span>Saturday</span></div>
+          <div class="hero-grid">
+            <div><div class="l">Sales</div><div class="v">Rs 4,350.00</div><div class="d">3 invoices, Rs 3,000.00 on credit</div></div>
+            <div><div class="l">Received</div><div class="v">Rs 9,800.00</div><div class="d">4 receipts, including recoveries</div></div>
+            <div><div class="l">Cash in hand</div><div class="v">Rs 15,250.00</div><div class="d">Rs 4,500.00 in, Rs 1,250.00 out</div></div>
+            <div><div class="l">Gross profit</div><div class="v profit">Rs 1,450.00</div><div class="d">Net Rs 800.00 after expenses</div></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="t">This month</span><span class="chip">November</span></div>
+          <div class="row4">
+            <div><div class="l">Sales</div><div class="v">Rs 128,400.00</div><div class="d">41 invoices</div></div>
+            <div><div class="l">Gross profit</div><div class="v">Rs 32,400.00</div><div class="d">Goods cost Rs 96,000.00</div></div>
+            <div><div class="l">Expenses</div><div class="v">Rs 9,600.00</div><div class="d">12 recorded</div></div>
+            <div><div class="l">Net profit</div><div class="v pos">Rs 22,800.00</div><div class="d">Gross profit less expenses</div></div>
+          </div>
+        </div>
+        <div class="two">
+          <div class="card">
+            <div class="card-h"><span class="t">Revenue and profit</span><span class="seg"><span class="on">7 days</span><span>30 days</span><span>90 days</span></span></div>
+            <div class="chart">
+              <svg viewBox="0 0 420 150" role="img" aria-label="Sample chart">
+                <line class="grid" x1="0" y1="130" x2="420" y2="130"/><line class="grid" x1="0" y1="75" x2="420" y2="75"/><line class="grid" x1="0" y1="20" x2="420" y2="20"/>
+                <rect class="bar" x="20" y="73.6" width="30" height="56.4" rx="4"/><rect class="bar" x="77" y="44.8" width="30" height="85.2" rx="4"/>
+                <rect class="bar" x="134" y="82.6" width="30" height="47.4" rx="4"/><rect class="bar" x="191" y="24.8" width="30" height="105.2" rx="4"/>
+                <rect class="bar" x="248" y="62.6" width="30" height="67.4" rx="4"/><rect class="bar" x="305" y="53" width="30" height="77" rx="4"/>
+                <rect class="bar today" x="362" y="100.1" width="30" height="29.9" rx="4"/>
+                <polyline class="pline" points="35,115.6 92,107.3 149,119 206,101.8 263,112.8 320,110.1 377,120"/>
+                <circle class="pdot" cx="377" cy="120" r="3.5"/>
+                <text class="axis" x="35" y="145" text-anchor="middle">8</text><text class="axis" x="92" y="145" text-anchor="middle">9</text><text class="axis" x="149" y="145" text-anchor="middle">10</text>
+                <text class="axis" x="206" y="145" text-anchor="middle">11</text><text class="axis" x="263" y="145" text-anchor="middle">12</text><text class="axis" x="320" y="145" text-anchor="middle">13</text>
+                <text class="axis" x="377" y="145" text-anchor="middle">14</text>
+              </svg>
+              <div class="legend"><span><i style="background:var(--bar)"></i>Sales</span><span><i style="background:var(--chart-line)"></i>Profit</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-h"><span class="t">Balances and stock</span></div>
+            <div class="bal">
+              <div><div><div class="l">Customers owe</div><div class="sl">3 customers</div></div><div class="v">Rs 80,576.00</div></div>
+              <div><div><div class="l">Owed to suppliers</div><div class="sl">3 suppliers</div></div><div class="v">Rs 123,500.00</div></div>
+              <div><div class="l">Low stock</div><div class="v">1<span class="pill warn">Reorder</span></div></div>
+              <div><div class="l">Out of stock</div><div class="v">1<span class="pill bad">Empty</span></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<!-- ======================= B ======================= -->
+<section class="look">
+  <div class="look-head">
+    <div>
+      <h3>B. Bottle green and brass</h3>
+      <p>Deep bank-note green with brass highlights. Reads as money and books, and stands apart from the usual blue business apps.</p>
+    </div>
+    <div class="swatches">
+      <span class="sw"><i style="background:#0D3B2E"></i>Green #0D3B2E</span>
+      <span class="sw"><i style="background:#D9A441"></i>Brass #D9A441</span>
+      <span class="sw"><i style="background:#EFF3F0"></i>Page #EFF3F0</span>
+      <span class="sw"><i style="background:#1E7F55"></i>Profit #1E7F55</span>
+    </div>
+  </div>
+  <div class="frame-scroll"><div class="m green">
+    <div class="sb">
+      <div class="logo"><span class="mark">NT</span><span><b>Naimat Traders</b><small>Store management</small></span></div>
+      <div class="nav">
+        <span class="on">Dashboard</span>
+        <span class="grp">Operations</span>
+        <span>Sales invoices</span><span>Payments &amp; credits</span><span>Bank accounts</span><span>Stock</span><span>Expenses</span><span>Recovery</span>
+        <span class="grp">Records</span>
+        <span>Customers</span><span>Products</span><span>Suppliers</span>
+      </div>
+    </div>
+    <div class="main">
+      <div class="top"><span class="crumb">Dashboard</span><span class="search">Search…<span class="kbd">Ctrl K</span></span><span class="btn primary">+ New sale</span></div>
+      <div class="page">
+        <div class="title-row">
+          <div><div class="h1">Dashboard</div><div class="sub">Figures for 14-Nov-2026, in Asia/Karachi.</div></div>
+          <div class="actions"><span class="btn">Payments</span><span class="btn">Stock</span></div>
+        </div>
+        <div class="hero">
+          <div class="hero-title"><span>Today</span><span>Saturday</span></div>
+          <div class="hero-grid">
+            <div><div class="l">Sales</div><div class="v">Rs 4,350.00</div><div class="d">3 invoices, Rs 3,000.00 on credit</div></div>
+            <div><div class="l">Received</div><div class="v">Rs 9,800.00</div><div class="d">4 receipts, including recoveries</div></div>
+            <div><div class="l">Cash in hand</div><div class="v">Rs 15,250.00</div><div class="d">Rs 4,500.00 in, Rs 1,250.00 out</div></div>
+            <div><div class="l">Gross profit</div><div class="v profit">Rs 1,450.00</div><div class="d">Net Rs 800.00 after expenses</div></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="t">This month</span><span class="chip">November</span></div>
+          <div class="row4">
+            <div><div class="l">Sales</div><div class="v">Rs 128,400.00</div><div class="d">41 invoices</div></div>
+            <div><div class="l">Gross profit</div><div class="v">Rs 32,400.00</div><div class="d">Goods cost Rs 96,000.00</div></div>
+            <div><div class="l">Expenses</div><div class="v">Rs 9,600.00</div><div class="d">12 recorded</div></div>
+            <div><div class="l">Net profit</div><div class="v pos">Rs 22,800.00</div><div class="d">Gross profit less expenses</div></div>
+          </div>
+        </div>
+        <div class="two">
+          <div class="card">
+            <div class="card-h"><span class="t">Revenue and profit</span><span class="seg"><span class="on">7 days</span><span>30 days</span><span>90 days</span></span></div>
+            <div class="chart">
+              <svg viewBox="0 0 420 150" role="img" aria-label="Sample chart">
+                <line class="grid" x1="0" y1="130" x2="420" y2="130"/><line class="grid" x1="0" y1="75" x2="420" y2="75"/><line class="grid" x1="0" y1="20" x2="420" y2="20"/>
+                <rect class="bar" x="20" y="73.6" width="30" height="56.4" rx="4"/><rect class="bar" x="77" y="44.8" width="30" height="85.2" rx="4"/>
+                <rect class="bar" x="134" y="82.6" width="30" height="47.4" rx="4"/><rect class="bar" x="191" y="24.8" width="30" height="105.2" rx="4"/>
+                <rect class="bar" x="248" y="62.6" width="30" height="67.4" rx="4"/><rect class="bar" x="305" y="53" width="30" height="77" rx="4"/>
+                <rect class="bar today" x="362" y="100.1" width="30" height="29.9" rx="4"/>
+                <polyline class="pline" points="35,115.6 92,107.3 149,119 206,101.8 263,112.8 320,110.1 377,120"/>
+                <circle class="pdot" cx="377" cy="120" r="3.5"/>
+                <text class="axis" x="35" y="145" text-anchor="middle">8</text><text class="axis" x="92" y="145" text-anchor="middle">9</text><text class="axis" x="149" y="145" text-anchor="middle">10</text>
+                <text class="axis" x="206" y="145" text-anchor="middle">11</text><text class="axis" x="263" y="145" text-anchor="middle">12</text><text class="axis" x="320" y="145" text-anchor="middle">13</text>
+                <text class="axis" x="377" y="145" text-anchor="middle">14</text>
+              </svg>
+              <div class="legend"><span><i style="background:var(--bar)"></i>Sales</span><span><i style="background:var(--chart-line)"></i>Profit</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-h"><span class="t">Balances and stock</span></div>
+            <div class="bal">
+              <div><div><div class="l">Customers owe</div><div class="sl">3 customers</div></div><div class="v">Rs 80,576.00</div></div>
+              <div><div><div class="l">Owed to suppliers</div><div class="sl">3 suppliers</div></div><div class="v">Rs 123,500.00</div></div>
+              <div><div class="l">Low stock</div><div class="v">1<span class="pill warn">Reorder</span></div></div>
+              <div><div class="l">Out of stock</div><div class="v">1<span class="pill bad">Empty</span></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<!-- ======================= C ======================= -->
+<section class="look">
+  <div class="look-head">
+    <div>
+      <h3>C. Maroon and gold</h3>
+      <p>The colours of the red cloth khata register with gold lettering. The boldest of the three. One catch: losses are also red, so they would be shown in a brighter red than the maroon.</p>
+    </div>
+    <div class="swatches">
+      <span class="sw"><i style="background:#4A1525"></i>Maroon #4A1525</span>
+      <span class="sw"><i style="background:#E5B54E"></i>Gold #E5B54E</span>
+      <span class="sw"><i style="background:#F4F2F4"></i>Page #F4F2F4</span>
+      <span class="sw"><i style="background:#1F7A4D"></i>Profit #1F7A4D</span>
+    </div>
+  </div>
+  <div class="frame-scroll"><div class="m maroon">
+    <div class="sb">
+      <div class="logo"><span class="mark">NT</span><span><b>Naimat Traders</b><small>Store management</small></span></div>
+      <div class="nav">
+        <span class="on">Dashboard</span>
+        <span class="grp">Operations</span>
+        <span>Sales invoices</span><span>Payments &amp; credits</span><span>Bank accounts</span><span>Stock</span><span>Expenses</span><span>Recovery</span>
+        <span class="grp">Records</span>
+        <span>Customers</span><span>Products</span><span>Suppliers</span>
+      </div>
+    </div>
+    <div class="main">
+      <div class="top"><span class="crumb">Dashboard</span><span class="search">Search…<span class="kbd">Ctrl K</span></span><span class="btn primary">+ New sale</span></div>
+      <div class="page">
+        <div class="title-row">
+          <div><div class="h1">Dashboard</div><div class="sub">Figures for 14-Nov-2026, in Asia/Karachi.</div></div>
+          <div class="actions"><span class="btn">Payments</span><span class="btn">Stock</span></div>
+        </div>
+        <div class="hero">
+          <div class="hero-title"><span>Today</span><span>Saturday</span></div>
+          <div class="hero-grid">
+            <div><div class="l">Sales</div><div class="v">Rs 4,350.00</div><div class="d">3 invoices, Rs 3,000.00 on credit</div></div>
+            <div><div class="l">Received</div><div class="v">Rs 9,800.00</div><div class="d">4 receipts, including recoveries</div></div>
+            <div><div class="l">Cash in hand</div><div class="v">Rs 15,250.00</div><div class="d">Rs 4,500.00 in, Rs 1,250.00 out</div></div>
+            <div><div class="l">Gross profit</div><div class="v profit">Rs 1,450.00</div><div class="d">Net Rs 800.00 after expenses</div></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h"><span class="t">This month</span><span class="chip">November</span></div>
+          <div class="row4">
+            <div><div class="l">Sales</div><div class="v">Rs 128,400.00</div><div class="d">41 invoices</div></div>
+            <div><div class="l">Gross profit</div><div class="v">Rs 32,400.00</div><div class="d">Goods cost Rs 96,000.00</div></div>
+            <div><div class="l">Expenses</div><div class="v">Rs 9,600.00</div><div class="d">12 recorded</div></div>
+            <div><div class="l">Net profit</div><div class="v pos">Rs 22,800.00</div><div class="d">Gross profit less expenses</div></div>
+          </div>
+        </div>
+        <div class="two">
+          <div class="card">
+            <div class="card-h"><span class="t">Revenue and profit</span><span class="seg"><span class="on">7 days</span><span>30 days</span><span>90 days</span></span></div>
+            <div class="chart">
+              <svg viewBox="0 0 420 150" role="img" aria-label="Sample chart">
+                <line class="grid" x1="0" y1="130" x2="420" y2="130"/><line class="grid" x1="0" y1="75" x2="420" y2="75"/><line class="grid" x1="0" y1="20" x2="420" y2="20"/>
+                <rect class="bar" x="20" y="73.6" width="30" height="56.4" rx="4"/><rect class="bar" x="77" y="44.8" width="30" height="85.2" rx="4"/>
+                <rect class="bar" x="134" y="82.6" width="30" height="47.4" rx="4"/><rect class="bar" x="191" y="24.8" width="30" height="105.2" rx="4"/>
+                <rect class="bar" x="248" y="62.6" width="30" height="67.4" rx="4"/><rect class="bar" x="305" y="53" width="30" height="77" rx="4"/>
+                <rect class="bar today" x="362" y="100.1" width="30" height="29.9" rx="4"/>
+                <polyline class="pline" points="35,115.6 92,107.3 149,119 206,101.8 263,112.8 320,110.1 377,120"/>
+                <circle class="pdot" cx="377" cy="120" r="3.5"/>
+                <text class="axis" x="35" y="145" text-anchor="middle">8</text><text class="axis" x="92" y="145" text-anchor="middle">9</text><text class="axis" x="149" y="145" text-anchor="middle">10</text>
+                <text class="axis" x="206" y="145" text-anchor="middle">11</text><text class="axis" x="263" y="145" text-anchor="middle">12</text><text class="axis" x="320" y="145" text-anchor="middle">13</text>
+                <text class="axis" x="377" y="145" text-anchor="middle">14</text>
+              </svg>
+              <div class="legend"><span><i style="background:var(--bar)"></i>Sales</span><span><i style="background:var(--chart-line)"></i>Profit</span></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-h"><span class="t">Balances and stock</span></div>
+            <div class="bal">
+              <div><div><div class="l">Customers owe</div><div class="sl">3 customers</div></div><div class="v">Rs 80,576.00</div></div>
+              <div><div><div class="l">Owed to suppliers</div><div class="sl">3 suppliers</div></div><div class="v">Rs 123,500.00</div></div>
+              <div><div class="l">Low stock</div><div class="v">1<span class="pill warn">Reorder</span></div></div>
+              <div><div class="l">Out of stock</div><div class="v">1<span class="pill bad">Empty</span></div></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div></div>
+</section>
+
+<h3>Which look should I build?</h3>
+<p class="subtitle">Click one, then tell me in the chat. You can also mix, for example "B's colours with A's emerald for profit".</p>
+<div class="options">
+  <div class="option" data-choice="a" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content"><h3>Navy and emerald</h3><p>Your navy kept, emerald for money in and profit.</p></div>
+  </div>
+  <div class="option" data-choice="b" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content"><h3>Bottle green and brass</h3><p>Money and ledger colours, distinct from blue apps.</p></div>
+  </div>
+  <div class="option" data-choice="c" onclick="toggleSelect(this)">
+    <div class="letter">C</div>
+    <div class="content"><h3>Maroon and gold</h3><p>The khata register colours. Boldest; losses shown in a brighter red.</p></div>
+  </div>
+</div>

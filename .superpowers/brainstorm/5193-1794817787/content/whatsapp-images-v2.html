@@ -1,0 +1,409 @@
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Noto+Nastaliq+Urdu:wght@400;600;700&family=Sora:wght@300;400;500;600;700;800&display=swap');
+
+.ntw-page {
+  --navy: #13306F; --navy-deep: #0A1C46; --ink: #172036; --muted: #5D6679;
+  --gold: #C9962E; --gold-hi: #EBC966; --gold-soft: #E9D59A;
+  --em: #04785A; --em-ink: #0A8A5F; --amber: #8A5206; --amber-bg: #FCEFD2; --paper: #FFFFFF;
+}
+.ntw-row { display: flex; flex-wrap: wrap; gap: 32px; align-items: flex-start; margin: 14px 0 40px; }
+.ntw-fig { margin: 0; }
+.ntw-cap { font: 500 13px/1.4 system-ui, sans-serif; opacity: .7; margin-top: 10px; }
+
+/* The picture: 1080 x 1350, drawn here at a third of that. */
+.ntw-img { position: relative; width: 360px; height: 450px; overflow: hidden; display: flex; flex-direction: column;
+  background: var(--paper); color: var(--ink); text-align: left; font-family: 'Sora', system-ui, sans-serif;
+  border-radius: 4px; box-shadow: 0 1px 2px rgba(10,28,70,.1), 0 26px 48px -22px rgba(10,28,70,.6); }
+.ntw-img * { margin: 0; box-sizing: border-box; }
+.ntw-img[dir="rtl"] { text-align: right; font-family: 'Noto Nastaliq Urdu', serif; }
+.ntw-img .num, .ntw-img .lat { font-family: 'Sora', system-ui, sans-serif; unicode-bidi: isolate; }
+.ntw-img .lat { font-weight: 600; color: var(--navy); }
+
+/* Letterhead: logo, then what this paper is and its date, as a printed receipt reads. */
+.ntw-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 22px 12px; }
+.ntw-logo { height: 62px; width: auto; display: block; }
+.ntw-doc { text-align: right; }
+[dir="rtl"] .ntw-doc { text-align: left; }
+.ntw-doc .t { display: block; font-size: 11.5px; font-weight: 600; color: var(--navy); letter-spacing: -.005em; }
+.ntw-doc .d { display: block; font-size: 10px; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
+[dir="rtl"] .ntw-doc .t { font-size: 13px; line-height: 1.9; }
+[dir="rtl"] .ntw-doc .d { font-size: 10.5px; line-height: 1.6; margin-top: 0; }
+
+/* Double rule: a heavy gold line over a hairline, the finish of a certificate. */
+.ntw-rule { flex: none; margin: 0 22px; height: 5px; border-top: 2px solid var(--gold); border-bottom: .75px solid var(--gold-soft);
+  border-image: linear-gradient(90deg, var(--gold), var(--gold-hi) 50%, var(--gold)) 1; border-image-width: 2px 0 .75px 0; }
+
+.ntw-body { flex: 1; position: relative; padding: 15px 22px 0; }
+.ntw-hello { font-size: 12px; color: var(--muted); }
+.ntw-title { font-size: 21px; line-height: 1.22; font-weight: 700; letter-spacing: -.015em; color: var(--navy); margin-top: 2px; }
+
+/* The amount sits on fine security print, as a cheque's amount does. */
+.ntw-sec { position: relative; margin: 14px -22px 0; padding: 11px 22px 12px; border-top: .75px solid var(--gold-soft); border-bottom: .75px solid var(--gold-soft);
+  background:
+    repeating-radial-gradient(circle at 0% 120%, transparent 0 4.4px, rgba(201,150,46,.16) 4.4px 5px),
+    repeating-radial-gradient(circle at 100% -20%, transparent 0 4.4px, rgba(19,48,111,.07) 4.4px 5px),
+    linear-gradient(180deg, #FCF9F0, #FFFFFF); }
+.ntw-sec .lbl { display: block; font-size: 10.5px; color: var(--muted); }
+[dir="rtl"] .ntw-sec .lbl { font-size: 11.5px; line-height: 1.9; }
+.ntw-hero { display: flex; align-items: flex-start; gap: 5px; color: var(--em); margin-top: 2px; }
+.ntw-cur { font-family: 'Sora', sans-serif; font-size: 16px; font-weight: 600; margin-top: 7px; }
+[dir="rtl"] .ntw-cur { font-family: 'Noto Nastaliq Urdu', serif; font-size: 18px; margin-top: 4px; }
+.ntw-amt { font-family: 'Sora', sans-serif; font-size: 52px; line-height: 1; font-weight: 800; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.ntw-hero.due { color: var(--navy); }
+.ntw-meta { font-size: 10.5px; color: var(--muted); margin-top: 6px; }
+[dir="rtl"] .ntw-meta { font-size: 11px; line-height: 1.9; margin-top: 0; }
+.ntw-tag { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 4px 10px 4px 9px; border-radius: 999px;
+  background: var(--amber-bg); color: var(--amber); font-size: 10px; font-weight: 600; box-shadow: inset 0 0 0 .75px rgba(138,82,6,.18); }
+[dir="rtl"] .ntw-tag { font-size: 10.5px; line-height: 1.85; padding: 0 9px 0 10px; }
+
+/* The shop's rubber stamp, inked: the one thing the thank-you is remembered by. */
+.ntw-stamp { position: absolute; right: 1px; top: -8px; width: 104px; height: 104px; transform: rotate(-13deg); color: var(--em-ink); opacity: .9; direction: ltr; pointer-events: none; }
+[dir="rtl"] .ntw-stamp { right: auto; left: 1px; transform: rotate(11deg); }
+
+/* The band at the foot: what is left to pay, or who comes to collect. */
+.ntw-band { flex: none; position: relative; color: #fff; padding: 14px 22px 13px; border-top: 2px solid var(--gold);
+  background: radial-gradient(120% 140% at 0% 0%, #1A3E8A 0%, var(--navy) 38%, var(--navy-deep) 100%); }
+[dir="rtl"] .ntw-band { background: radial-gradient(120% 140% at 100% 0%, #1A3E8A 0%, var(--navy) 38%, var(--navy-deep) 100%); }
+.ntw-band.clear { background: radial-gradient(120% 140% at 0% 0%, #0BA578 0%, #078561 45%, #05543F 100%); }
+.ntw-band .split { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+.ntw-band .k { display: block; font-size: 10.5px; color: rgba(255,255,255,.72); }
+.ntw-band .v { display: block; font-family: 'Sora', sans-serif; font-size: 28px; line-height: 1.1; font-weight: 700; letter-spacing: -.025em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ntw-band .v small { font-size: 13px; font-weight: 600; margin-inline-end: 3px; }
+.ntw-band .side { text-align: right; padding-bottom: 3px; }
+[dir="rtl"] .ntw-band .side { text-align: left; }
+.ntw-band .side .k { color: var(--gold-hi); font-size: 9.5px; }
+.ntw-band .side .s { font-family: 'Sora', sans-serif; font-size: 13px; font-weight: 600; color: rgba(255,255,255,.88); font-variant-numeric: tabular-nums; }
+.ntw-band .rule { height: .75px; background: rgba(255,255,255,.16); margin: 11px 0 9px; }
+.ntw-band .sign { font-size: 10.5px; color: rgba(255,255,255,.82); }
+.ntw-band .gold { color: var(--gold-hi); }
+.ntw-band .tick { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.16); box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); }
+.ntw-band .clear-row { display: flex; align-items: center; gap: 12px; }
+.ntw-band .ct { display: block; font-size: 16px; font-weight: 700; letter-spacing: -.01em; }
+.ntw-band .booker { display: flex; align-items: center; gap: 12px; }
+.ntw-av { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: var(--paper); color: var(--navy);
+  font-family: 'Sora', sans-serif; font-weight: 700; font-size: 12.5px; box-shadow: 0 0 0 2px var(--navy-deep), 0 0 0 3.5px var(--gold); }
+.ntw-band .bn { display: block; font-size: 13px; font-weight: 600; }
+.ntw-band .bs { display: block; font-size: 10.5px; color: rgba(255,255,255,.75); margin-top: 1px; }
+[dir="rtl"] .ntw-band .k { font-size: 11.5px; line-height: 1.8; }
+[dir="rtl"] .ntw-band .side .k { font-size: 10.5px; line-height: 1.8; }
+[dir="rtl"] .ntw-band .sign { font-size: 11.5px; line-height: 1.9; }
+[dir="rtl"] .ntw-band .ct { font-size: 16px; line-height: 1.9; }
+[dir="rtl"] .ntw-band .bn { font-size: 12.5px; line-height: 1.9; font-weight: 600; }
+[dir="rtl"] .ntw-band .bs { font-size: 11px; line-height: 1.8; margin-top: 0; }
+[dir="rtl"] .ntw-band .rule { margin: 8px 0 4px; }
+
+/* Urdu: Nastaliq needs room above and below every line. */
+[dir="rtl"] .ntw-hello { font-size: 12.5px; line-height: 2; }
+[dir="rtl"] .ntw-title { font-size: 22px; line-height: 1.75; margin-top: 0; }
+[dir="rtl"] .ntw-sec { padding: 7px 22px 9px; margin-top: 8px; }
+[dir="rtl"] .ntw-band { padding: 10px 22px 10px; }
+
+/* How it arrives: WhatsApp's own light chat, for context only. */
+.ntw-phone { width: 296px; border-radius: 26px; overflow: hidden; background: #EFEAE2; box-shadow: 0 0 0 7px #1d2433, 0 26px 50px -22px rgba(0,0,0,.55); font-family: system-ui, sans-serif; }
+.ntw-phone .bar { background: #008069; color: #fff; padding: 12px 14px; display: flex; align-items: center; gap: 10px; font-size: 13px; font-weight: 600; }
+.ntw-phone .bar i { width: 30px; height: 30px; border-radius: 50%; background: #fff; display: grid; place-items: center; overflow: hidden; }
+.ntw-phone .bar i img { width: 26px; }
+.ntw-phone .bar small { display: block; font-weight: 400; font-size: 11px; opacity: .85; }
+.ntw-phone .chat { padding: 14px 10px 16px; display: flex; justify-content: flex-end; }
+.ntw-bubble { background: #D9FDD3; border-radius: 9px 2px 9px 9px; padding: 3px 3px 5px; width: 238px; box-shadow: 0 1px .5px rgba(0,0,0,.13); }
+.ntw-bubble .shot { zoom: .6444; border-radius: 6px; overflow: hidden; }
+.ntw-bubble .shot .ntw-img { box-shadow: none; border-radius: 0; }
+.ntw-bubble .say { direction: rtl; text-align: right; font-family: 'Noto Nastaliq Urdu', serif; font-size: 12px; line-height: 2; color: #111b21; padding: 2px 6px 0; }
+.ntw-bubble .say .num, .ntw-bubble .say .lat { font-family: 'Sora', sans-serif; font-size: 11.5px; }
+.ntw-bubble .time { font-size: 10.5px; color: #667781; padding: 0 6px; display: flex; justify-content: flex-end; align-items: center; gap: 3px; }
+</style>
+
+<div class="ntw-page">
+<h2>WhatsApp images for customers, polished</h2>
+<p class="subtitle">No phone numbers or address anywhere. Sample data, shown at phone size; each is sent as a 1080 &times; 1350 picture with a one-line caption.</p>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <path id="ntw-ring" d="M17,60 a43,43 0 1,1 86,0 a43,43 0 1,1 -86,0"/>
+    <!-- Rubber-stamp ink: noise eats small flecks out of the strokes, as a real stamp leaves them. -->
+    <filter id="ntw-ink" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="2" seed="7" result="noise"/>
+      <feColorMatrix in="noise" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 -1.5 1.55" result="mask"/>
+      <feComposite in="SourceGraphic" in2="mask" operator="in"/>
+    </filter>
+    <symbol id="ntw-clock-i" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></g></symbol>
+    <symbol id="ntw-tick-i" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M5 12.5l4.2 4.2L19 7"/></symbol>
+    <symbol id="ntw-stamp-en" viewBox="0 0 120 120">
+      <g filter="url(#ntw-ink)" fill="none" stroke="currentColor">
+        <circle cx="60" cy="60" r="57" stroke-width="2.6"/>
+        <circle cx="60" cy="60" r="53.2" stroke-width=".9"/>
+        <circle cx="60" cy="60" r="33" stroke-width="1.3"/>
+        <text font-family="Sora" font-size="8.6" font-weight="700" fill="currentColor" stroke="none"><textPath href="#ntw-ring" textLength="266" lengthAdjust="spacing">NAIMAT TRADERS &#9733; PAYMENT RECEIVED &#9733;</textPath></text>
+        <text x="60" y="57" text-anchor="middle" font-family="Sora" font-size="11.5" font-weight="800" letter-spacing=".5" fill="currentColor" stroke="none">RECEIVED</text>
+        <path d="M41 62.5h38" stroke-width=".9"/>
+        <text x="60" y="73" text-anchor="middle" font-family="Sora" font-size="8" font-weight="600" fill="currentColor" stroke="none">16.11.2026</text>
+      </g>
+    </symbol>
+  </defs>
+</svg>
+
+<h3>Payment received</h3>
+<div class="ntw-row">
+  <figure class="ntw-fig">
+    <div class="ntw-img" dir="ltr">
+      <div class="ntw-head">
+        <img class="ntw-logo" src="/files/nt-logo.png" alt="">
+        <div class="ntw-doc"><span class="t">Payment receipt</span><span class="d">16 November 2026</span></div>
+      </div>
+      <div class="ntw-rule"></div>
+      <div class="ntw-body">
+        <div class="ntw-hello">Dear Ali Traders,</div>
+        <div class="ntw-title">Thank you for your payment</div>
+        <div class="ntw-sec">
+          <span class="lbl">Amount received</span>
+          <div class="ntw-hero"><span class="ntw-cur">Rs</span><span class="ntw-amt">25,000</span></div>
+          <div class="ntw-meta">Paid in cash on 16 November 2026</div>
+          <svg class="ntw-stamp" aria-hidden="true"><use href="#ntw-stamp-en"/></svg>
+        </div>
+      </div>
+      <div class="ntw-band">
+        <div class="split">
+          <div><span class="k">Balance remaining</span><span class="v"><small>Rs</small>55,576</span></div>
+          <div class="side"><span class="k">Before this payment</span><span class="s">Rs 80,576</span></div>
+        </div>
+        <div class="rule"></div>
+        <div class="sign">Thank you for always being with us.</div>
+      </div>
+    </div>
+    <figcaption class="ntw-cap">Thank you, English</figcaption>
+  </figure>
+
+  <figure class="ntw-fig">
+    <div class="ntw-img" dir="rtl" lang="ur">
+      <div class="ntw-head">
+        <img class="ntw-logo" src="/files/nt-logo.png" alt="">
+        <div class="ntw-doc"><span class="t">رسیدِ ادائیگی</span><span class="d"><span class="num">16</span> نومبر <span class="num">2026</span></span></div>
+      </div>
+      <div class="ntw-rule"></div>
+      <div class="ntw-body">
+        <div class="ntw-hello">محترم <span class="lat">Ali Traders</span>،</div>
+        <div class="ntw-title">ادائیگی کا بہت شکریہ</div>
+        <div class="ntw-sec">
+          <span class="lbl">وصول شدہ رقم</span>
+          <div class="ntw-hero"><span class="ntw-amt">25,000</span><span class="ntw-cur">روپے</span></div>
+          <div class="ntw-meta"><span class="num">16</span> نومبر <span class="num">2026</span> کو نقد وصول ہوئے</div>
+          <svg class="ntw-stamp" viewBox="0 0 120 120" aria-hidden="true">
+            <g filter="url(#ntw-ink)" fill="none" stroke="currentColor">
+              <circle cx="60" cy="60" r="57" stroke-width="2.6"/>
+              <circle cx="60" cy="60" r="53.2" stroke-width=".9"/>
+              <circle cx="60" cy="60" r="33" stroke-width="1.3"/>
+              <text font-family="Sora" font-size="8.6" font-weight="700" fill="currentColor" stroke="none"><textPath href="#ntw-ring" textLength="266" lengthAdjust="spacing">NAIMAT TRADERS &#9733; PAYMENT RECEIVED &#9733;</textPath></text>
+              <text x="60" y="61" text-anchor="middle" font-family="Noto Nastaliq Urdu" font-size="15" font-weight="700" fill="currentColor" stroke="none">وصول</text>
+              <path d="M41 66h38" stroke-width=".9"/>
+              <text x="60" y="76" text-anchor="middle" font-family="Sora" font-size="8" font-weight="600" fill="currentColor" stroke="none">16.11.2026</text>
+            </g>
+          </svg>
+        </div>
+      </div>
+      <div class="ntw-band">
+        <div class="split">
+          <div><span class="k">باقی حساب</span><span class="v">55,576 <small style="font-family:'Noto Nastaliq Urdu';font-size:15px">روپے</small></span></div>
+          <div class="side"><span class="k">اس ادائیگی سے پہلے</span><span class="s">80,576</span></div>
+        </div>
+        <div class="rule"></div>
+        <div class="sign">ہمیشہ ساتھ دینے کا شکریہ</div>
+      </div>
+    </div>
+    <figcaption class="ntw-cap">Thank you, Urdu</figcaption>
+  </figure>
+</div>
+
+<h3>Balance reminder</h3>
+<div class="ntw-row">
+  <figure class="ntw-fig">
+    <div class="ntw-img" dir="ltr">
+      <div class="ntw-head">
+        <img class="ntw-logo" src="/files/nt-logo.png" alt="">
+        <div class="ntw-doc"><span class="t">Balance reminder</span><span class="d">16 November 2026</span></div>
+      </div>
+      <div class="ntw-rule"></div>
+      <div class="ntw-body">
+        <div class="ntw-hello">Dear Ali Traders,</div>
+        <div class="ntw-title">A gentle reminder</div>
+        <div class="ntw-sec">
+          <span class="lbl">Still open on your account</span>
+          <div class="ntw-hero due"><span class="ntw-cur">Rs</span><span class="ntw-amt">80,576</span></div>
+          <div class="ntw-tag"><svg width="11" height="11"><use href="#ntw-clock-i"/></svg>Open since 26 October, 22 days</div>
+        </div>
+      </div>
+      <div class="ntw-band">
+        <div class="booker">
+          <div class="ntw-av">IY</div>
+          <div><span class="bn">Imran Yousaf will visit you soon.</span><span class="bs">Please hand the payment to him.</span></div>
+        </div>
+        <div class="rule"></div>
+        <div class="sign gold">Already paid? Let us know and we will check.</div>
+      </div>
+    </div>
+    <figcaption class="ntw-cap">Reminder, English</figcaption>
+  </figure>
+
+  <figure class="ntw-fig">
+    <div class="ntw-img" dir="rtl" lang="ur">
+      <div class="ntw-head">
+        <img class="ntw-logo" src="/files/nt-logo.png" alt="">
+        <div class="ntw-doc"><span class="t">یاد دہانی</span><span class="d"><span class="num">16</span> نومبر <span class="num">2026</span></span></div>
+      </div>
+      <div class="ntw-rule"></div>
+      <div class="ntw-body">
+        <div class="ntw-hello">السلام علیکم <span class="lat">Ali Traders</span>،</div>
+        <div class="ntw-title">ایک یاد دہانی</div>
+        <div class="ntw-sec">
+          <span class="lbl">آپ کے حساب میں ابھی باقی</span>
+          <div class="ntw-hero due"><span class="ntw-amt">80,576</span><span class="ntw-cur">روپے</span></div>
+          <div class="ntw-tag"><svg width="11" height="11"><use href="#ntw-clock-i"/></svg><span><span class="num">26</span> اکتوبر سے باقی، <span class="num">22</span> دن</span></div>
+        </div>
+      </div>
+      <div class="ntw-band">
+        <div class="booker">
+          <div class="ntw-av">IY</div>
+          <div><span class="bn"><span class="lat" style="color:#fff">Imran Yousaf</span> جلد آپ سے ملیں گے</span><span class="bs">ادائیگی انہیں دے دیجیے گا۔</span></div>
+        </div>
+        <div class="rule"></div>
+        <div class="sign gold">اگر بھیج چکے ہیں تو بتا دیجیے، ہم چیک کر لیتے ہیں۔</div>
+      </div>
+    </div>
+    <figcaption class="ntw-cap">Reminder, Urdu</figcaption>
+  </figure>
+</div>
+
+<h3>When a payment clears the account</h3>
+<div class="ntw-row">
+  <figure class="ntw-fig">
+    <div class="ntw-img" dir="ltr">
+      <div class="ntw-head">
+        <img class="ntw-logo" src="/files/nt-logo.png" alt="">
+        <div class="ntw-doc"><span class="t">Payment receipt</span><span class="d">28 November 2026</span></div>
+      </div>
+      <div class="ntw-rule"></div>
+      <div class="ntw-body">
+        <div class="ntw-hello">Dear Ali Traders,</div>
+        <div class="ntw-title">Thank you for your payment</div>
+        <div class="ntw-sec">
+          <span class="lbl">Amount received</span>
+          <div class="ntw-hero"><span class="ntw-cur">Rs</span><span class="ntw-amt">55,576</span></div>
+          <div class="ntw-meta">Paid by bank transfer on 28 November 2026</div>
+          <svg class="ntw-stamp" viewBox="0 0 120 120" aria-hidden="true">
+            <g filter="url(#ntw-ink)" fill="none" stroke="currentColor">
+              <circle cx="60" cy="60" r="57" stroke-width="2.6"/>
+              <circle cx="60" cy="60" r="53.2" stroke-width=".9"/>
+              <circle cx="60" cy="60" r="33" stroke-width="1.3"/>
+              <text font-family="Sora" font-size="8.6" font-weight="700" fill="currentColor" stroke="none"><textPath href="#ntw-ring" textLength="266" lengthAdjust="spacing">NAIMAT TRADERS &#9733; PAYMENT RECEIVED &#9733;</textPath></text>
+              <text x="60" y="57" text-anchor="middle" font-family="Sora" font-size="11.5" font-weight="800" letter-spacing=".5" fill="currentColor" stroke="none">RECEIVED</text>
+              <path d="M41 62.5h38" stroke-width=".9"/>
+              <text x="60" y="73" text-anchor="middle" font-family="Sora" font-size="8" font-weight="600" fill="currentColor" stroke="none">28.11.2026</text>
+            </g>
+          </svg>
+        </div>
+      </div>
+      <div class="ntw-band clear">
+        <div class="clear-row">
+          <div class="tick"><svg width="17" height="17"><use href="#ntw-tick-i"/></svg></div>
+          <div><span class="ct">Your account is fully clear</span><span class="k">Nothing is left to pay.</span></div>
+        </div>
+        <div class="rule"></div>
+        <div class="sign">Thank you for always being with us.</div>
+      </div>
+    </div>
+    <figcaption class="ntw-cap">Account clear, English</figcaption>
+  </figure>
+
+  <figure class="ntw-fig">
+    <div class="ntw-img" dir="rtl" lang="ur">
+      <div class="ntw-head">
+        <img class="ntw-logo" src="/files/nt-logo.png" alt="">
+        <div class="ntw-doc"><span class="t">رسیدِ ادائیگی</span><span class="d"><span class="num">28</span> نومبر <span class="num">2026</span></span></div>
+      </div>
+      <div class="ntw-rule"></div>
+      <div class="ntw-body">
+        <div class="ntw-hello">محترم <span class="lat">Ali Traders</span>،</div>
+        <div class="ntw-title">ادائیگی کا بہت شکریہ</div>
+        <div class="ntw-sec">
+          <span class="lbl">وصول شدہ رقم</span>
+          <div class="ntw-hero"><span class="ntw-amt">55,576</span><span class="ntw-cur">روپے</span></div>
+          <div class="ntw-meta"><span class="num">28</span> نومبر <span class="num">2026</span> کو بینک کے ذریعے وصول ہوئے</div>
+          <svg class="ntw-stamp" viewBox="0 0 120 120" aria-hidden="true">
+            <g filter="url(#ntw-ink)" fill="none" stroke="currentColor">
+              <circle cx="60" cy="60" r="57" stroke-width="2.6"/>
+              <circle cx="60" cy="60" r="53.2" stroke-width=".9"/>
+              <circle cx="60" cy="60" r="33" stroke-width="1.3"/>
+              <text font-family="Sora" font-size="8.6" font-weight="700" fill="currentColor" stroke="none"><textPath href="#ntw-ring" textLength="266" lengthAdjust="spacing">NAIMAT TRADERS &#9733; PAYMENT RECEIVED &#9733;</textPath></text>
+              <text x="60" y="61" text-anchor="middle" font-family="Noto Nastaliq Urdu" font-size="15" font-weight="700" fill="currentColor" stroke="none">وصول</text>
+              <path d="M41 66h38" stroke-width=".9"/>
+              <text x="60" y="76" text-anchor="middle" font-family="Sora" font-size="8" font-weight="600" fill="currentColor" stroke="none">28.11.2026</text>
+            </g>
+          </svg>
+        </div>
+      </div>
+      <div class="ntw-band clear">
+        <div class="clear-row">
+          <div class="tick"><svg width="17" height="17"><use href="#ntw-tick-i"/></svg></div>
+          <div><span class="ct">آپ کا حساب بالکل صاف ہے</span><span class="k">اب کوئی رقم باقی نہیں</span></div>
+        </div>
+        <div class="rule"></div>
+        <div class="sign">ہمیشہ ساتھ دینے کا شکریہ</div>
+      </div>
+    </div>
+    <figcaption class="ntw-cap">Account clear, Urdu</figcaption>
+  </figure>
+</div>
+
+<h3>How it arrives in WhatsApp</h3>
+<div class="ntw-row">
+  <div class="ntw-phone">
+    <div class="bar"><i><img src="/files/nt-logo.png" alt=""></i><div>Naimat Traders<small>Business account</small></div></div>
+    <div class="chat">
+      <div class="ntw-bubble">
+        <div class="shot">
+          <div class="ntw-img" dir="rtl" lang="ur">
+            <div class="ntw-head">
+              <img class="ntw-logo" src="/files/nt-logo.png" alt="">
+              <div class="ntw-doc"><span class="t">رسیدِ ادائیگی</span><span class="d"><span class="num">16</span> نومبر <span class="num">2026</span></span></div>
+            </div>
+            <div class="ntw-rule"></div>
+            <div class="ntw-body">
+              <div class="ntw-hello">محترم <span class="lat">Ali Traders</span>،</div>
+              <div class="ntw-title">ادائیگی کا بہت شکریہ</div>
+              <div class="ntw-sec">
+                <span class="lbl">وصول شدہ رقم</span>
+                <div class="ntw-hero"><span class="ntw-amt">25,000</span><span class="ntw-cur">روپے</span></div>
+                <div class="ntw-meta"><span class="num">16</span> نومبر <span class="num">2026</span> کو نقد وصول ہوئے</div>
+              </div>
+            </div>
+            <div class="ntw-band">
+              <div class="split">
+                <div><span class="k">باقی حساب</span><span class="v">55,576 <small style="font-family:'Noto Nastaliq Urdu';font-size:15px">روپے</small></span></div>
+                <div class="side"><span class="k">اس ادائیگی سے پہلے</span><span class="s">80,576</span></div>
+              </div>
+              <div class="rule"></div>
+              <div class="sign">ہمیشہ ساتھ دینے کا شکریہ</div>
+            </div>
+          </div>
+        </div>
+        <div class="say"><span class="lat">Ali Traders</span>، <span class="num">25,000</span> روپے مل گئے، بہت شکریہ! اب <span class="num">55,576</span> روپے باقی ہیں۔</div>
+        <div class="time">4:32 pm <svg width="16" height="11" viewBox="0 0 16 11"><path d="M1 6l3 3 6-7M6 9l1 1 7-8" fill="none" stroke="#53bdeb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+      </div>
+    </div>
+  </div>
+  <div style="max-width:360px;font:14px/1.6 system-ui,sans-serif">
+    <p style="margin:0 0 10px"><strong>The picture carries the figures, and the caption says the same in one line,</strong> so a customer glancing at notifications sees the amount without opening anything.</p>
+    <p style="margin:0;opacity:.75">Amounts, dates, the customer's name and the booker are filled in from the payment and the customer's account each time a picture is made.</p>
+  </div>
+</div>
+
+<div class="options">
+  <div class="option" data-choice="approve" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content"><h3>Approve this design</h3><p>Build it as shown, in English and Urdu.</p></div>
+  </div>
+  <div class="option" data-choice="change" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content"><h3>Change something</h3><p>Tell me what in the chat.</p></div>
+  </div>
+</div>
+</div>

@@ -1,0 +1,489 @@
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-dash" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
+    <symbol id="i-bank" viewBox="0 0 24 24"><path d="M3 22h18"/><path d="M6 18v-7"/><path d="M10 18v-7"/><path d="M14 18v-7"/><path d="M18 18v-7"/><path d="M12 2 20 7H4z"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></symbol>
+    <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-bag" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></symbol>
+    <symbol id="i-truck" viewBox="0 0 24 24"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-chevd" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m7 7 10 10"/><path d="M17 7v10H7"/></symbol>
+    <symbol id="i-cash" viewBox="0 0 24 24"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></symbol>
+    <symbol id="i-trend" viewBox="0 0 24 24"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></symbol>
+    <symbol id="i-in" viewBox="0 0 24 24"><path d="M12 17V3"/><path d="m6 11 6 6 6-6"/><path d="M19 21H5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+    <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 18V6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+    <symbol id="i-dl" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+    <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-store" viewBox="0 0 24 24"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/><path d="M22 7v3a2 2 0 0 1-2 2 2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"/></symbol>
+    <symbol id="i-printer" viewBox="0 0 24 24"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r="1"/></symbol>
+    <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/></symbol>
+    <symbol id="i-card" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r="1"/></symbol>
+    <symbol id="i-msg" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+    <symbol id="i-wage" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/></symbol>
+  </defs>
+</svg>
+
+<style>
+  .intro { max-width: 60rem; }
+  .intro ul { margin: .25rem 0 0; padding-left: 1.1rem; color: var(--text-secondary); font-size: .9rem; line-height: 1.6; }
+  .look { margin: 2.25rem 0 3rem; }
+  .look-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem 2rem; margin-bottom: .9rem; }
+  .look-head h3 { margin: 0; font-size: 1.15rem; }
+  .look-head p { margin: .15rem 0 0; color: var(--text-secondary); font-size: .9rem; }
+  .mode { display: inline-flex; border-radius: 10px; padding: 3px; background: var(--bg-tertiary); gap: 3px; }
+  .mode button { border: 0; background: transparent; color: var(--text-secondary); font: 600 .8rem Inter, system-ui, sans-serif; padding: .4rem .85rem; border-radius: 8px; cursor: pointer; }
+  .mode button.is-on { background: var(--bg-secondary); color: var(--text-primary); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+  .stage { overflow-x: auto; padding: 6px 6px 28px; }
+
+  /* ================= tokens ================= */
+  .nt { --navy:#131624; --navy-2:#1C2242; --navy-3:#262D52;
+        --em:#10B981; --em-hi:#34D399; --em-ink:#047857; --em-soft:#E6F7EF;
+        --amber-ink:#B45309; --amber:#D97706; --amber-soft:#FEF3DF;
+        --rose-ink:#BE123C; --rose:#E11D48; --rose-soft:#FFE7EC;
+        --ind-ink:#3F4AA6; --ind-soft:#EDEFFB;
+        --canvas:#F2F4F9; --surface:#FFFFFF; --surface-2:#F7F9FC; --line:#E3E7F0; --line-soft:#EEF1F6;
+        --ink:#0F1424; --ink-2:#2D3450; --muted:#69718B; --faint:#9AA1B7;
+        --shadow: 0 1px 2px rgba(15,20,36,.04), 0 14px 32px -16px rgba(15,20,36,.18);
+        --shadow-hero: 0 30px 56px -28px rgba(19,22,36,.7);
+        --topbar: rgba(255,255,255,.86); --chart-bar:#D5DBEA; --chart-grid:#EDF0F6; }
+  .nt.dark { --em-ink:#34D399; --em-soft:rgba(52,211,153,.13);
+             --amber-ink:#FBBF24; --amber-soft:rgba(251,191,36,.13);
+             --rose-ink:#FB7185; --rose-soft:rgba(251,113,133,.13);
+             --ind-ink:#A5B4FC; --ind-soft:rgba(129,140,248,.15);
+             --canvas:#0A0D18; --surface:#121729; --surface-2:#171D33; --line:#232A46; --line-soft:#1C233B;
+             --ink:#EBEEF7; --ink-2:#C9CEE3; --muted:#8E96B4; --faint:#5F6789;
+             --shadow: inset 0 1px 0 rgba(255,255,255,.035), 0 18px 36px -20px rgba(0,0,0,.8);
+             --shadow-hero: 0 30px 56px -28px rgba(0,0,0,.9);
+             --topbar: rgba(18,23,41,.88); --chart-bar:#2A3354; --chart-grid:#1C233B; }
+
+  /* ================= frame ================= */
+  .nt { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-width: 1240px; background: var(--canvas); color: var(--ink);
+        font: 13px/1.45 Inter, "Segoe UI", system-ui, sans-serif; border-radius: 18px; overflow: hidden; text-align: left;
+        box-shadow: 0 2px 6px rgba(0,0,0,.08), 0 40px 80px -40px rgba(0,0,0,.45); transition: background .2s, color .2s; }
+  .nt * { box-sizing: border-box; }
+  .nt .i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .nt .i.sm { width: 14px; height: 14px; stroke-width: 2.2; }
+
+  /* sidebar */
+  .nt .sb { background: linear-gradient(180deg, #181C33 0%, var(--navy) 55%, #0F1220 100%); color: #B9BFD6; padding: 18px 14px 14px; display: flex; flex-direction: column; gap: 18px; }
+  .nt.dark .sb { background: linear-gradient(180deg, #121629 0%, #0D1020 100%); box-shadow: inset -1px 0 0 rgba(255,255,255,.05); }
+  .nt .logo { display: flex; align-items: center; gap: 11px; padding: 2px 6px; }
+  .nt .mk { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; font-weight: 800; font-size: 13px; letter-spacing: -.02em; color: #052E1F;
+            background: linear-gradient(145deg, #5EEAB2, #10B981 60%, #0C9C6C); box-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 6px 14px -4px rgba(16,185,129,.55); }
+  .nt .logo b { display: block; color: #fff; font-size: 13.5px; font-weight: 700; }
+  .nt .logo small { display: block; color: #7E86A6; font-size: 11.5px; }
+  .nt .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nt .grp { font-size: 11.5px; color: #6F7799; padding: 12px 10px 6px; font-weight: 500; }
+  .nt .nv { display: flex; align-items: center; gap: 11px; padding: 8px 10px; border-radius: 10px; color: #B9BFD6; font-size: 13px; font-weight: 500; position: relative; }
+  .nt .nv .i { color: #8A92B2; }
+  .nt .nv.on { color: #fff; background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.05)); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 2px 6px rgba(0,0,0,.25); }
+  .nt .nv.on .i { color: var(--em-hi); }
+  .nt .nv.on::before { content: ""; position: absolute; left: -14px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--em-hi); box-shadow: 0 0 10px rgba(52,211,153,.6); }
+  .nt .badge { margin-left: auto; font-size: 11px; font-weight: 700; color: #052E1F; background: var(--em-hi); border-radius: 999px; padding: 0 7px; line-height: 18px; }
+  .nt .me { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 12px; background: rgba(255,255,255,.05); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
+  .nt .me b { display: block; color: #fff; font-size: 12.5px; }
+  .nt .me small { display: block; color: #7E86A6; font-size: 11px; }
+  .nt .me .i { margin-left: auto; color: #7E86A6; }
+
+  /* top bar */
+  .nt .mn { min-width: 0; }
+  .nt .tb { display: flex; align-items: center; gap: 12px; padding: 12px 28px; background: var(--topbar); border-bottom: 1px solid var(--line); backdrop-filter: blur(8px); }
+  .nt .crumb { flex: 1; color: var(--muted); font-size: 12.5px; }
+  .nt .crumb b { color: var(--ink); font-weight: 600; }
+  .nt .srch { display: flex; align-items: center; gap: 8px; width: 320px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); color: var(--faint); box-shadow: inset 0 1px 2px rgba(15,20,36,.06); }
+  .nt .srch span:not(.kbd) { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nt .kbd { font-size: 10.5px; font-weight: 600; color: var(--muted); padding: 1px 6px; border-radius: 5px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 1px 0 var(--line); }
+  .nt .ib { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--ink-2); background: var(--surface); border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(15,20,36,.05); position: relative; }
+  .nt .ib .dot { position: absolute; top: 8px; right: 9px; width: 7px; height: 7px; border-radius: 50%; background: var(--rose); box-shadow: 0 0 0 2px var(--surface); }
+  .nt .av { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 12px; flex: none; }
+  .nt .av.navy { background: linear-gradient(145deg, #2B3360, #131624); color: #fff; box-shadow: 0 2px 6px rgba(19,22,36,.35); }
+
+  /* page */
+  .nt .pg { padding: 26px 28px 30px; }
+  .nt .ph { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 22px; }
+  .nt .h1 { font-size: 26px; font-weight: 800; letter-spacing: -.03em; line-height: 1.15; }
+  .nt .sub { display: flex; align-items: center; gap: 7px; color: var(--muted); margin-top: 6px; font-size: 13px; }
+  .nt .sub .i { width: 15px; height: 15px; }
+  .nt .acts { display: flex; gap: 10px; }
+  .nt .btn { display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 11px; font-weight: 600; font-size: 13px; color: var(--ink);
+             background: var(--surface); border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(15,20,36,.06), inset 0 -1px 0 rgba(15,20,36,.04); }
+  .nt .btn .i { width: 16px; height: 16px; color: var(--muted); }
+  .nt .btn.pri { color: #fff; border-color: transparent; background: linear-gradient(180deg, #232A4D, var(--navy));
+                 box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 1px 2px rgba(0,0,0,.3), 0 10px 20px -10px rgba(19,22,36,.75); }
+  .nt .btn.pri .i { color: var(--em-hi); }
+  .nt.dark .btn.pri { background: linear-gradient(180deg, #34D399, #10B981); color: #04261A; box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 10px 22px -10px rgba(16,185,129,.7); }
+  .nt.dark .btn.pri .i { color: #04261A; }
+
+  /* money typography: rupees first, the prefix and the paisa quieter */
+  .nt .cur { font-size: .56em; font-weight: 600; margin-right: .2em; opacity: .62; letter-spacing: 0; }
+  .nt .dec { font-size: .6em; font-weight: 600; opacity: .5; letter-spacing: 0; }
+
+  /* hero: today */
+  .nt .hero { position: relative; border-radius: 22px; padding: 20px 8px 22px; color: #fff; overflow: hidden; margin-bottom: 18px;
+              background: radial-gradient(640px 260px at 92% -30%, rgba(52,211,153,.20), transparent 62%), linear-gradient(135deg, #1E2547 0%, var(--navy) 58%, #0F1221 100%);
+              box-shadow: inset 0 1px 0 rgba(255,255,255,.09), var(--shadow-hero); }
+  .nt.dark .hero { background: radial-gradient(640px 260px at 92% -30%, rgba(52,211,153,.16), transparent 62%), linear-gradient(135deg, #1B2244 0%, #141933 60%, #111528 100%);
+                   box-shadow: inset 0 0 0 1px rgba(255,255,255,.06), inset 0 1px 0 rgba(255,255,255,.08), var(--shadow-hero); }
+  .nt .hh { display: flex; justify-content: space-between; align-items: center; padding: 0 22px 16px; }
+  .nt .hh b { display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 700; }
+  .nt .live { width: 8px; height: 8px; border-radius: 50%; background: var(--em-hi); box-shadow: 0 0 0 4px rgba(52,211,153,.18); }
+  .nt .hh span { color: #8D95B5; font-size: 12px; }
+  .nt .hgrid { display: grid; grid-template-columns: 1fr 1fr 1fr 1.25fr; }
+  .nt .ht { padding: 2px 22px; border-left: 1px solid rgba(255,255,255,.08); }
+  .nt .ht:first-child { border-left: 0; }
+  .nt .ttop { display: flex; align-items: center; gap: 10px; }
+  .nt .gchip { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; color: #DCE1F3;
+               background: linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,.05)); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), inset 0 0 0 1px rgba(255,255,255,.06); }
+  .nt .gchip.em { color: var(--em-hi); background: linear-gradient(180deg, rgba(52,211,153,.24), rgba(52,211,153,.08)); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), inset 0 0 0 1px rgba(52,211,153,.25); }
+  .nt .tl { color: #A9B0CC; font-size: 12.5px; font-weight: 500; }
+  .nt .tv { font-size: 30px; font-weight: 800; letter-spacing: -.035em; margin-top: 12px; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .nt .tv.em { color: var(--em-hi); }
+  .nt .tfoot { display: flex; align-items: center; gap: 8px; margin-top: 9px; font-size: 11.5px; color: #8D95B5; }
+  .nt .delta { display: inline-flex; align-items: center; gap: 3px; font-weight: 700; font-size: 11.5px; padding: 2px 7px 2px 5px; border-radius: 999px; }
+  .nt .hero .delta.up { color: #6EE7B7; background: rgba(52,211,153,.14); }
+  .nt .hero .delta.dn { color: #FDA4AF; background: rgba(251,113,133,.14); }
+  .nt .tdet { margin-top: 5px; font-size: 11.5px; color: #8D95B5; }
+  .nt .profit-wrap { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+  .nt .spark { width: 132px; height: 44px; flex: none; margin-bottom: 2px; }
+
+  /* panels */
+  .nt .pnl { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+  .nt .pnh { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 15px 20px; border-bottom: 1px solid var(--line-soft); }
+  .nt .pt { font-size: 14.5px; font-weight: 700; letter-spacing: -.01em; display: flex; align-items: center; gap: 10px; }
+  .nt .ps { font-size: 12px; color: var(--muted); font-weight: 500; }
+  .nt .chip { font-size: 11.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--line); }
+  .nt .lnk { display: inline-flex; align-items: center; gap: 2px; color: var(--em-ink); font-weight: 600; font-size: 12.5px; }
+  .nt .lnk .i { width: 15px; height: 15px; }
+
+  /* this month */
+  .nt .mgrid { display: grid; grid-template-columns: repeat(4, 1fr); }
+  .nt .mc { padding: 18px 20px 20px; border-left: 1px solid var(--line-soft); }
+  .nt .mc:first-child { border-left: 0; }
+  .nt .mtop { display: flex; align-items: center; gap: 10px; }
+  .nt .ich { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; }
+  .nt .ich.ind { color: var(--ind-ink); background: var(--ind-soft); box-shadow: inset 0 0 0 1px rgba(63,74,166,.10); }
+  .nt .ich.em { color: var(--em-ink); background: var(--em-soft); box-shadow: inset 0 0 0 1px rgba(16,185,129,.16); }
+  .nt .ich.amb { color: var(--amber-ink); background: var(--amber-soft); box-shadow: inset 0 0 0 1px rgba(217,119,6,.14); }
+  .nt .ich.ros { color: var(--rose-ink); background: var(--rose-soft); box-shadow: inset 0 0 0 1px rgba(225,29,72,.12); }
+  .nt .ml { color: var(--muted); font-size: 12.5px; font-weight: 500; }
+  .nt .mv { font-size: 23px; font-weight: 800; letter-spacing: -.03em; margin-top: 12px; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .nt .mv.em { color: var(--em-ink); }
+  .nt .mfoot { margin-top: 10px; font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .nt .pnl .delta.up { color: var(--em-ink); background: var(--em-soft); }
+  .nt .pnl .delta.dn { color: var(--rose-ink); background: var(--rose-soft); }
+  .nt .bar { height: 6px; border-radius: 999px; background: var(--line-soft); overflow: hidden; margin-top: 12px; }
+  .nt .bar span { display: block; height: 100%; border-radius: 999px; }
+  .nt .bar .em { background: linear-gradient(90deg, #34D399, #10B981); }
+  .nt .bar .amb { background: linear-gradient(90deg, #FBBF24, #D97706); }
+  .nt .cap { margin-top: 7px; font-size: 11.5px; color: var(--muted); }
+  .nt .cap b { color: var(--ink-2); font-weight: 600; }
+
+  /* rows of panels */
+  .nt .row { display: grid; gap: 18px; margin-top: 18px; }
+  .nt .row.a { grid-template-columns: 1.65fr 1fr; }
+  .nt .row.b { grid-template-columns: 1.35fr 1fr; }
+  .nt .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); }
+  .nt .seg span { padding: 4px 10px; border-radius: 7px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .nt .seg span.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(15,20,36,.12), inset 0 0 0 1px var(--line); }
+  .nt .chart { padding: 14px 20px 18px; }
+  .nt .leg { display: flex; gap: 22px; margin-bottom: 6px; }
+  .nt .leg div { font-size: 11.5px; color: var(--muted); }
+  .nt .leg b { display: block; font-size: 15px; color: var(--ink); font-weight: 700; letter-spacing: -.01em; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .nt .leg i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: 0; }
+  .nt .chart svg { display: block; width: 100%; height: auto; }
+  .nt .cb { fill: var(--chart-bar); }
+  .nt .cb.today { fill: var(--navy); }
+  .nt.dark .cb.today { fill: #4C5794; }
+  .nt .cg { stroke: var(--chart-grid); }
+  .nt .ca { fill: var(--muted); font-size: 11px; font-family: Inter, sans-serif; }
+  .nt .cl { fill: none; stroke: var(--em); stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; }
+  .nt .cd { fill: var(--surface); stroke: var(--em); stroke-width: 2.4; }
+  .nt .tip rect { fill: var(--navy); }
+  .nt.dark .tip rect { fill: #E9ECF6; }
+  .nt .tip text { fill: #fff; font-family: Inter, sans-serif; font-size: 11px; }
+  .nt.dark .tip text { fill: #0F1424; }
+  .nt .tip .tt { font-weight: 700; }
+
+  /* balances and lists */
+  .nt .li { display: flex; align-items: center; gap: 12px; padding: 13px 20px; border-top: 1px solid var(--line-soft); }
+  .nt .li:first-child { border-top: 0; }
+  .nt .li .tx { flex: 1; min-width: 0; }
+  .nt .li .tx b { display: block; font-weight: 600; font-size: 13px; color: var(--ink); }
+  .nt .li .tx small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 1px; }
+  .nt .li .amt { font-weight: 700; font-size: 14.5px; font-variant-numeric: tabular-nums; letter-spacing: -.01em; text-align: right; }
+  .nt .li .chev { color: var(--faint); }
+  .nt .sect { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px 8px; border-top: 1px solid var(--line-soft); font-size: 12px; font-weight: 600; color: var(--ink-2); }
+  .nt .pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+  .nt .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .nt .pill.em { color: var(--em-ink); background: var(--em-soft); }
+  .nt .pill.amb { color: var(--amber-ink); background: var(--amber-soft); }
+  .nt .pill.ros { color: var(--rose-ink); background: var(--rose-soft); }
+  .nt .pill.ind { color: var(--ind-ink); background: var(--ind-soft); }
+  .nt .count { font-size: 11px; font-weight: 700; color: var(--amber-ink); background: var(--amber-soft); border-radius: 999px; padding: 1px 8px; }
+  .nt .ini { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; font-weight: 700; font-size: 12px; flex: none; }
+  .nt .ini.c1 { background: #E8EBFA; color: #3F4AA6; } .nt .ini.c2 { background: #E3F6EE; color: #047857; }
+  .nt .ini.c3 { background: #FDF0DD; color: #B45309; } .nt .ini.c4 { background: #F3E8FB; color: #7E3AA8; }
+  .nt.dark .ini.c1 { background: rgba(129,140,248,.16); color: #A5B4FC; } .nt.dark .ini.c2 { background: rgba(52,211,153,.14); color: #6EE7B7; }
+  .nt.dark .ini.c3 { background: rgba(251,191,36,.14); color: #FCD34D; } .nt.dark .ini.c4 { background: rgba(192,132,252,.16); color: #D8B4FE; }
+  .nt .pbar { height: 8px; border-radius: 999px; background: var(--line-soft); margin-top: 7px; overflow: hidden; }
+  .nt .pbar span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #262D52, #131624); }
+  .nt.dark .pbar span { background: linear-gradient(90deg, #6D79C4, #4C5794); }
+  .nt .prod { padding: 12px 20px; border-top: 1px solid var(--line-soft); }
+  .nt .prod:first-child { border-top: 0; }
+  .nt .prod .top { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; }
+  .nt .prod .top b { font-weight: 600; }
+  .nt .prod .top span { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .nt .prod small { color: var(--muted); font-size: 11.5px; }
+
+  /* invoices page */
+  .nt .kgrid { display: grid; grid-template-columns: repeat(6, 1fr); }
+  .nt .kgrid .mc:nth-child(1), .nt .kgrid .mc:nth-child(2) { grid-column: span 3; }
+  .nt .kgrid .mc:nth-child(3), .nt .kgrid .mc:nth-child(4), .nt .kgrid .mc:nth-child(5) { grid-column: span 2; border-top: 1px solid var(--line-soft); }
+  .nt .kgrid .mc:nth-child(3) { border-left: 0; }
+  .nt .toolbar { display: flex; flex-wrap: wrap; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--line-soft); align-items: center; }
+  .nt .inp { display: flex; align-items: center; gap: 8px; padding: 8px 11px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); color: var(--faint); box-shadow: inset 0 1px 2px rgba(15,20,36,.05); min-width: 260px; flex: 1; }
+  .nt .sel { display: inline-flex; align-items: center; gap: 22px; padding: 8px 11px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); color: var(--ink-2); font-weight: 500; box-shadow: 0 1px 2px rgba(15,20,36,.04); }
+  .nt .sel .i { width: 15px; height: 15px; color: var(--faint); }
+  .nt table { width: 100%; border-collapse: collapse; }
+  .nt th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 11px 20px; background: var(--surface-2); border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
+  .nt td { padding: 13px 20px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  .nt tr:last-child td { border-bottom: 0; }
+  .nt tr.hl td { background: var(--surface-2); }
+  .nt .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .nt td .who { display: flex; align-items: center; gap: 11px; }
+  .nt td .who b { display: block; font-weight: 600; }
+  .nt td .who small, .nt td small { display: block; color: var(--muted); font-size: 11.5px; }
+  .nt td .invno { font-weight: 700; color: var(--ink); letter-spacing: -.005em; }
+  .nt td .soft { color: var(--faint); }
+  .nt td .warn { color: var(--amber-ink); font-weight: 600; }
+  .nt .rowact { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: var(--muted); border: 1px solid var(--line); background: var(--surface); }
+  .nt .tfoot2 { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 12px; }
+  .nt .pager { display: flex; gap: 6px; }
+  .nt .pager span { min-width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--line); font-weight: 600; color: var(--ink-2); background: var(--surface); }
+  .nt .pager span.on { background: var(--navy); color: #fff; border-color: transparent; }
+  .nt.dark .pager span.on { background: #34D399; color: #04261A; }
+
+  /* ================= settings ================= */
+  .nt .ich.vio { color: #7E3AA8; background: #F3E8FB; box-shadow: inset 0 0 0 1px rgba(126,58,168,.12); }
+  .nt.dark .ich.vio { color: #D8B4FE; background: rgba(192,132,252,.16); }
+  .nt .ich.nav { color: #fff; background: linear-gradient(145deg, #2B3360, #131624); box-shadow: inset 0 1px 0 rgba(255,255,255,.14); }
+  .nt.dark .ich.nav { color: #C9CEE3; background: linear-gradient(145deg, #2A3256, #1A2040); }
+  .nt .ich.s { width: 28px; height: 28px; border-radius: 9px; }
+  .nt .ich.s .i { width: 15px; height: 15px; }
+  .nt .btn.em { color: #04261A; border-color: transparent; background: linear-gradient(180deg, #34D399, #10B981); box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 10px 22px -10px rgba(16,185,129,.7); }
+  .nt .btn.em .i { color: #04261A; }
+  .nt .btn.glass { color: #fff; background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.12); box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
+  .nt .btn.glass .i { color: #A9B0CC; }
+  .nt .pt small { display: block; font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: 0; margin-top: 1px; }
+
+  /* business card hero */
+  .nt .idh { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 30px; align-items: center; padding: 24px 26px; }
+  .nt .idtop { display: flex; align-items: center; gap: 16px; }
+  .nt .lt { width: 64px; height: 64px; border-radius: 18px; display: flex; align-items: center; justify-content: center; flex: none; font-weight: 800; font-size: 20px; letter-spacing: -.03em; color: #131624;
+            background: linear-gradient(160deg, #FFFFFF, #E6EAF5); box-shadow: inset 0 -2px 0 rgba(19,22,36,.08), 0 12px 24px -12px rgba(0,0,0,.7); }
+  .nt .lt em { font-style: normal; color: #0C9C6C; }
+  .nt .idn { font-size: 24px; font-weight: 800; letter-spacing: -.03em; line-height: 1.15; }
+  .nt .idm { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; color: #A9B0CC; font-size: 12.5px; }
+  .nt .idm span { display: inline-flex; align-items: center; gap: 6px; }
+  .nt .idm .i { width: 14px; height: 14px; color: #6EE7B7; }
+  .nt .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 20px; }
+  .nt .fact { padding: 10px 12px; border-radius: 13px; background: linear-gradient(180deg, rgba(255,255,255,.085), rgba(255,255,255,.035)); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), inset 0 0 0 1px rgba(255,255,255,.05); }
+  .nt .fact small { display: block; color: #8D95B5; font-size: 11.5px; }
+  .nt .fact b { display: block; margin-top: 3px; font-size: 14px; font-weight: 700; letter-spacing: -.01em; }
+  .nt .fact b.warn { color: #FCD34D; }
+  .nt .idacts { display: flex; gap: 10px; margin-top: 18px; }
+
+  /* the invoice, as it prints */
+  .nt .pcap { color: #8D95B5; font-size: 11.5px; margin: 0 0 8px 2px; display: flex; align-items: center; gap: 6px; }
+  .nt .pcap .i { width: 13px; height: 13px; color: #6EE7B7; }
+  .nt .paper { background: #fff; color: #0F1424; border-radius: 14px; padding: 15px 16px 13px; box-shadow: 0 26px 44px -20px rgba(0,0,0,.75); }
+  .nt .pp-h { display: flex; gap: 10px; align-items: flex-start; }
+  .nt .pp-logo { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font-weight: 800; font-size: 11.5px; color: #fff; background: #131624; flex: none; }
+  .nt .pp-h b { display: block; font-size: 13px; font-weight: 800; letter-spacing: -.01em; }
+  .nt .pp-h small { display: block; font-size: 10.5px; color: #69718B; line-height: 1.45; }
+  .nt .pp-no { margin-left: auto; text-align: right; }
+  .nt .pp-no b { font-size: 12px; }
+  .nt .pp-rule { height: 1px; background: #E3E7F0; margin: 11px 0 7px; }
+  .nt .pp-line { display: flex; justify-content: space-between; gap: 12px; font-size: 10.5px; color: #2D3450; padding: 2px 0; }
+  .nt .pp-line span:last-child, .nt .pp-tot span:last-child { font-variant-numeric: tabular-nums; }
+  .nt .pp-tot { display: flex; justify-content: space-between; margin-top: 7px; padding-top: 7px; border-top: 1px dashed #D5DBEA; font-size: 11.5px; font-weight: 800; }
+  .nt .pp-foot { margin-top: 10px; font-size: 10.5px; color: #B45309; background: #FEF3DF; border-radius: 8px; padding: 6px 8px; }
+
+  /* A: menu and section */
+  .nt .sg { display: grid; grid-template-columns: 252px minmax(0, 1fr); gap: 18px; align-items: start; }
+  .nt .smenu { padding: 8px 8px 10px; }
+  .nt .sgrp { font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 13px 10px 6px; }
+  .nt .sgrp:first-child { padding-top: 6px; }
+  .nt .si { position: relative; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 11px; font-weight: 500; color: var(--ink-2); }
+  .nt .si .n { margin-left: auto; font-size: 11.5px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .nt .si .pill { margin-left: auto; padding: 1px 8px; font-size: 11px; }
+  .nt .si.on { color: var(--ink); font-weight: 600; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line), 0 1px 2px rgba(15,20,36,.06); }
+  .nt .si.on::before { content: ""; position: absolute; left: -8px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--em); box-shadow: 0 0 8px rgba(16,185,129,.45); }
+  .nt .frow { display: grid; grid-template-columns: 214px minmax(0, 1fr); gap: 26px; padding: 17px 20px; border-top: 1px solid var(--line-soft); }
+  .nt .pnh + .frow { border-top: 0; }
+  .nt .flab b { display: block; font-weight: 600; font-size: 13px; }
+  .nt .flab small { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; line-height: 1.45; }
+  .nt .fld { display: flex; align-items: center; min-height: 38px; padding: 8px 12px; border-radius: 11px; background: var(--surface-2); border: 1px solid #C3CADB; color: var(--ink); box-shadow: inset 0 1px 2px rgba(15,20,36,.06); }
+  .nt.dark .fld { border-color: #3A4368; }
+  .nt .fld.ta { min-height: 62px; align-items: flex-start; }
+  .nt .prow { display: flex; gap: 8px; align-items: center; }
+  .nt .prow .fld.sm { width: 120px; color: var(--muted); }
+  .nt .prow .grow { flex: 1; }
+  .nt .addl { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; color: var(--em-ink); font-weight: 600; font-size: 12.5px; }
+  .nt .addl .i { width: 15px; height: 15px; }
+  .nt .hint { margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+  .nt .lgrow { display: flex; align-items: center; gap: 14px; }
+  .nt .lgrow .lt { width: 58px; height: 58px; border-radius: 15px; font-size: 17px; box-shadow: inset 0 0 0 1px var(--line), 0 8px 16px -10px rgba(15,20,36,.45); }
+  .nt .lgrow b { display: block; font-weight: 600; }
+  .nt .lgrow small { display: block; color: var(--muted); font-size: 12px; }
+  .nt .lgrow .btn { margin-left: auto; }
+  .nt .savebar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--line-soft); background: var(--surface-2); border-radius: 0 0 17px 17px; }
+  .nt .svst { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12.5px; font-weight: 500; }
+  .nt .svst .i { width: 15px; height: 15px; color: var(--em); }
+
+  /* B: tiles */
+  .nt .tsec { display: flex; align-items: center; gap: 10px; margin: 24px 2px 11px; }
+  .nt .tsec b { font-size: 14.5px; font-weight: 700; letter-spacing: -.01em; }
+  .nt .tsec span.ps { margin-left: 4px; }
+  .nt .tgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .nt .tgrid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .nt .tile { padding: 16px 18px; display: flex; flex-direction: column; }
+  .nt .tile .tt { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
+  .nt .tile .tt > .i { color: var(--faint); }
+  .nt .tile > b { font-size: 14px; font-weight: 700; letter-spacing: -.01em; }
+  .nt .tile > p { margin: 3px 0 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .nt .tile .tm { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 13px; align-items: center; }
+  .nt .tile .tm .cnt { font-size: 18px; font-weight: 800; letter-spacing: -.02em; margin-right: 4px; font-variant-numeric: tabular-nums; }
+  .nt .tile.hov { box-shadow: 0 0 0 1px rgba(16,185,129,.45), 0 18px 34px -18px rgba(15,20,36,.35); transform: translateY(-1px); }
+  .nt .tile.hov .tt > .i { color: var(--em-ink); }
+  .nt .avs { display: flex; margin-right: 4px; }
+  .nt .avs .ini { width: 26px; height: 26px; border-radius: 9px; font-size: 10.5px; box-shadow: 0 0 0 2px var(--surface); }
+  .nt .avs .ini + .ini { margin-left: -6px; }
+</style>
+
+<div class="intro">
+  <h2>Settings, worth opening</h2>
+  <p class="subtitle">Two layouts in your navy and emerald style, at a 1366px laptop width. Switch each screen between Light and Dark, then pick one at the bottom.</p>
+  <ul>
+    <li>Both open on your business card in navy, beside a preview of how your name, address and phone print on every invoice. Gaps show in amber, like the opening cash that is not set yet.</li>
+    <li>Every section gets an icon coloured by area: emerald for your business, indigo for lists, violet for people, amber for collections.</li>
+    <li>Forms come in short blocks. Each field says what it changes, and the Save button stays in reach with a note of whether anything is unsaved.</li>
+    <li>The counts (4 categories, 2 users) need one small addition on the server, so the page asks once instead of ten times.</li>
+  </ul>
+</div>
+<section class="look"><div class="look-head"><div><h3>A. Side menu</h3><p>The menu stays on the left; the chosen section opens beside it.</p></div><div class="mode"><button class="is-on" onclick="var l=this.closest('.look');l.querySelector('.nt').classList.remove('dark');this.classList.add('is-on');this.nextElementSibling.classList.remove('is-on')">Light</button><button onclick="var l=this.closest('.look');l.querySelector('.nt').classList.add('dark');this.classList.add('is-on');this.previousElementSibling.classList.remove('is-on')">Dark</button></div></div><div class="stage"><div class="nt"><aside class="sb"><div class="logo"><span class="mk">NT</span><span><b>Naimat Traders</b><small>Store management</small></span></div><div class="nav"><span class="nv"><svg class="i"><use href="#i-dash"/></svg>Dashboard</span><span class="grp">Operations</span><span class="nv"><svg class="i"><use href="#i-file"/></svg>Sales invoices</span><span class="nv"><svg class="i"><use href="#i-wallet"/></svg>Payments and credits</span><span class="nv"><svg class="i"><use href="#i-bank"/></svg>Bank accounts</span><span class="nv"><svg class="i"><use href="#i-box"/></svg>Stock</span><span class="nv"><svg class="i"><use href="#i-receipt"/></svg>Expenses</span><span class="nv"><svg class="i"><use href="#i-route"/></svg>Recovery</span><span class="grp">Records</span><span class="nv"><svg class="i"><use href="#i-users"/></svg>Customers</span><span class="nv"><svg class="i"><use href="#i-bag"/></svg>Products</span><span class="nv"><svg class="i"><use href="#i-truck"/></svg>Suppliers</span><span class="nv"><svg class="i"><use href="#i-wage"/></svg>Payroll</span><span class="grp">Analysis</span><span class="nv"><svg class="i"><use href="#i-chart"/></svg>Reports</span><span class="grp">Administration</span><span class="nv on"><svg class="i"><use href="#i-gear"/></svg>Settings</span></div><div class="me"><span class="av navy">SA</span><span><b>System Admin</b><small>Administrator</small></span><svg class="i sm"><use href="#i-out"/></svg></div></aside><div class="mn"><div class="tb"><div class="crumb">Administration &rsaquo; <b>Settings</b></div><div class="srch"><svg class="i sm"><use href="#i-search"/></svg><span>Search screens and invoices</span><span class="kbd">Ctrl K</span></div><span class="ib"><svg class="i"><use href="#i-sun"/></svg></span><span class="btn pri"><svg class="i"><use href="#i-plus"/></svg>New sale</span></div><div class="pg"><div class="ph"><div><div class="h1">Settings</div><div class="sub">Your business, the lists your forms use, who can sign in, and your own account.</div></div></div>
+<section class="hero idh">
+  <div>
+    <div class="idtop">
+      <span class="lt">N<em>T</em></span>
+      <div>
+        <div class="idn">Naimat Traders</div>
+        <div class="idm"><span><svg class="i"><use href="#i-pin"/></svg>12 Market Road, Lahore</span><span><svg class="i"><use href="#i-phone"/></svg>+92 300 1234567</span></div>
+      </div>
+    </div>
+    <div class="facts">
+      <div class="fact"><small>Currency</small><b>PKR</b></div>
+      <div class="fact"><small>Business day</small><b>Karachi time</b></div>
+      <div class="fact"><small>Invoice numbers</small><b>NT-000001</b></div>
+      <div class="fact"><small>Opening cash</small><b class="warn">Not set</b></div>
+    </div>
+    <div class="idacts"><span class="btn em"><svg class="i"><use href="#i-pencil"/></svg>Edit business details</span><span class="btn glass"><svg class="i"><use href="#i-upload"/></svg>Change logo</span></div>
+  </div>
+  <div>
+    <div class="pcap"><svg class="i"><use href="#i-printer"/></svg>How it prints on every invoice</div>
+    <div class="paper">
+      <div class="pp-h"><span class="pp-logo">NT</span><div><b>Naimat Traders</b><small>12 Market Road, Lahore</small><small>+92 300 1234567</small></div><div class="pp-no"><small>Invoice</small><b>NT-000148</b></div></div>
+      <div class="pp-rule"></div>
+      <div class="pp-line"><span>Basmati rice 5 kg &times; 2</span><span>Rs 3,600.00</span></div>
+      <div class="pp-line"><span>Cooking oil 3 L &times; 1</span><span>Rs 1,850.00</span></div>
+      <div class="pp-line"><span>Tea 950 g &times; 1</span><span>Rs 1,150.00</span></div>
+      <div class="pp-tot"><span>Total</span><span>Rs 6,600.00</span></div>
+      <div class="pp-foot">No note under the items yet. Add one in Invoices and printing.</div>
+    </div>
+  </div>
+</section>
+<div class="sg"><nav class="pnl smenu"><div class="sgrp">Your business</div><span class="si on"><span class="ich s em"><svg class="i"><use href="#i-store"/></svg></span>Business details</span><span class="si"><span class="ich s em"><svg class="i"><use href="#i-printer"/></svg></span>Invoices and printing</span><span class="si"><span class="ich s em"><svg class="i"><use href="#i-cash"/></svg></span>Day, stock and cash</span><div class="sgrp">Lists</div><span class="si"><span class="ich s ind"><svg class="i"><use href="#i-tag"/></svg></span>Product categories<span class="n">4</span></span><span class="si"><span class="ich s ind"><svg class="i"><use href="#i-users"/></svg></span>Customer types<span class="n">2</span></span><span class="si"><span class="ich s ind"><svg class="i"><use href="#i-ruler"/></svg></span>Units<span class="n">12</span></span><span class="si"><span class="ich s ind"><svg class="i"><use href="#i-receipt"/></svg></span>Expense categories<span class="n">9</span></span><span class="si"><span class="ich s ind"><svg class="i"><use href="#i-card"/></svg></span>Payment methods<span class="n">3</span></span><span class="si"><span class="ich s ind"><svg class="i"><use href="#i-bank"/></svg></span>Bank accounts</span><span class="si"><span class="ich s ind"><svg class="i"><use href="#i-pin"/></svg></span>Recovery areas<span class="n">1</span></span><div class="sgrp">People and access</div><span class="si"><span class="ich s vio"><svg class="i"><use href="#i-user"/></svg></span>Users<span class="n">2</span></span><span class="si"><span class="ich s vio"><svg class="i"><use href="#i-shield"/></svg></span>Roles<span class="n">3</span></span><div class="sgrp">Collections</div><span class="si"><span class="ich s amb"><svg class="i"><use href="#i-route"/></svg></span>Recovery reminders</span><span class="si"><span class="ich s amb"><svg class="i"><use href="#i-msg"/></svg></span>WhatsApp<span class="pill ind">Off</span></span><div class="sgrp">You</div><span class="si"><span class="ich s nav"><svg class="i"><use href="#i-key"/></svg></span>Password and sign-in</span></nav>
+<div class="pnl">
+  <div class="pnh"><div class="pt"><span class="ich em"><svg class="i"><use href="#i-store"/></svg></span><span>Business details<small>Printed at the top of every invoice and document.</small></span></div><span class="chip">Customers see this</span></div>
+  <div class="frow"><div class="flab"><b>Business name</b><small>As it should read on invoices.</small></div><div><div class="fld">Naimat Traders</div></div></div>
+  <div class="frow"><div class="flab"><b>Address</b><small>One or two lines.</small></div><div><div class="fld ta">12 Market Road, Lahore</div></div></div>
+  <div class="frow"><div class="flab"><b>Phone numbers</b><small>Up to four. Each one prints on every invoice.</small></div><div>
+    <div class="prow"><div class="fld sm">Shop</div><div class="fld grow">+92 300 1234567</div><span class="rowact"><svg class="i sm"><use href="#i-trash"/></svg></span></div>
+    <span class="addl"><svg class="i"><use href="#i-plus"/></svg>Add a number</span><div class="hint">1 of 4 numbers used</div></div></div>
+  <div class="frow"><div class="flab"><b>Logo</b><small>PNG, JPEG or WebP, up to 2 MB.</small></div><div class="lgrow"><span class="lt">N<em>T</em></span><div><b>The logo supplied with the system</b><small>Upload your own to replace it.</small></div><span class="btn"><svg class="i"><use href="#i-upload"/></svg>Upload logo</span></div></div>
+  <div class="savebar"><span class="svst"><svg class="i"><use href="#i-check"/></svg>All changes saved</span><span class="acts"><span class="btn">Discard</span><span class="btn pri"><svg class="i"><use href="#i-check"/></svg>Save changes</span></span></div>
+</div>
+</div></div></div></div></div></section><section class="look"><div class="look-head"><div><h3>B. Overview tiles</h3><p>Settings opens on tiles that summarise each section.</p></div><div class="mode"><button class="is-on" onclick="var l=this.closest('.look');l.querySelector('.nt').classList.remove('dark');this.classList.add('is-on');this.nextElementSibling.classList.remove('is-on')">Light</button><button onclick="var l=this.closest('.look');l.querySelector('.nt').classList.add('dark');this.classList.add('is-on');this.previousElementSibling.classList.remove('is-on')">Dark</button></div></div><div class="stage"><div class="nt"><aside class="sb"><div class="logo"><span class="mk">NT</span><span><b>Naimat Traders</b><small>Store management</small></span></div><div class="nav"><span class="nv"><svg class="i"><use href="#i-dash"/></svg>Dashboard</span><span class="grp">Operations</span><span class="nv"><svg class="i"><use href="#i-file"/></svg>Sales invoices</span><span class="nv"><svg class="i"><use href="#i-wallet"/></svg>Payments and credits</span><span class="nv"><svg class="i"><use href="#i-bank"/></svg>Bank accounts</span><span class="nv"><svg class="i"><use href="#i-box"/></svg>Stock</span><span class="nv"><svg class="i"><use href="#i-receipt"/></svg>Expenses</span><span class="nv"><svg class="i"><use href="#i-route"/></svg>Recovery</span><span class="grp">Records</span><span class="nv"><svg class="i"><use href="#i-users"/></svg>Customers</span><span class="nv"><svg class="i"><use href="#i-bag"/></svg>Products</span><span class="nv"><svg class="i"><use href="#i-truck"/></svg>Suppliers</span><span class="nv"><svg class="i"><use href="#i-wage"/></svg>Payroll</span><span class="grp">Analysis</span><span class="nv"><svg class="i"><use href="#i-chart"/></svg>Reports</span><span class="grp">Administration</span><span class="nv on"><svg class="i"><use href="#i-gear"/></svg>Settings</span></div><div class="me"><span class="av navy">SA</span><span><b>System Admin</b><small>Administrator</small></span><svg class="i sm"><use href="#i-out"/></svg></div></aside><div class="mn"><div class="tb"><div class="crumb">Administration &rsaquo; <b>Settings</b></div><div class="srch"><svg class="i sm"><use href="#i-search"/></svg><span>Search screens and invoices</span><span class="kbd">Ctrl K</span></div><span class="ib"><svg class="i"><use href="#i-sun"/></svg></span><span class="btn pri"><svg class="i"><use href="#i-plus"/></svg>New sale</span></div><div class="pg"><div class="ph"><div><div class="h1">Settings</div><div class="sub">Your business, the lists your forms use, who can sign in, and your own account.</div></div></div>
+<section class="hero idh">
+  <div>
+    <div class="idtop">
+      <span class="lt">N<em>T</em></span>
+      <div>
+        <div class="idn">Naimat Traders</div>
+        <div class="idm"><span><svg class="i"><use href="#i-pin"/></svg>12 Market Road, Lahore</span><span><svg class="i"><use href="#i-phone"/></svg>+92 300 1234567</span></div>
+      </div>
+    </div>
+    <div class="facts">
+      <div class="fact"><small>Currency</small><b>PKR</b></div>
+      <div class="fact"><small>Business day</small><b>Karachi time</b></div>
+      <div class="fact"><small>Invoice numbers</small><b>NT-000001</b></div>
+      <div class="fact"><small>Opening cash</small><b class="warn">Not set</b></div>
+    </div>
+    <div class="idacts"><span class="btn em"><svg class="i"><use href="#i-pencil"/></svg>Edit business details</span><span class="btn glass"><svg class="i"><use href="#i-upload"/></svg>Change logo</span></div>
+  </div>
+  <div>
+    <div class="pcap"><svg class="i"><use href="#i-printer"/></svg>How it prints on every invoice</div>
+    <div class="paper">
+      <div class="pp-h"><span class="pp-logo">NT</span><div><b>Naimat Traders</b><small>12 Market Road, Lahore</small><small>+92 300 1234567</small></div><div class="pp-no"><small>Invoice</small><b>NT-000148</b></div></div>
+      <div class="pp-rule"></div>
+      <div class="pp-line"><span>Basmati rice 5 kg &times; 2</span><span>Rs 3,600.00</span></div>
+      <div class="pp-line"><span>Cooking oil 3 L &times; 1</span><span>Rs 1,850.00</span></div>
+      <div class="pp-line"><span>Tea 950 g &times; 1</span><span>Rs 1,150.00</span></div>
+      <div class="pp-tot"><span>Total</span><span>Rs 6,600.00</span></div>
+      <div class="pp-foot">No note under the items yet. Add one in Invoices and printing.</div>
+    </div>
+  </div>
+</section>
+<div class="tsec"><span class="ich s em"><svg class="i"><use href="#i-store"/></svg></span><b>Your business</b><span class="ps">What customers see, and how the shop counts its day and cash</span></div><div class="tgrid"><div class="pnl tile"><div class="tt"><span class="ich em"><svg class="i"><use href="#i-store"/></svg></span><svg class="i"><use href="#i-chev"/></svg></div><b>Business details</b><p>Name, address, phone numbers and logo.</p><div class="tm"><span class="chip">1 phone number</span><span class="chip">System logo</span></div></div><div class="pnl tile"><div class="tt"><span class="ich em"><svg class="i"><use href="#i-printer"/></svg></span><svg class="i"><use href="#i-chev"/></svg></div><b>Invoices and printing</b><p>Invoice numbers, currency and the note under the items.</p><div class="tm"><span class="chip">NT-000001</span><span class="chip">PKR</span><span class="pill amb">No note yet</span></div></div><div class="pnl tile"><div class="tt"><span class="ich em"><svg class="i"><use href="#i-cash"/></svg></span><svg class="i"><use href="#i-chev"/></svg></div><b>Day, stock and cash</b><p>When the business day starts, the low-stock level and the opening cash.</p><div class="tm"><span class="chip">Karachi time</span><span class="chip">Low stock below 5</span><span class="pill amb">Opening cash not set</span></div></div></div><div class="tsec"><span class="ich s ind"><svg class="i"><use href="#i-tag"/></svg></span><b>Lists</b><span class="ps">The choices your forms offer</span></div><div class="tgrid four"><div class="pnl tile hov"><div class="tt"><span class="ich ind"><svg class="i"><use href="#i-tag"/></svg></span><svg class="i"><use href="#i-chev"/></svg></div><b>Product categories</b><p>Headings for the shop&rsquo;s stock.</p><div class="tm"><span class="cnt">4</span><span class="chip">Beverages</span><span class="chip">Dairy</span><span class="chip">+2</span></div></div><div class="pnl tile"><div class="tt"><span class="ich ind"><svg class="i"><use href="#i-users"/></svg></span><svg class="i"><use href="#i-chev"/></svg></div><b>Customer types</b><p>How customers are grouped.</p><div class="tm"><span class="cnt">2</span><span class="chip">Regular</span><span class="chip">Wholesale</span></div></div><div class="pnl tile"><div class="tt"><span class="ich ind"><svg class="i"><use href="#i-ruler"/></svg></span><svg class="i"><use href="#i-chev"/></svg></div><b>Units</b><p>How products are counted and sold.</p><div class="tm"><span class="cnt">12</span><span class="chip">bag</span><span class="chip">box</span><span class="chip">+10</span></div></div><div class="pnl tile"><div class="tt"><span class="ich ind"><svg class="i"><use href="#i-receipt"/></svg></span><svg class="i"><use href="#i-chev"/></svg></div><b>Expense categories</b><p>Headings for running costs.</p><div class="tm"><span class="cnt">9</span><span class="chip">Shop rent</span><span class="chip">Salaries</span><span class="chip">+7</span></div></div><div class="pnl tile"><div class="tt"><span class="ich ind"><svg class="i"><use href="#i-card"/></svg></span><svg class="i"><use href="#i-chev"/></svg></div><b>Payment methods</b><p>How customers can pay.</p><div class="tm"><span class="cnt">3</span><span class="chip">Cash</span><span class="chip">Bank</span><span class="chip">Other</span></div></div><div class="pnl tile"><div class="tt"><span class="ich ind"><svg class="i"><use href="#i-bank"/></svg></span><svg class="i"><use href="#i-chev"/></svg></div><b>Bank accounts</b><p>Where customers can pay you.</p><div class="tm"><span class="pill ind">None added yet</span></div></div><div class="pnl tile"><div class="tt"><span class="ich ind"><svg class="i"><use href="#i-pin"/></svg></span><svg class="i"><use href="#i-chev"/></svg></div><b>Recovery areas</b><p>Areas your collectors visit.</p><div class="tm"><span class="cnt">1</span><span class="chip">Iqbal Town</span></div></div></div><div class="tsec"><span class="ich s vio"><svg class="i"><use href="#i-user"/></svg></span><b>People and access</b><span class="ps">Who can sign in and what each person may do</span></div><div class="tgrid"><div class="pnl tile"><div class="tt"><span class="ich vio"><svg class="i"><use href="#i-user"/></svg></span><svg class="i"><use href="#i-chev"/></svg></div><b>Users</b><p>Everyone who can sign in.</p><div class="tm"><span class="avs"><span class="ini c4">SI</span><span class="ini c1">SA</span></span><span class="chip">2 people</span></div></div><div class="pnl tile"><div class="tt"><span class="ich vio"><svg class="i"><use href="#i-shield"/></svg></span><svg class="i"><use href="#i-chev"/></svg></div><b>Roles</b><p>What each person may see and change.</p><div class="tm"><span class="cnt">3</span><span class="chip">Administrator</span><span class="chip">Staff</span><span class="chip">Order Booker</span></div></div><div class="pnl tile"><div class="tt"><span class="ich nav"><svg class="i"><use href="#i-key"/></svg></span><svg class="i"><use href="#i-chev"/></svg></div><b>Password and sign-in</b><p>Change your own password.</p><div class="tm"><span class="chip">Signed in as System Admin</span></div></div></div><div class="tsec"><span class="ich s amb"><svg class="i"><use href="#i-route"/></svg></span><b>Collections</b><span class="ps">Reminders and messages that bring money in</span></div><div class="tgrid"><div class="pnl tile"><div class="tt"><span class="ich amb"><svg class="i"><use href="#i-route"/></svg></span><svg class="i"><use href="#i-chev"/></svg></div><b>Recovery reminders</b><p>Agreed payment days, when reminders go out and when to warn.</p><div class="tm"><span class="chip">Reminder schedule</span></div></div><div class="pnl tile"><div class="tt"><span class="ich amb"><svg class="i"><use href="#i-msg"/></svg></span><svg class="i"><use href="#i-chev"/></svg></div><b>WhatsApp</b><p>Send invoices and reminders from the shop&rsquo;s number.</p><div class="tm"><span class="pill ind">Off on this server</span></div></div></div></div></div></div></div></section>
+<div class="options">
+  <div class="option" data-choice="a-menu" onclick="toggleSelect(this)">
+    <div class="letter">A</div>
+    <div class="content"><h3>Side menu</h3><p>Every section one click away and the menu always in view. Best for changing things often. My pick.</p></div>
+  </div>
+  <div class="option" data-choice="b-tiles" onclick="toggleSelect(this)">
+    <div class="letter">B</div>
+    <div class="content"><h3>Overview tiles</h3><p>Settings opens on a summary of every section; a tile opens its section on its own page.</p></div>
+  </div>
+</div>

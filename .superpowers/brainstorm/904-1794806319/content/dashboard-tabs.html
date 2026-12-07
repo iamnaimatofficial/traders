@@ -1,0 +1,482 @@
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-dash" viewBox="0 0 24 24"><rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/></symbol>
+    <symbol id="i-file" viewBox="0 0 24 24"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol>
+    <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1"/><path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4"/></symbol>
+    <symbol id="i-bank" viewBox="0 0 24 24"><path d="M3 22h18"/><path d="M6 18v-7"/><path d="M10 18v-7"/><path d="M14 18v-7"/><path d="M18 18v-7"/><path d="M12 2 20 7H4z"/></symbol>
+    <symbol id="i-box" viewBox="0 0 24 24"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></symbol>
+    <symbol id="i-receipt" viewBox="0 0 24 24"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 17.5v-11"/></symbol>
+    <symbol id="i-route" viewBox="0 0 24 24"><circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></symbol>
+    <symbol id="i-bag" viewBox="0 0 24 24"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></symbol>
+    <symbol id="i-truck" viewBox="0 0 24 24"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="i-chevd" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M7 7h10v10"/><path d="M7 17 17 7"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="m7 7 10 10"/><path d="M17 7v10H7"/></symbol>
+    <symbol id="i-cash" viewBox="0 0 24 24"><rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></symbol>
+    <symbol id="i-trend" viewBox="0 0 24 24"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></symbol>
+    <symbol id="i-in" viewBox="0 0 24 24"><path d="M12 17V3"/><path d="m6 11 6 6 6-6"/><path d="M19 21H5"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+    <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 18V6"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/></symbol>
+    <symbol id="i-out" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></symbol>
+    <symbol id="i-dl" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></symbol>
+    <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol>
+  
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-store" viewBox="0 0 24 24"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/><path d="M22 7v3a2 2 0 0 1-2 2 2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 16 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 12 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 8 12a2.7 2.7 0 0 1-1.59-.63.7.7 0 0 0-.82 0A2.7 2.7 0 0 1 4 12a2 2 0 0 1-2-2V7"/></symbol>
+    <symbol id="i-printer" viewBox="0 0 24 24"><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/><rect x="6" y="14" width="12" height="8" rx="1"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r="1"/></symbol>
+    <symbol id="i-ruler" viewBox="0 0 24 24"><path d="M21.3 15.3a2.4 2.4 0 0 1 0 3.4l-2.6 2.6a2.4 2.4 0 0 1-3.4 0L2.7 8.7a2.41 2.41 0 0 1 0-3.4l2.6-2.6a2.41 2.41 0 0 1 3.4 0Z"/><path d="m14.5 12.5 2-2"/><path d="m11.5 9.5 2-2"/><path d="m8.5 6.5 2-2"/><path d="m17.5 15.5 2-2"/></symbol>
+    <symbol id="i-card" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-key" viewBox="0 0 24 24"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r="1"/></symbol>
+    <symbol id="i-msg" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 24 24"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m17 8-5-5-5 5"/><path d="M12 3v12"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
+    <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24"><path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/></symbol>
+    <symbol id="i-wage" viewBox="0 0 24 24"><rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/><path d="M6 15h4"/></symbol>
+
+    <symbol id="i-pie" viewBox="0 0 24 24"><path d="M21 12c.552 0 1.005-.449.95-.998a10 10 0 0 0-8.953-8.951c-.55-.055-.998.398-.998.95v8a1 1 0 0 0 1 1z"/><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/></symbol>
+    <symbol id="i-uplus" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6"/><path d="M22 11h-6"/></symbol>
+    <symbol id="i-ux" viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="m17 8 5 5"/><path d="m22 8-5 5"/></symbol>
+    <symbol id="i-hour" viewBox="0 0 24 24"><path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/></symbol>
+    <symbol id="i-scale" viewBox="0 0 24 24"><path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/></symbol>
+    <symbol id="i-whats" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/><path d="M9 10a.5.5 0 0 0 1 0V9a.5.5 0 0 0-1 0v1a5 5 0 0 0 5 5h1a.5.5 0 0 0 0-1h-1a.5.5 0 0 0 0 1"/></symbol>
+  </defs>
+</svg>
+
+<style>
+  .intro { max-width: 60rem; }
+  .intro ul { margin: .25rem 0 0; padding-left: 1.1rem; color: var(--text-secondary); font-size: .9rem; line-height: 1.6; }
+  .look { margin: 2.25rem 0 3rem; }
+  .look-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .75rem 2rem; margin-bottom: .9rem; }
+  .look-head h3 { margin: 0; font-size: 1.15rem; }
+  .look-head p { margin: .15rem 0 0; color: var(--text-secondary); font-size: .9rem; }
+  .mode { display: inline-flex; border-radius: 10px; padding: 3px; background: var(--bg-tertiary); gap: 3px; }
+  .mode button { border: 0; background: transparent; color: var(--text-secondary); font: 600 .8rem Inter, system-ui, sans-serif; padding: .4rem .85rem; border-radius: 8px; cursor: pointer; }
+  .mode button.is-on { background: var(--bg-secondary); color: var(--text-primary); box-shadow: 0 1px 2px rgba(0,0,0,.15); }
+  .stage { overflow-x: auto; padding: 6px 6px 28px; }
+
+  /* ================= tokens ================= */
+  .nt { --navy:#131624; --navy-2:#1C2242; --navy-3:#262D52;
+        --em:#10B981; --em-hi:#34D399; --em-ink:#047857; --em-soft:#E6F7EF;
+        --amber-ink:#B45309; --amber:#D97706; --amber-soft:#FEF3DF;
+        --rose-ink:#BE123C; --rose:#E11D48; --rose-soft:#FFE7EC;
+        --ind-ink:#3F4AA6; --ind-soft:#EDEFFB;
+        --canvas:#F2F4F9; --surface:#FFFFFF; --surface-2:#F7F9FC; --line:#E3E7F0; --line-soft:#EEF1F6;
+        --ink:#0F1424; --ink-2:#2D3450; --muted:#69718B; --faint:#9AA1B7;
+        --shadow: 0 1px 2px rgba(15,20,36,.04), 0 14px 32px -16px rgba(15,20,36,.18);
+        --shadow-hero: 0 30px 56px -28px rgba(19,22,36,.7);
+        --topbar: rgba(255,255,255,.86); --chart-bar:#D5DBEA; --chart-grid:#EDF0F6; }
+  .nt.dark { --em-ink:#34D399; --em-soft:rgba(52,211,153,.13);
+             --amber-ink:#FBBF24; --amber-soft:rgba(251,191,36,.13);
+             --rose-ink:#FB7185; --rose-soft:rgba(251,113,133,.13);
+             --ind-ink:#A5B4FC; --ind-soft:rgba(129,140,248,.15);
+             --canvas:#0A0D18; --surface:#121729; --surface-2:#171D33; --line:#232A46; --line-soft:#1C233B;
+             --ink:#EBEEF7; --ink-2:#C9CEE3; --muted:#8E96B4; --faint:#5F6789;
+             --shadow: inset 0 1px 0 rgba(255,255,255,.035), 0 18px 36px -20px rgba(0,0,0,.8);
+             --shadow-hero: 0 30px 56px -28px rgba(0,0,0,.9);
+             --topbar: rgba(18,23,41,.88); --chart-bar:#2A3354; --chart-grid:#1C233B; }
+
+  /* ================= frame ================= */
+  .nt { display: grid; grid-template-columns: 236px minmax(0, 1fr); min-width: 1240px; background: var(--canvas); color: var(--ink);
+        font: 13px/1.45 Inter, "Segoe UI", system-ui, sans-serif; border-radius: 18px; overflow: hidden; text-align: left;
+        box-shadow: 0 2px 6px rgba(0,0,0,.08), 0 40px 80px -40px rgba(0,0,0,.45); transition: background .2s, color .2s; }
+  .nt * { box-sizing: border-box; }
+  .nt .i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .nt .i.sm { width: 14px; height: 14px; stroke-width: 2.2; }
+
+  /* sidebar */
+  .nt .sb { background: linear-gradient(180deg, #181C33 0%, var(--navy) 55%, #0F1220 100%); color: #B9BFD6; padding: 18px 14px 14px; display: flex; flex-direction: column; gap: 18px; }
+  .nt.dark .sb { background: linear-gradient(180deg, #121629 0%, #0D1020 100%); box-shadow: inset -1px 0 0 rgba(255,255,255,.05); }
+  .nt .logo { display: flex; align-items: center; gap: 11px; padding: 2px 6px; }
+  .nt .mk { width: 36px; height: 36px; border-radius: 11px; display: grid; place-items: center; font-weight: 800; font-size: 13px; letter-spacing: -.02em; color: #052E1F;
+            background: linear-gradient(145deg, #5EEAB2, #10B981 60%, #0C9C6C); box-shadow: inset 0 1px 0 rgba(255,255,255,.55), 0 6px 14px -4px rgba(16,185,129,.55); }
+  .nt .logo b { display: block; color: #fff; font-size: 13.5px; font-weight: 700; }
+  .nt .logo small { display: block; color: #7E86A6; font-size: 11.5px; }
+  .nt .nav { display: flex; flex-direction: column; gap: 2px; }
+  .nt .grp { font-size: 11.5px; color: #6F7799; padding: 12px 10px 6px; font-weight: 500; }
+  .nt .nv { display: flex; align-items: center; gap: 11px; padding: 8px 10px; border-radius: 10px; color: #B9BFD6; font-size: 13px; font-weight: 500; position: relative; }
+  .nt .nv .i { color: #8A92B2; }
+  .nt .nv.on { color: #fff; background: linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.05)); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 2px 6px rgba(0,0,0,.25); }
+  .nt .nv.on .i { color: var(--em-hi); }
+  .nt .nv.on::before { content: ""; position: absolute; left: -14px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--em-hi); box-shadow: 0 0 10px rgba(52,211,153,.6); }
+  .nt .badge { margin-left: auto; font-size: 11px; font-weight: 700; color: #052E1F; background: var(--em-hi); border-radius: 999px; padding: 0 7px; line-height: 18px; }
+  .nt .me { margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 12px; background: rgba(255,255,255,.05); box-shadow: inset 0 1px 0 rgba(255,255,255,.05); }
+  .nt .me b { display: block; color: #fff; font-size: 12.5px; }
+  .nt .me small { display: block; color: #7E86A6; font-size: 11px; }
+  .nt .me .i { margin-left: auto; color: #7E86A6; }
+
+  /* top bar */
+  .nt .mn { min-width: 0; }
+  .nt .tb { display: flex; align-items: center; gap: 12px; padding: 12px 28px; background: var(--topbar); border-bottom: 1px solid var(--line); backdrop-filter: blur(8px); }
+  .nt .crumb { flex: 1; color: var(--muted); font-size: 12.5px; }
+  .nt .crumb b { color: var(--ink); font-weight: 600; }
+  .nt .srch { display: flex; align-items: center; gap: 8px; width: 320px; padding: 8px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); color: var(--faint); box-shadow: inset 0 1px 2px rgba(15,20,36,.06); }
+  .nt .srch span:not(.kbd) { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nt .kbd { font-size: 10.5px; font-weight: 600; color: var(--muted); padding: 1px 6px; border-radius: 5px; background: var(--surface); border: 1px solid var(--line); box-shadow: 0 1px 0 var(--line); }
+  .nt .ib { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: var(--ink-2); background: var(--surface); border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(15,20,36,.05); position: relative; }
+  .nt .ib .dot { position: absolute; top: 8px; right: 9px; width: 7px; height: 7px; border-radius: 50%; background: var(--rose); box-shadow: 0 0 0 2px var(--surface); }
+  .nt .av { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; font-size: 12px; flex: none; }
+  .nt .av.navy { background: linear-gradient(145deg, #2B3360, #131624); color: #fff; box-shadow: 0 2px 6px rgba(19,22,36,.35); }
+
+  /* page */
+  .nt .pg { padding: 26px 28px 30px; }
+  .nt .ph { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 22px; }
+  .nt .h1 { font-size: 26px; font-weight: 800; letter-spacing: -.03em; line-height: 1.15; }
+  .nt .sub { display: flex; align-items: center; gap: 7px; color: var(--muted); margin-top: 6px; font-size: 13px; }
+  .nt .sub .i { width: 15px; height: 15px; }
+  .nt .acts { display: flex; gap: 10px; }
+  .nt .btn { display: inline-flex; align-items: center; gap: 8px; padding: 9px 14px; border-radius: 11px; font-weight: 600; font-size: 13px; color: var(--ink);
+             background: var(--surface); border: 1px solid var(--line); box-shadow: 0 1px 2px rgba(15,20,36,.06), inset 0 -1px 0 rgba(15,20,36,.04); }
+  .nt .btn .i { width: 16px; height: 16px; color: var(--muted); }
+  .nt .btn.pri { color: #fff; border-color: transparent; background: linear-gradient(180deg, #232A4D, var(--navy));
+                 box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 1px 2px rgba(0,0,0,.3), 0 10px 20px -10px rgba(19,22,36,.75); }
+  .nt .btn.pri .i { color: var(--em-hi); }
+  .nt.dark .btn.pri { background: linear-gradient(180deg, #34D399, #10B981); color: #04261A; box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 10px 22px -10px rgba(16,185,129,.7); }
+  .nt.dark .btn.pri .i { color: #04261A; }
+
+  /* money typography: rupees first, the prefix and the paisa quieter */
+  .nt .cur { font-size: .56em; font-weight: 600; margin-right: .2em; opacity: .62; letter-spacing: 0; }
+  .nt .dec { font-size: .6em; font-weight: 600; opacity: .5; letter-spacing: 0; }
+
+  /* hero: today */
+  .nt .hero { position: relative; border-radius: 22px; padding: 20px 8px 22px; color: #fff; overflow: hidden; margin-bottom: 18px;
+              background: radial-gradient(640px 260px at 92% -30%, rgba(52,211,153,.20), transparent 62%), linear-gradient(135deg, #1E2547 0%, var(--navy) 58%, #0F1221 100%);
+              box-shadow: inset 0 1px 0 rgba(255,255,255,.09), var(--shadow-hero); }
+  .nt.dark .hero { background: radial-gradient(640px 260px at 92% -30%, rgba(52,211,153,.16), transparent 62%), linear-gradient(135deg, #1B2244 0%, #141933 60%, #111528 100%);
+                   box-shadow: inset 0 0 0 1px rgba(255,255,255,.06), inset 0 1px 0 rgba(255,255,255,.08), var(--shadow-hero); }
+  .nt .hh { display: flex; justify-content: space-between; align-items: center; padding: 0 22px 16px; }
+  .nt .hh b { display: flex; align-items: center; gap: 9px; font-size: 14px; font-weight: 700; }
+  .nt .live { width: 8px; height: 8px; border-radius: 50%; background: var(--em-hi); box-shadow: 0 0 0 4px rgba(52,211,153,.18); }
+  .nt .hh span { color: #8D95B5; font-size: 12px; }
+  .nt .hgrid { display: grid; grid-template-columns: 1fr 1fr 1fr 1.25fr; }
+  .nt .ht { padding: 2px 22px; border-left: 1px solid rgba(255,255,255,.08); }
+  .nt .ht:first-child { border-left: 0; }
+  .nt .ttop { display: flex; align-items: center; gap: 10px; }
+  .nt .gchip { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; color: #DCE1F3;
+               background: linear-gradient(180deg, rgba(255,255,255,.12), rgba(255,255,255,.05)); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), inset 0 0 0 1px rgba(255,255,255,.06); }
+  .nt .gchip.em { color: var(--em-hi); background: linear-gradient(180deg, rgba(52,211,153,.24), rgba(52,211,153,.08)); box-shadow: inset 0 1px 0 rgba(255,255,255,.12), inset 0 0 0 1px rgba(52,211,153,.25); }
+  .nt .tl { color: #A9B0CC; font-size: 12.5px; font-weight: 500; }
+  .nt .tv { font-size: 30px; font-weight: 800; letter-spacing: -.035em; margin-top: 12px; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .nt .tv.em { color: var(--em-hi); }
+  .nt .tfoot { display: flex; align-items: center; gap: 8px; margin-top: 9px; font-size: 11.5px; color: #8D95B5; }
+  .nt .delta { display: inline-flex; align-items: center; gap: 3px; font-weight: 700; font-size: 11.5px; padding: 2px 7px 2px 5px; border-radius: 999px; }
+  .nt .hero .delta.up { color: #6EE7B7; background: rgba(52,211,153,.14); }
+  .nt .hero .delta.dn { color: #FDA4AF; background: rgba(251,113,133,.14); }
+  .nt .tdet { margin-top: 5px; font-size: 11.5px; color: #8D95B5; }
+  .nt .profit-wrap { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; }
+  .nt .spark { width: 132px; height: 44px; flex: none; margin-bottom: 2px; }
+
+  /* panels */
+  .nt .pnl { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: var(--shadow); }
+  .nt .pnh { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 15px 20px; border-bottom: 1px solid var(--line-soft); }
+  .nt .pt { font-size: 14.5px; font-weight: 700; letter-spacing: -.01em; display: flex; align-items: center; gap: 10px; }
+  .nt .ps { font-size: 12px; color: var(--muted); font-weight: 500; }
+  .nt .chip { font-size: 11.5px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--line); }
+  .nt .lnk { display: inline-flex; align-items: center; gap: 2px; color: var(--em-ink); font-weight: 600; font-size: 12.5px; }
+  .nt .lnk .i { width: 15px; height: 15px; }
+
+  /* this month */
+  .nt .mgrid { display: grid; grid-template-columns: repeat(4, 1fr); }
+  .nt .mc { padding: 18px 20px 20px; border-left: 1px solid var(--line-soft); }
+  .nt .mc:first-child { border-left: 0; }
+  .nt .mtop { display: flex; align-items: center; gap: 10px; }
+  .nt .ich { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; }
+  .nt .ich.ind { color: var(--ind-ink); background: var(--ind-soft); box-shadow: inset 0 0 0 1px rgba(63,74,166,.10); }
+  .nt .ich.em { color: var(--em-ink); background: var(--em-soft); box-shadow: inset 0 0 0 1px rgba(16,185,129,.16); }
+  .nt .ich.amb { color: var(--amber-ink); background: var(--amber-soft); box-shadow: inset 0 0 0 1px rgba(217,119,6,.14); }
+  .nt .ich.ros { color: var(--rose-ink); background: var(--rose-soft); box-shadow: inset 0 0 0 1px rgba(225,29,72,.12); }
+  .nt .ml { color: var(--muted); font-size: 12.5px; font-weight: 500; }
+  .nt .mv { font-size: 23px; font-weight: 800; letter-spacing: -.03em; margin-top: 12px; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .nt .mv.em { color: var(--em-ink); }
+  .nt .mfoot { margin-top: 10px; font-size: 11.5px; color: var(--muted); display: flex; align-items: center; gap: 8px; }
+  .nt .pnl .delta.up { color: var(--em-ink); background: var(--em-soft); }
+  .nt .pnl .delta.dn { color: var(--rose-ink); background: var(--rose-soft); }
+  .nt .bar { height: 6px; border-radius: 999px; background: var(--line-soft); overflow: hidden; margin-top: 12px; }
+  .nt .bar span { display: block; height: 100%; border-radius: 999px; }
+  .nt .bar .em { background: linear-gradient(90deg, #34D399, #10B981); }
+  .nt .bar .amb { background: linear-gradient(90deg, #FBBF24, #D97706); }
+  .nt .cap { margin-top: 7px; font-size: 11.5px; color: var(--muted); }
+  .nt .cap b { color: var(--ink-2); font-weight: 600; }
+
+  /* rows of panels */
+  .nt .row { display: grid; gap: 18px; margin-top: 18px; }
+  .nt .row.a { grid-template-columns: 1.65fr 1fr; }
+  .nt .row.b { grid-template-columns: 1.35fr 1fr; }
+  .nt .seg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); }
+  .nt .seg span { padding: 4px 10px; border-radius: 7px; font-size: 11.5px; font-weight: 600; color: var(--muted); }
+  .nt .seg span.on { background: var(--surface); color: var(--ink); box-shadow: 0 1px 2px rgba(15,20,36,.12), inset 0 0 0 1px var(--line); }
+  .nt .chart { padding: 14px 20px 18px; }
+  .nt .leg { display: flex; gap: 22px; margin-bottom: 6px; }
+  .nt .leg div { font-size: 11.5px; color: var(--muted); }
+  .nt .leg b { display: block; font-size: 15px; color: var(--ink); font-weight: 700; letter-spacing: -.01em; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .nt .leg i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 6px; vertical-align: 0; }
+  .nt .chart svg { display: block; width: 100%; height: auto; }
+  .nt .cb { fill: var(--chart-bar); }
+  .nt .cb.today { fill: var(--navy); }
+  .nt.dark .cb.today { fill: #4C5794; }
+  .nt .cg { stroke: var(--chart-grid); }
+  .nt .ca { fill: var(--muted); font-size: 11px; font-family: Inter, sans-serif; }
+  .nt .cl { fill: none; stroke: var(--em); stroke-width: 2.6; stroke-linejoin: round; stroke-linecap: round; }
+  .nt .cd { fill: var(--surface); stroke: var(--em); stroke-width: 2.4; }
+  .nt .tip rect { fill: var(--navy); }
+  .nt.dark .tip rect { fill: #E9ECF6; }
+  .nt .tip text { fill: #fff; font-family: Inter, sans-serif; font-size: 11px; }
+  .nt.dark .tip text { fill: #0F1424; }
+  .nt .tip .tt { font-weight: 700; }
+
+  /* balances and lists */
+  .nt .li { display: flex; align-items: center; gap: 12px; padding: 13px 20px; border-top: 1px solid var(--line-soft); }
+  .nt .li:first-child { border-top: 0; }
+  .nt .li .tx { flex: 1; min-width: 0; }
+  .nt .li .tx b { display: block; font-weight: 600; font-size: 13px; color: var(--ink); }
+  .nt .li .tx small { display: block; color: var(--muted); font-size: 11.5px; margin-top: 1px; }
+  .nt .li .amt { font-weight: 700; font-size: 14.5px; font-variant-numeric: tabular-nums; letter-spacing: -.01em; text-align: right; }
+  .nt .li .chev { color: var(--faint); }
+  .nt .sect { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px 8px; border-top: 1px solid var(--line-soft); font-size: 12px; font-weight: 600; color: var(--ink-2); }
+  .nt .pill { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+  .nt .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .nt .pill.em { color: var(--em-ink); background: var(--em-soft); }
+  .nt .pill.amb { color: var(--amber-ink); background: var(--amber-soft); }
+  .nt .pill.ros { color: var(--rose-ink); background: var(--rose-soft); }
+  .nt .pill.ind { color: var(--ind-ink); background: var(--ind-soft); }
+  .nt .count { font-size: 11px; font-weight: 700; color: var(--amber-ink); background: var(--amber-soft); border-radius: 999px; padding: 1px 8px; }
+  .nt .ini { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; font-weight: 700; font-size: 12px; flex: none; }
+  .nt .ini.c1 { background: #E8EBFA; color: #3F4AA6; } .nt .ini.c2 { background: #E3F6EE; color: #047857; }
+  .nt .ini.c3 { background: #FDF0DD; color: #B45309; } .nt .ini.c4 { background: #F3E8FB; color: #7E3AA8; }
+  .nt.dark .ini.c1 { background: rgba(129,140,248,.16); color: #A5B4FC; } .nt.dark .ini.c2 { background: rgba(52,211,153,.14); color: #6EE7B7; }
+  .nt.dark .ini.c3 { background: rgba(251,191,36,.14); color: #FCD34D; } .nt.dark .ini.c4 { background: rgba(192,132,252,.16); color: #D8B4FE; }
+  .nt .pbar { height: 8px; border-radius: 999px; background: var(--line-soft); margin-top: 7px; overflow: hidden; }
+  .nt .pbar span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #262D52, #131624); }
+  .nt.dark .pbar span { background: linear-gradient(90deg, #6D79C4, #4C5794); }
+  .nt .prod { padding: 12px 20px; border-top: 1px solid var(--line-soft); }
+  .nt .prod:first-child { border-top: 0; }
+  .nt .prod .top { display: flex; justify-content: space-between; gap: 10px; font-size: 12.5px; }
+  .nt .prod .top b { font-weight: 600; }
+  .nt .prod .top span { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .nt .prod small { color: var(--muted); font-size: 11.5px; }
+
+  /* invoices page */
+  .nt .kgrid { display: grid; grid-template-columns: repeat(6, 1fr); }
+  .nt .kgrid .mc:nth-child(1), .nt .kgrid .mc:nth-child(2) { grid-column: span 3; }
+  .nt .kgrid .mc:nth-child(3), .nt .kgrid .mc:nth-child(4), .nt .kgrid .mc:nth-child(5) { grid-column: span 2; border-top: 1px solid var(--line-soft); }
+  .nt .kgrid .mc:nth-child(3) { border-left: 0; }
+  .nt .toolbar { display: flex; flex-wrap: wrap; gap: 10px; padding: 14px 20px; border-bottom: 1px solid var(--line-soft); align-items: center; }
+  .nt .inp { display: flex; align-items: center; gap: 8px; padding: 8px 11px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); color: var(--faint); box-shadow: inset 0 1px 2px rgba(15,20,36,.05); min-width: 260px; flex: 1; }
+  .nt .sel { display: inline-flex; align-items: center; gap: 22px; padding: 8px 11px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); color: var(--ink-2); font-weight: 500; box-shadow: 0 1px 2px rgba(15,20,36,.04); }
+  .nt .sel .i { width: 15px; height: 15px; color: var(--faint); }
+  .nt table { width: 100%; border-collapse: collapse; }
+  .nt th { text-align: left; font-size: 12px; font-weight: 600; color: var(--muted); padding: 11px 20px; background: var(--surface-2); border-bottom: 1px solid var(--line-soft); white-space: nowrap; }
+  .nt td { padding: 13px 20px; border-bottom: 1px solid var(--line-soft); vertical-align: middle; }
+  .nt tr:last-child td { border-bottom: 0; }
+  .nt tr.hl td { background: var(--surface-2); }
+  .nt .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .nt td .who { display: flex; align-items: center; gap: 11px; }
+  .nt td .who b { display: block; font-weight: 600; }
+  .nt td .who small, .nt td small { display: block; color: var(--muted); font-size: 11.5px; }
+  .nt td .invno { font-weight: 700; color: var(--ink); letter-spacing: -.005em; }
+  .nt td .soft { color: var(--faint); }
+  .nt td .warn { color: var(--amber-ink); font-weight: 600; }
+  .nt .rowact { width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; color: var(--muted); border: 1px solid var(--line); background: var(--surface); }
+  .nt .tfoot2 { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 12px; }
+  .nt .pager { display: flex; gap: 6px; }
+  .nt .pager span { min-width: 30px; height: 30px; display: grid; place-items: center; border-radius: 8px; border: 1px solid var(--line); font-weight: 600; color: var(--ink-2); background: var(--surface); }
+  .nt .pager span.on { background: var(--navy); color: #fff; border-color: transparent; }
+  .nt.dark .pager span.on { background: #34D399; color: #04261A; }
+
+  /* ================= settings ================= */
+  .nt .ich.vio { color: #7E3AA8; background: #F3E8FB; box-shadow: inset 0 0 0 1px rgba(126,58,168,.12); }
+  .nt.dark .ich.vio { color: #D8B4FE; background: rgba(192,132,252,.16); }
+  .nt .ich.nav { color: #fff; background: linear-gradient(145deg, #2B3360, #131624); box-shadow: inset 0 1px 0 rgba(255,255,255,.14); }
+  .nt.dark .ich.nav { color: #C9CEE3; background: linear-gradient(145deg, #2A3256, #1A2040); }
+  .nt .ich.s { width: 28px; height: 28px; border-radius: 9px; }
+  .nt .ich.s .i { width: 15px; height: 15px; }
+  .nt .btn.em { color: #04261A; border-color: transparent; background: linear-gradient(180deg, #34D399, #10B981); box-shadow: inset 0 1px 0 rgba(255,255,255,.4), 0 10px 22px -10px rgba(16,185,129,.7); }
+  .nt .btn.em .i { color: #04261A; }
+  .nt .btn.glass { color: #fff; background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.12); box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
+  .nt .btn.glass .i { color: #A9B0CC; }
+  .nt .pt small { display: block; font-size: 12px; font-weight: 500; color: var(--muted); letter-spacing: 0; margin-top: 1px; }
+
+  /* business card hero */
+  .nt .idh { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 30px; align-items: center; padding: 24px 26px; }
+  .nt .idtop { display: flex; align-items: center; gap: 16px; }
+  .nt .lt { width: 64px; height: 64px; border-radius: 18px; display: flex; align-items: center; justify-content: center; flex: none; font-weight: 800; font-size: 20px; letter-spacing: -.03em; color: #131624;
+            background: linear-gradient(160deg, #FFFFFF, #E6EAF5); box-shadow: inset 0 -2px 0 rgba(19,22,36,.08), 0 12px 24px -12px rgba(0,0,0,.7); }
+  .nt .lt em { font-style: normal; color: #0C9C6C; }
+  .nt .idn { font-size: 24px; font-weight: 800; letter-spacing: -.03em; line-height: 1.15; }
+  .nt .idm { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; color: #A9B0CC; font-size: 12.5px; }
+  .nt .idm span { display: inline-flex; align-items: center; gap: 6px; }
+  .nt .idm .i { width: 14px; height: 14px; color: #6EE7B7; }
+  .nt .facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 20px; }
+  .nt .fact { padding: 10px 12px; border-radius: 13px; background: linear-gradient(180deg, rgba(255,255,255,.085), rgba(255,255,255,.035)); box-shadow: inset 0 1px 0 rgba(255,255,255,.08), inset 0 0 0 1px rgba(255,255,255,.05); }
+  .nt .fact small { display: block; color: #8D95B5; font-size: 11.5px; }
+  .nt .fact b { display: block; margin-top: 3px; font-size: 14px; font-weight: 700; letter-spacing: -.01em; }
+  .nt .fact b.warn { color: #FCD34D; }
+  .nt .idacts { display: flex; gap: 10px; margin-top: 18px; }
+
+  /* the invoice, as it prints */
+  .nt .pcap { color: #8D95B5; font-size: 11.5px; margin: 0 0 8px 2px; display: flex; align-items: center; gap: 6px; }
+  .nt .pcap .i { width: 13px; height: 13px; color: #6EE7B7; }
+  .nt .paper { background: #fff; color: #0F1424; border-radius: 14px; padding: 15px 16px 13px; box-shadow: 0 26px 44px -20px rgba(0,0,0,.75); }
+  .nt .pp-h { display: flex; gap: 10px; align-items: flex-start; }
+  .nt .pp-logo { width: 34px; height: 34px; border-radius: 9px; display: grid; place-items: center; font-weight: 800; font-size: 11.5px; color: #fff; background: #131624; flex: none; }
+  .nt .pp-h b { display: block; font-size: 13px; font-weight: 800; letter-spacing: -.01em; }
+  .nt .pp-h small { display: block; font-size: 10.5px; color: #69718B; line-height: 1.45; }
+  .nt .pp-no { margin-left: auto; text-align: right; }
+  .nt .pp-no b { font-size: 12px; }
+  .nt .pp-rule { height: 1px; background: #E3E7F0; margin: 11px 0 7px; }
+  .nt .pp-line { display: flex; justify-content: space-between; gap: 12px; font-size: 10.5px; color: #2D3450; padding: 2px 0; }
+  .nt .pp-line span:last-child, .nt .pp-tot span:last-child { font-variant-numeric: tabular-nums; }
+  .nt .pp-tot { display: flex; justify-content: space-between; margin-top: 7px; padding-top: 7px; border-top: 1px dashed #D5DBEA; font-size: 11.5px; font-weight: 800; }
+  .nt .pp-foot { margin-top: 10px; font-size: 10.5px; color: #B45309; background: #FEF3DF; border-radius: 8px; padding: 6px 8px; }
+
+  /* A: menu and section */
+  .nt .sg { display: grid; grid-template-columns: 252px minmax(0, 1fr); gap: 18px; align-items: start; }
+  .nt .smenu { padding: 8px 8px 10px; }
+  .nt .sgrp { font-size: 11.5px; font-weight: 600; color: var(--muted); padding: 13px 10px 6px; }
+  .nt .sgrp:first-child { padding-top: 6px; }
+  .nt .si { position: relative; display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 11px; font-weight: 500; color: var(--ink-2); }
+  .nt .si .n { margin-left: auto; font-size: 11.5px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .nt .si .pill { margin-left: auto; padding: 1px 8px; font-size: 11px; }
+  .nt .si.on { color: var(--ink); font-weight: 600; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--line), 0 1px 2px rgba(15,20,36,.06); }
+  .nt .si.on::before { content: ""; position: absolute; left: -8px; top: 9px; bottom: 9px; width: 3px; border-radius: 0 3px 3px 0; background: var(--em); box-shadow: 0 0 8px rgba(16,185,129,.45); }
+  .nt .frow { display: grid; grid-template-columns: 214px minmax(0, 1fr); gap: 26px; padding: 17px 20px; border-top: 1px solid var(--line-soft); }
+  .nt .pnh + .frow { border-top: 0; }
+  .nt .flab b { display: block; font-weight: 600; font-size: 13px; }
+  .nt .flab small { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; line-height: 1.45; }
+  .nt .fld { display: flex; align-items: center; min-height: 38px; padding: 8px 12px; border-radius: 11px; background: var(--surface-2); border: 1px solid #C3CADB; color: var(--ink); box-shadow: inset 0 1px 2px rgba(15,20,36,.06); }
+  .nt.dark .fld { border-color: #3A4368; }
+  .nt .fld.ta { min-height: 62px; align-items: flex-start; }
+  .nt .prow { display: flex; gap: 8px; align-items: center; }
+  .nt .prow .fld.sm { width: 120px; color: var(--muted); }
+  .nt .prow .grow { flex: 1; }
+  .nt .addl { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; color: var(--em-ink); font-weight: 600; font-size: 12.5px; }
+  .nt .addl .i { width: 15px; height: 15px; }
+  .nt .hint { margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+  .nt .lgrow { display: flex; align-items: center; gap: 14px; }
+  .nt .lgrow .lt { width: 58px; height: 58px; border-radius: 15px; font-size: 17px; box-shadow: inset 0 0 0 1px var(--line), 0 8px 16px -10px rgba(15,20,36,.45); }
+  .nt .lgrow b { display: block; font-weight: 600; }
+  .nt .lgrow small { display: block; color: var(--muted); font-size: 12px; }
+  .nt .lgrow .btn { margin-left: auto; }
+  .nt .savebar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 20px; border-top: 1px solid var(--line-soft); background: var(--surface-2); border-radius: 0 0 17px 17px; }
+  .nt .svst { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12.5px; font-weight: 500; }
+  .nt .svst .i { width: 15px; height: 15px; color: var(--em); }
+
+  /* B: tiles */
+  .nt .tsec { display: flex; align-items: center; gap: 10px; margin: 24px 2px 11px; }
+  .nt .tsec b { font-size: 14.5px; font-weight: 700; letter-spacing: -.01em; }
+  .nt .tsec span.ps { margin-left: 4px; }
+  .nt .tgrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .nt .tgrid.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .nt .tile { padding: 16px 18px; display: flex; flex-direction: column; }
+  .nt .tile .tt { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
+  .nt .tile .tt > .i { color: var(--faint); }
+  .nt .tile > b { font-size: 14px; font-weight: 700; letter-spacing: -.01em; }
+  .nt .tile > p { margin: 3px 0 0; color: var(--muted); font-size: 12px; line-height: 1.45; }
+  .nt .tile .tm { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 13px; align-items: center; }
+  .nt .tile .tm .cnt { font-size: 18px; font-weight: 800; letter-spacing: -.02em; margin-right: 4px; font-variant-numeric: tabular-nums; }
+  .nt .tile.hov { box-shadow: 0 0 0 1px rgba(16,185,129,.45), 0 18px 34px -18px rgba(15,20,36,.35); transform: translateY(-1px); }
+  .nt .tile.hov .tt > .i { color: var(--em-ink); }
+  .nt .avs { display: flex; margin-right: 4px; }
+  .nt .avs .ini { width: 26px; height: 26px; border-radius: 9px; font-size: 10.5px; box-shadow: 0 0 0 2px var(--surface); }
+  .nt .avs .ini + .ini { margin-left: -6px; }
+
+  /* ================= tabbed dashboard ================= */
+  .nt .tabsrow { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin: -4px 0 18px; }
+  .nt .tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); }
+  .nt .tabs button { display: inline-flex; align-items: center; gap: 8px; border: 0; background: transparent; color: var(--muted); font: 600 13px Inter, system-ui, sans-serif; padding: 8px 14px; border-radius: 10px; cursor: pointer; }
+  .nt .tabs button .i { width: 16px; height: 16px; }
+  .nt .tabs button.on { color: #fff; background: linear-gradient(180deg, #232A4D, var(--navy)); box-shadow: inset 0 1px 0 rgba(255,255,255,.14), 0 6px 14px -8px rgba(19,22,36,.8); }
+  .nt .tabs button.on .i { color: var(--em-hi); }
+  .nt.dark .tabs button.on { color: #04261A; background: linear-gradient(180deg, #34D399, #10B981); }
+  .nt.dark .tabs button.on .i { color: #04261A; }
+  .nt .tabp[hidden] { display: none; }
+  .nt .row.c { grid-template-columns: 1fr 1fr; }
+  .nt .row.d { grid-template-columns: 1.1fr 1fr 1fr; }
+  .nt .note { font-size: 11.5px; color: var(--muted); }
+
+  /* money position */
+  .nt .mpos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.15fr); align-items: stretch; }
+  .nt .mpos .mc { position: relative; }
+  .nt .mpos .op { position: absolute; left: -11px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-weight: 800; font-size: 13px; color: var(--muted); background: var(--surface); border: 1px solid var(--line); z-index: 1; }
+  .nt .mpos .net { position: relative; background: linear-gradient(160deg, var(--em-soft), transparent 70%); border-left: 1px solid var(--line-soft); padding: 18px 20px 20px; border-radius: 0 18px 18px 0; }
+  .nt .mpos .net .mv { color: var(--em-ink); font-size: 26px; }
+  .nt .banks { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 20px 16px; border-top: 1px solid var(--line-soft); align-items: center; }
+  .nt .banks .lab { font-size: 12px; color: var(--muted); font-weight: 600; margin-right: 4px; }
+  .nt .bchip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--line); font-size: 12px; }
+  .nt .bchip b { font-variant-numeric: tabular-nums; }
+  .nt .neg { color: var(--rose-ink); }
+
+  /* category bars */
+  .nt .cat { padding: 12px 20px; border-top: 1px solid var(--line-soft); }
+  .nt .cat:first-child { border-top: 0; }
+  .nt .cat .top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 12.5px; }
+  .nt .cat .top b { font-weight: 600; }
+  .nt .cat .top span { font-weight: 700; font-variant-numeric: tabular-nums; }
+  .nt .cat .meta { display: flex; justify-content: space-between; margin-top: 6px; font-size: 11.5px; color: var(--muted); }
+  .nt .cat .bar { margin-top: 7px; }
+
+  /* heatmap */
+  .nt .heat { padding: 14px 20px 18px; }
+  .nt .hm { display: grid; grid-template-columns: 34px repeat(12, minmax(0, 1fr)); gap: 4px; align-items: center; }
+  .nt .hm .d { font-size: 11px; color: var(--muted); font-weight: 600; }
+  .nt .hm .h { font-size: 10.5px; color: var(--faint); text-align: center; }
+  .nt .hm .c { height: 22px; border-radius: 6px; background: var(--line-soft); }
+  .nt .hleg { display: flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 11px; color: var(--muted); }
+  .nt .hleg i { width: 18px; height: 10px; border-radius: 3px; display: inline-block; }
+
+  /* lists with actions */
+  .nt .act { display: flex; gap: 6px; }
+  .nt .act span { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; color: var(--em-ink); background: var(--em-soft); }
+  .nt .act span .i { width: 15px; height: 15px; }
+  .nt .days { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .nt .days.amb { color: var(--amber-ink); background: var(--amber-soft); }
+  .nt .days.ros { color: var(--rose-ink); background: var(--rose-soft); }
+  .nt .days.em { color: var(--em-ink); background: var(--em-soft); }
+  .nt .dl { padding: 11px 20px; border-top: 1px solid var(--line-soft); }
+  .nt .dl:first-child { border-top: 0; }
+  .nt .dl .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; font-size: 12.5px; }
+  .nt .dl .top b { font-weight: 600; }
+  .nt .dl .bar { height: 7px; margin-top: 7px; }
+  .nt .bar .ros { background: linear-gradient(90deg, #FB7185, #E11D48); }
+  .nt .sub2 { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+  .nt .chart .ib2 { fill: #10B981; } .nt .chart .ob2 { fill: #F59E0B; }
+  .nt.dark .chart .ob2 { fill: #FBBF24; }
+</style>
+
+<div class="intro">
+  <h2>The dashboard, in tabs</h2>
+  <p class="subtitle">Click the tabs inside the screen to move between them, and use Light and Dark above it. Figures are samples; the build uses your real records.</p>
+  <ul>
+    <li><b>Overview</b> stays the quick morning check: today, this month, a short money position and the latest invoices.</li>
+    <li><b>Sales</b> adds the 12-month trend, sales and margin by category, your busiest days and hours, the average invoice and how much goes on credit.</li>
+    <li><b>Money</b> shows cash in hand, what customers owe and what you owe suppliers, and the net owed to you, with money in against money out each week and what went through each bank account. There is no bank balance: the app sees only what passes through it.</li>
+    <li><b>Stock</b> shows what the shelves are worth at cost, how many days your best sellers will last, and the stock that has not sold in 60 days.</li>
+    <li><b>Customers</b> lists regulars who stopped buying, with a call and WhatsApp button, and the customers added this month.</li>
+    <li>The 7, 30 and 90 day switch sets the period for every tab except Overview. Each tab has its own address, so a link can open Money directly.</li>
+  </ul>
+</div>
+<section class="look"><div class="look-head"><div><h3>Dashboard</h3><p>At a 1366px laptop width.</p></div><div class="mode"><button class="is-on" onclick="var l=this.closest('.look');l.querySelector('.nt').classList.remove('dark');this.classList.add('is-on');this.nextElementSibling.classList.remove('is-on')">Light</button><button onclick="var l=this.closest('.look');l.querySelector('.nt').classList.add('dark');this.classList.add('is-on');this.previousElementSibling.classList.remove('is-on')">Dark</button></div></div><div class="stage"><div class="nt"><aside class="sb"><div class="logo"><span class="mk">NT</span><span><b>Naimat Traders</b><small>Store management</small></span></div><div class="nav"><span class="nv on"><svg class="i"><use href="#i-dash"/></svg>Dashboard</span><span class="grp">Operations</span><span class="nv"><svg class="i"><use href="#i-file"/></svg>Sales invoices</span><span class="nv"><svg class="i"><use href="#i-wallet"/></svg>Payments and credits</span><span class="nv"><svg class="i"><use href="#i-bank"/></svg>Bank accounts</span><span class="nv"><svg class="i"><use href="#i-box"/></svg>Stock</span><span class="nv"><svg class="i"><use href="#i-receipt"/></svg>Expenses</span><span class="nv"><svg class="i"><use href="#i-route"/></svg>Recovery</span><span class="grp">Records</span><span class="nv"><svg class="i"><use href="#i-users"/></svg>Customers</span><span class="nv"><svg class="i"><use href="#i-bag"/></svg>Products</span><span class="nv"><svg class="i"><use href="#i-truck"/></svg>Suppliers</span><span class="nv"><svg class="i"><use href="#i-wage"/></svg>Payroll</span><span class="grp">Analysis</span><span class="nv"><svg class="i"><use href="#i-chart"/></svg>Reports</span><span class="grp">Administration</span><span class="nv"><svg class="i"><use href="#i-gear"/></svg>Settings</span></div><div class="me"><span class="av navy">SA</span><span><b>System Admin</b><small>Administrator</small></span><svg class="i sm"><use href="#i-out"/></svg></div></aside><div class="mn"><div class="tb"><div class="crumb"><b>Dashboard</b></div><div class="srch"><svg class="i sm"><use href="#i-search"/></svg><span>Search screens and invoices</span><span class="kbd">Ctrl K</span></div><span class="ib"><svg class="i"><use href="#i-sun"/></svg></span><span class="btn pri"><svg class="i"><use href="#i-plus"/></svg>New sale</span></div><div class="pg"><div class="ph"><div><div class="h1">Dashboard</div><div class="sub"><svg class="i"><use href="#i-cal"/></svg>Monday 16 November 2026, Asia/Karachi</div></div><div class="acts"><span class="btn"><svg class="i"><use href="#i-wallet"/></svg>Payments</span><span class="btn"><svg class="i"><use href="#i-box"/></svg>Stock</span><span class="btn pri"><svg class="i"><use href="#i-plus"/></svg>New sale</span></div></div><div class="tabsrow"><div class="tabs" role="tablist"><button class="on" data-tab="overview" onclick="var r=this.closest('.nt');r.querySelectorAll('.tabp').forEach(function(p){p.hidden=p.dataset.tab!==this.dataset.tab}.bind(this));r.querySelectorAll('.tabs button').forEach(function(b){b.classList.toggle('on',b===this)}.bind(this));r.querySelector('.period').style.visibility=this.dataset.tab==='overview'?'hidden':'visible'"><svg class="i"><use href="#i-dash"/></svg>Overview</button><button class="" data-tab="sales" onclick="var r=this.closest('.nt');r.querySelectorAll('.tabp').forEach(function(p){p.hidden=p.dataset.tab!==this.dataset.tab}.bind(this));r.querySelectorAll('.tabs button').forEach(function(b){b.classList.toggle('on',b===this)}.bind(this));r.querySelector('.period').style.visibility=this.dataset.tab==='overview'?'hidden':'visible'"><svg class="i"><use href="#i-trend"/></svg>Sales</button><button class="" data-tab="money" onclick="var r=this.closest('.nt');r.querySelectorAll('.tabp').forEach(function(p){p.hidden=p.dataset.tab!==this.dataset.tab}.bind(this));r.querySelectorAll('.tabs button').forEach(function(b){b.classList.toggle('on',b===this)}.bind(this));r.querySelector('.period').style.visibility=this.dataset.tab==='overview'?'hidden':'visible'"><svg class="i"><use href="#i-wallet"/></svg>Money</button><button class="" data-tab="stock" onclick="var r=this.closest('.nt');r.querySelectorAll('.tabp').forEach(function(p){p.hidden=p.dataset.tab!==this.dataset.tab}.bind(this));r.querySelectorAll('.tabs button').forEach(function(b){b.classList.toggle('on',b===this)}.bind(this));r.querySelector('.period').style.visibility=this.dataset.tab==='overview'?'hidden':'visible'"><svg class="i"><use href="#i-box"/></svg>Stock</button><button class="" data-tab="customers" onclick="var r=this.closest('.nt');r.querySelectorAll('.tabp').forEach(function(p){p.hidden=p.dataset.tab!==this.dataset.tab}.bind(this));r.querySelectorAll('.tabs button').forEach(function(b){b.classList.toggle('on',b===this)}.bind(this));r.querySelector('.period').style.visibility=this.dataset.tab==='overview'?'hidden':'visible'"><svg class="i"><use href="#i-users"/></svg>Customers</button></div><div class="seg period" style="visibility:hidden"><span>7 days</span><span class="on">30 days</span><span>90 days</span></div></div><div class="tabp" data-tab="overview"><section class="hero"><div class="hh"><b><span class="live"></span>Today</b><span>Compared with last Monday</span></div><div class="hgrid"><div class="ht"><div class="ttop"><span class="gchip"><svg class="i"><use href="#i-file"/></svg></span><span class="tl">Sales</span></div><div class="tv"><span class="cur">Rs</span>48,250<span class="dec">.00</span></div><div class="tfoot"><span class="delta up"><svg class="i sm"><use href="#i-up"/></svg>12.4%</span>23 invoices</div><div class="tdet">Rs 9,400 went on credit</div></div><div class="ht"><div class="ttop"><span class="gchip"><svg class="i"><use href="#i-in"/></svg></span><span class="tl">Received</span></div><div class="tv"><span class="cur">Rs</span>41,800<span class="dec">.00</span></div><div class="tfoot"><span class="delta up"><svg class="i sm"><use href="#i-up"/></svg>4.1%</span>17 receipts</div><div class="tdet">Including recoveries</div></div><div class="ht"><div class="ttop"><span class="gchip"><svg class="i"><use href="#i-cash"/></svg></span><span class="tl">Cash in hand</span></div><div class="tv"><span class="cur">Rs</span>56,574<span class="dec">.00</span></div><div class="tfoot">Rs 32,100 in, Rs 8,450 out today</div></div><div class="ht"><div class="ttop"><span class="gchip em"><svg class="i"><use href="#i-trend"/></svg></span><span class="tl">Gross profit</span></div><div class="tv em"><span class="cur">Rs</span>7,930<span class="dec">.00</span></div><div class="tfoot"><span class="delta up"><svg class="i sm"><use href="#i-up"/></svg>9.6%</span>16.4% margin</div><div class="tdet">Net Rs 6,180 after today&rsquo;s expenses</div></div></div></section><div class="pnl"><div class="pnh"><div class="pt">This month <span class="chip">1 to 16 Nov</span></div><span class="lnk">Profit and loss report<svg class="i"><use href="#i-chev"/></svg></span></div><div class="mgrid"><div class="mc"><div class="mtop"><span class="ich ind"><svg class="i"><use href="#i-file"/></svg></span><span class="ml">Sales</span></div><div class="mv "><span class="cur">Rs</span>642,300<span class="dec">.00</span></div><div class="mfoot"><span class="delta up"><svg class="i sm"><use href="#i-up"/></svg>8.4%</span>vs 1 to 16 Oct</div></div><div class="mc"><div class="mtop"><span class="ich em"><svg class="i"><use href="#i-trend"/></svg></span><span class="ml">Gross profit</span></div><div class="mv "><span class="cur">Rs</span>98,420<span class="dec">.00</span></div><div class="mfoot">15.3% margin</div></div><div class="mc"><div class="mtop"><span class="ich amb"><svg class="i"><use href="#i-receipt"/></svg></span><span class="ml">Expenses</span></div><div class="mv "><span class="cur">Rs</span>31,760<span class="dec">.00</span></div><div class="mfoot">32 recorded</div></div><div class="mc"><div class="mtop"><span class="ich em"><svg class="i"><use href="#i-coin"/></svg></span><span class="ml">Net profit</span></div><div class="mv em"><span class="cur">Rs</span>66,660<span class="dec">.00</span></div><div class="mfoot">10.4% margin</div></div></div></div><div class="row b"><div class="pnl"><div class="pnh"><div class="pt"><span class="ich em"><svg class="i"><use href="#i-scale"/></svg></span><span>Money position<small>Cash in hand, and what is owed both ways</small></span></div><span class="lnk">Money tab<svg class="i"><use href="#i-chev"/></svg></span></div><div class="li"><div class="tx"><b>Cash in hand</b><small>Counted from 1 Sep</small></div><div class="amt"><span class="cur">Rs</span>56,574<span class="dec">.00</span></div></div><div class="li"><div class="tx"><b>Customers owe you</b><small>148 customers, 12 over 90 days</small></div><div class="amt"><span class="cur">Rs</span>380,576<span class="dec">.00</span></div></div><div class="li"><div class="tx"><b>You owe suppliers</b><small>9 suppliers</small></div><div class="amt neg">&minus;<span class="cur">Rs</span>123,500<span class="dec">.00</span></div></div><div class="li"><div class="tx"><b>Net owed to you</b><small>What customers owe, less what you owe suppliers</small></div><div class="amt" style="color:var(--em-ink)"><span class="cur">Rs</span>257,076<span class="dec">.00</span></div></div></div><div class="pnl"><div class="pnh"><div class="pt"><span class="ich ind"><svg class="i"><use href="#i-file"/></svg></span><span>Recent invoices<small>The last five sales</small></span></div><span class="lnk">All invoices<svg class="i"><use href="#i-chev"/></svg></span></div><div class="li"><span class="ini c1">MS</span><div class="tx"><b>Madina Store</b><small>NT-000412 at 4:12 pm</small></div><span class="pill em">Paid</span><div class="amt"><span class="cur">Rs</span>6,450<span class="dec">.00</span></div></div><div class="li"><span class="ini c2">BT</span><div class="tx"><b>Bismillah Traders</b><small>NT-000411 at 3:40 pm</small></div><span class="pill amb">Part paid</span><div class="amt"><span class="cur">Rs</span>18,200<span class="dec">.00</span></div></div><div class="li"><span class="ini c3">HK</span><div class="tx"><b>Hafeez Kiryana</b><small>NT-000410 at 1:05 pm</small></div><span class="pill ros">On credit</span><div class="amt"><span class="cur">Rs</span>9,400<span class="dec">.00</span></div></div><div class="li"><span class="ini c4">AZ</span><div class="tx"><b>Al Zahra Mart</b><small>NT-000409 at 12:20 pm</small></div><span class="pill em">Paid</span><div class="amt"><span class="cur">Rs</span>3,150<span class="dec">.00</span></div></div></div></div></div><div class="tabp" data-tab="sales" hidden><div class="pnl"><div class="mgrid"><div class="mc"><div class="mtop"><span class="ich ind"><svg class="i"><use href="#i-file"/></svg></span><span class="ml">Sales</span></div><div class="mv "><span class="cur">Rs</span>1,225,400<span class="dec">.00</span></div><div class="mfoot"><span class="delta up"><svg class="i sm"><use href="#i-up"/></svg>3.4%</span>last 30 days</div></div><div class="mc"><div class="mtop"><span class="ich ind"><svg class="i"><use href="#i-receipt"/></svg></span><span class="ml">Invoices</span></div><div class="mv ">552</div><div class="mfoot">18 a day on average</div></div><div class="mc"><div class="mtop"><span class="ich em"><svg class="i"><use href="#i-coin"/></svg></span><span class="ml">Average invoice</span></div><div class="mv "><span class="cur">Rs</span>2,220<span class="dec">.00</span></div><div class="mfoot"><span class="delta up"><svg class="i sm"><use href="#i-up"/></svg>Rs 96</span>vs the 30 days before</div></div><div class="mc"><div class="mtop"><span class="ich amb"><svg class="i"><use href="#i-clock"/></svg></span><span class="ml">Went on credit</span></div><div class="mv">38%</div><div class="bar"><span class="amb" style="width:38%"></span></div><div class="cap"><b>Rs 465,650</b> of sales not yet paid at the counter</div></div></div></div><div class="row a"><div class="pnl"><div class="pnh"><div class="pt"><span class="ich ind"><svg class="i"><use href="#i-trend"/></svg></span><span>Sales and profit, last 12 months<small>November so far in navy; the line is gross profit</small></span></div></div><div class="chart"><div class="leg"><div><i style="background:var(--chart-bar)"></i>Sales<b>Rs 14.4m</b></div><div><i style="background:var(--em)"></i>Gross profit<b>Rs 2.26m</b></div><div>Best month<b>August</b></div></div><svg viewBox="0 0 640 220"><line class="cg" x1="34" x2="640" y1="190.0" y2="190.0"/><text class="ca" x="0" y="194.0">0</text><line class="cg" x1="34" x2="640" y1="146.0" y2="146.0"/><text class="ca" x="0" y="150.0">0.3m</text><line class="cg" x1="34" x2="640" y1="102.0" y2="102.0"/><text class="ca" x="0" y="106.0">0.7m</text><line class="cg" x1="34" x2="640" y1="58.0" y2="58.0"/><text class="ca" x="0" y="62.0">1.0m</text><line class="cg" x1="34" x2="640" y1="14.0" y2="14.0"/><text class="ca" x="0" y="18.0">1.4m</text><rect class="cb" x="42.9" y="66.8" width="31.8" height="123.2" rx="5"/><text class="ca" x="58.8" y="208" text-anchor="middle">Dec</text><rect class="cb" x="92.6" y="59.3" width="31.8" height="130.7" rx="5"/><text class="ca" x="108.5" y="208" text-anchor="middle">Jan</text><rect class="cb" x="142.3" y="74.3" width="31.8" height="115.7" rx="5"/><text class="ca" x="158.2" y="208" text-anchor="middle">Feb</text><rect class="cb" x="191.9" y="50.5" width="31.8" height="139.5" rx="5"/><text class="ca" x="207.8" y="208" text-anchor="middle">Mar</text><rect class="cb" x="241.6" y="41.7" width="31.8" height="148.3" rx="5"/><text class="ca" x="257.5" y="208" text-anchor="middle">Apr</text><rect class="cb" x="291.3" y="31.0" width="31.8" height="159.0" rx="5"/><text class="ca" x="307.2" y="208" text-anchor="middle">May</text><rect class="cb" x="340.9" y="37.9" width="31.8" height="152.1" rx="5"/><text class="ca" x="356.8" y="208" text-anchor="middle">Jun</text><rect class="cb" x="390.6" y="27.8" width="31.8" height="162.2" rx="5"/><text class="ca" x="406.5" y="208" text-anchor="middle">Jul</text><rect class="cb" x="440.3" y="21.5" width="31.8" height="168.5" rx="5"/><text class="ca" x="456.2" y="208" text-anchor="middle">Aug</text><rect class="cb" x="489.9" y="41.0" width="31.8" height="149.0" rx="5"/><text class="ca" x="505.8" y="208" text-anchor="middle">Sep</text><rect class="cb" x="539.6" y="36.0" width="31.8" height="154.0" rx="5"/><text class="ca" x="555.5" y="208" text-anchor="middle">Oct</text><rect class="cb today" x="589.3" y="109.3" width="31.8" height="80.7" rx="5"/><text class="ca" x="605.2" y="208" text-anchor="middle">Nov</text><polyline class="cl" points="58.8,115.6 108.5,109.5 158.2,120.1 207.8,104.0 257.5,98.0 307.2,89.9 356.8,96.5 406.5,88.9 456.2,84.9 505.8,100.5 555.5,96.0 605.2,140.7"/><circle class="cd" cx="58.8" cy="115.6" r="3.2"/><circle class="cd" cx="108.5" cy="109.5" r="3.2"/><circle class="cd" cx="158.2" cy="120.1" r="3.2"/><circle class="cd" cx="207.8" cy="104.0" r="3.2"/><circle class="cd" cx="257.5" cy="98.0" r="3.2"/><circle class="cd" cx="307.2" cy="89.9" r="3.2"/><circle class="cd" cx="356.8" cy="96.5" r="3.2"/><circle class="cd" cx="406.5" cy="88.9" r="3.2"/><circle class="cd" cx="456.2" cy="84.9" r="3.2"/><circle class="cd" cx="505.8" cy="100.5" r="3.2"/><circle class="cd" cx="555.5" cy="96.0" r="3.2"/><circle class="cd" cx="605.2" cy="140.7" r="3.2"/></svg></div></div><div class="pnl"><div class="pnh"><div class="pt"><span class="ich ind"><svg class="i"><use href="#i-pie"/></svg></span><span>Sales by category<small>Last 30 days, with each one&rsquo;s margin</small></span></div></div><div class="cat"><div class="top"><b>Beverages</b><span><span class="cur">Rs</span>214,600</span></div><div class="bar"><span class="em" style="width:100%"></span></div><div class="meta"><span>Tea, soft drinks, water</span><span>31% margin</span></div></div><div class="cat"><div class="top"><b>Grains &amp; Pulses</b><span><span class="cur">Rs</span>186,300</span></div><div class="bar"><span class="em" style="width:87%"></span></div><div class="meta"><span>Rice, flour, lentils</span><span>12% margin</span></div></div><div class="cat"><div class="top"><b>Dairy</b><span><span class="cur">Rs</span>141,800</span></div><div class="bar"><span class="em" style="width:66%"></span></div><div class="meta"><span>Milk, butter, yoghurt</span><span>18% margin</span></div></div><div class="cat"><div class="top"><b>Household</b><span><span class="cur">Rs</span>99,600</span></div><div class="bar"><span class="em" style="width:46%"></span></div><div class="meta"><span>Cleaning and paper goods</span><span>24% margin</span></div></div></div></div><div class="row b"><div class="pnl"><div class="pnh"><div class="pt"><span class="ich em"><svg class="i"><use href="#i-clock"/></svg></span><span>Busiest days and hours<small>Sales by hour over the last 30 days, darker is busier</small></span></div></div><div class="heat"><div class="hm"><span></span><span class="h">8</span><span class="h">9</span><span class="h">10</span><span class="h">11</span><span class="h">12</span><span class="h">1</span><span class="h">2</span><span class="h">3</span><span class="h">4</span><span class="h">5</span><span class="h">6</span><span class="h">7</span><span class="d">Mon</span><span class="c" style="background:rgba(16,185,129,0.32)" title="Mon 8"></span><span class="c" style="background:rgba(16,185,129,0.45)" title="Mon 9"></span><span class="c" style="background:rgba(16,185,129,0.61)" title="Mon 10"></span><span class="c" style="background:rgba(16,185,129,0.68)" title="Mon 11"></span><span class="c" style="background:rgba(16,185,129,0.61)" title="Mon 12"></span><span class="c" style="background:rgba(16,185,129,0.45)" title="Mon 1"></span><span class="c" style="background:rgba(16,185,129,0.32)" title="Mon 2"></span><span class="c" style="background:rgba(16,185,129,0.30)" title="Mon 3"></span><span class="c" style="background:rgba(16,185,129,0.42)" title="Mon 4"></span><span class="c" style="background:rgba(16,185,129,0.60)" title="Mon 5"></span><span class="c" style="background:rgba(16,185,129,0.60)" title="Mon 6"></span><span class="c" style="background:rgba(16,185,129,0.41)" title="Mon 7"></span><span class="d">Tue</span><span class="c" style="background:rgba(16,185,129,0.32)" title="Tue 8"></span><span class="c" style="background:rgba(16,185,129,0.45)" title="Tue 9"></span><span class="c" style="background:rgba(16,185,129,0.61)" title="Tue 10"></span><span class="c" style="background:rgba(16,185,129,0.68)" title="Tue 11"></span><span class="c" style="background:rgba(16,185,129,0.61)" title="Tue 12"></span><span class="c" style="background:rgba(16,185,129,0.45)" title="Tue 1"></span><span class="c" style="background:rgba(16,185,129,0.32)" title="Tue 2"></span><span class="c" style="background:rgba(16,185,129,0.30)" title="Tue 3"></span><span class="c" style="background:rgba(16,185,129,0.42)" title="Tue 4"></span><span class="c" style="background:rgba(16,185,129,0.60)" title="Tue 5"></span><span class="c" style="background:rgba(16,185,129,0.60)" title="Tue 6"></span><span class="c" style="background:rgba(16,185,129,0.41)" title="Tue 7"></span><span class="d">Wed</span><span class="c" style="background:rgba(16,185,129,0.32)" title="Wed 8"></span><span class="c" style="background:rgba(16,185,129,0.45)" title="Wed 9"></span><span class="c" style="background:rgba(16,185,129,0.61)" title="Wed 10"></span><span class="c" style="background:rgba(16,185,129,0.68)" title="Wed 11"></span><span class="c" style="background:rgba(16,185,129,0.61)" title="Wed 12"></span><span class="c" style="background:rgba(16,185,129,0.45)" title="Wed 1"></span><span class="c" style="background:rgba(16,185,129,0.32)" title="Wed 2"></span><span class="c" style="background:rgba(16,185,129,0.30)" title="Wed 3"></span><span class="c" style="background:rgba(16,185,129,0.42)" title="Wed 4"></span><span class="c" style="background:rgba(16,185,129,0.60)" title="Wed 5"></span><span class="c" style="background:rgba(16,185,129,0.60)" title="Wed 6"></span><span class="c" style="background:rgba(16,185,129,0.41)" title="Wed 7"></span><span class="d">Thu</span><span class="c" style="background:rgba(16,185,129,0.32)" title="Thu 8"></span><span class="c" style="background:rgba(16,185,129,0.45)" title="Thu 9"></span><span class="c" style="background:rgba(16,185,129,0.61)" title="Thu 10"></span><span class="c" style="background:rgba(16,185,129,0.68)" title="Thu 11"></span><span class="c" style="background:rgba(16,185,129,0.61)" title="Thu 12"></span><span class="c" style="background:rgba(16,185,129,0.45)" title="Thu 1"></span><span class="c" style="background:rgba(16,185,129,0.32)" title="Thu 2"></span><span class="c" style="background:rgba(16,185,129,0.30)" title="Thu 3"></span><span class="c" style="background:rgba(16,185,129,0.42)" title="Thu 4"></span><span class="c" style="background:rgba(16,185,129,0.60)" title="Thu 5"></span><span class="c" style="background:rgba(16,185,129,0.60)" title="Thu 6"></span><span class="c" style="background:rgba(16,185,129,0.41)" title="Thu 7"></span><span class="d">Fri</span><span class="c" style="background:rgba(16,185,129,0.32)" title="Fri 8"></span><span class="c" style="background:rgba(16,185,129,0.45)" title="Fri 9"></span><span class="c" style="background:rgba(16,185,129,0.61)" title="Fri 10"></span><span class="c" style="background:rgba(16,185,129,0.68)" title="Fri 11"></span><span class="c" style="background:rgba(16,185,129,0.18)" title="Fri 12"></span><span class="c" style="background:rgba(16,185,129,0.14)" title="Fri 1"></span><span class="c" style="background:rgba(16,185,129,0.10)" title="Fri 2"></span><span class="c" style="background:rgba(16,185,129,0.30)" title="Fri 3"></span><span class="c" style="background:rgba(16,185,129,0.42)" title="Fri 4"></span><span class="c" style="background:rgba(16,185,129,0.60)" title="Fri 5"></span><span class="c" style="background:rgba(16,185,129,0.60)" title="Fri 6"></span><span class="c" style="background:rgba(16,185,129,0.41)" title="Fri 7"></span><span class="d">Sat</span><span class="c" style="background:rgba(16,185,129,0.36)" title="Sat 8"></span><span class="c" style="background:rgba(16,185,129,0.52)" title="Sat 9"></span><span class="c" style="background:rgba(16,185,129,0.70)" title="Sat 10"></span><span class="c" style="background:rgba(16,185,129,0.78)" title="Sat 11"></span><span class="c" style="background:rgba(16,185,129,0.70)" title="Sat 12"></span><span class="c" style="background:rgba(16,185,129,0.52)" title="Sat 1"></span><span class="c" style="background:rgba(16,185,129,0.37)" title="Sat 2"></span><span class="c" style="background:rgba(16,185,129,0.34)" title="Sat 3"></span><span class="c" style="background:rgba(16,185,129,0.48)" title="Sat 4"></span><span class="c" style="background:rgba(16,185,129,0.70)" title="Sat 5"></span><span class="c" style="background:rgba(16,185,129,0.69)" title="Sat 6"></span><span class="c" style="background:rgba(16,185,129,0.48)" title="Sat 7"></span><span class="d">Sun</span><span class="c" style="background:rgba(16,185,129,0.14)" title="Sun 8"></span><span class="c" style="background:rgba(16,185,129,0.20)" title="Sun 9"></span><span class="c" style="background:rgba(16,185,129,0.27)" title="Sun 10"></span><span class="c" style="background:rgba(16,185,129,0.31)" title="Sun 11"></span><span class="c" style="background:rgba(16,185,129,0.27)" title="Sun 12"></span><span class="c" style="background:rgba(16,185,129,0.20)" title="Sun 1"></span><span class="c" style="background:rgba(16,185,129,0.15)" title="Sun 2"></span><span class="c" style="background:rgba(16,185,129,0.13)" title="Sun 3"></span><span class="c" style="background:rgba(16,185,129,0.19)" title="Sun 4"></span><span class="c" style="background:rgba(16,185,129,0.27)" title="Sun 5"></span><span class="c" style="background:rgba(16,185,129,0.27)" title="Sun 6"></span><span class="c" style="background:rgba(16,185,129,0.19)" title="Sun 7"></span></div><div class="hleg">Quieter<i style="background:rgba(16,185,129,.12)"></i><i style="background:rgba(16,185,129,.35)"></i><i style="background:rgba(16,185,129,.6)"></i><i style="background:rgba(16,185,129,.9)"></i>Busier<span style="margin-left:auto">Busiest: Saturday 6 to 7 pm</span></div></div></div><div class="pnl"><div class="pnh"><div class="pt"><span class="ich ind"><svg class="i"><use href="#i-bag"/></svg></span><span>Top products<small>By sales, last 30 days</small></span></div></div><div class="prod"><div class="top"><b>Tapal Danedar 950 g</b><span><span class="cur">Rs</span>96,400</span></div><div class="pbar"><span style="width:100%"></span></div><small>412 packs</small></div><div class="prod"><div class="top"><b>Basmati rice 5 kg</b><span><span class="cur">Rs</span>88,200</span></div><div class="pbar"><span style="width:91%"></span></div><small>49 bags</small></div><div class="prod"><div class="top"><b>Dalda cooking oil 3 L</b><span><span class="cur">Rs</span>71,300</span></div><div class="pbar"><span style="width:74%"></span></div><small>38 tins</small></div><div class="prod"><div class="top"><b>Nestle milk pack 1 L</b><span><span class="cur">Rs</span>52,800</span></div><div class="pbar"><span style="width:55%"></span></div><small>176 packs</small></div><div class="prod"><div class="top"><b>Surf Excel 1 kg</b><span><span class="cur">Rs</span>38,900</span></div><div class="pbar"><span style="width:40%"></span></div><small>97 packs</small></div></div></div></div><div class="tabp" data-tab="money" hidden><div class="pnl"><div class="pnh"><div class="pt"><span class="ich em"><svg class="i"><use href="#i-scale"/></svg></span><span>Money position<small>Cash in hand, and what is owed both ways, right now</small></span></div></div><div class="mpos"><div class="mc"><div class="mtop"><span class="ich em"><svg class="i"><use href="#i-cash"/></svg></span><span class="ml">Cash in hand</span></div><div class="mv "><span class="cur">Rs</span>56,574<span class="dec">.00</span></div><div class="mfoot">Counted from 1 Sep</div></div><div class="mc"><div class="mtop"><span class="ich ind"><svg class="i"><use href="#i-users"/></svg></span><span class="ml">Customers owe you</span></div><div class="mv"><span class="cur">Rs</span>380,576<span class="dec">.00</span></div><div class="mfoot">148 customers, 12 over 90 days</div></div><div class="mc"><span class="op">&minus;</span><div class="mtop"><span class="ich ros"><svg class="i"><use href="#i-truck"/></svg></span><span class="ml">You owe suppliers</span></div><div class="mv neg"><span class="cur">Rs</span>123,500<span class="dec">.00</span></div><div class="mfoot">9 suppliers</div></div><div class="net"><span class="op">=</span><div class="mtop"><span class="ich em"><svg class="i"><use href="#i-scale"/></svg></span><span class="ml">Net owed to you</span></div><div class="mv"><span class="cur">Rs</span>257,076<span class="dec">.00</span></div><div class="mfoot">Customers owe more than you owe</div></div></div><div class="banks"><span class="lab">Through the banks, last 30 days</span><span class="bchip"><svg class="i sm"><use href="#i-bank"/></svg>HBL current <b>in Rs 182,100</b><span class="note">out Rs 95,000</span></span><span class="bchip"><svg class="i sm"><use href="#i-bank"/></svg>Meezan business <b>in Rs 63,200</b><span class="note">out Rs 28,400</span></span><span class="note" style="margin-left:auto">The app sees only what passes through it, so it shows no bank balance.</span></div></div><div class="row a"><div class="pnl"><div class="pnh"><div class="pt"><span class="ich em"><svg class="i"><use href="#i-swap"/></svg></span><span>Money in and out<small>Each week: received from customers, against paid to suppliers and expenses</small></span></div></div><div class="chart"><div class="leg"><div><i style="background:#10B981"></i>Money in<b>Rs 1.78m</b></div><div><i style="background:#F59E0B"></i>Money out<b>Rs 1.24m</b></div><div>Left over<b style="color:var(--em-ink)">Rs 536,000</b></div></div><svg viewBox="0 0 560 210"><line class="cg" x1="34" x2="560" y1="182.0" y2="182.0"/><text class="ca" x="0" y="186.0">0k</text><line class="cg" x1="34" x2="560" y1="129.5" y2="129.5"/><text class="ca" x="0" y="133.5">100k</text><line class="cg" x1="34" x2="560" y1="77.0" y2="77.0"/><text class="ca" x="0" y="81.0">200k</text><line class="cg" x1="34" x2="560" y1="24.5" y2="24.5"/><text class="ca" x="0" y="28.5">300k</text><rect class="ib2" x="45.8" y="56.0" width="22.2" height="126.0" rx="4"/><rect class="ob2" x="71.0" y="91.7" width="22.2" height="90.3" rx="4"/><text class="ca" x="68.0" y="200" text-anchor="middle">5 Oct</text><rect class="ib2" x="119.8" y="44.5" width="22.2" height="137.5" rx="4"/><rect class="ob2" x="145.0" y="82.2" width="22.2" height="99.8" rx="4"/><text class="ca" x="142.0" y="200" text-anchor="middle">12 Oct</text><rect class="ib2" x="193.8" y="50.2" width="22.2" height="131.8" rx="4"/><rect class="ob2" x="219.0" y="74.4" width="22.2" height="107.6" rx="4"/><text class="ca" x="216.0" y="200" text-anchor="middle">19 Oct</text><rect class="ib2" x="267.8" y="35.0" width="22.2" height="147.0" rx="4"/><rect class="ob2" x="293.0" y="93.8" width="22.2" height="88.2" rx="4"/><text class="ca" x="290.0" y="200" text-anchor="middle">26 Oct</text><rect class="ib2" x="341.8" y="41.3" width="22.2" height="140.7" rx="4"/><rect class="ob2" x="367.0" y="66.5" width="22.2" height="115.5" rx="4"/><text class="ca" x="364.0" y="200" text-anchor="middle">2 Nov</text><rect class="ib2" x="415.8" y="29.2" width="22.2" height="152.8" rx="4"/><rect class="ob2" x="441.0" y="83.3" width="22.2" height="98.7" rx="4"/><text class="ca" x="438.0" y="200" text-anchor="middle">9 Nov</text><rect class="ib2" x="489.8" y="85.4" width="22.2" height="96.6" rx="4"/><rect class="ob2" x="515.0" y="131.6" width="22.2" height="50.4" rx="4"/><text class="ca" x="512.0" y="200" text-anchor="middle">16 Nov</text></svg></div></div><div class="pnl"><div class="pnh"><div class="pt"><span class="ich amb"><svg class="i"><use href="#i-hour"/></svg></span><span>Outstanding by age<small>How long customers have owed it</small></span></div></div><div class="dl"><div class="top"><b>Up to 30 days</b><span><span class="cur">Rs</span>214,300</span></div><div class="bar"><span class="em" style="width:100%"></span></div></div><div class="dl"><div class="top"><b>31 to 60 days</b><span><span class="cur">Rs</span>86,200</span></div><div class="bar"><span class="amb" style="width:40%"></span></div></div><div class="dl"><div class="top"><b>61 to 90 days</b><span><span class="cur">Rs</span>41,900</span></div><div class="bar"><span class="amb" style="width:20%"></span></div></div><div class="dl"><div class="top"><b>Over 90 days</b><span><span class="cur">Rs</span>38,176</span></div><div class="bar"><span class="ros" style="width:18%"></span></div></div></div></div><div class="row c"><div class="pnl"><div class="pnh"><div class="pt"><span class="ich ind"><svg class="i"><use href="#i-card"/></svg></span><span>How money arrived<small>Last 30 days, by payment method</small></span></div></div><div class="dl"><div class="top"><b>Cash</b><span><span class="cur">Rs</span>1,046,300 <span class="note">59%</span></span></div><div class="bar"><span class="em" style="width:88.5%"></span></div></div><div class="dl"><div class="top"><b>Bank transfer</b><span><span class="cur">Rs</span>568,400 <span class="note">32%</span></span></div><div class="bar"><span class="em" style="width:48.0%"></span></div></div><div class="dl"><div class="top"><b>Cheque</b><span><span class="cur">Rs</span>160,100 <span class="note">9%</span></span></div><div class="bar"><span class="em" style="width:13.5%"></span></div></div></div><div class="pnl"><div class="pnh"><div class="pt"><span class="ich amb"><svg class="i"><use href="#i-receipt"/></svg></span><span>Expenses by category<small>Last 30 days</small></span></div></div><div class="dl"><div class="top"><b>Salaries</b><span><span class="cur">Rs</span>38,000</span></div><div class="bar"><span class="amb" style="width:100%"></span></div></div><div class="dl"><div class="top"><b>Shop rent</b><span><span class="cur">Rs</span>25,000</span></div><div class="bar"><span class="amb" style="width:66%"></span></div></div><div class="dl"><div class="top"><b>Electricity</b><span><span class="cur">Rs</span>9,800</span></div><div class="bar"><span class="amb" style="width:26%"></span></div></div><div class="dl"><div class="top"><b>Phone and internet</b><span><span class="cur">Rs</span>3,200</span></div><div class="bar"><span class="amb" style="width:9%"></span></div></div></div></div></div><div class="tabp" data-tab="stock" hidden><div class="pnl"><div class="mgrid"><div class="mc"><div class="mtop"><span class="ich em"><svg class="i"><use href="#i-coin"/></svg></span><span class="ml">Stock value at cost</span></div><div class="mv "><span class="cur">Rs</span>1,842,500<span class="dec">.00</span></div><div class="mfoot">What the shelves cost to fill</div></div><div class="mc"><div class="mtop"><span class="ich ind"><svg class="i"><use href="#i-box"/></svg></span><span class="ml">Products in stock</span></div><div class="mv ">124</div><div class="mfoot">of 132 active products</div></div><div class="mc"><div class="mtop"><span class="ich amb"><svg class="i"><use href="#i-alert"/></svg></span><span class="ml">Low stock</span></div><div class="mv ">6</div><div class="mfoot">Below their minimum</div></div><div class="mc"><div class="mtop"><span class="ich ros"><svg class="i"><use href="#i-ban"/></svg></span><span class="ml">Out of stock</span></div><div class="mv ">2</div><div class="mfoot">Nothing left to sell</div></div></div></div><div class="row c"><div class="pnl"><div class="pnh"><div class="pt"><span class="ich ros"><svg class="i"><use href="#i-hour"/></svg></span><span>Days of stock left<small>Best sellers, at the pace they sold in the last 30 days</small></span></div></div><div class="dl"><div class="top"><b>Tapal Danedar 950 g</b><span class="days ros">4 days left</span></div><div class="bar"><span class="ros" style="width:13%"></span></div><div class="sub2">58 packs left, sells about 14 a day</div></div><div class="dl"><div class="top"><b>Basmati rice 5 kg</b><span class="days amb">9 days left</span></div><div class="bar"><span class="amb" style="width:30%"></span></div><div class="sub2">15 bags left, sells about 2 a day</div></div><div class="dl"><div class="top"><b>Dalda cooking oil 3 L</b><span class="days em">21 days left</span></div><div class="bar"><span class="em" style="width:70%"></span></div><div class="sub2">27 tins left, sells about 1 a day</div></div><div class="dl"><div class="top"><b>Nestle milk pack 1 L</b><span class="days em">30+ days left</span></div><div class="bar"><span class="em" style="width:100%"></span></div><div class="sub2">190 packs left, sells about 6 a day</div></div></div><div class="pnl"><div class="pnh"><div class="pt"><span class="ich amb"><svg class="i"><use href="#i-box"/></svg></span><span>Slow-moving stock<small>In stock, with no sale in the last 60 days</small></span></div><span class="chip">Rs 86,400 tied up</span></div><div class="li"><div class="tx"><b>Olpers cream 200 ml</b><small>64 packs, last sold 74 days ago</small></div><div class="amt"><span class="cur">Rs</span>21,800</div></div><div class="li"><div class="tx"><b>Lipton yellow label 475 g</b><small>22 packs, last sold 81 days ago</small></div><div class="amt"><span class="cur">Rs</span>19,400</div></div><div class="li"><div class="tx"><b>Vim bar 200 g</b><small>140 bars, last sold 96 days ago</small></div><div class="amt"><span class="cur">Rs</span>16,800</div></div><div class="li"><div class="tx"><b>National ketchup 800 g</b><small>30 bottles, last sold 63 days ago</small></div><div class="amt"><span class="cur">Rs</span>14,700</div></div><div class="li"><div class="tx"><b>Shan biryani masala</b><small>55 packs, last sold 112 days ago</small></div><div class="amt"><span class="cur">Rs</span>13,700</div></div></div></div></div><div class="tabp" data-tab="customers" hidden><div class="pnl"><div class="mgrid"><div class="mc"><div class="mtop"><span class="ich ind"><svg class="i"><use href="#i-users"/></svg></span><span class="ml">Bought in the last 30 days</span></div><div class="mv ">64</div><div class="mfoot">of 172 customers</div></div><div class="mc"><div class="mtop"><span class="ich em"><svg class="i"><use href="#i-uplus"/></svg></span><span class="ml">New customers</span></div><div class="mv ">7</div><div class="mfoot">Added this month</div></div><div class="mc"><div class="mtop"><span class="ich amb"><svg class="i"><use href="#i-ux"/></svg></span><span class="ml">Stopped buying</span></div><div class="mv ">9</div><div class="mfoot">Regulars with no sale in 30 days</div></div><div class="mc"><div class="mtop"><span class="ich ind"><svg class="i"><use href="#i-wallet"/></svg></span><span class="ml">Customers owe you</span></div><div class="mv "><span class="cur">Rs</span>380,576<span class="dec">.00</span></div><div class="mfoot">12 of them over 90 days</div></div></div></div><div class="row a"><div class="pnl"><div class="pnh"><div class="pt"><span class="ich amb"><svg class="i"><use href="#i-ux"/></svg></span><span>Stopped buying<small>Regular customers with no sale in the last 30 days, biggest first. Worth a call.</small></span></div></div><div class="li"><span class="ini c3">RS</span><div class="tx"><b>Rehman Super Store</b><small>Iqbal Town, usually Rs 46,000 a month</small></div><span class="days amb">38 days</span><div class="act"><span><svg class="i"><use href="#i-phone"/></svg></span><span><svg class="i"><use href="#i-msg"/></svg></span></div></div><div class="li"><span class="ini c1">GK</span><div class="tx"><b>Ghani Kiryana</b><small>Samanabad, usually Rs 31,500 a month</small></div><span class="days amb">34 days</span><div class="act"><span><svg class="i"><use href="#i-phone"/></svg></span><span><svg class="i"><use href="#i-msg"/></svg></span></div></div><div class="li"><span class="ini c4">NM</span><div class="tx"><b>Noor Mart</b><small>Iqbal Town, usually Rs 22,800 a month</small></div><span class="days amb">41 days</span><div class="act"><span><svg class="i"><use href="#i-phone"/></svg></span><span><svg class="i"><use href="#i-msg"/></svg></span></div></div><div class="li"><span class="ini c2">CS</span><div class="tx"><b>City Cash and Carry</b><small>Model Town, usually Rs 19,200 a month</small></div><span class="days amb">33 days</span><div class="act"><span><svg class="i"><use href="#i-phone"/></svg></span><span><svg class="i"><use href="#i-msg"/></svg></span></div></div><div class="li"><span class="ini c1">AB</span><div class="tx"><b>Awan Brothers</b><small>Samanabad, usually Rs 12,600 a month</small></div><span class="days amb">52 days</span><div class="act"><span><svg class="i"><use href="#i-phone"/></svg></span><span><svg class="i"><use href="#i-msg"/></svg></span></div></div></div><div class="pnl"><div class="pnh"><div class="pt"><span class="ich em"><svg class="i"><use href="#i-uplus"/></svg></span><span>New this month<small>Customers added since 1 Nov</small></span></div></div><div class="li"><span class="ini c2">FS</span><div class="tx"><b>Faisal Store</b><small>Added 14 Nov</small></div><div class="amt"><span class="cur">Rs</span>8,400</div></div><div class="li"><span class="ini c4">MT</span><div class="tx"><b>Mehran Traders</b><small>Added 11 Nov</small></div><div class="amt"><span class="cur">Rs</span>23,100</div></div><div class="li"><span class="ini c1">SK</span><div class="tx"><b>Sadiq Kiryana</b><small>Added 9 Nov</small></div><div class="amt"><span class="cur">Rs</span>5,200</div></div><div class="li"><span class="ini c3">IM</span><div class="tx"><b>Ittefaq Mart</b><small>Added 4 Nov</small></div><div class="amt"><span class="cur">Rs</span>16,800</div></div><div class="sect"><span>Top customers this month</span><span class="lnk">Sales tab<svg class="i"><use href="#i-chev"/></svg></span></div><div class="li"><span class="ini c2">BT</span><div class="tx"><b>Bismillah Traders</b><small>14 invoices</small></div><div class="amt"><span class="cur">Rs</span>96,400</div></div><div class="li"><span class="ini c1">MS</span><div class="tx"><b>Madina Store</b><small>11 invoices</small></div><div class="amt"><span class="cur">Rs</span>71,250</div></div></div></div></div></div></div></div></div></section>
+<div class="options">
+  <div class="option" data-choice="approve" onclick="toggleSelect(this)"><div class="letter">&#10003;</div><div class="content"><h3>Approve this design</h3><p>Build the dashboard like this.</p></div></div>
+  <div class="option" data-choice="change" onclick="toggleSelect(this)"><div class="letter">&#8635;</div><div class="content"><h3>Change something</h3><p>Tell me what in the terminal.</p></div></div>
+</div>
