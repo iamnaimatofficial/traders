@@ -1124,7 +1124,7 @@ describe('InvoiceFormPage without a connection', () => {
       summary: { customerName: 'Ali Traders', total: '376.50', lines: 1 },
       payload: { customerId: CUSTOMER_ID, items: [{ productId: RICE_ID, quantity: '3', unitPrice: '125.50' }] },
     });
-    expect(saved?.payload.date).toEqual(expect.any(String));
+    expect(saved?.payload).toHaveProperty('date', expect.any(String));
     await waitFor(() => expect(screen.getByLabelText(/^customer$/i)).toHaveValue(''));
   });
 

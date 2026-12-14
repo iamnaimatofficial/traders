@@ -38,6 +38,8 @@ import { sendWhatsAppMessage } from '@/features/whatsapp/whatsapp.api';
 import { customerStatsQueryKey, customersQueryKey, fetchCustomerStats, fetchCustomers } from './customers.api';
 import type { Customer, CustomerScope, CustomersQuery } from './customers.api';
 import { CustomerFormDialog } from './customer-form-dialog';
+import { useSession } from '@/features/auth/session';
+import { PERMISSIONS } from '@/features/auth/permissions';
 
 const PAGE_SIZE = 15;
 
@@ -48,6 +50,9 @@ export function CustomersPage() {
     areaId: 'all',
   });
 
+  // An order booker reads their customers; only the office adds and changes them.
+  const { can } = useSession();
+  const canManage = can(PERMISSIONS.CUSTOMERS_MANAGE);
   const [editing, setEditing] = useState<Customer | null>(null);
   const [messaging, setMessaging] = useState<Customer | null>(null);
   const whatsappAvailable = useWhatsAppAvailable();
@@ -208,17 +213,19 @@ export function CustomersPage() {
               Message
             </Button>
           )}
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              setEditing(row);
-              setDialogOpen(true);
-            }}
-          >
-            <Pencil aria-hidden className="h-3.5 w-3.5" />
-            Edit
-          </Button>
+          {canManage && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                setEditing(row);
+                setDialogOpen(true);
+              }}
+            >
+              <Pencil aria-hidden className="h-3.5 w-3.5" />
+              Edit
+            </Button>
+          )}
         </div>
       ),
     },
@@ -230,10 +237,12 @@ export function CustomersPage() {
         title="Customers"
         description="Customer records, classifications, opening balances and credit limits."
         actions={
-          <Button size="sm" onClick={openCreate}>
-            <Plus aria-hidden className="h-4 w-4" />
-            Add customer
-          </Button>
+          canManage ? (
+            <Button size="sm" onClick={openCreate}>
+              <Plus aria-hidden className="h-4 w-4" />
+              Add customer
+            </Button>
+          ) : undefined
         }
       />
 
@@ -354,7 +363,7 @@ export function CustomersPage() {
             description: isFiltered
               ? 'Try a different search term or filter.'
               : 'Add your first customer to start recording sales against them.',
-            action: isFiltered ? undefined : (
+            action: isFiltered || !canManage ? undefined : (
               <Button size="sm" onClick={openCreate}>
                 <Plus aria-hidden className="h-4 w-4" />
                 Add customer

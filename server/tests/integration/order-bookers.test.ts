@@ -88,6 +88,10 @@ suite('order bookers and area routes', () => {
     return { ...response.body.data, email, password: 'CorrectHorse1!' };
   };
 
+  /** Out of the box a booker only books; a business may still give the role more. */
+  const letBookers = (permission: string) =>
+    prisma.rolePermission.create({ data: { roleId: bookerRoleId, permission } });
+
   const createCustomer = async (name: string, areaId: string | null, openingBalance = '0') => {
     const response = await request(app)
       .post('/api/customers')
@@ -258,6 +262,7 @@ suite('order bookers and area routes', () => {
         });
 
     beforeEach(async () => {
+      await letBookers(PERMISSIONS.INVOICES_CREATE);
       await request(app)
         .post('/api/stock/movements')
         .set('Cookie', adminCookies)
@@ -407,14 +412,15 @@ suite('order bookers and area routes', () => {
       // A 403 would confirm the record exists, turning the endpoint into a
       // directory of the whole customer book.
       await request(app).get(`/api/customers/${notTheirs}`).set('Cookie', cookies).expect(404);
-      await request(app)
-        .patch(`/api/customers/${notTheirs}`)
-        .set('Cookie', cookies)
-        .send({ name: 'Renamed' })
-        .expect(404);
+      // Editing is refused to a booker before any record is looked at, so the
+      // answer is the same for every customer and gives nothing away.
+      for (const id of [theirs, notTheirs]) {
+        await request(app).patch(`/api/customers/${id}`).set('Cookie', cookies).send({ name: 'Renamed' }).expect(403);
+      }
     });
 
     it('refuses to let a booker create a customer off their rounds', async () => {
+      await letBookers(PERMISSIONS.CUSTOMERS_MANAGE);
       const iqbal = await createArea('Iqbal Town');
       const cantt = await createArea('Cantt Bazaar', RouteDay.FRIDAY);
       const cookies = await signIn(app, await createBooker('Imran Yousaf', [iqbal]));

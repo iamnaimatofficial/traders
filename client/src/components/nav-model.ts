@@ -2,6 +2,8 @@ import {
   BarChart3,
   Boxes,
   CircleDollarSign,
+  ClipboardCheck,
+  ClipboardList,
   Landmark,
   LayoutDashboard,
   Package,
@@ -46,7 +48,7 @@ export interface NavItem {
   /** Extra terms the command palette should match on, beyond the label. */
   keywords?: string[];
   /** A live count shown beside the label in the sidebar. */
-  badge?: 'recoveryAttention';
+  badge?: 'recoveryAttention' | 'pendingBookings';
 }
 
 export interface NavGroup {
@@ -81,6 +83,23 @@ export const NAV_GROUPS: NavGroup[] = [
     id: 'operations',
     label: 'Operations',
     items: [
+      {
+        to: '/order-booking',
+        label: 'Book order',
+        icon: ClipboardList,
+        anyOf: [PERMISSIONS.ORDERS_BOOK],
+        available: true,
+        keywords: ['order', 'booking', 'booker'],
+      },
+      {
+        to: '/bookings',
+        label: 'Booked orders',
+        icon: ClipboardCheck,
+        anyOf: [PERMISSIONS.BOOKINGS_REVIEW],
+        available: true,
+        badge: 'pendingBookings',
+        keywords: ['order', 'booking', 'approve', 'confirm'],
+      },
       {
         to: '/sales-invoices',
         label: 'Sales invoices',
@@ -140,7 +159,8 @@ export const NAV_GROUPS: NavGroup[] = [
         to: '/customers',
         label: 'Customers',
         icon: Users,
-        anyOf: [PERMISSIONS.CUSTOMERS_MANAGE],
+        // Order bookers read their own customers here; adding and editing stay hidden.
+        anyOf: [PERMISSIONS.CUSTOMERS_MANAGE, PERMISSIONS.ORDERS_BOOK],
         available: true,
         keywords: ['client', 'buyer'],
       },

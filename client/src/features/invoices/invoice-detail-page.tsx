@@ -258,7 +258,7 @@ export function InvoiceDetailPage() {
             </CardBody>
           </Card>
 
-          <NotesCard invoiceId={data.id} notes={data.notes} editable={!cancelled} />
+          <NotesCard invoiceId={data.id} notes={data.notes} editable={!cancelled && canCreate} />
         </div>
       </div>
 
@@ -409,6 +409,8 @@ function DiscardDraftDialog({
       // Removed rather than updated: there is no invoice left to show, so the
       // cached detail is dropped and the page returns to the list.
       queryClient.removeQueries({ queryKey: invoiceQueryKey(invoiceId) });
+      // A draft made from a booked order puts that order back to waiting.
+      void queryClient.invalidateQueries({ queryKey: ['bookings'] });
       await queryClient.invalidateQueries({ queryKey: ['invoices'] });
       onClose();
       onDiscarded();

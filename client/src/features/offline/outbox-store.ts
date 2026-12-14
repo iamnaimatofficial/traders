@@ -1,3 +1,4 @@
+import type { CreateBookingPayload } from '@/features/bookings/bookings.api';
 import type { CreateInvoicePayload } from '@/features/invoices/invoices.api';
 
 /**
@@ -19,13 +20,23 @@ export type OutboxStatus =
   /** The server refused it for a reason that retrying will not fix. */
   | 'attention';
 
-export interface OutboxSale {
-  /** The sale's idempotency key — what lets it be sent any number of times and posted once. */
+/**
+ * What is waiting to be sent: a sale rung up at the counter, or an order a booker
+ * took. A record saved before orders existed has no `kind` and is a sale.
+ */
+export type OutboxContent =
+  /** Exactly what the sale screen would have posted. */
+  | { kind?: 'sale'; payload: CreateInvoicePayload }
+  /** Exactly what the order page would have posted. */
+  | { kind: 'booking'; payload: CreateBookingPayload };
+
+export type OutboxSale = OutboxContent & OutboxFields;
+
+export interface OutboxFields {
+  /** The idempotency key — what lets it be sent any number of times and saved once. */
   clientRequestId: string;
   /** Shown on the receipt and in the list until the real number exists: `OFF-0007`. */
   localNumber: string;
-  /** Exactly what the sale screen would have posted. */
-  payload: CreateInvoicePayload;
   /** For the list, so it can be read without decoding the payload. */
   summary: { customerName: string; total: string; lines: number };
   /** Who made it. Only that person's session sends it. */
@@ -38,6 +49,7 @@ export interface OutboxSale {
   /** ISO; the sync waits until then after a failed attempt. */
   nextAttemptAt: string | null;
   lastError: string | null;
+  /** The server's id and number once sent: an invoice's, or for an order the booking's. */
   invoiceId: string | null;
   invoiceNumber: string | null;
   syncedAt: string | null;

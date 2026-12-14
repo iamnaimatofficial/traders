@@ -25,6 +25,7 @@ import type {
   ReplaceDraftInput,
   UpdateInvoiceInput,
 } from './invoice.schema.js';
+import { returnBookingToWaiting } from '../bookings/booking.lifecycle.js';
 
 /**
  * Sales invoices.
@@ -87,7 +88,7 @@ const CREDIT_LIMIT_ENFORCEMENT: 'advisory' | 'blocking' = 'advisory';
  * Retrying a timed-out sale is safe: `clientRequestId` is unique, so a replay
  * returns the invoice already posted instead of selling the stock twice.
  */
-const INVOICE_TRANSACTION_OPTIONS = { timeout: 30_000, maxWait: 10_000 } as const;
+export const INVOICE_TRANSACTION_OPTIONS = { timeout: 30_000, maxWait: 10_000 } as const;
 
 export interface CreditEvaluation {
   creditLimit: string | null;
@@ -472,6 +473,222 @@ export interface CreateInvoiceResult {
   replayed: boolean;
 }
 
+/**
+ * Writes one sale, or one draft, inside a transaction the caller holds.
+ *
+ * `createInvoice` is the counter's way in; approving a booked order is the other,
+ * which must close the booking and write the sale together or do neither.
+ * `noBooker` records a sale with no order booker rather than inferring one from
+ * whoever is approving it.
+ */
+export async function writeInvoice(
+  tx: Prisma.TransactionClient,
+  input: CreateInvoiceInput,
+  actorId: string,
+  options: { noBooker?: boolean } = {},
+): Promise<{ id: string; invoiceNumber: string }> {
+  const customer = await tx.customer.findUnique({
+    where: { id: input.customerId },
+    select: { id: true, name: true, active: true },
+  });
+  if (!customer) throw notFound('That customer was not found.');
+  if (!customer.active) {
+    throw unprocessable('That customer is inactive and cannot be invoiced.', {
+      fieldErrors: { customerId: ['Choose an active customer.'] },
+    });
+  }
+
+  // Every product is locked up front, in sorted order, before anything is
+  // read or written. This is what makes the stock check below binding
+  // rather than advisory.
+  //
+  // Skipped for a draft, which moves no stock: locking product rows to save
+  // a scratch document would make it queue behind — and block — real sales.
+  if (!input.draft) {
+    await lockProducts(
+      tx,
+      input.items.map((item) => item.productId),
+    );
+  }
+
+  const resolved = await resolveLines(tx, input.items);
+  const { soldUnits } = resolved;
+
+  const orderBookerId = options.noBooker ? null : await resolveOrderBooker(tx, input.orderBookerId, actorId);
+
+  const totals = calculateInvoiceTotals(input.items, input.discount, input.paidAmount, {
+    allowEmpty: input.draft,
+  });
+
+  const credit = await evaluateCreditLimit(customer.id, totals.creditAmount, tx);
+  if (CREDIT_LIMIT_ENFORCEMENT === 'blocking' && credit.exceedsLimit) {
+    throw conflict(
+      `This sale would take ${customer.name} past their credit limit of ${credit.creditLimit}.`,
+      'CONFLICT',
+      { fieldErrors: { paidAmount: ['Take a larger payment, or raise the credit limit.'] } },
+    );
+  }
+
+  // Invoice numbering. `update … increment` returns the value after the
+  // increment and holds a row lock for the rest of the transaction, so two
+  // concurrent sales cannot be handed the same number. Reading the counter
+  // and writing it back separately would allow exactly that.
+  const business = await tx.business.findFirst({ select: { id: true, invoicePrefix: true, defaultPaymentMethod: true } });
+  if (!business) {
+    throw conflict('Business settings have not been initialised. Complete first-run setup.');
+  }
+
+  // A draft draws from its own series instead. An abandoned draft is
+  // deleted, so issuing it a real invoice number would leave a permanent
+  // hole in the invoice book; it is handed one only when it is posted.
+  const invoiceNumber = input.draft
+    ? formatDraftNumber(
+        (
+          await tx.business.update({
+            where: { id: business.id },
+            data: { nextDraftNumber: { increment: 1 } },
+            select: { nextDraftNumber: true },
+          })
+        ).nextDraftNumber - 1,
+      )
+    : formatInvoiceNumber(
+        business.invoicePrefix,
+        (
+          await tx.business.update({
+            where: { id: business.id },
+            data: { nextInvoiceNumber: { increment: 1 } },
+            select: { nextInvoiceNumber: true },
+          })
+        ).nextInvoiceNumber - 1,
+      );
+
+  const invoice = await tx.invoice.create({
+    data: {
+      invoiceNumber,
+      date: input.date ?? new Date(),
+      customerId: customer.id,
+      subtotal: totals.subtotal,
+      itemDiscount: totals.itemDiscount,
+      discount: totals.discount,
+      total: totals.total,
+      paidAmount: totals.paidAmount,
+      creditAmount: totals.creditAmount,
+      notes: input.notes ?? null,
+      clientRequestId: input.clientRequestId ?? null,
+      createdById: actorId,
+      orderBookerId,
+      status: input.draft ? InvoiceStatus.DRAFT : InvoiceStatus.POSTED,
+      items: { create: invoiceItemRows(input.items, totals, resolved) },
+    },
+    select: { id: true, invoiceNumber: true },
+  });
+
+  // Everything from here down is the commitment: stock leaves the shelf,
+  // the ledger records a receivable and any counter payment is taken. A
+  // draft stops at the document — that is the entire difference between the
+  // two, and it is why nothing downstream needs to know drafts exist beyond
+  // the `status = 'POSTED'` filters the reports already carry.
+  if (input.draft) {
+    logger.info(
+      { invoiceId: invoice.id, invoiceNumber, customerId: customer.id, by: actorId },
+      'Invoice draft saved',
+    );
+    return { id: invoice.id, invoiceNumber: invoice.invoiceNumber };
+  }
+
+  // Stock out, one movement per line, through the shared stock service.
+  // A line that exceeds available stock throws here and takes the whole
+  // invoice with it.
+  await postStockMovements(
+    tx,
+    input.items.map((item, index) => ({
+      productId: item.productId,
+      // Stock is kept in the base unit: two cartons of 24 leave as 48.
+      quantity: totals.lines[index]!.quantity.mul(soldUnits[index]!.conversion).toDecimalPlaces(3).toString(),
+      // The same snapshot the invoice line carries, so the stock log shows
+      // the sale as it was made — "2 ctn" — and not only its base figure.
+      entered: {
+        unitName: soldUnits[index]!.unitName,
+        conversion: soldUnits[index]!.conversion,
+        quantity: totals.lines[index]!.quantity,
+      },
+      direction: StockDirection.OUT,
+      movementType: StockMovementType.SALE,
+      referenceType: 'INVOICE',
+      referenceId: invoice.id,
+      notes: invoice.invoiceNumber,
+      createdById: actorId,
+    })),
+  );
+
+  // Customer ledger: the sale is a receivable of the full total.
+  await tx.customerTransaction.create({
+    data: {
+      customerId: customer.id,
+      type: LedgerEntryType.INVOICE,
+      amount: totals.total,
+      referenceType: 'INVOICE',
+      referenceId: invoice.id,
+      invoiceId: invoice.id,
+      notes: invoice.invoiceNumber,
+      createdById: actorId,
+    },
+  });
+
+  // Money taken at the counter is recorded now, not deferred. Posting the
+  // receivable without the payment would leave the ledger claiming the
+  // customer owes the gross amount the moment the invoice is saved.
+  if (totals.paidAmount.gt(0)) {
+    // Resolved so cash taken at the counter lands in the cash figure.
+    // Without the link this payment would be indistinguishable from a
+    // bank transfer and the drawer would read short.
+    const method = await resolvePaymentMethod(
+      { paymentMethod: input.paymentMethod ?? business.defaultPaymentMethod },
+      tx,
+    );
+
+    const payment = await tx.payment.create({
+      data: {
+        partyType: PaymentPartyType.CUSTOMER,
+        customerId: customer.id,
+        amount: totals.paidAmount,
+        date: input.date ?? new Date(),
+        ...method,
+        // A bank sale goes to the account named, or the default. Resolved
+        // inside the sale's transaction, so a refused account (cash with an
+        // account, an inactive one) rolls the whole sale back.
+        ...(await resolveBankAccount(
+          { paymentMethodId: method.paymentMethodId, bankAccountId: input.bankAccountId },
+          tx,
+        )),
+        reference: invoice.invoiceNumber,
+        notes: 'Received with invoice',
+        createdById: actorId,
+      },
+      select: { id: true },
+    });
+
+    await tx.customerTransaction.create({
+      data: {
+        customerId: customer.id,
+        type: LedgerEntryType.PAYMENT,
+        amount: totals.paidAmount.negated(),
+        referenceType: 'PAYMENT',
+        referenceId: payment.id,
+        invoiceId: invoice.id,
+        notes: `Paid with ${invoice.invoiceNumber}`,
+        createdById: actorId,
+      },
+    });
+  }
+
+  logger.info(
+    { invoiceId: invoice.id, invoiceNumber, customerId: customer.id, total: totals.total.toString(), by: actorId },
+    'Invoice created',
+  );
+  return { id: invoice.id, invoiceNumber: invoice.invoiceNumber };
+}
+
 export async function createInvoice(input: CreateInvoiceInput, actorId: string): Promise<CreateInvoiceResult> {
   // Idempotency check outside the transaction keeps the common replay cheap.
   // The unique index is what actually guarantees it; see the catch below.
@@ -484,208 +701,10 @@ export async function createInvoice(input: CreateInvoiceInput, actorId: string):
   }
 
   try {
-    const invoiceId = await prisma.$transaction(async (tx) => {
-      const customer = await tx.customer.findUnique({
-        where: { id: input.customerId },
-        select: { id: true, name: true, active: true },
-      });
-      if (!customer) throw notFound('That customer was not found.');
-      if (!customer.active) {
-        throw unprocessable('That customer is inactive and cannot be invoiced.', {
-          fieldErrors: { customerId: ['Choose an active customer.'] },
-        });
-      }
-
-      // Every product is locked up front, in sorted order, before anything is
-      // read or written. This is what makes the stock check below binding
-      // rather than advisory.
-      //
-      // Skipped for a draft, which moves no stock: locking product rows to save
-      // a scratch document would make it queue behind — and block — real sales.
-      if (!input.draft) {
-        await lockProducts(
-          tx,
-          input.items.map((item) => item.productId),
-        );
-      }
-
-      const resolved = await resolveLines(tx, input.items);
-      const { soldUnits } = resolved;
-
-      const orderBookerId = await resolveOrderBooker(tx, input.orderBookerId, actorId);
-
-      const totals = calculateInvoiceTotals(input.items, input.discount, input.paidAmount, {
-        allowEmpty: input.draft,
-      });
-
-      const credit = await evaluateCreditLimit(customer.id, totals.creditAmount, tx);
-      if (CREDIT_LIMIT_ENFORCEMENT === 'blocking' && credit.exceedsLimit) {
-        throw conflict(
-          `This sale would take ${customer.name} past their credit limit of ${credit.creditLimit}.`,
-          'CONFLICT',
-          { fieldErrors: { paidAmount: ['Take a larger payment, or raise the credit limit.'] } },
-        );
-      }
-
-      // Invoice numbering. `update … increment` returns the value after the
-      // increment and holds a row lock for the rest of the transaction, so two
-      // concurrent sales cannot be handed the same number. Reading the counter
-      // and writing it back separately would allow exactly that.
-      const business = await tx.business.findFirst({ select: { id: true, invoicePrefix: true, defaultPaymentMethod: true } });
-      if (!business) {
-        throw conflict('Business settings have not been initialised. Complete first-run setup.');
-      }
-
-      // A draft draws from its own series instead. An abandoned draft is
-      // deleted, so issuing it a real invoice number would leave a permanent
-      // hole in the invoice book; it is handed one only when it is posted.
-      const invoiceNumber = input.draft
-        ? formatDraftNumber(
-            (
-              await tx.business.update({
-                where: { id: business.id },
-                data: { nextDraftNumber: { increment: 1 } },
-                select: { nextDraftNumber: true },
-              })
-            ).nextDraftNumber - 1,
-          )
-        : formatInvoiceNumber(
-            business.invoicePrefix,
-            (
-              await tx.business.update({
-                where: { id: business.id },
-                data: { nextInvoiceNumber: { increment: 1 } },
-                select: { nextInvoiceNumber: true },
-              })
-            ).nextInvoiceNumber - 1,
-          );
-
-      const invoice = await tx.invoice.create({
-        data: {
-          invoiceNumber,
-          date: input.date ?? new Date(),
-          customerId: customer.id,
-          subtotal: totals.subtotal,
-          itemDiscount: totals.itemDiscount,
-          discount: totals.discount,
-          total: totals.total,
-          paidAmount: totals.paidAmount,
-          creditAmount: totals.creditAmount,
-          notes: input.notes ?? null,
-          clientRequestId: input.clientRequestId ?? null,
-          createdById: actorId,
-          orderBookerId,
-          status: input.draft ? InvoiceStatus.DRAFT : InvoiceStatus.POSTED,
-          items: { create: invoiceItemRows(input.items, totals, resolved) },
-        },
-        select: { id: true, invoiceNumber: true },
-      });
-
-      // Everything from here down is the commitment: stock leaves the shelf,
-      // the ledger records a receivable and any counter payment is taken. A
-      // draft stops at the document — that is the entire difference between the
-      // two, and it is why nothing downstream needs to know drafts exist beyond
-      // the `status = 'POSTED'` filters the reports already carry.
-      if (input.draft) {
-        logger.info(
-          { invoiceId: invoice.id, invoiceNumber, customerId: customer.id, by: actorId },
-          'Invoice draft saved',
-        );
-        return invoice.id;
-      }
-
-      // Stock out, one movement per line, through the shared stock service.
-      // A line that exceeds available stock throws here and takes the whole
-      // invoice with it.
-      await postStockMovements(
-        tx,
-        input.items.map((item, index) => ({
-          productId: item.productId,
-          // Stock is kept in the base unit: two cartons of 24 leave as 48.
-          quantity: totals.lines[index]!.quantity.mul(soldUnits[index]!.conversion).toDecimalPlaces(3).toString(),
-          // The same snapshot the invoice line carries, so the stock log shows
-          // the sale as it was made — "2 ctn" — and not only its base figure.
-          entered: {
-            unitName: soldUnits[index]!.unitName,
-            conversion: soldUnits[index]!.conversion,
-            quantity: totals.lines[index]!.quantity,
-          },
-          direction: StockDirection.OUT,
-          movementType: StockMovementType.SALE,
-          referenceType: 'INVOICE',
-          referenceId: invoice.id,
-          notes: invoice.invoiceNumber,
-          createdById: actorId,
-        })),
-      );
-
-      // Customer ledger: the sale is a receivable of the full total.
-      await tx.customerTransaction.create({
-        data: {
-          customerId: customer.id,
-          type: LedgerEntryType.INVOICE,
-          amount: totals.total,
-          referenceType: 'INVOICE',
-          referenceId: invoice.id,
-          invoiceId: invoice.id,
-          notes: invoice.invoiceNumber,
-          createdById: actorId,
-        },
-      });
-
-      // Money taken at the counter is recorded now, not deferred. Posting the
-      // receivable without the payment would leave the ledger claiming the
-      // customer owes the gross amount the moment the invoice is saved.
-      if (totals.paidAmount.gt(0)) {
-        // Resolved so cash taken at the counter lands in the cash figure.
-        // Without the link this payment would be indistinguishable from a
-        // bank transfer and the drawer would read short.
-        const method = await resolvePaymentMethod(
-          { paymentMethod: input.paymentMethod ?? business.defaultPaymentMethod },
-          tx,
-        );
-
-        const payment = await tx.payment.create({
-          data: {
-            partyType: PaymentPartyType.CUSTOMER,
-            customerId: customer.id,
-            amount: totals.paidAmount,
-            date: input.date ?? new Date(),
-            ...method,
-            // A bank sale goes to the account named, or the default. Resolved
-            // inside the sale's transaction, so a refused account (cash with an
-            // account, an inactive one) rolls the whole sale back.
-            ...(await resolveBankAccount(
-              { paymentMethodId: method.paymentMethodId, bankAccountId: input.bankAccountId },
-              tx,
-            )),
-            reference: invoice.invoiceNumber,
-            notes: 'Received with invoice',
-            createdById: actorId,
-          },
-          select: { id: true },
-        });
-
-        await tx.customerTransaction.create({
-          data: {
-            customerId: customer.id,
-            type: LedgerEntryType.PAYMENT,
-            amount: totals.paidAmount.negated(),
-            referenceType: 'PAYMENT',
-            referenceId: payment.id,
-            invoiceId: invoice.id,
-            notes: `Paid with ${invoice.invoiceNumber}`,
-            createdById: actorId,
-          },
-        });
-      }
-
-      logger.info(
-        { invoiceId: invoice.id, invoiceNumber, customerId: customer.id, total: totals.total.toString(), by: actorId },
-        'Invoice created',
-      );
-      return invoice.id;
-    }, INVOICE_TRANSACTION_OPTIONS);
+    const { id: invoiceId } = await prisma.$transaction(
+      (tx) => writeInvoice(tx, input, actorId),
+      INVOICE_TRANSACTION_OPTIONS,
+    );
 
     return { ...(await readBack(invoiceId, input.customerId)), replayed: false };
   } catch (error) {
@@ -1151,6 +1170,8 @@ export async function discardDraft(id: string, actorId: string): Promise<void> {
   await prisma.$transaction(async (tx) => {
     const draft = await lockDraft(tx, id, 'discarded');
 
+    // An order that became this draft goes back to waiting, so it is not lost.
+    await returnBookingToWaiting(tx, draft.id);
     await tx.invoiceItem.deleteMany({ where: { invoiceId: draft.id } });
     await tx.invoice.delete({ where: { id: draft.id } });
 

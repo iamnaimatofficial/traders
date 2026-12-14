@@ -6,7 +6,7 @@ import { ensureDefaultExpenseCategories } from '../expenses/expense-category.ser
 import { ensureDefaultPaymentMethods } from '../payment-methods/payment-method.service.js';
 import { logger } from '../../config/logger.js';
 import { conflict, invalidSession, unauthenticated, unprocessable } from '../../utils/app-error.js';
-import { issueSessionToken } from "./session.js";
+import { issueSessionToken, sessionTtlFor } from "./session.js";
 import { administratorRoleId, ensureSystemRoles } from "../roles/role.service.js";
 import type { ChangePasswordInput, LoginInput, SetupInput } from './auth.schema.js';
 
@@ -73,6 +73,8 @@ function toAuthenticatedUser(user: {
 export interface LoginResult {
   user: AuthenticatedUser;
   token: string;
+  /** How long the session lasts, for the cookie to match the token. */
+  ttl: string;
 }
 
 export function hashPassword(password: string): Promise<string> {
@@ -192,9 +194,12 @@ export async function login(input: LoginInput): Promise<LoginResult> {
 
   await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
 
+  const authenticated = toAuthenticatedUser(user);
+  const ttl = sessionTtlFor(authenticated.permissions);
   return {
-    user: toAuthenticatedUser(user),
-    token: issueSessionToken({ sub: user.id, tokenVersion: user.tokenVersion }),
+    user: authenticated,
+    token: issueSessionToken({ sub: user.id, tokenVersion: user.tokenVersion }, ttl),
+    ttl,
   };
 }
 
@@ -215,7 +220,10 @@ export async function getAuthenticatedUser(id: string): Promise<AuthenticatedUse
  * session for that account, including the one making the request. The caller is
  * re-issued a session so they are not signed out of the current tab.
  */
-export async function changeOwnPassword(userId: string, input: ChangePasswordInput): Promise<string> {
+export async function changeOwnPassword(
+  userId: string,
+  input: ChangePasswordInput,
+): Promise<{ token: string; ttl: string }> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: { id: true, passwordHash: true },
@@ -231,9 +239,10 @@ export async function changeOwnPassword(userId: string, input: ChangePasswordInp
   const updated = await prisma.user.update({
     where: { id: user.id },
     data: { passwordHash: await hashPassword(input.newPassword), tokenVersion: { increment: 1 } },
-    select: { id: true, tokenVersion: true },
+    select: { id: true, tokenVersion: true, role: { select: { permissions: { select: { permission: true } } } } },
   });
 
   logger.info({ userId: user.id }, 'Password changed; existing sessions invalidated');
-  return issueSessionToken({ sub: updated.id, tokenVersion: updated.tokenVersion });
+  const ttl = sessionTtlFor(updated.role.permissions.map((entry) => entry.permission));
+  return { token: issueSessionToken({ sub: updated.id, tokenVersion: updated.tokenVersion }, ttl), ttl };
 }

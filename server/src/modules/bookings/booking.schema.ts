@@ -1,0 +1,101 @@
+import { z } from 'zod';
+import { invoiceItemSchema } from '../invoices/invoice.schema.js';
+import { moneyField } from '../../utils/numeric.js';
+import { nameField, optionalText, pageSizeField } from '../../utils/query.js';
+
+/**
+ * Order booking request shapes.
+ *
+ * A booking's lines are invoice lines: what is approved is what was booked, so
+ * the two share one definition of a line rather than two that could drift.
+ */
+
+const lineKey = (item: { productId: string; unitId?: string }) => `${item.productId}:${item.unitId ?? 'base'}`;
+
+const itemsSchema = z
+  .array(invoiceItemSchema)
+  .min(1, 'Add at least one item to the order.')
+  .max(200, 'An order may hold at most 200 items.')
+  .refine((items) => items.every((item) => Number(item.quantity) > 0), {
+    message: 'Every item must have a quantity greater than zero.',
+  })
+  .refine((items) => new Set(items.map(lineKey)).size === items.length, {
+    message: 'Each product and unit may appear only once. Combine the duplicate lines.',
+  });
+
+/** A shop the booker wants opened. The office checks it before it becomes a customer. */
+const newCustomerSchema = z.object({
+  name: nameField('Customer name'),
+  phone: optionalText(50, 'Phone number'),
+  address: optionalText(500, 'Address'),
+  areaId: z.string().uuid('Choose a valid area.').nullable().optional(),
+});
+
+export const createBookingSchema = z
+  .object({
+    /** One per order, made on the device, so sending it twice books it once. */
+    clientRequestId: z.string().uuid('That request identifier is not valid.'),
+    customerId: z.string().uuid('Choose a valid customer.').optional(),
+    newCustomer: newCustomerSchema.optional(),
+    items: itemsSchema,
+    discount: moneyField('Discount').default('0'),
+    notes: optionalText(1000, 'Notes'),
+    /** When the order was taken, which for an order taken offline is not when it arrives. */
+    bookedAt: z.coerce.date().optional(),
+  })
+  .refine((value) => Boolean(value.customerId) !== Boolean(value.newCustomer), {
+    path: ['customerId'],
+    message: 'Choose a customer, or enter the new customer’s details.',
+  });
+
+/** The `updatedAt` of the order the sender was looking at. */
+const seenVersion = z.string().datetime().optional();
+
+export const updateBookingSchema = z
+  .object({
+    expectedUpdatedAt: seenVersion,
+    customerId: z.string().uuid('Choose a valid customer.').optional(),
+    items: itemsSchema.optional(),
+    discount: moneyField('Discount').optional(),
+    notes: optionalText(1000, 'Notes'),
+    /** `null` credits no booker, for when the one who took the order can no longer be credited. */
+    bookerId: z.string().uuid('Choose a valid order booker.').nullable().optional(),
+  })
+  .refine(({ expectedUpdatedAt: _, ...changes }) => Object.values(changes).some((entry) => entry !== undefined), {
+    message: 'Nothing to change.',
+  });
+
+export const approveBookingSchema = z
+  .object({
+    mode: z.enum(['confirm', 'draft']),
+    expectedUpdatedAt: seenVersion,
+    paidAmount: moneyField('Paid amount').default('0'),
+    paymentMethod: z.string().trim().min(2).max(30).optional(),
+    bankAccountId: z.string().uuid('Choose an active bank account.').optional(),
+  })
+  .refine((value) => value.mode === 'confirm' || Number(value.paidAmount) === 0, {
+    path: ['paidAmount'],
+    // A draft has nowhere to keep how the money was paid, so it takes none.
+    message: 'A draft takes no payment. Confirm the sale to record money received.',
+  });
+
+export const rejectBookingSchema = z.object({
+  reason: z
+    .string({ required_error: 'Say why the order is rejected.' })
+    .trim()
+    .min(2, 'Say why the order is rejected.')
+    .max(300, 'Reason must be 300 characters or fewer.'),
+});
+
+export const listBookingsQuerySchema = z.object({
+  status: z.enum(['waiting', 'all']).default('all'),
+  /** `mine` for the order page: a reviewer who also books sees only their own there. */
+  whose: z.enum(['mine', 'everyone']).default('everyone'),
+  page: z.coerce.number().int().positive().default(1),
+  pageSize: pageSizeField(100),
+});
+
+export type CreateBookingInput = z.infer<typeof createBookingSchema>;
+export type UpdateBookingInput = z.infer<typeof updateBookingSchema>;
+export type ApproveBookingInput = z.infer<typeof approveBookingSchema>;
+export type ListBookingsQuery = z.infer<typeof listBookingsQuerySchema>;

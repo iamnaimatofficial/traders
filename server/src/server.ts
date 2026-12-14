@@ -4,6 +4,7 @@ import { assertProductionSafety, env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { connectDatabase, disconnectDatabase } from './config/prisma.js';
 import { recoveryCacheRefresher, startRecoveryCacheRefresher } from './modules/recovery/status-cache.js';
+import { bookingSweeper, startBookingSweeper } from './modules/bookings/booking.sweeper.js';
 import { ensureStorageReady } from './modules/storage/storage.service.js';
 import { whatsapp } from './modules/whatsapp/connection.js';
 import { invoiceSweeper, startInvoiceSweeper } from './modules/whatsapp/auto-invoices.js';
@@ -53,6 +54,8 @@ async function start(): Promise<void> {
   // Keeps the cached recovery statuses fresh for the Credits list. Always on, WhatsApp
   // or not: the status is shown in the app. Never throws; a failed rebuild is logged.
   startRecoveryCacheRefresher();
+  // Removes booked orders that have been dealt with for long enough.
+  startBookingSweeper();
 
   // Socket hygiene behind Nginx. The keep-alive timeout is longer than the
   // proxy's own (60s) so Nginx never reuses a connection Node has just closed,
@@ -82,6 +85,7 @@ async function shutdown(signal: string, exitCode = 0): Promise<void> {
     // start reconnects by itself. Before the database goes: it releases the lease there.
     // The worker first, so a send under way finishes writing its result before the
     // connection and the database go.
+    await bookingSweeper.stop();
     await recoveryCacheRefresher.stop();
     await ladderSweeper.stop();
     await thankYouSweeper.stop();

@@ -106,7 +106,7 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
   const { can } = useSession();
   const isCustomer = partyType === 'CUSTOMER';
   const canAdjust = can(PERMISSIONS.CREDITS_ADJUST);
-  const canPauseReminders = isCustomer && can(PERMISSIONS.CUSTOMERS_MANAGE);
+  const canPauseReminders = isCustomer && can(PERMISSIONS.CUSTOMERS_MANAGE, PERMISSIONS.ORDERS_BOOK);
   const reminders = usePauseReminders();
 
   const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({

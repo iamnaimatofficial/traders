@@ -42,6 +42,14 @@ enum InvoiceStatus {
 
 /// How a line discount was entered. The money amount actually taken off the
 /// line is always stored alongside, so a percentage never has to be re-derived.
+/// What the office has decided about a booked order. "Expired" is not stored: it
+/// is a waiting order whose time has passed.
+enum BookingStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
 enum LineDiscountType {
   AMOUNT
   PERCENT
@@ -174,6 +182,9 @@ model User {
   expenses             Expense[]
   employeeDeductions    EmployeeDeduction[]
   payslips             Payslip[]
+  bookingsTaken        OrderBooking[]        @relation("BookingBooker")
+  bookingsCredited     OrderBooking[]        @relation("BookingCreditedBooker")
+  bookingsClosed       OrderBooking[]        @relation("BookingClosedBy")
 
   @@index([active, roleId])
 }
@@ -309,6 +320,8 @@ model Business {
   /// transaction like invoice numbers are.
   nextPayslipNumber Int @default(1)
 
+  nextBookingNumber Int @default(1)
+
   /// Whether the invoice prints each line’s SKU beneath the product name.
   /// Shops that sell by name alone find it noise; shops picking from a
   /// warehouse need it. Off does not remove the SKU from the record.
@@ -379,6 +392,7 @@ model Customer {
   transactions   CustomerTransaction[]
   whatsappMessages WhatsAppMessage[]
   recoveryCache  CustomerRecoveryCache?
+  bookings       OrderBooking[]
 
   @@index([name])
   @@index([typeId, active])
@@ -402,6 +416,7 @@ model RecoveryArea {
   /// Every booker who works this round. More than one is normal: a street
   /// split between two bookers is one area with two of them on it.
   bookers   UserRoute[]
+  bookings  OrderBooking[]
 
   @@index([routeDay, active])
 }
@@ -439,6 +454,7 @@ model Product {
   baseUnit          Unit               @relation("ProductBaseUnit", fields: [baseUnitId], references: [id], onDelete: Restrict)
   units             ProductUnit[]
   invoiceItems      InvoiceItem[]
+  bookingItems      OrderBookingItem[]
   stockTransactions StockTransaction[]
 
   @@index([name])
@@ -629,6 +645,7 @@ model Invoice {
   items                InvoiceItem[]
   customerTransactions CustomerTransaction[]
   whatsappMessages     WhatsAppMessage[]
+  booking              OrderBooking?
 
   @@index([date, status])
   @@index([customerId, date])
@@ -1328,4 +1345,78 @@ model PayslipLine {
   payslip Payslip @relation(fields: [payslipId], references: [id], onDelete: Cascade)
 
   @@index([payslipId, sortOrder])
+}
+
+/// An order a booker took, waiting for the office. Not a sale: nothing here
+/// moves stock or money until it is approved into an invoice.
+model OrderBooking {
+  id              String        @id @default(uuid()) @db.Uuid
+  number          String        @unique
+  /// Made by the device, so an order sent twice is stored once.
+  clientRequestId String        @unique @db.Uuid
+  status          BookingStatus @default(PENDING)
+
+  /// Who took it, and who the sale will be credited to (none, or somebody else).
+  bookerId         String  @db.Uuid
+  creditedBookerId String? @db.Uuid
+
+  customerId         String? @db.Uuid
+  /// A shop not yet on file, as the booker described it.
+  newCustomerName    String?
+  newCustomerPhone   String?
+  newCustomerAddress String?
+  newCustomerAreaId  String? @db.Uuid
+
+  subtotal     Decimal @db.Decimal(14, 2)
+  itemDiscount Decimal @default(0) @db.Decimal(14, 2)
+  discount     Decimal @default(0) @db.Decimal(14, 2)
+  total        Decimal @db.Decimal(14, 2)
+  notes        String?
+
+  bookedAt     DateTime  @db.Timestamptz(3)
+  receivedAt   DateTime  @default(now()) @db.Timestamptz(3)
+  expiresAt    DateTime  @db.Timestamptz(3)
+  closedAt     DateTime? @db.Timestamptz(3)
+  closedById   String?   @db.Uuid
+  rejectReason String?
+  invoiceId    String?   @unique @db.Uuid
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  booker          User               @relation("BookingBooker", fields: [bookerId], references: [id], onDelete: Restrict)
+  creditedBooker  User?              @relation("BookingCreditedBooker", fields: [creditedBookerId], references: [id], onDelete: SetNull)
+  closedBy        User?              @relation("BookingClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
+  customer        Customer?          @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  newCustomerArea RecoveryArea?      @relation(fields: [newCustomerAreaId], references: [id], onDelete: SetNull)
+  invoice         Invoice?           @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  items           OrderBookingItem[]
+
+  @@index([status, expiresAt])
+  @@index([bookerId, receivedAt])
+  @@index([closedAt])
+}
+
+model OrderBookingItem {
+  id            String           @id @default(uuid()) @db.Uuid
+  bookingId     String           @db.Uuid
+  position      Int
+  productId     String           @db.Uuid
+  productName   String
+  /// The unit sold in: a product's base unit or one of its selling units.
+  unitId        String           @db.Uuid
+  unitName      String
+  conversion    Decimal          @default(1) @db.Decimal(14, 3)
+  quantity      Decimal          @db.Decimal(14, 3)
+  unitPrice     Decimal          @db.Decimal(14, 2)
+  discountType  LineDiscountType @default(AMOUNT)
+  discountValue Decimal          @default(0) @db.Decimal(14, 2)
+  discount      Decimal          @default(0) @db.Decimal(14, 2)
+  lineTotal     Decimal          @db.Decimal(14, 2)
+
+  booking OrderBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  product Product      @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  @@index([bookingId])
+  @@index([productId])
 }

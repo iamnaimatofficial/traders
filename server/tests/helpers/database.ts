@@ -85,7 +85,7 @@ export async function resetDatabase(): Promise<void> {
   await prisma.$executeRawUnsafe(`
     TRUNCATE TABLE
       "CustomerRecoveryCache", "CustomerTransaction", "SupplierTransaction", "StockTransaction",
-      "InvoiceItem", "Invoice", "Payment", "Expense", "ExpenseCategory",
+      "OrderBookingItem", "OrderBooking", "InvoiceItem", "Invoice", "Payment", "Expense", "ExpenseCategory",
       "PaymentMethod", "BankAccount", "RecoverySettings",
       "ProductUnit", "Product", "Unit", "Category", "Customer", "CustomerType",
       "UserRoute", "RecoveryArea", "Supplier",

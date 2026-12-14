@@ -17,6 +17,7 @@ export const PERMISSIONS = {
   INVOICES_CREATE: 'invoices.create',
   INVOICES_CANCEL: 'invoices.cancel',
   ORDERS_BOOK: 'orders.book',
+  BOOKINGS_REVIEW: 'bookings.review',
 
   PAYMENTS_VIEW: 'payments.view',
   PAYMENTS_RECEIVE: 'payments.receive',

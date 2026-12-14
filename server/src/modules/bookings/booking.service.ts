@@ -1,0 +1,599 @@
+import { BookingStatus, Prisma } from '@prisma/client';
+import type { InvoiceStatus, LineDiscountType } from '@prisma/client';
+import { prisma } from '../../config/prisma.js';
+import { logger } from '../../config/logger.js';
+import { conflict, notFound, unprocessable } from '../../utils/app-error.js';
+import { decimalToString } from '../../utils/numeric.js';
+import { paginationMeta } from '../../utils/http.js';
+import type { PaginationMeta } from '../../utils/http.js';
+import { calculateInvoiceTotals } from '../invoices/invoice-totals.js';
+import { ORDER_BOOKER } from '../roles/order-booker.js';
+import { PERMISSIONS } from '../roles/permissions.js';
+import { routeScopeFor } from '../roles/route-scope.js';
+import { BOOKING_LIFE_MS, CLOSED_BOOKING_KEEP_MS, bookingState } from './booking.lifecycle.js';
+import type { BookingState } from './booking.lifecycle.js';
+import type { CreateBookingInput, ListBookingsQuery, UpdateBookingInput } from './booking.schema.js';
+
+/**
+ * Order bookings.
+ *
+ * A booking is an order waiting for the office. It is deliberately not an
+ * invoice with another status: it lives in its own tables, so stock, ledgers,
+ * invoice numbers and every report are untouched by it without any of them
+ * having to know it exists. Approving one (`booking.approval.ts`) is the only
+ * way anything in it reaches the books.
+ */
+
+export interface Actor {
+  id: string;
+  permissions: string[];
+}
+
+type Tx = Prisma.TransactionClient;
+
+const summarySelect = {
+  id: true,
+  number: true,
+  status: true,
+  bookerId: true,
+  creditedBookerId: true,
+  customerId: true,
+  newCustomerName: true,
+  newCustomerPhone: true,
+  newCustomerAddress: true,
+  newCustomerAreaId: true,
+  subtotal: true,
+  itemDiscount: true,
+  discount: true,
+  total: true,
+  notes: true,
+  bookedAt: true,
+  receivedAt: true,
+  expiresAt: true,
+  closedAt: true,
+  updatedAt: true,
+  rejectReason: true,
+  invoiceId: true,
+  booker: { select: { name: true } },
+  creditedBooker: { select: { name: true } },
+  closedBy: { select: { name: true } },
+  customer: { select: { name: true, active: true } },
+  newCustomerArea: { select: { name: true } },
+  invoice: { select: { invoiceNumber: true, status: true } },
+  _count: { select: { items: true } },
+} satisfies Prisma.OrderBookingSelect;
+
+const detailSelect = {
+  ...summarySelect,
+  items: {
+    orderBy: { position: 'asc' },
+    select: {
+      productId: true,
+      productName: true,
+      unitId: true,
+      unitName: true,
+      conversion: true,
+      quantity: true,
+      unitPrice: true,
+      discountType: true,
+      discountValue: true,
+      discount: true,
+      lineTotal: true,
+      // Today's product, for what the office must be warned about.
+      product: {
+        select: {
+          active: true,
+          imagePath: true,
+          currentStock: true,
+          sellingPrice: true,
+          baseUnitId: true,
+          units: { select: { unitId: true, sellingPrice: true, active: true } },
+        },
+      },
+    },
+  },
+} satisfies Prisma.OrderBookingSelect;
+
+type SummaryRow = Prisma.OrderBookingGetPayload<{ select: typeof summarySelect }>;
+type DetailRow = Prisma.OrderBookingGetPayload<{ select: typeof detailSelect }>;
+
+export interface BookingSummary {
+  id: string;
+  number: string;
+  state: BookingState;
+  bookerId: string;
+  bookerName: string;
+  creditedBookerId: string | null;
+  creditedBookerName: string | null;
+  /** Null while the customer is one the booker asked to have opened. */
+  customerId: string | null;
+  customerName: string;
+  customerActive: boolean;
+  newCustomer: {
+    name: string;
+    phone: string | null;
+    address: string | null;
+    areaId: string | null;
+    areaName: string | null;
+  } | null;
+  subtotal: string;
+  itemDiscount: string;
+  discount: string;
+  total: string;
+  notes: string | null;
+  bookedAt: Date;
+  receivedAt: Date;
+  expiresAt: Date;
+  closedAt: Date | null;
+  updatedAt: Date;
+  closedByName: string | null;
+  rejectReason: string | null;
+  invoiceId: string | null;
+  invoiceNumber: string | null;
+  invoiceStatus: InvoiceStatus | null;
+  itemCount: number;
+}
+
+export interface BookingLineView {
+  productId: string;
+  productName: string;
+  unitId: string;
+  unitName: string;
+  conversion: string;
+  quantity: string;
+  unitPrice: string;
+  discountType: LineDiscountType;
+  discountValue: string;
+  discount: string;
+  lineTotal: string;
+  /** Today's list price for this unit. */
+  listPrice: string;
+  /** Today's stock, in base units. */
+  inStock: string;
+  productActive: boolean;
+  unitActive: boolean;
+  imagePath: string | null;
+}
+
+export interface BookingView extends BookingSummary {
+  /** Whether the booker to be credited can still be credited. True when none is. */
+  creditedBookerCanBook: boolean;
+  items: BookingLineView[];
+}
+
+function toSummary(row: SummaryRow): BookingSummary {
+  return {
+    id: row.id,
+    number: row.number,
+    state: bookingState(row),
+    bookerId: row.bookerId,
+    bookerName: row.booker.name,
+    creditedBookerId: row.creditedBookerId,
+    creditedBookerName: row.creditedBooker?.name ?? null,
+    customerId: row.customerId,
+    customerName: row.customer?.name ?? row.newCustomerName ?? '',
+    customerActive: row.customer?.active ?? true,
+    newCustomer:
+      row.customerId === null && row.newCustomerName !== null
+        ? {
+            name: row.newCustomerName,
+            phone: row.newCustomerPhone,
+            address: row.newCustomerAddress,
+            areaId: row.newCustomerAreaId,
+            areaName: row.newCustomerArea?.name ?? null,
+          }
+        : null,
+    subtotal: decimalToString(row.subtotal),
+    itemDiscount: decimalToString(row.itemDiscount),
+    discount: decimalToString(row.discount),
+    total: decimalToString(row.total),
+    notes: row.notes,
+    bookedAt: row.bookedAt,
+    receivedAt: row.receivedAt,
+    expiresAt: row.expiresAt,
+    closedAt: row.closedAt,
+    updatedAt: row.updatedAt,
+    closedByName: row.closedBy?.name ?? null,
+    rejectReason: row.rejectReason,
+    invoiceId: row.invoiceId,
+    invoiceNumber: row.invoice?.invoiceNumber ?? null,
+    invoiceStatus: row.invoice?.status ?? null,
+    itemCount: row._count.items,
+  };
+}
+
+function toLineView(item: DetailRow['items'][number]): BookingLineView {
+  const { product } = item;
+  const isBase = item.unitId === product.baseUnitId;
+  const unit = isBase ? undefined : product.units.find((candidate) => candidate.unitId === item.unitId);
+  return {
+    productId: item.productId,
+    productName: item.productName,
+    unitId: item.unitId,
+    unitName: item.unitName,
+    conversion: decimalToString(item.conversion),
+    quantity: decimalToString(item.quantity),
+    unitPrice: decimalToString(item.unitPrice),
+    discountType: item.discountType,
+    discountValue: decimalToString(item.discountValue),
+    discount: decimalToString(item.discount),
+    lineTotal: decimalToString(item.lineTotal),
+    listPrice: decimalToString(unit?.sellingPrice ?? product.sellingPrice),
+    inStock: decimalToString(product.currentStock),
+    productActive: product.active,
+    unitActive: isBase || (unit?.active ?? false),
+    imagePath: product.imagePath,
+  };
+}
+
+async function canBeCredited(bookerId: string | null, client: Tx | typeof prisma = prisma): Promise<boolean> {
+  if (bookerId === null) return true;
+  return (await client.user.count({ where: { id: bookerId, ...ORDER_BOOKER } })) > 0;
+}
+
+async function toView(row: DetailRow): Promise<BookingView> {
+  return {
+    ...toSummary(row),
+    creditedBookerCanBook: await canBeCredited(row.creditedBookerId),
+    items: row.items.map(toLineView),
+  };
+}
+
+const reviews = (actor: Actor): boolean => actor.permissions.includes(PERMISSIONS.BOOKINGS_REVIEW);
+
+export async function getBooking(id: string, actor: Actor): Promise<BookingView> {
+  const row = await prisma.orderBooking.findUnique({ where: { id }, select: detailSelect });
+  // "Not found" for somebody else's order too: the two must look the same, or
+  // the endpoint tells one booker what another is selling.
+  if (!row || (!reviews(actor) && row.bookerId !== actor.id)) throw notFound('That order was not found.');
+  return toView(row);
+}
+
+/** Locks one booking for the rest of the transaction, so two decisions about it queue. */
+export async function lockBooking(tx: Tx, id: string): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM "OrderBooking" WHERE id = ${id}::uuid FOR UPDATE`;
+}
+
+/** Refuses any change to a booking that is no longer waiting. */
+export function assertWaiting(booking: { status: BookingStatus; expiresAt: Date }): void {
+  const state = bookingState(booking);
+  if (state === 'PENDING') return;
+  if (state === 'EXPIRED') throw conflict('This order has expired. Ask the order booker to send it again.');
+  throw conflict(`This order was already ${state === 'APPROVED' ? 'approved' : 'rejected'}.`);
+}
+
+/** Refuses to write over, or approve, a version of the order the sender has not seen. */
+export function assertUnchanged(booking: { updatedAt: Date }, expected: string | undefined): void {
+  if (expected !== undefined && booking.updatedAt.getTime() !== Date.parse(expected)) {
+    throw conflict('Someone else changed this order. Load their changes and check it again.');
+  }
+}
+
+interface ResolvedLine {
+  productName: string;
+  unitId: string;
+  unitName: string;
+  conversion: Prisma.Decimal;
+}
+
+/**
+ * The product and unit behind each booked line.
+ *
+ * Looser than the invoice's own check on purpose: a product or unit retired
+ * since the booker's device last saw it is accepted and flagged to the office,
+ * because refusing would lose an order the booker took in good faith. Approval
+ * runs the invoice rules, which refuse it there.
+ */
+async function resolveBookingLines(
+  tx: Tx,
+  items: { productId: string; unitId?: string }[],
+): Promise<ResolvedLine[]> {
+  const products = await tx.product.findMany({
+    where: { id: { in: items.map((item) => item.productId) } },
+    select: {
+      id: true,
+      name: true,
+      baseUnitId: true,
+      baseUnit: { select: { name: true } },
+      units: { select: { unitId: true, conversion: true, unit: { select: { name: true } } } },
+    },
+  });
+  const byId = new Map(products.map((product) => [product.id, product]));
+
+  return items.map((item, index) => {
+    const product = byId.get(item.productId);
+    if (!product) {
+      throw unprocessable(`Line ${index + 1}: that product was not found.`, {
+        fieldErrors: { [`items.${index}.productId`]: ['Choose a product from the list.'] },
+      });
+    }
+    if (!item.unitId || item.unitId === product.baseUnitId) {
+      return {
+        productName: product.name,
+        unitId: product.baseUnitId,
+        unitName: product.baseUnit.name,
+        conversion: new Prisma.Decimal(1),
+      };
+    }
+    const unit = product.units.find((candidate) => candidate.unitId === item.unitId);
+    if (!unit) {
+      throw unprocessable(`Line ${index + 1}: ${product.name} is not sold in that unit.`, {
+        fieldErrors: { [`items.${index}.unitId`]: ['Choose one of the product’s units.'] },
+      });
+    }
+    return { productName: product.name, unitId: unit.unitId, unitName: unit.unit.name, conversion: unit.conversion };
+  });
+}
+
+/** The lines and money of a booking, worked out here and never taken from the device. */
+async function priceBooking(tx: Tx, items: CreateBookingInput['items'], discount: string) {
+  const resolved = await resolveBookingLines(tx, items);
+  const totals = calculateInvoiceTotals(items, discount, '0');
+  return {
+    money: {
+      subtotal: totals.subtotal,
+      itemDiscount: totals.itemDiscount,
+      discount: totals.discount,
+      total: totals.total,
+    },
+    rows: items.map((item, position) => {
+      const line = totals.lines[position]!;
+      const sold = resolved[position]!;
+      return {
+        position,
+        productId: item.productId,
+        ...sold,
+        quantity: line.quantity,
+        unitPrice: line.unitPrice,
+        discountType: line.discountType,
+        discountValue: line.discountValue,
+        discount: line.discount,
+        lineTotal: line.lineTotal,
+      };
+    }),
+  };
+}
+
+async function assertCustomerExists(tx: Tx, customerId: string): Promise<{ areaId: string | null }> {
+  const customer = await tx.customer.findUnique({ where: { id: customerId }, select: { areaId: true } });
+  if (!customer) throw notFound('That customer was not found.');
+  return customer;
+}
+
+/** A booker on a route books only for that route, for an existing customer and a new one alike. */
+async function assertBookableCustomer(tx: Tx, input: CreateBookingInput, actor: Actor): Promise<void> {
+  const scope = await routeScopeFor(actor);
+  const areaId = input.customerId
+    ? (await assertCustomerExists(tx, input.customerId)).areaId
+    : (input.newCustomer?.areaId ?? null);
+
+  if (scope && (areaId === null || !scope.includes(areaId))) {
+    const field = input.customerId ? 'customerId' : 'newCustomer.areaId';
+    const message = input.customerId
+      ? 'That customer is not on your route. Choose a customer from your own routes.'
+      : 'Choose one of your own area routes for the new customer.';
+    throw unprocessable(message, { fieldErrors: { [field]: [message] } });
+  }
+
+  if (!input.customerId && areaId !== null) {
+    const area = await tx.recoveryArea.findUnique({ where: { id: areaId }, select: { id: true } });
+    if (!area) throw unprocessable('That area no longer exists. Choose another area.');
+  }
+}
+
+const formatBookingNumber = (sequence: number) => `BK-${String(sequence).padStart(6, '0')}`;
+
+export interface CreateBookingResult {
+  booking: BookingView;
+  replayed: boolean;
+}
+
+async function findReplay(clientRequestId: string, actor: Actor): Promise<CreateBookingResult | null> {
+  const existing = await prisma.orderBooking.findUnique({
+    where: { clientRequestId },
+    select: { id: true, bookerId: true },
+  });
+  if (!existing) return null;
+  if (existing.bookerId !== actor.id) throw conflict('That order was already sent from another account.');
+  return { booking: await getBooking(existing.id, actor), replayed: true };
+}
+
+export async function createBooking(input: CreateBookingInput, actor: Actor): Promise<CreateBookingResult> {
+  const replay = await findReplay(input.clientRequestId, actor);
+  if (replay) return replay;
+
+  try {
+    const id = await prisma.$transaction(async (tx) => {
+      await assertBookableCustomer(tx, input, actor);
+      const priced = await priceBooking(tx, input.items, input.discount);
+
+      const business = await tx.business.findFirst({ select: { id: true }, orderBy: { createdAt: 'asc' } });
+      if (!business) throw conflict('Business settings have not been initialised. Complete first-run setup.');
+      const counter = await tx.business.update({
+        where: { id: business.id },
+        data: { nextBookingNumber: { increment: 1 } },
+        select: { nextBookingNumber: true },
+      });
+
+      const now = new Date();
+      const booking = await tx.orderBooking.create({
+        data: {
+          number: formatBookingNumber(counter.nextBookingNumber - 1),
+          clientRequestId: input.clientRequestId,
+          bookerId: actor.id,
+          creditedBookerId: actor.id,
+          customerId: input.customerId ?? null,
+          newCustomerName: input.newCustomer?.name ?? null,
+          newCustomerPhone: input.newCustomer?.phone ?? null,
+          newCustomerAddress: input.newCustomer?.address ?? null,
+          newCustomerAreaId: input.newCustomer?.areaId ?? null,
+          notes: input.notes ?? null,
+          // A device clock can be wrong; an order was not taken in the future.
+          bookedAt: input.bookedAt && input.bookedAt < now ? input.bookedAt : now,
+          receivedAt: now,
+          expiresAt: new Date(now.getTime() + BOOKING_LIFE_MS),
+          ...priced.money,
+          items: { create: priced.rows },
+        },
+        select: { id: true, number: true },
+      });
+
+      logger.info({ bookingId: booking.id, number: booking.number, by: actor.id }, 'Order booked');
+      return booking.id;
+    });
+
+    return { booking: await getBooking(id, actor), replayed: false };
+  } catch (error) {
+    // The same order arriving twice at once: the unique index refuses the
+    // second, which then answers with the first.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      const existing = await findReplay(input.clientRequestId, actor);
+      if (existing) return existing;
+    }
+    throw error;
+  }
+}
+
+/** Deletes closed and expired bookings older than the keeping time. Invoices are not touched. */
+export async function purgeOldBookings(now: Date = new Date()): Promise<number> {
+  const before = new Date(now.getTime() - CLOSED_BOOKING_KEEP_MS);
+  const { count } = await prisma.orderBooking.deleteMany({
+    where: {
+      OR: [
+        { status: { not: BookingStatus.PENDING }, closedAt: { lt: before } },
+        { status: BookingStatus.PENDING, expiresAt: { lt: before } },
+      ],
+    },
+  });
+  return count;
+}
+
+const waitingWhere = (now: Date = new Date()) => ({ status: BookingStatus.PENDING, expiresAt: { gt: now } });
+
+export async function listBookings(
+  query: ListBookingsQuery,
+  actor: Actor,
+): Promise<{ rows: BookingSummary[]; meta: PaginationMeta }> {
+  // Also done hourly where the server stays running; a serverless host has no
+  // jobs, so the list tidies up as it is read.
+  await purgeOldBookings();
+
+  const where: Prisma.OrderBookingWhereInput = {
+    // A booker never sees anybody else's, whatever the request asks for.
+    ...(reviews(actor) && query.whose === 'everyone' ? {} : { bookerId: actor.id }),
+    ...(query.status === 'waiting' ? waitingWhere() : {}),
+  };
+
+  const [rows, total] = await prisma.$transaction([
+    prisma.orderBooking.findMany({
+      where,
+      select: summarySelect,
+      // What is waiting is read oldest first, the one closest to expiring on top.
+      orderBy: { receivedAt: query.status === 'waiting' ? 'asc' : 'desc' },
+      skip: (query.page - 1) * query.pageSize,
+      take: query.pageSize,
+    }),
+    prisma.orderBooking.count({ where }),
+  ]);
+
+  return { rows: rows.map(toSummary), meta: paginationMeta(total, query.page, query.pageSize) };
+}
+
+export function countWaitingBookings(): Promise<number> {
+  return prisma.orderBooking.count({ where: waitingWhere() });
+}
+
+export async function updateBooking(id: string, input: UpdateBookingInput, actor: Actor): Promise<BookingView> {
+  await prisma.$transaction(async (tx) => {
+    await lockBooking(tx, id);
+    const booking = await tx.orderBooking.findUnique({
+      where: { id },
+      select: {
+        status: true,
+        expiresAt: true,
+        updatedAt: true,
+        discount: true,
+        items: {
+          orderBy: { position: 'asc' },
+          select: {
+            productId: true,
+            unitId: true,
+            quantity: true,
+            unitPrice: true,
+            discountType: true,
+            discountValue: true,
+          },
+        },
+      },
+    });
+    if (!booking) throw notFound('That order was not found.');
+    assertWaiting(booking);
+    assertUnchanged(booking, input.expectedUpdatedAt);
+
+    if (input.customerId) await assertCustomerExists(tx, input.customerId);
+    if (input.bookerId && !(await canBeCredited(input.bookerId, tx))) {
+      throw unprocessable('That user cannot be credited as the order booker.', {
+        fieldErrors: { bookerId: ['Choose an active user whose role can book orders.'] },
+      });
+    }
+
+    let repriced: Awaited<ReturnType<typeof priceBooking>> | undefined;
+    if (input.items !== undefined || input.discount !== undefined) {
+      const items =
+        input.items ??
+        booking.items.map((item) => ({
+          productId: item.productId,
+          unitId: item.unitId,
+          quantity: item.quantity.toString(),
+          unitPrice: item.unitPrice.toString(),
+          discountType: item.discountType,
+          discountValue: item.discountValue.toString(),
+        }));
+      repriced = await priceBooking(tx, items, input.discount ?? booking.discount.toString());
+    }
+
+    await tx.orderBooking.update({
+      where: { id },
+      data: {
+        ...(input.customerId === undefined ? {} : { customerId: input.customerId }),
+        ...(input.bookerId === undefined ? {} : { creditedBookerId: input.bookerId }),
+        ...(input.notes === undefined ? {} : { notes: input.notes }),
+        ...(repriced ? { ...repriced.money, items: { deleteMany: {}, create: repriced.rows } } : {}),
+      },
+    });
+    logger.info({ bookingId: id, by: actor.id }, 'Order booking changed');
+  });
+
+  return getBooking(id, actor);
+}
+
+/** A booker taking back their own order before the office has decided on it. */
+export async function deleteBooking(id: string, actor: Actor): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    await lockBooking(tx, id);
+    const booking = await tx.orderBooking.findUnique({
+      where: { id },
+      select: { bookerId: true, status: true, expiresAt: true },
+    });
+    if (!booking || booking.bookerId !== actor.id) throw notFound('That order was not found.');
+    assertWaiting(booking);
+    await tx.orderBooking.delete({ where: { id } });
+    logger.info({ bookingId: id, by: actor.id }, 'Order booking deleted by its booker');
+  });
+}
+
+export async function rejectBooking(id: string, reason: string, actor: Actor): Promise<BookingView> {
+  await prisma.$transaction(async (tx) => {
+    await lockBooking(tx, id);
+    const booking = await tx.orderBooking.findUnique({ where: { id }, select: { status: true, expiresAt: true } });
+    if (!booking) throw notFound('That order was not found.');
+    assertWaiting(booking);
+    await tx.orderBooking.update({
+      where: { id },
+      data: { status: BookingStatus.REJECTED, rejectReason: reason, closedAt: new Date(), closedById: actor.id },
+    });
+    logger.info({ bookingId: id, by: actor.id }, 'Order booking rejected');
+  });
+
+  return getBooking(id, actor);
+}

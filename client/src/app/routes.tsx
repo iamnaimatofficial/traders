@@ -11,6 +11,9 @@ import { SettingsIndex } from '@/features/settings/settings-index';
 import { SettingsLayout } from '@/features/settings/settings-layout';
 import { SettingsSectionPage } from '@/features/settings/settings-section-page';
 import { CustomersPage } from '@/features/customers/customers-page';
+import { BookOrderPage } from '@/features/bookings/book-order-page';
+import { BookedOrdersPage } from '@/features/bookings/booked-orders-page';
+import { BookingReviewPage } from '@/features/bookings/booking-review-page';
 import { ProductsPage } from '@/features/products/products-page';
 import { ProductDetailPage } from '@/features/products/product-detail-page';
 import { ProductFormPage } from '@/features/products/product-form-page';
@@ -54,8 +57,16 @@ export function AppRoutes() {
             <Route index element={<DashboardPage />} />
           </Route>
 
-          <Route element={<RequirePermission anyOf={[PERMISSIONS.CUSTOMERS_MANAGE]} />}>
+          {/* Order bookers read their own customers; the page hides adding and editing. */}
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.CUSTOMERS_MANAGE, PERMISSIONS.ORDERS_BOOK]} />}>
             <Route path="/customers" element={<CustomersPage />} />
+          </Route>
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.ORDERS_BOOK]} />}>
+            <Route path="/order-booking" element={<BookOrderPage />} />
+          </Route>
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.BOOKINGS_REVIEW]} />}>
+            <Route path="/bookings" element={<BookedOrdersPage />} />
+            <Route path="/bookings/:id" element={<BookingReviewPage />} />
           </Route>
           <Route
             element={

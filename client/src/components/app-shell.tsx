@@ -5,6 +5,8 @@ import { ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, Search
 import { cn } from '@/lib/cn';
 import { initials } from '@/lib/format';
 import { useRecoveryAttention } from '@/features/recovery/recovery-attention';
+import { usePendingBookings } from '@/features/bookings/use-pending-bookings';
+import { PERMISSIONS } from '@/features/auth/permissions';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { useSession } from '@/features/auth/session';
 import { OfflineSync } from '@/features/offline/offline-sync';
@@ -16,6 +18,7 @@ import type { NavItem } from './nav-model';
 /** What a sidebar count is a count of, read after the number by a screen reader. */
 const BADGE_LABELS: Record<NonNullable<NavItem['badge']>, string> = {
   recoveryAttention: 'customers need a visit',
+  pendingBookings: 'orders waiting',
 };
 
 /**
@@ -97,7 +100,11 @@ export function AppShell() {
     group.items.some((item) => item.badge === 'recoveryAttention' && canSee(item)),
   );
   const recoveryAttention = useRecoveryAttention(Boolean(user) && showsRecoveryBadge);
-  const badgeCounts: Record<NonNullable<NavItem['badge']>, number | undefined> = { recoveryAttention };
+  const showsBookingBadge = NAV_GROUPS.some((group) =>
+    group.items.some((item) => item.badge === 'pendingBookings' && canSee(item)),
+  );
+  const pendingBookings = usePendingBookings(Boolean(user) && showsBookingBadge);
+  const badgeCounts: Record<NonNullable<NavItem['badge']>, number | undefined> = { recoveryAttention, pendingBookings };
 
   if (!user) return null;
 
@@ -361,13 +368,15 @@ export function AppShell() {
               </kbd>
             </button>
 
-            <Link
-              to="/sales-invoices/new"
-              className="inline-flex h-9 items-center gap-1.5 rounded-control bg-gradient-to-b from-brand-hover to-brand px-3 text-body-sm font-semibold text-brand-ink shadow-button transition hover:from-brand active:to-brand-active"
-            >
-              <Plus aria-hidden className="h-4 w-4" />
-              <span className="hidden sm:inline">New sale</span>
-            </Link>
+            {(can(PERMISSIONS.INVOICES_CREATE) || can(PERMISSIONS.ORDERS_BOOK)) && (
+              <Link
+                to={can(PERMISSIONS.INVOICES_CREATE) ? '/sales-invoices/new' : '/order-booking'}
+                className="inline-flex h-9 items-center gap-1.5 rounded-control bg-gradient-to-b from-brand-hover to-brand px-3 text-body-sm font-semibold text-brand-ink shadow-button transition hover:from-brand active:to-brand-active"
+              >
+                <Plus aria-hidden className="h-4 w-4" />
+                <span className="hidden sm:inline">{can(PERMISSIONS.INVOICES_CREATE) ? 'New sale' : 'Book order'}</span>
+              </Link>
+            )}
           </div>
         </header>
 

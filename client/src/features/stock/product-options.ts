@@ -25,6 +25,8 @@ export interface ProductOption {
   /** Present on the product record; what a scanner types. */
   barcode: string | null;
   imagePath: string | null;
+  /** For filtering the order page. Absent in an older device copy. */
+  category?: { id: string; name: string };
 }
 
 /**
