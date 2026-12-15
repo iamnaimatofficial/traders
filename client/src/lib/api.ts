@@ -93,6 +93,19 @@ async function toApiError(response: Response): Promise<ApiError> {
 }
 
 /**
+ * `fetch`, with a request that never got an answer reported as the API's own
+ * error (status 0), which is what the offline fallbacks look for.
+ */
+async function send(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') throw error;
+    throw new ApiError(0, 'NETWORK_ERROR', 'Cannot reach the server. Check your connection and try again.');
+  }
+}
+
+/**
  * Performs a request and unwraps the `data` envelope.
  * Throws `ApiError` for any non-2xx response so TanStack Query can treat it as
  * a failure rather than leaving components to inspect status codes.
@@ -101,21 +114,15 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   const { method = 'GET', body, signal, query } = options;
   const isFormData = body instanceof FormData;
 
-  let response: Response;
-  try {
-    response = await fetch(buildUrl(path, query), {
-      method,
-      credentials: 'include',
-      signal,
-      // The browser must set the multipart boundary itself, so Content-Type is
-      // only declared for JSON payloads.
-      headers: isFormData || body === undefined ? undefined : { 'Content-Type': 'application/json' },
-      body: isFormData ? body : body === undefined ? undefined : JSON.stringify(body),
-    });
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'AbortError') throw error;
-    throw new ApiError(0, 'NETWORK_ERROR', 'Cannot reach the server. Check your connection and try again.');
-  }
+  const response = await send(buildUrl(path, query), {
+    method,
+    credentials: 'include',
+    signal,
+    // The browser must set the multipart boundary itself, so Content-Type is
+    // only declared for JSON payloads.
+    headers: isFormData || body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: isFormData ? body : body === undefined ? undefined : JSON.stringify(body),
+  });
 
   if (!response.ok) throw await toApiError(response);
   if (response.status === 204) return undefined as T;
@@ -201,7 +208,7 @@ export async function apiFile(
 export async function apiList<T>(path: string, options: RequestOptions = {}): Promise<Paginated<T>> {
   const { method = 'GET', signal, query } = options;
 
-  const response = await fetch(buildUrl(path, query), { method, credentials: 'include', signal });
+  const response = await send(buildUrl(path, query), { method, credentials: 'include', signal });
   if (!response.ok) throw await toApiError(response);
 
   const payload = (await response.json()) as { data: T[]; meta?: PaginationMeta };

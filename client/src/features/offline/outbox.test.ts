@@ -75,7 +75,7 @@ describe('saving a sale offline', () => {
 
     expect(first.localNumber).toBe('OFF-0001');
     expect(second.localNumber).toBe('OFF-0002');
-    expect(first.payload.date).toBe('2026-10-29T10:00:00.000Z');
+    expect((first.payload as CreateInvoicePayload).date).toBe('2026-10-29T10:00:00.000Z');
     expect(first.status).toBe('waiting');
     expect(pendingCount(outboxSnapshot(), SARA.id)).toBe(2);
   });
@@ -197,7 +197,7 @@ describe('syncing', () => {
     expect(statusOf('bank')).toBe('attention');
     expect(result.attention.map((sale) => sale.clientRequestId)).toEqual(['bank']);
     expect(result.attention[0]?.lastError).toBe('Check the highlighted fields. Choose an active bank account.');
-    expect(outboxSnapshot().find((sale) => sale.clientRequestId === 'bank')?.payload.bankAccountId).toBe('acc-closed');
+    expect(outboxSnapshot().find((sale) => sale.clientRequestId === 'bank')?.payload).toMatchObject({ bankAccountId: 'acc-closed' });
     await syncOutbox(SARA.id, { force: true });
     expect(sent.filter((body) => body.clientRequestId === 'bank')).toHaveLength(1);
 

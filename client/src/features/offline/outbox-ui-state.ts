@@ -10,6 +10,13 @@ import type { OutboxSale } from './outbox';
 
 export const plural = (count: number, one: string, many = `${one}s`) => `${count} ${count === 1 ? one : many}`;
 
+/** What to call a set of saved records: sales, booked orders, or a mixture. */
+export function nounFor(entries: readonly OutboxSale[]): 'sale' | 'order' | 'record' {
+  const bookings = entries.filter((entry) => entry.kind === 'booking').length;
+  if (bookings === 0) return 'sale';
+  return bookings === entries.length ? 'order' : 'record';
+}
+
 export function useOutbox(): OutboxSale[] {
   return useSyncExternalStore(subscribeOutbox, outboxSnapshot, outboxSnapshot);
 }

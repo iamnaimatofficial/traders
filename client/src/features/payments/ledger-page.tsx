@@ -209,7 +209,7 @@ export function LedgerPage() {
                 Send reminder
               </Button>
             )}
-            {isCustomer && reminderToggle && can(PERMISSIONS.CUSTOMERS_MANAGE) && (
+            {isCustomer && reminderToggle && can(PERMISSIONS.CUSTOMERS_MANAGE, PERMISSIONS.ORDERS_BOOK) && (
               <Button
                 size="sm"
                 variant="secondary"

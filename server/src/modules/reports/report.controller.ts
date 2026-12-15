@@ -1,22 +1,31 @@
 import type { Request, Response } from 'express';
 import { validated } from '../../middleware/validate.js';
 import { CONTENT_TYPES, ok, sendDocument } from '../../utils/http.js';
+import { forbidden } from '../../utils/app-error.js';
+import { seesCosts } from '../roles/costs.js';
 import { loadBusiness } from '../documents/invoice-document.service.js';
 import { renderReportExcel } from '../documents/report-excel.js';
 import { renderReportPdf } from '../documents/report-pdf.js';
 import { safeSlug } from '../documents/format.js';
 import * as service from './report.service.js';
-import type { reportExportQuerySchema, reportKeyParamSchema, reportQuerySchema } from './report.schema.js';
+import type { ReportKey, reportExportQuerySchema, reportKeyParamSchema, reportQuerySchema } from './report.schema.js';
 
 type ReportRequest = { params: typeof reportKeyParamSchema; query: typeof reportQuerySchema };
 type ExportRequest = { params: typeof reportKeyParamSchema; query: typeof reportExportQuerySchema };
 
-export async function catalogue(_req: Request, res: Response): Promise<void> {
-  ok(res, service.listReports());
+/** A report of costs or profit is refused to someone who may not see either, on screen or as a file. */
+function assertMaySee(req: Request, report: ReportKey): void {
+  if (!seesCosts(req) && service.reportShowsCosts(report)) throw forbidden();
+}
+
+export async function catalogue(req: Request, res: Response): Promise<void> {
+  const reports = service.listReports();
+  ok(res, seesCosts(req) ? reports : reports.filter((report) => !service.reportShowsCosts(report.key)));
 }
 
 export async function run(req: Request, res: Response): Promise<void> {
   const { params, query } = validated<ReportRequest>(req);
+  assertMaySee(req, params.report);
   ok(res, await service.runReport(params.report, query));
 }
 
@@ -30,6 +39,7 @@ export async function run(req: Request, res: Response): Promise<void> {
  */
 export async function exportReport(req: Request, res: Response): Promise<void> {
   const { params, query } = validated<ExportRequest>(req);
+  assertMaySee(req, params.report);
   // The same letterhead the invoice and the statement carry: the shop's name, logo and contact.
   const [result, shop] = await Promise.all([service.runReport(params.report, query), loadBusiness()]);
 

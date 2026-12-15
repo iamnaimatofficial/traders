@@ -463,7 +463,7 @@ describe('DashboardPage: Overview', () => {
           },
           month: { from: '2026-08-01', to: '2026-08-02', sales: '0', salesChange: null },
         },
-        profitTrend: summary.profitTrend.map((day) => ({ ...day, grossProfit: '0' })),
+        profitTrend: summary.profitTrend?.map((day) => ({ ...day, grossProfit: '0' })),
         sales: { todayTotal: '0', todayCount: 0, monthTotal: '0', monthCount: 0 },
         todayMoney: {
           paidOnInvoices: '0',

@@ -11,7 +11,8 @@ import { businessQueryKey, fetchBusiness } from '@/features/business/business.ap
 import { useConnection } from './connectivity';
 import { clearSynced, discardSale, retrySale } from './outbox';
 import type { OutboxSale } from './outbox';
-import { plural, requestSync, setOutboxPanelOpen, useOutbox, useOutboxPanelOpen } from './outbox-ui-state';
+import { nounFor, plural, requestSync, setOutboxPanelOpen, useOutbox, useOutboxPanelOpen } from './outbox-ui-state';
+import { PERMISSIONS } from '@/features/auth/permissions';
 
 /**
  * The visible half of offline selling: a bar across the top while the server
@@ -23,22 +24,29 @@ export function ConnectionBanner() {
   const connection = useConnection();
   const sales = useOutbox();
   const { pathname } = useLocation();
+  const { can } = useSession();
   if (connection === 'online') return null;
-  const waiting = sales.filter((sale) => sale.status === 'waiting' || sale.status === 'sending').length;
+  const pending = sales.filter((sale) => sale.status === 'waiting' || sale.status === 'sending');
+  const waiting = pending.length;
+  // A booker sells nothing at a counter; what they can do offline is take orders.
+  const booksOnly = can(PERMISSIONS.ORDERS_BOOK) && !can(PERMISSIONS.INVOICES_CREATE);
+  const start = booksOnly
+    ? { to: '/order-booking', label: 'Book an order' }
+    : { to: '/sales-invoices/new', label: 'Start a new sale' };
 
   return (
     <div role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-warning-surface px-4 py-2 text-body-sm font-medium text-warning md:px-6">
       <CloudOff aria-hidden className="h-4 w-4 shrink-0" />
       <span className="min-w-0 flex-1">
-        {connection === 'offline' ? 'You are offline.' : 'Cannot reach the server.'} New sales are saved on this device and sent
-        automatically when the connection is back.
-        {waiting > 0 && <> {plural(waiting, 'sale')} waiting.</>}
+        {connection === 'offline' ? 'You are offline.' : 'Cannot reach the server.'}{' '}
+        {booksOnly ? 'New orders' : 'New sales'} are saved on this device and sent automatically when the connection is back.
+        {waiting > 0 && <> {plural(waiting, nounFor(pending))} waiting.</>}
       </span>
-      {/* Every other screen needs the server; the sale screen is the one that
-          works offline, so point to it from wherever the user happens to be. */}
-      {pathname !== '/sales-invoices/new' && (
-        <Link to="/sales-invoices/new" className="shrink-0 rounded font-semibold underline underline-offset-2 hover:no-underline">
-          Start a new sale
+      {/* Every other screen needs the server; these work offline, so point to
+          them from wherever the user happens to be. */}
+      {pathname !== start.to && (
+        <Link to={start.to} className="shrink-0 rounded font-semibold underline underline-offset-2 hover:no-underline">
+          {start.label}
         </Link>
       )}
     </div>
@@ -59,12 +67,13 @@ export function OutboxButton() {
   if (sales.length === 0 && !open) return null;
 
   const count = waiting + attention;
+  const noun = nounFor(sales);
   const label =
     attention > 0
-      ? `${plural(attention, 'saved sale')} need attention`
+      ? `${plural(attention, `saved ${noun}`)} need attention`
       : waiting > 0
-        ? `${plural(waiting, 'saved sale')} waiting to sync`
-        : 'Saved sales';
+        ? `${plural(waiting, `saved ${noun}`)} waiting to sync`
+        : `Saved ${noun}s`;
 
   return (
     <>
@@ -125,8 +134,8 @@ function OutboxDialog({ onClose }: { onClose: () => void }) {
       open
       onClose={onClose}
       size="lg"
-      title="Saved sales"
-      description="Sales saved on this device while the server could not be reached. Each one is sent once, oldest first, as soon as the connection allows."
+      title={`Saved ${nounFor(sales)}s`}
+      description="Saved on this device while the server could not be reached. Each one is sent once, oldest first, as soon as the connection allows."
       footer={
         <div className="flex flex-wrap items-center justify-end gap-2">
           {anySynced && (
@@ -184,11 +193,11 @@ function OutboxRow({ sale, currency, isMine, onNavigate }: { sale: OutboxSale; c
       <div className="flex shrink-0 flex-wrap items-center gap-1">
         {sale.status === 'synced' && sale.invoiceId && (
           <Link
-            to={`/sales-invoices/${sale.invoiceId}`}
+            to={sale.kind === 'booking' ? '/order-booking?tab=mine' : `/sales-invoices/${sale.invoiceId}`}
             onClick={onNavigate}
             className="rounded px-2 py-1 text-body-sm font-semibold text-brand hover:underline"
           >
-            View invoice
+            {sale.kind === 'booking' ? 'View orders' : 'View invoice'}
           </Link>
         )}
         {sale.status === 'attention' && isMine && (
@@ -206,7 +215,7 @@ function OutboxRow({ sale, currency, isMine, onNavigate }: { sale: OutboxSale; c
           (confirmDiscard ? (
             <>
               <Button size="sm" variant="destructive" onClick={() => void discardSale(sale.clientRequestId)}>
-                Discard sale
+                Discard {sale.kind === 'booking' ? 'order' : 'sale'}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setConfirmDiscard(false)}>
                 Keep
@@ -225,11 +234,11 @@ function OutboxRow({ sale, currency, isMine, onNavigate }: { sale: OutboxSale; c
 function statusText(sale: OutboxSale, isMine: boolean): string {
   switch (sale.status) {
     case 'synced':
-      return `Synced as ${sale.invoiceNumber ?? 'an invoice'}${sale.syncedAt ? ` at ${formatDateTime(sale.syncedAt)}` : ''}.`;
+      return `${sale.kind === 'booking' ? 'Sent to the office' : 'Synced'} as ${sale.invoiceNumber ?? 'an invoice'}${sale.syncedAt ? ` at ${formatDateTime(sale.syncedAt)}` : ''}.`;
     case 'sending':
       return 'Sending…';
     case 'attention':
-      return `Not saved: ${sale.lastError ?? 'the server refused it.'} Fix the problem (stock, customer) and try again, or discard it and enter it afresh.`;
+      return `Not saved: ${sale.lastError ?? 'the server refused it.'} Fix the problem (${sale.kind === 'booking' ? 'customer, products' : 'stock, customer'}) and try again, or discard it and enter it afresh.`;
     case 'waiting':
       if (!isMine) return `Waiting for ${sale.userName} to sign in on this device.`;
       return sale.lastError ? `Waiting to sync — ${sale.lastError}` : 'Waiting to sync.';

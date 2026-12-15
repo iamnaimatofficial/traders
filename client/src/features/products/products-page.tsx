@@ -35,6 +35,10 @@ export function ProductsPage() {
   // still gets a way into the product.
   const { can } = useSession();
   const canManage = can(PERMISSIONS.PRODUCTS_MANAGE);
+  const seesCosts = can(PERMISSIONS.COSTS_VIEW);
+  // An order booker sells what is on the shelf: retired and sold-out products are
+  // no use to them. Whoever manages the catalogue sees the lot, to restock it.
+  const forSelling = can(PERMISSIONS.ORDERS_BOOK) && !canManage;
   const [importOpen, setImportOpen] = useState(false);
   const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({
     status: 'all' as ProductsQuery['status'],
@@ -45,8 +49,9 @@ export function ProductsPage() {
   // is in the list, so "120 products" has to mean the 120 rows.
   const scope: ProductScope = {
     search: debouncedSearch,
-    status: filters.status,
+    status: forSelling ? 'active' : filters.status,
     categoryId: filters.categoryId,
+    ...(forSelling ? { inStock: 'true' as const } : {}),
   };
 
   const query: ProductsQuery = {
@@ -85,7 +90,13 @@ export function ProductsPage() {
   const categoryLabel =
     filters.categoryId === 'all' ? null : (categories.data?.find((c) => c.id === filters.categoryId)?.name ?? null);
   const scopeLabels = [
-    filters.status === 'all' ? 'All products' : filters.status === 'active' ? 'Active only' : 'Inactive only',
+    forSelling
+      ? 'In stock'
+      : filters.status === 'all'
+        ? 'All products'
+        : filters.status === 'active'
+          ? 'Active only'
+          : 'Inactive only',
     categoryLabel,
     debouncedSearch ? `“${debouncedSearch}”` : null,
   ].filter((part): part is string => part !== null);
@@ -146,14 +157,18 @@ export function ProductsPage() {
       header: 'Category',
       render: (row) => row.category.name,
     },
-    {
-      key: 'purchasePrice',
-      priority: 3,
-      header: 'Purchase',
-      align: 'right',
-      className: 'tabular',
-      render: (row) => formatMoney(row.purchasePrice, currency),
-    },
+    ...(seesCosts
+      ? [
+          {
+            key: 'purchasePrice',
+            priority: 3 as const,
+            header: 'Purchase',
+            align: 'right' as const,
+            className: 'tabular',
+            render: (row: Product) => formatMoney(row.purchasePrice ?? '0', currency),
+          },
+        ]
+      : []),
     {
       key: 'sellingPrice',
       header: 'Selling',
@@ -278,15 +293,19 @@ export function ProductsPage() {
           tint="indigo"
           label="Products"
           value={totals?.products}
-          detail={totals ? `${totals.active} active, ${totals.inactive} inactive` : undefined}
+          detail={
+            totals ? (forSelling ? 'In stock now' : `${totals.active} active, ${totals.inactive} inactive`) : undefined
+          }
         />
-        <KpiCard
-          icon={Warehouse}
-          tint="indigo"
-          label="Stock value"
-          value={totals ? <MoneyText value={totals.stockValue} currency={currency} /> : undefined}
-          detail={totals ? 'On hand, at purchase price' : undefined}
-        />
+        {seesCosts && (
+          <KpiCard
+            icon={Warehouse}
+            tint="indigo"
+            label="Stock value"
+            value={totals ? <MoneyText value={totals.stockValue ?? '0'} currency={currency} /> : undefined}
+            detail={totals ? 'On hand, at purchase price' : undefined}
+          />
+        )}
         <KpiCard
           icon={TriangleAlert}
           tint="amber"
@@ -295,14 +314,16 @@ export function ProductsPage() {
           detail={totals ? 'At or below the reorder level' : undefined}
           tone={totals && totals.lowStock > 0 ? 'warning' : 'default'}
         />
-        <KpiCard
-          icon={PackageX}
-          tint="rose"
-          label="Out of stock"
-          value={totals?.outOfStock}
-          detail={totals ? 'Nothing left on the shelf' : undefined}
-          tone={totals && totals.outOfStock > 0 ? 'danger' : 'default'}
-        />
+        {!forSelling && (
+          <KpiCard
+            icon={PackageX}
+            tint="rose"
+            label="Out of stock"
+            value={totals?.outOfStock}
+            detail={totals ? 'Nothing left on the shelf' : undefined}
+            tone={totals && totals.outOfStock > 0 ? 'danger' : 'default'}
+          />
+        )}
         <KpiCard
           icon={Tag}
           tint="indigo"
@@ -314,7 +335,7 @@ export function ProductsPage() {
 
       <Card>
         <CardHeader
-          title="All products"
+          title={forSelling ? 'Products in stock' : 'All products'}
           description="Stock quantities are shown here but are changed from the Stock screen, so every movement is recorded."
         />
 
@@ -337,19 +358,21 @@ export function ProductsPage() {
             ))}
           </FilterSelect>
 
-          <FilterSelect
-            label="Filter by status"
-            value={filters.status}
-            onChange={(event) => setFilter('status', event.target.value as ProductsQuery['status'])}
-          >
-            <option value="all">All statuses</option>
-            <option value="active">Active only</option>
-            <option value="inactive">Inactive only</option>
-          </FilterSelect>
+          {!forSelling && (
+            <FilterSelect
+              label="Filter by status"
+              value={filters.status}
+              onChange={(event) => setFilter('status', event.target.value as ProductsQuery['status'])}
+            >
+              <option value="all">All statuses</option>
+              <option value="active">Active only</option>
+              <option value="inactive">Inactive only</option>
+            </FilterSelect>
+          )}
         </ListToolbar>
 
         <DataTable
-          columns={columns}
+          columns={forSelling ? columns.filter((column) => column.key !== 'status') : columns}
           rows={products.data?.data}
           rowKey={(row) => row.id}
           isPending={products.isPending}
@@ -364,10 +387,12 @@ export function ProductsPage() {
           meta={products.data?.meta}
           onPageChange={setPage}
           empty={{
-            title: isFiltered ? 'No matching products' : 'No products yet',
+            title: isFiltered ? 'No matching products' : forSelling ? 'Nothing in stock' : 'No products yet',
             description: isFiltered
               ? 'Try a different search term or filter.'
-              : 'Add your first product to start building the catalogue.',
+              : forSelling
+                ? 'Products appear here when there is stock to sell.'
+                : 'Add your first product to start building the catalogue.',
             action:
               isFiltered || !canManage ? undefined : (
                 <Button size="sm" onClick={() => navigate('/products/new')}>

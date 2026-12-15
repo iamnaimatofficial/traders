@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { documentEncodingSchema, localDateField, optionalText } from '../../utils/query.js';
 import { moneyField } from '../../utils/numeric.js';
+import { whenMissing } from '../../utils/zod-messages.js';
 
 /**
  * Credit and ledger request shapes.
@@ -25,7 +26,7 @@ export const listOutstandingQuerySchema = z.object({
    * endpoints, with the columns that do not apply left empty.
    */
   areaId: z
-    .union([z.string().uuid('That area route is not valid.'), z.literal('all'), z.literal('none')])
+    .union([z.string().guid('That area route is not valid.'), z.literal('all'), z.literal('none')])
     .default('all'),
   /**
    * Narrows customers to one recovery status, or to those whose reminders are
@@ -47,7 +48,7 @@ export const listOutstandingQuerySchema = z.object({
  */
 export const ledgerExportQuerySchema = z
   .object({
-    format: z.enum(['pdf', 'xlsx'], { errorMap: () => ({ message: 'Choose pdf or xlsx.' }) }),
+    format: z.enum(['pdf', 'xlsx'], { error: 'Choose pdf or xlsx.' }),
     inline: z
       .enum(['true', 'false', '1', '0'])
       .default('false')
@@ -81,13 +82,13 @@ export const listLedgerQuerySchema = z.object({
 export const createAdjustmentSchema = z
   .object({
     direction: z.enum(['increase', 'decrease'], {
-      errorMap: () => ({ message: 'Choose whether this increases or decreases the balance.' }),
+      error: 'Choose whether this increases or decreases the balance.',
     }),
     amount: moneyField('Amount'),
     date: z.coerce.date().optional(),
     /** Required: an unexplained balance change is worse than no adjustment. */
     reason: z
-      .string({ required_error: 'A reason is required.' })
+      .string(whenMissing('A reason is required.'))
       .trim()
       .min(3, 'Explain why the balance is being adjusted.')
       .max(500, 'Reason must be 500 characters or fewer.'),

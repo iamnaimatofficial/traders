@@ -128,8 +128,9 @@ export interface RecordedPurchase {
   totalCost: string;
   supplierName: string | null;
   /** The product's cost per base unit after the purchase. */
-  costPrice: string;
-  previousCostPrice: string;
+  /** Both left out for someone who may not see costs. */
+  costPrice?: string;
+  previousCostPrice?: string;
 }
 
 export const stockQueryKey = (query?: Partial<StockQuery>) => ['stock', 'levels', query ?? {}] as const;

@@ -106,7 +106,7 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
   const { can } = useSession();
   const isCustomer = partyType === 'CUSTOMER';
   const canAdjust = can(PERMISSIONS.CREDITS_ADJUST);
-  const canPauseReminders = isCustomer && can(PERMISSIONS.CUSTOMERS_MANAGE);
+  const canPauseReminders = isCustomer && can(PERMISSIONS.CUSTOMERS_MANAGE, PERMISSIONS.ORDERS_BOOK);
   const reminders = usePauseReminders();
 
   const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({
@@ -146,6 +146,7 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
 
   // Two different permissions on the API, so two different questions here.
   const canPay = can(isCustomer ? PERMISSIONS.PAYMENTS_RECEIVE : PERMISSIONS.PAYMENTS_PAY_SUPPLIER);
+  const seesCosts = can(PERMISSIONS.COSTS_VIEW);
 
   const columns: Column<OutstandingRow>[] = [
     {
@@ -247,10 +248,13 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
       align: 'right',
       render: (row) => (
         <div className="flex justify-end gap-1">
-          <ButtonLink variant="ghost" to={ledgerPath(partyType, row.partyId)}>
-            <BookOpen aria-hidden className="h-3.5 w-3.5" />
-            Ledger
-          </ButtonLink>
+          {/* A supplier's statement lists what each delivery cost. */}
+          {(isCustomer || seesCosts) && (
+            <ButtonLink variant="ghost" to={ledgerPath(partyType, row.partyId)}>
+              <BookOpen aria-hidden className="h-3.5 w-3.5" />
+              Ledger
+            </ButtonLink>
+          )}
           {canAdjust && row.active && (
             <Button size="sm" variant="ghost" onClick={() => setAdjustFor(row)}>
               <SlidersHorizontal aria-hidden className="h-3.5 w-3.5" />

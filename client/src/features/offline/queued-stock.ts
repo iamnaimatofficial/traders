@@ -21,6 +21,8 @@ export function subtractQueuedSales(products: ProductOption[], sales: OutboxSale
   const byId = new Map(products.map((product) => [product.id, product]));
   const sold = new Map<string, number>();
   for (const sale of pending) {
+    // A booked order is not a sale: the goods are still on the shelf.
+    if (sale.kind === 'booking') continue;
     for (const item of sale.payload.items) {
       const product = byId.get(item.productId);
       if (!product) continue;

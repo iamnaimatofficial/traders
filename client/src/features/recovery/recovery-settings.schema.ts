@@ -11,7 +11,8 @@ export const RECOVERY_SETTINGS_COPY = {
 
 /** One message per field, whatever is wrong with it: the person fixing it needs the rule. */
 const wholeNumber = (min: number, max: number, message: string) =>
-  z.coerce.number({ invalid_type_error: message }).int(message).min(min, message).max(max, message);
+  // `<number>`: a coerced field's input is `unknown` since Zod 4, which the form's typing would inherit.
+  z.coerce.number<number>({ error: message }).int(message).min(min, message).max(max, message);
 
 /**
  * Mirrors the server's rules, including the two that tie fields together. The server

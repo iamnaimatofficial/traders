@@ -96,6 +96,7 @@ const TEXT: [string, string][] = [
   ['info', 'info-surface'],
   ['sidebar-ink-muted', 'sidebar-surface'],
   ['sidebar-ink-subtle', 'sidebar-surface'],
+  ['accent-solid-ink', 'sidebar-brand'],
   ['sidebar-marker', 'sidebar-surface'],
   ['sidebar-danger', 'sidebar-surface'],
   ['sidebar-warning', 'sidebar-surface'],

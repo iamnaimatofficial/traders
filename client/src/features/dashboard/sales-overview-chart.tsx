@@ -33,8 +33,11 @@ export function SalesOverviewChart({
   currency: string;
   days: number;
   /** The window's sales and gross profit, as the server summed them. */
-  totals: { revenue: string; profit: string };
+  totals: { revenue: string; profit?: string };
 }) {
+  // Without costs there is one series: what was sold.
+  const withProfit = totals.profit !== undefined;
+  const heading = withProfit ? 'Daily revenue and profit' : 'Daily revenue';
   const CHART = useChartTheme();
   const AXIS_TICK = CHART.AXIS_TICK;
   // A document-unique id: a hard-coded one would collide if this chart were
@@ -57,20 +60,22 @@ export function SalesOverviewChart({
   return (
     <figure className="m-0">
       <figcaption className="sr-only">
-        Daily revenue and profit for the last {days} days, totalling {formatMoney(String(totalRevenue), currency)} in
-        revenue and {formatMoney(String(totalProfit), currency)} in profit.
+        {heading} for the last {days} days, totalling {formatMoney(String(totalRevenue), currency)} in revenue
+        {withProfit && ` and ${formatMoney(String(totalProfit), currency)} in profit`}.
       </figcaption>
 
       {/* Recharts renders SVG that a screen reader cannot read as data, so the
           same numbers are available as a table. */}
       <table className="sr-only">
-        <caption>Daily revenue and profit for the last {days} days</caption>
+        <caption>
+          {heading} for the last {days} days
+        </caption>
         <thead>
           <tr>
             <th scope="col">Date</th>
             <th scope="col">Revenue</th>
-            <th scope="col">Cost</th>
-            <th scope="col">Profit</th>
+            {withProfit && <th scope="col">Cost</th>}
+            {withProfit && <th scope="col">Profit</th>}
             <th scope="col">Invoices</th>
           </tr>
         </thead>
@@ -79,8 +84,8 @@ export function SalesOverviewChart({
             <tr key={point.date}>
               <th scope="row">{formatDate(point.date)}</th>
               <td>{formatMoney(point.total, currency)}</td>
-              <td>{formatMoney(point.cost, currency)}</td>
-              <td>{formatMoney(point.profit, currency)}</td>
+              {withProfit && <td>{formatMoney(point.cost ?? '0', currency)}</td>}
+              {withProfit && <td>{formatMoney(point.profit, currency)}</td>}
               <td>{point.invoices}</td>
             </tr>
           ))}
@@ -91,7 +96,9 @@ export function SalesOverviewChart({
           memory alone, with each series' total for the window beside it. */}
       <div aria-hidden className="mb-3 flex flex-wrap items-end gap-x-6 gap-y-2">
         <LegendTotal color={CHART.BAR} label="Sales" value={formatMoney(totals.revenue, currency)} />
-        <LegendTotal color={CHART.PROFIT} label="Profit" value={formatMoney(totals.profit, currency)} />
+        {totals.profit !== undefined && (
+          <LegendTotal color={CHART.PROFIT} label="Profit" value={formatMoney(totals.profit, currency)} />
+        )}
       </div>
 
       <div className="h-64 w-full" aria-hidden>
@@ -129,7 +136,7 @@ export function SalesOverviewChart({
             <Tooltip
               cursor={{ fill: CHART.GRID, fillOpacity: 0.7 }}
               content={({ active, payload, label }) => (
-                <SalesTooltip active={active} payload={payload} label={label} currency={currency} />
+                <SalesTooltip active={active} payload={payload} label={label} currency={currency} withProfit={withProfit} />
               )}
             />
 
@@ -177,15 +184,25 @@ function LegendTotal({ color, label, value }: { color: string; label: string; va
   );
 }
 
-function SalesTooltip({ active, payload, label, currency }: ChartTooltipProps & { currency: string }) {
+function SalesTooltip({
+  active,
+  payload,
+  label,
+  currency,
+  withProfit,
+}: ChartTooltipProps & { currency: string; withProfit: boolean }) {
   if (!active || !payload?.length) return null;
   const point = payload[0]?.payload as { total: string; cost: string; profit: string; invoices: number } | undefined;
   if (!point) return null;
 
   const CHART_DATA_ROWS: { label: string; value: string; color?: string }[] = [
     { label: 'Revenue', value: formatMoney(point.total, currency) },
-    { label: 'Cost', value: formatMoney(point.cost, currency) },
-    { label: 'Profit', value: formatMoney(point.profit, currency) },
+    ...(withProfit
+      ? [
+          { label: 'Cost', value: formatMoney(point.cost, currency) },
+          { label: 'Profit', value: formatMoney(point.profit, currency) },
+        ]
+      : []),
   ];
 
   return (

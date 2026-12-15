@@ -34,7 +34,8 @@ export interface Product {
   unit: string;
   /** Additional selling units, smallest conversion first. */
   units: ProductUnit[];
-  purchasePrice: string;
+  /** Left out for someone who may not see costs. */
+  purchasePrice?: string;
   sellingPrice: string;
   wholesalePrice: string | null;
   /** Read-only: maintained by the stock service, not by this module. */
@@ -51,6 +52,8 @@ export interface ProductsQuery {
   search: string;
   status: 'active' | 'inactive' | 'all';
   categoryId: string;
+  /** Leaves out what has nothing on the shelf. */
+  inStock?: 'true';
   page: number;
   pageSize: number;
 }
@@ -63,7 +66,8 @@ export interface CreateProductPayload {
   baseUnitId: string;
   /** The whole set of additional selling units; on edit it replaces what was there. */
   units: ProductUnitPayload[];
-  purchasePrice: string;
+  /** Required when adding a product; left out of an edit that must not touch the cost. */
+  purchasePrice?: string;
   sellingPrice: string;
   wholesalePrice: string | null;
   minimumStock: string;
@@ -76,7 +80,7 @@ export type UpdateProductPayload = Partial<CreateProductPayload>;
 export const productsQueryKey = (query?: Partial<ProductsQuery>) => ['products', query ?? {}] as const;
 
 /** The list's filters without its paging — what the totals band over it is asked. */
-export type ProductScope = Pick<ProductsQuery, 'search' | 'status' | 'categoryId'>;
+export type ProductScope = Pick<ProductsQuery, 'search' | 'status' | 'categoryId' | 'inStock'>;
 
 export interface ProductStats {
   products: number;
@@ -86,8 +90,8 @@ export interface ProductStats {
   lowStock: number;
   /** Active products with nothing left on the shelf. */
   outOfStock: number;
-  /** What the stock on hand cost. */
-  stockValue: string;
+  /** What the stock on hand cost. Left out for someone who may not see costs. */
+  stockValue?: string;
   /** What the same stock would fetch at the selling price. */
   retailValue: string;
 }

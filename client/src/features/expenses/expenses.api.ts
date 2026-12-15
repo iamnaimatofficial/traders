@@ -38,11 +38,12 @@ export interface ExpenseSummary {
   timezone: string;
   rangeLabel: string;
   revenue: string;
-  costOfGoodsSold: string;
-  grossProfit: string;
+  /** The cost and profit figures are left out for someone who may not see costs. */
+  costOfGoodsSold?: string;
+  grossProfit?: string;
   expenses: string;
   expenseCount: number;
-  netProfit: string;
+  netProfit?: string;
   byCategory: { categoryId: string; categoryName: string; amount: string; count: number }[];
 }
 

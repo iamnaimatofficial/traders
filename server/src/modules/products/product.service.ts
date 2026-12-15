@@ -311,6 +311,7 @@ export async function listProducts(query: ListProductsQuery): Promise<{ rows: Pr
       : {}),
     ...activeFilter(query.status),
     ...(query.categoryId === 'all' ? {} : { categoryId: query.categoryId }),
+    ...(query.inStock === 'true' ? { currentStock: { gt: 0 } } : {}),
   };
 
   const [rows, total] = await prisma.$transaction([
@@ -372,6 +373,7 @@ export async function getProductStats(query: ProductStatsQuery): Promise<Product
   }
   if (query.status !== 'all') conditions.push(Prisma.sql`p.active = ${query.status === 'active'}`);
   if (query.categoryId !== 'all') conditions.push(Prisma.sql`p."categoryId" = ${query.categoryId}::uuid`);
+  if (query.inStock === 'true') conditions.push(Prisma.sql`p."currentStock" > 0`);
 
   const threshold = await businessLowStockThreshold();
   const effectiveThreshold = Prisma.sql`CASE WHEN p."minimumStock" > 0 THEN p."minimumStock" ELSE ${threshold}::numeric END`;

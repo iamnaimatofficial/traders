@@ -1187,6 +1187,11 @@ const BUILDERS: Record<
   },
 };
 
+/** The reports that state what goods cost, or what was made on them. A new one that does belongs here. */
+const COST_REPORTS: ReadonlySet<ReportKey> = new Set(['stock-current', 'purchases', 'profit', 'profit-summary']);
+
+export const reportShowsCosts = (key: ReportKey): boolean => COST_REPORTS.has(key);
+
 export async function runReport(key: ReportKey, query: ReportQuery): Promise<ReportResult> {
   const definition = BUILDERS[key];
   if (!definition) throw notFound('That report does not exist.');

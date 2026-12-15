@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { validated } from '../../middleware/validate.js';
 import { created, noContent, ok, paginationMeta } from '../../utils/http.js';
 import { unauthenticated } from '../../utils/app-error.js';
+import { omit, seesCosts } from '../roles/costs.js';
 import * as service from './expense.service.js';
 import * as categories from './expense-category.service.js';
 import type {
@@ -28,7 +29,8 @@ export async function list(req: Request, res: Response): Promise<void> {
  */
 export async function summary(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof expenseSummaryQuerySchema }>(req);
-  ok(res, await service.getExpenseSummary(query));
+  const summary = await service.getExpenseSummary(query);
+  ok(res, seesCosts(req) ? summary : omit(summary, 'costOfGoodsSold', 'grossProfit', 'netProfit'));
 }
 
 export async function detail(req: Request, res: Response): Promise<void> {

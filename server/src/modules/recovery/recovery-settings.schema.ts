@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { hasAnyChange } from '../../utils/query.js';
+import { whenWrongType } from '../../utils/zod-messages.js';
 
 /**
  * The recovery rules.
@@ -22,7 +23,7 @@ export const RECOVERY_SETTINGS_COPY = {
 } as const;
 
 const wholeNumber = (min: number, max: number, message: string) =>
-  z.number({ invalid_type_error: message }).int(message).min(min, message).max(max, message);
+  z.number(whenWrongType(message)).int(message).min(min, message).max(max, message);
 
 export const updateRecoverySettingsSchema = z
   .object({

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { hasAnyChange, optionalText } from '../../utils/query.js';
 import { moneyField } from '../../utils/numeric.js';
+import { whenMissing } from '../../utils/zod-messages.js';
 
 /**
  * Payroll request shapes.
@@ -18,7 +19,7 @@ export type LineKind = (typeof LINE_KINDS)[number];
 export const MAX_LINES = 24;
 
 const titleField = z
-  .string({ required_error: 'A title is required.' })
+  .string(whenMissing('A title is required.'))
   .trim()
   .min(2, 'The title must be at least 2 characters.')
   .max(80, 'The title must be 80 characters or fewer.');
@@ -33,13 +34,13 @@ const abovezero = (value: unknown): boolean => typeof value === 'string' && Numb
 const amountField = moneyField('Amount').refine(abovezero, { message: 'Enter an amount above zero.' });
 
 const monthField = z
-  .string({ required_error: 'Choose the month.' })
+  .string(whenMissing('Choose the month.'))
   .regex(/^\d{4}-(0[1-9]|1[0-2])$/, 'Use a month in YYYY-MM form.');
 
 export const monthQuerySchema = z.object({ month: monthField.optional() });
 
 export const lineSchema = z.object({
-  kind: z.enum(LINE_KINDS, { errorMap: () => ({ message: 'Choose bonus, commission, allowance or deduction.' }) }),
+  kind: z.enum(LINE_KINDS, { error: 'Choose bonus, commission, allowance or deduction.' }),
   title: titleField,
   amount: amountField,
 });
@@ -47,7 +48,7 @@ export const lineSchema = z.object({
 const linesField = z.array(lineSchema).max(MAX_LINES, `A payslip can carry at most ${MAX_LINES} lines.`);
 
 export const createPayslipSchema = z.object({
-  userId: z.string({ required_error: 'Choose an employee.' }).uuid('Choose a valid employee.'),
+  userId: z.string(whenMissing('Choose an employee.')).guid('Choose a valid employee.'),
   month: monthField,
   lines: linesField.default([]),
   notes: optionalText(500, 'Notes'),
@@ -62,11 +63,11 @@ export const updatePayslipSchema = z
 
 export const payPayslipSchema = z.object({
   paymentMethod: z
-    .string({ required_error: 'Payment method is required.' })
+    .string(whenMissing('Payment method is required.'))
     .trim()
     .min(2, 'Payment method must be at least 2 characters.')
     .max(30, 'Payment method must be 30 characters or fewer.'),
-  paymentMethodId: z.string().uuid('Choose a valid payment method.').optional(),
+  paymentMethodId: z.string().guid('Choose a valid payment method.').optional(),
   /** Defaults to now. Backdating is allowed; a future date is not. */
   paidAt: z.coerce.date().optional(),
   reference: optionalText(100, 'Reference'),
@@ -96,7 +97,7 @@ export const salarySchema = z.object({
 export const listPayslipsQuerySchema = z.object({
   month: monthField.optional(),
   status: z.enum(['all', 'UNPAID', 'PAID', 'CANCELLED']).default('all'),
-  userId: z.string().uuid('Choose a valid employee.').optional(),
+  userId: z.string().guid('Choose a valid employee.').optional(),
   search: z.string().trim().max(100).default(''),
   page: z.coerce.number().int().positive().default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25),

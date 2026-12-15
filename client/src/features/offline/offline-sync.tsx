@@ -6,7 +6,8 @@ import { useSession } from '@/features/auth/session';
 import { sessionQueryKey } from '@/features/auth/auth.api';
 import { connectionState, markReachable, markUnreachable, pingServer, useConnection } from './connectivity';
 import { loadOutbox, outboxSnapshot, pendingCount, syncOutbox } from './outbox';
-import { plural, registerSyncHandler, setOutboxPanelOpen } from './outbox-ui-state';
+import { nounFor, plural, registerSyncHandler, setOutboxPanelOpen } from './outbox-ui-state';
+import { keepPictures } from './pictures';
 import { loadSnapshots, setSnapshotOwner, snapshotSavedAt, withOfflineCopy } from './snapshots';
 import {
   activeCustomerOptionsQueryKey,
@@ -14,6 +15,8 @@ import {
   fetchActiveCustomerOptions,
 } from '@/features/invoices/customer-options';
 import { activeProductOptionsQueryKey, fetchActiveProductOptions } from '@/features/stock/product-options';
+import type { ProductOption } from '@/features/stock/product-options';
+import { activeRecoveryAreasQueryKey, fetchActiveRecoveryAreas } from '@/features/recovery/recovery.api';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { fetchUsers, usersQueryKey } from '@/features/users/users.api';
 import { PERMISSIONS } from '@/features/auth/permissions';
@@ -56,7 +59,22 @@ const SNAPSHOT_QUERY_KEYS = {
   bookers: usersQueryKey({ status: 'active', pageSize: 100 }),
   paymentMethods: activePaymentMethodsQueryKey,
   bankAccounts: activeBankAccountsQueryKey,
+  areas: activeRecoveryAreasQueryKey,
 };
+
+/** What the toast says went through, and where its button goes. */
+function sentToast(sent: OutboxSale[]): { title: string; label: string; to: string } {
+  const only = sent.length === 1 ? sent[0] : null;
+  const noun = nounFor(sent);
+  if (noun === 'order') {
+    return { title: `${plural(sent.length, 'saved order')} sent to the office`, label: 'View orders', to: '/order-booking?tab=mine' };
+  }
+  return {
+    title: `${plural(sent.length, `saved ${noun}`)} synced`,
+    label: only ? 'View invoice' : 'View invoices',
+    to: only?.invoiceId ? `/sales-invoices/${only.invoiceId}` : '/sales-invoices',
+  };
+}
 
 function describeNumbers(sales: OutboxSale[]): string {
   const numbers = sales.map((sale) => sale.invoiceNumber).filter((value): value is string => Boolean(value));
@@ -68,6 +86,9 @@ export function OfflineSync() {
   const { user, can } = useSession();
   const userId = user?.id;
   const canSell = can(PERMISSIONS.INVOICES_CREATE);
+  const canBook = can(PERMISSIONS.ORDERS_BOOK);
+  /** Either works offline, from the same copies of the customers and products. */
+  const worksOffline = canSell || canBook;
   const canNameBooker = can(PERMISSIONS.USERS_MANAGE);
 
   // During render, not in an effect: the sale screen starts its fetches in its
@@ -84,22 +105,19 @@ export function OfflineSync() {
         markReachable();
         // Synced sales moved stock, the ledger and the cash: everything that
         // shows those is refetched, exactly as after a sale made online.
-        for (const key of ['invoices', 'stock', 'products', 'payments']) {
+        for (const key of ['invoices', 'stock', 'products', 'payments', 'bookings']) {
           void queryClient.invalidateQueries({ queryKey: [key] });
         }
         void queryClient.invalidateQueries(customerQueriesExceptPicker);
         // A synced sale's payment may have gone through a bank account.
         void queryClient.invalidateQueries({ queryKey: bankAccountActivityQueryKey });
-        const only = result.synced.length === 1 ? result.synced[0] : null;
+        const sent = sentToast(result.synced);
         toast({
           id: SYNC_TOAST,
           tone: 'success',
-          title: `${plural(result.synced.length, 'saved sale')} synced`,
+          title: sent.title,
           description: describeNumbers(result.synced),
-          action: {
-            label: only ? 'View invoice' : 'View invoices',
-            onClick: () => navigate(only?.invoiceId ? `/sales-invoices/${only.invoiceId}` : '/sales-invoices'),
-          },
+          action: { label: sent.label, onClick: () => navigate(sent.to) },
         });
       } else if (announced) {
         dismissToast(SYNC_TOAST);
@@ -110,7 +128,7 @@ export function OfflineSync() {
         toast({
           id: ATTENTION_TOAST,
           tone: 'danger',
-          title: `${plural(result.attention.length, 'sale')} could not be saved on the server`,
+          title: `${plural(result.attention.length, nounFor(result.attention))} could not be saved on the server`,
           description: result.attention[0]?.lastError ?? undefined,
           action: { label: 'Review', onClick: () => setOutboxPanelOpen(true) },
           duration: null,
@@ -123,7 +141,7 @@ export function OfflineSync() {
         toast({
           id: 'outbox-signin',
           tone: 'warning',
-          title: 'Sign in again to send your saved sales',
+          title: 'Sign in again to send what is saved on this device',
           description: 'They are safe on this device and will be sent after you sign in.',
           duration: null,
         });
@@ -141,7 +159,8 @@ export function OfflineSync() {
       const waiting = pendingCount(outboxSnapshot(), userId);
       if (waiting === 0) return;
       if (force) {
-        toast({ id: SYNC_TOAST, tone: 'info', title: `Sending ${plural(waiting, 'saved sale')}…`, duration: null });
+        const noun = nounFor(outboxSnapshot().filter((sale) => sale.userId === userId && sale.status !== 'synced'));
+        toast({ id: SYNC_TOAST, tone: 'info', title: `Sending ${plural(waiting, `saved ${noun}`)}…`, duration: null });
       }
       try {
         const result = await syncOutbox(userId, { force });
@@ -163,15 +182,15 @@ export function OfflineSync() {
 
   // Open: put this device's copies in front of the sale screen.
   useEffect(() => {
-    if (!userId || !canSell) return;
+    if (!userId || !worksOffline) return;
     void loadSnapshots(userId, queryClient, SNAPSHOT_QUERY_KEYS).catch(() => undefined);
-  }, [canSell, queryClient, userId]);
+  }, [queryClient, userId, worksOffline]);
 
   // Keep the copies fresh even for someone who has not opened the sale screen
   // lately, so the day the line drops they are not a week old. Once, a while
   // after opening, and only when the copy is stale.
   useEffect(() => {
-    if (!userId || !canSell) return;
+    if (!userId || !worksOffline) return;
     const timer = setTimeout(() => {
       if (connectionState() !== 'online') return;
       const stale = (name: 'customers' | 'products') => {
@@ -184,10 +203,21 @@ export function OfflineSync() {
           queryFn: ({ signal }) => withOfflineCopy('customers', () => fetchActiveCustomerOptions(signal)),
         });
       }
-      if (stale('products')) {
+      const products = stale('products')
+        ? queryClient.prefetchQuery({
+            queryKey: SNAPSHOT_QUERY_KEYS.products,
+            queryFn: ({ signal }) => withOfflineCopy('products', () => fetchActiveProductOptions(signal)),
+          })
+        : Promise.resolve();
+      // The order page is shown to shopkeepers, so its pictures have to be there too.
+      if (canBook) {
+        void products.then(() => {
+          const options = queryClient.getQueryData<ProductOption[]>(SNAPSHOT_QUERY_KEYS.products);
+          return keepPictures((options ?? []).map((product) => product.imagePath));
+        });
         void queryClient.prefetchQuery({
-          queryKey: SNAPSHOT_QUERY_KEYS.products,
-          queryFn: ({ signal }) => withOfflineCopy('products', () => fetchActiveProductOptions(signal)),
+          queryKey: SNAPSHOT_QUERY_KEYS.areas,
+          queryFn: ({ signal }) => withOfflineCopy('areas', () => fetchActiveRecoveryAreas(signal)),
         });
       }
       void queryClient.prefetchQuery({
@@ -205,7 +235,7 @@ export function OfflineSync() {
       }
     }, REFRESH_COPIES_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [canNameBooker, canSell, queryClient, userId]);
+  }, [canBook, canNameBooker, queryClient, userId, worksOffline]);
 
   // Open: read what this device has saved, then try to send it.
   useEffect(() => {
@@ -243,11 +273,11 @@ export function OfflineSync() {
         id: CONNECTION_TOAST,
         tone: 'offline',
         title: connection === 'offline' ? 'You are offline' : 'Cannot reach the server',
-        description: 'New sales are saved on this device and sent automatically when the connection is back.',
+        description: `New ${canSell ? 'sales' : 'orders'} are saved on this device and sent automatically when the connection is back.`,
         duration: 8_000,
       });
     }
-  }, [connection, run, userId]);
+  }, [canSell, connection, run, userId]);
 
   // Steady retries while anything waits.
   useEffect(() => {

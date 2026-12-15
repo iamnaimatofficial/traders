@@ -5,17 +5,20 @@ import { ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, Search
 import { cn } from '@/lib/cn';
 import { initials } from '@/lib/format';
 import { useRecoveryAttention } from '@/features/recovery/recovery-attention';
+import { usePendingBookings } from '@/features/bookings/use-pending-bookings';
+import { PERMISSIONS } from '@/features/auth/permissions';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { useSession } from '@/features/auth/session';
 import { OfflineSync } from '@/features/offline/offline-sync';
 import { ConnectionBanner, OutboxButton } from '@/features/offline/outbox-panel';
 import { CommandPalette } from './command-palette';
-import { NAV_GROUPS, crumbsFor } from './nav-model';
+import { NAV_GROUPS, canOpen, crumbsFor } from './nav-model';
 import type { NavItem } from './nav-model';
 
 /** What a sidebar count is a count of, read after the number by a screen reader. */
 const BADGE_LABELS: Record<NonNullable<NavItem['badge']>, string> = {
   recoveryAttention: 'customers need a visit',
+  pendingBookings: 'orders waiting',
 };
 
 /**
@@ -89,7 +92,7 @@ export function AppShell() {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const canSee = useCallback((item: NavItem) => !item.anyOf || can(...item.anyOf), [can]);
+  const canSee = useCallback((item: NavItem) => canOpen(item, user?.permissions ?? []), [user]);
 
   // Counts for the items that carry a badge, fetched only when that item is
   // visible to this user. A count that cannot load leaves the badge off.
@@ -97,7 +100,19 @@ export function AppShell() {
     group.items.some((item) => item.badge === 'recoveryAttention' && canSee(item)),
   );
   const recoveryAttention = useRecoveryAttention(Boolean(user) && showsRecoveryBadge);
-  const badgeCounts: Record<NonNullable<NavItem['badge']>, number | undefined> = { recoveryAttention };
+  const showsBookingBadge = NAV_GROUPS.some((group) =>
+    group.items.some((item) => item.badge === 'pendingBookings' && canSee(item)),
+  );
+  const pendingBookings = usePendingBookings(Boolean(user) && showsBookingBadge);
+  const badgeCounts: Record<NonNullable<NavItem['badge']>, number | undefined> = { recoveryAttention, pendingBookings };
+
+  // On a short window the list scrolls: the current page is brought into view,
+  // because a highlight out of sight is no highlight.
+  useEffect(() => {
+    document
+      .querySelectorAll('[data-nav-scroll] [aria-current="page"]')
+      .forEach((link) => link.scrollIntoView({ block: 'nearest' }));
+  }, [location.pathname, drawerOpen, collapsed, user]);
 
   if (!user) return null;
 
@@ -115,19 +130,54 @@ export function AppShell() {
 
   const crumbs = crumbsFor(location.pathname);
 
+  const visibleGroups = NAV_GROUPS.map((group) => ({ ...group, items: group.items.filter(canSee) })).filter(
+    (group) => group.items.length > 0,
+  );
+  const scrollingGroups = visibleGroups.filter((group) => !group.pinned);
+  const pinnedGroups = visibleGroups.filter((group) => group.pinned);
+
+  const rows = (items: NavItem[]) =>
+    items.map((item) => (
+      <li key={item.to}>
+        <NavRow item={item} collapsed={collapsed} count={item.badge ? badgeCounts[item.badge] : undefined} />
+      </li>
+    ));
+
+  const railLabel = collapsed ? 'Expand navigation' : 'Collapse navigation';
+
   const sidebar = (
     <div className="flex h-full flex-col">
-      <div className={cn('flex h-header shrink-0 items-center gap-3 px-4', collapsed && 'lg:justify-center lg:px-2')}>
+      <div
+        className={cn(
+          'flex h-header shrink-0 items-center gap-2.5 px-4',
+          // The rail is too narrow for the mark and the button side by side.
+          collapsed && 'lg:h-auto lg:flex-col lg:gap-2 lg:px-2 lg:py-3',
+        )}
+      >
         <NavLink to="/" className="flex min-w-0 items-center gap-2.5 rounded-control">
           {/* Navy ink, not white: the tile is emerald in both themes, where white
               measures 2.5:1. `--accent-solid-ink` exists for exactly this pairing. */}
-          <span className="grid grid-cols-1 h-9 w-9 shrink-0 place-items-center rounded-control bg-gradient-to-br from-sidebar-marker to-sidebar-brand text-body-sm font-extrabold text-accent-solid-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.5),0_6px_14px_-4px_hsl(var(--sidebar-brand)/0.55)]">
+          <span className="grid grid-cols-1 h-8 w-8 shrink-0 place-items-center rounded-lg bg-sidebar-brand text-caption font-extrabold text-accent-solid-ink">
             NT
           </span>
           <span className={cn('min-w-0', collapsed && 'lg:hidden')}>
             <span className="block truncate text-body font-semibold tracking-tight text-sidebar-ink">Naimat Traders</span>
           </span>
         </NavLink>
+        <button
+          type="button"
+          onClick={toggleRail}
+          aria-expanded={!collapsed}
+          aria-controls="primary-nav"
+          aria-label={railLabel}
+          title={railLabel}
+          className={cn(
+            'ml-auto hidden h-8 w-8 shrink-0 place-items-center rounded-lg text-sidebar-ink-subtle transition hover:bg-sidebar-hover hover:text-sidebar-ink lg:grid',
+            collapsed && 'lg:ml-0',
+          )}
+        >
+          {collapsed ? <PanelLeftOpen aria-hidden className="h-4 w-4" /> : <PanelLeftClose aria-hidden className="h-4 w-4" />}
+        </button>
         <button
           type="button"
           onClick={() => setDrawerOpen(false)}
@@ -138,147 +188,81 @@ export function AppShell() {
         </button>
       </div>
 
-      <nav id="primary-nav" aria-label="Primary" className="flex-1 overflow-y-auto px-3 pb-4">
-        {NAV_GROUPS.map((group) => {
-          const items = group.items.filter(canSee);
-          if (items.length === 0) return null;
-          const headingId = `nav-group-${group.id}`;
+      <nav id="primary-nav" aria-label="Primary" className="flex min-h-0 flex-1 flex-col">
+        {/* `relative` keeps the screen-reader-only text of the rail inside the scroller. */}
+        <div data-nav-scroll className="sidebar-scroll relative min-h-0 flex-1 overflow-y-auto px-3 py-1">
+          {scrollingGroups.map((group) => {
+            const headingId = `nav-group-${group.id}`;
 
-          return (
-            <div key={group.id} className="mb-4 last:mb-0">
-              {group.label && (
-                <p
-                  id={headingId}
-                  className={cn(
-                    'px-3 pb-1.5 pt-2 text-caption font-medium text-sidebar-ink-subtle',
-                    // In rail mode the heading is kept for screen readers and
-                    // replaced visually by the divider above the group.
-                    collapsed && 'lg:sr-only',
-                  )}
-                >
-                  {group.label}
-                </p>
-              )}
-              {group.label && collapsed && <hr className="mx-3 mb-2 hidden border-sidebar-line lg:block" />}
-
-              <ul aria-labelledby={group.label ? headingId : undefined} className="space-y-0.5">
-                {items.map(({ to, label, icon: Icon, available, badge }) => (
-                  <li key={to}>
-                    {available ? (
-                      <NavLink
-                        to={to}
-                        end={to === '/'}
-                        title={collapsed ? label : undefined}
-                        className={({ isActive }) =>
-                          cn(
-                            'relative flex items-center gap-3 rounded-control px-3 py-2.5 text-body font-medium transition',
-                            collapsed && 'lg:justify-center lg:px-0',
-                            isActive
-                              ? 'bg-sidebar-active text-sidebar-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.07),0_2px_6px_rgb(0_0_0/0.25)]'
-                              : 'text-sidebar-ink-muted hover:bg-sidebar-hover hover:text-sidebar-ink',
-                          )
-                        }
-                      >
-                        {({ isActive }) => (
-                          <>
-                            {isActive && (
-                              <span
-                                aria-hidden
-                                className="absolute inset-y-2 -left-3 w-[3px] rounded-r-full bg-sidebar-marker shadow-[0_0_10px_hsl(var(--sidebar-marker)/0.6)]"
-                              />
-                            )}
-                            <Icon
-                              aria-hidden
-                              className={cn('h-[18px] w-[18px] shrink-0', isActive && 'text-sidebar-marker')}
-                            />
-                            <span className={cn('truncate', collapsed && 'lg:sr-only')}>{label}</span>
-                            {badge && (badgeCounts[badge] ?? 0) > 0 && (
-                              <span
-                                className={cn(
-                                  'ml-auto rounded-full bg-sidebar-marker px-1.5 text-[0.6875rem] font-bold leading-[1.125rem] text-accent-solid-ink',
-                                  collapsed && 'lg:hidden',
-                                )}
-                              >
-                                <span aria-hidden>{badgeCounts[badge]}</span>
-                                {/* One string, so the link is read "Recovery: 3 customers need a visit". */}
-                                <span className="sr-only">{`: ${badgeCounts[badge]} ${BADGE_LABELS[badge]}`}</span>
-                              </span>
-                            )}
-                          </>
-                        )}
-                      </NavLink>
-                    ) : (
-                      <span
-                        aria-disabled
-                        title="Available in a later release"
-                        className={cn(
-                          'flex cursor-not-allowed items-center gap-3 rounded-md px-3 py-2.5 text-body font-medium text-sidebar-ink-subtle',
-                          collapsed && 'lg:justify-center lg:px-0',
-                        )}
-                      >
-                        <Icon aria-hidden className="h-[18px] w-[18px] shrink-0" />
-                        <span className={cn('truncate', collapsed && 'lg:sr-only')}>{label}</span>
-                        <span className={cn('ml-auto text-caption', collapsed && 'lg:hidden')}>Soon</span>
-                      </span>
+            return (
+              <div key={group.id}>
+                {group.label && (
+                  <p
+                    id={headingId}
+                    className={cn(
+                      'px-3 pb-1.5 pt-4 text-caption font-semibold text-sidebar-ink-subtle',
+                      // In rail mode the heading is kept for screen readers and
+                      // replaced visually by the divider above the group.
+                      collapsed && 'lg:sr-only',
                     )}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          );
-        })}
+                  >
+                    {group.label}
+                  </p>
+                )}
+                {group.label && collapsed && <hr className="mx-2 my-2.5 hidden border-sidebar-line lg:block" />}
+                <ul aria-labelledby={group.label ? headingId : undefined} className="space-y-1">
+                  {rows(group.items)}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Outside the scroller, so it is one click away however short the window. */}
+        {pinnedGroups.map((group) => (
+          <ul
+            key={group.id}
+            aria-label={group.label ?? undefined}
+            className="shrink-0 space-y-1 border-t border-sidebar-line px-3 py-2"
+          >
+            {rows(group.items)}
+          </ul>
+        ))}
       </nav>
 
-      <div className="shrink-0 border-t border-sidebar-line p-3">
+      <div
+        className={cn(
+          'flex shrink-0 items-center gap-2.5 px-4 pb-3 pt-2',
+          // With nothing pinned, this line is what parts the list from the person.
+          pinnedGroups.length === 0 && 'border-t border-sidebar-line pt-3',
+          collapsed && 'lg:flex-col lg:gap-1.5 lg:px-2',
+        )}
+      >
+        <span
+          title={collapsed ? user.name : undefined}
+          className="grid grid-cols-1 h-8 w-8 shrink-0 place-items-center rounded-full bg-sidebar-active text-caption font-bold text-sidebar-ink"
+        >
+          {initials(user.name)}
+        </span>
+        <span className={cn('min-w-0 flex-1', collapsed && 'lg:hidden')}>
+          {/* `title` gives the truncated name an accessible full-value path. */}
+          <span className="block truncate text-body-sm font-medium text-sidebar-ink" title={user.name}>
+            {user.name}
+          </span>
+          {/* Whatever the business called the role, not a name compiled in here. */}
+          <span className="block truncate text-caption text-sidebar-ink-subtle" title={user.role.name}>
+            {user.role.name}
+          </span>
+        </span>
         <button
           type="button"
-          onClick={toggleRail}
-          aria-expanded={!collapsed}
-          aria-controls="primary-nav"
-          className={cn(
-            'mb-2 hidden w-full items-center gap-3 rounded-md px-3 py-2 text-body-sm font-medium text-sidebar-ink-muted transition hover:bg-sidebar-hover hover:text-sidebar-ink lg:flex',
-            collapsed && 'lg:justify-center lg:px-0',
-          )}
+          onClick={() => void handleSignOut()}
+          className="grid grid-cols-1 h-8 w-8 shrink-0 place-items-center rounded-lg text-sidebar-ink-subtle transition hover:bg-sidebar-hover hover:text-sidebar-ink"
+          aria-label="Sign out"
+          title="Sign out"
         >
-          {collapsed ? (
-            <PanelLeftOpen aria-hidden className="h-[18px] w-[18px] shrink-0" />
-          ) : (
-            <PanelLeftClose aria-hidden className="h-[18px] w-[18px] shrink-0" />
-          )}
-          <span className={cn(collapsed && 'lg:sr-only')}>{collapsed ? 'Expand navigation' : 'Collapse navigation'}</span>
+          <LogOut aria-hidden className="h-4 w-4" />
         </button>
-
-        <div
-          className={cn(
-            'flex items-center gap-3 rounded-control bg-sidebar-raised p-2.5 shadow-[inset_0_1px_0_rgb(255_255_255/0.05)]',
-            collapsed && 'lg:justify-center lg:p-1.5',
-          )}
-        >
-          <span className="grid grid-cols-1 h-9 w-9 shrink-0 place-items-center rounded-full bg-sidebar-active text-body-sm font-bold text-sidebar-ink">
-            {initials(user.name)}
-          </span>
-          <span className={cn('min-w-0 flex-1', collapsed && 'lg:hidden')}>
-            {/* `title` gives the truncated name an accessible full-value path. */}
-            <span className="block truncate text-body-sm font-medium text-sidebar-ink" title={user.name}>
-              {user.name}
-            </span>
-            {/* Whatever the business called the role, not a name compiled in here. */}
-            <span className="block truncate text-caption text-sidebar-ink-subtle" title={user.role.name}>
-              {user.role.name}
-            </span>
-          </span>
-          <button
-            type="button"
-            onClick={() => void handleSignOut()}
-            className={cn(
-              'rounded-md p-1.5 text-sidebar-ink-subtle transition hover:bg-sidebar-hover hover:text-sidebar-ink',
-              collapsed && 'lg:hidden',
-            )}
-            aria-label="Sign out"
-          >
-            <LogOut aria-hidden className="h-4 w-4" />
-          </button>
-        </div>
       </div>
     </div>
   );
@@ -294,7 +278,7 @@ export function AppShell() {
 
       <aside
         data-surface="sidebar"
-        className="fixed inset-y-0 left-0 z-sidebar hidden w-sidebar bg-gradient-to-b from-sidebar-surface-top via-sidebar-surface to-sidebar-surface-bottom transition-[width] lg:block"
+        className="fixed inset-y-0 left-0 z-sidebar hidden w-sidebar bg-sidebar-surface transition-[width] lg:block"
       >
         {sidebar}
       </aside>
@@ -305,7 +289,8 @@ export function AppShell() {
 
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} canSee={canSee} />
 
-      <div className="transition-[padding] lg:pl-sidebar">
+      {/* `shell-column` holds still under a screen that asks to fill the window. */}
+      <div className="shell-column transition-[padding] lg:pl-sidebar">
         <header className="sticky top-0 z-header flex h-header items-center gap-3 border-b border-line bg-surface/85 px-4 backdrop-blur md:px-6">
           <button
             type="button"
@@ -361,13 +346,15 @@ export function AppShell() {
               </kbd>
             </button>
 
-            <Link
-              to="/sales-invoices/new"
-              className="inline-flex h-9 items-center gap-1.5 rounded-control bg-gradient-to-b from-brand-hover to-brand px-3 text-body-sm font-semibold text-brand-ink shadow-button transition hover:from-brand active:to-brand-active"
-            >
-              <Plus aria-hidden className="h-4 w-4" />
-              <span className="hidden sm:inline">New sale</span>
-            </Link>
+            {(can(PERMISSIONS.INVOICES_CREATE) || can(PERMISSIONS.ORDERS_BOOK)) && (
+              <Link
+                to={can(PERMISSIONS.INVOICES_CREATE) ? '/sales-invoices/new' : '/order-booking'}
+                className="inline-flex h-9 items-center gap-1.5 rounded-control bg-gradient-to-b from-brand-hover to-brand px-3 text-body-sm font-semibold text-brand-ink shadow-button transition hover:from-brand active:to-brand-active"
+              >
+                <Plus aria-hidden className="h-4 w-4" />
+                <span className="hidden sm:inline">{can(PERMISSIONS.INVOICES_CREATE) ? 'New sale' : 'Book order'}</span>
+              </Link>
+            )}
           </div>
         </header>
 
@@ -386,6 +373,66 @@ export function AppShell() {
         </main>
       </div>
     </div>
+  );
+}
+
+/** One destination: its icon, its name and, where there is one, a count. */
+function NavRow({ item, collapsed, count }: { item: NavItem; collapsed: boolean; count: number | undefined }) {
+  const { to, label, icon: Icon, available, badge } = item;
+  // Taller below `lg`, where the list is in the drawer and worked with a thumb.
+  const row = cn(
+    'flex h-11 items-center gap-3 rounded-lg px-3 text-body font-medium lg:h-10',
+    collapsed && 'lg:justify-center lg:px-0',
+  );
+
+  if (!available) {
+    return (
+      <span aria-disabled title="Available in a later release" className={cn(row, 'cursor-not-allowed text-sidebar-ink-subtle')}>
+        <Icon aria-hidden className="h-[18px] w-[18px] shrink-0" />
+        <span className={cn('truncate', collapsed && 'lg:sr-only')}>{label}</span>
+        <span className={cn('ml-auto text-caption', collapsed && 'lg:hidden')}>Soon</span>
+      </span>
+    );
+  }
+
+  return (
+    <NavLink
+      to={to}
+      end={to === '/'}
+      title={collapsed ? label : undefined}
+      className={({ isActive }) =>
+        cn(
+          row,
+          'transition',
+          // The brand's own colour, so where you are is the loudest thing on the
+          // navy. Navy ink on it: white on this emerald measures only 2.5:1.
+          isActive
+            ? 'bg-sidebar-brand font-semibold text-accent-solid-ink'
+            : 'text-sidebar-ink-muted hover:bg-sidebar-hover hover:text-sidebar-ink',
+        )
+      }
+    >
+      {({ isActive }) => (
+        <>
+          <Icon aria-hidden className="h-[18px] w-[18px] shrink-0" />
+          <span className={cn('truncate', collapsed && 'lg:sr-only')}>{label}</span>
+          {badge && (count ?? 0) > 0 && (
+            <span
+              className={cn(
+                'ml-auto rounded-full px-1.5 text-[0.6875rem] font-bold leading-[1.125rem]',
+                // An emerald count would vanish on the emerald row, so there it turns round.
+                isActive ? 'bg-accent-solid-ink text-sidebar-marker' : 'bg-sidebar-marker text-accent-solid-ink',
+                collapsed && 'lg:hidden',
+              )}
+            >
+              <span aria-hidden>{count}</span>
+              {/* One string, so the link is read "Recovery: 3 customers need a visit". */}
+              <span className="sr-only">{`: ${count} ${BADGE_LABELS[badge]}`}</span>
+            </span>
+          )}
+        </>
+      )}
+    </NavLink>
   );
 }
 
@@ -434,7 +481,7 @@ function NavDrawer({
         if (event.target === ref.current) onClose();
       }}
       className={cn(
-        'm-0 mr-auto h-dvh max-h-none w-72 max-w-none rounded-none border-0 bg-gradient-to-b from-sidebar-surface-top via-sidebar-surface to-sidebar-surface-bottom p-0 text-sidebar-ink',
+        'm-0 mr-auto h-dvh max-h-none w-72 max-w-none rounded-none border-0 bg-sidebar-surface p-0 text-sidebar-ink',
         'backdrop:bg-overlay/50 open:animate-slide-in-left lg:hidden',
       )}
     >

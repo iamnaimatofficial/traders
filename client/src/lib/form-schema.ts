@@ -42,7 +42,9 @@ export function optionalTextInput(label: string, max: number) {
 }
 
 export function requiredSelect(label: string) {
-  return z.string().uuid(`Choose a ${label}.`);
+  // `guid`, not `uuid`: the built-in roles, units and categories carry ids that are valid to
+  // PostgreSQL but not RFC 4122 (`md5(name)::uuid`), which Zod 4's `uuid` turns away.
+  return z.string().guid(`Choose a ${label}.`);
 }
 
 /** Blank form text becomes null, matching how the server stores optional columns. */

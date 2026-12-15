@@ -11,6 +11,7 @@ import {
 } from '../auth/auth.schema.js';
 import { isPositive, moneyField } from '../../utils/numeric.js';
 import { hasAnyChange, listQuerySchemaWith } from '../../utils/query.js';
+import { whenMissing } from '../../utils/zod-messages.js';
 
 export { idParamSchema } from '../../utils/query.js';
 
@@ -24,7 +25,7 @@ export { idParamSchema } from '../../utils/query.js';
  */
 
 export const listUsersQuerySchema = listQuerySchemaWith({
-  roleId: z.union([z.string().uuid('That role is not valid.'), z.literal('all')]).default('all'),
+  roleId: z.union([z.string().guid('That role is not valid.'), z.literal('all')]).default('all'),
 });
 
 /**
@@ -35,7 +36,7 @@ export const listUsersQuerySchema = listQuerySchemaWith({
  * would never be used.
  */
 const routeIdsField = z
-  .array(z.string().uuid('That area is not valid.'))
+  .array(z.string().guid('That area is not valid.'))
   .max(50, 'A user may hold at most 50 routes.')
   .transform((values) => [...new Set(values)]);
 
@@ -72,6 +73,9 @@ function requirePayForType<T extends { salaryType: SalaryType; salary: string; c
   value: T,
   ctx: z.RefinementCtx,
 ): void {
+  // Only once everything else about the user is right. Zod 4 would run this beside the other
+  // field errors, burying "enter a salary" in a form that is wrong in five other places.
+  if (ctx.issues.length > 0) return;
   if (value.salaryType === SalaryType.FIXED && !isPositive(value.salary)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
@@ -104,7 +108,7 @@ export const createUserSchema = z
     /** Defaults to today, which is right for somebody hired today. */
     joiningDate: joiningDateField.optional(),
     password: passwordField,
-    roleId: z.string({ required_error: 'Choose a role.' }).uuid('Choose a valid role.'),
+    roleId: z.string(whenMissing('Choose a role.')).guid('Choose a valid role.'),
     routeIds: routeIdsField.default([]),
     active: z.boolean().default(true),
     ...payShape,
@@ -121,7 +125,7 @@ export const updateUserSchema = z
     cnic: cnicField,
     joiningDate: joiningDateField.optional(),
     password: passwordField.optional(),
-    roleId: z.string().uuid('Choose a valid role.').optional(),
+    roleId: z.string().guid('Choose a valid role.').optional(),
     /** When present, replaces the user's assigned routes as a set. */
     routeIds: routeIdsField.optional(),
     active: z.boolean().optional(),

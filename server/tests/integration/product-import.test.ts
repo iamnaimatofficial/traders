@@ -367,6 +367,17 @@ suite('product import', () => {
       expect(report.warnings.join(' ')).toMatch(/Unit, Pack and Opening Stock columns are ignored/);
     });
 
+    it('keep their minimum stock, and stay hidden, when the file has no column for either', async () => {
+      await prisma.product.update({ where: { sku: 'RICE-5KG' }, data: { minimumStock: '7', active: false } });
+
+      await send(csv([['SKU', 'Selling Price'], ['RICE-5KG', '1300']]), { mode: 'update' }).expect(200);
+
+      const rice = await prisma.product.findUniqueOrThrow({ where: { sku: 'RICE-5KG' } });
+      expect(rice.sellingPrice.toString()).toBe('1300');
+      expect(rice.minimumStock.toString()).toBe('7');
+      expect(rice.active).toBe(false);
+    });
+
     it('can be moved to another category, and have a new one created for it', async () => {
       await send(csv([['SKU', 'Category'], ['RICE-5KG', 'Staples']]), { mode: 'update', createMissing: 'true' }).expect(200);
 

@@ -146,7 +146,7 @@
     --sidebar-ink-subtle: 228 21% 62%; /* #8A92B2 · 5.9:1 — group names */
     --sidebar-line: 230 29% 21%;
     --sidebar-brand: 160 84% 39%; /* the emerald NT mark, navy ink on it */
-    --sidebar-marker: 158 64% 52%; /* #34D399 · the active page's bar, profit on navy */
+    --sidebar-marker: 158 64% 52%; /* #34D399 · counts and profit on navy */
     --sidebar-danger: 351 95% 71%; /* #FB7185 · a loss on navy */
     --sidebar-warning: 43 96% 56%; /* #FBBF24 · a caution on navy */
 
@@ -718,6 +718,66 @@
   .overflow-auto,
   .overflow-scroll {
     position: relative;
+  }
+
+  /* A list that scrolls inside a screen that does not: the sidebar's, and the
+     products and lines of the order screen. A slim thumb cut from the ink of
+     where it sits, with no track: left to itself, Windows draws a grey bar with
+     arrow buttons. Mouse screens only: a phone's own bar fades away when the
+     finger lifts, and styling it would pin it there. */
+  .sidebar-scroll {
+    --scroll-thumb: var(--sidebar-ink-subtle);
+  }
+
+  .slim-scroll {
+    --scroll-thumb: var(--ink-subtle);
+  }
+
+  @media (pointer: fine) {
+    :is(.sidebar-scroll, .slim-scroll)::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+
+    :is(.sidebar-scroll, .slim-scroll)::-webkit-scrollbar-thumb {
+      border-radius: 999px;
+      background: hsl(var(--scroll-thumb) / 0.45);
+    }
+
+    :is(.sidebar-scroll, .slim-scroll)::-webkit-scrollbar-thumb:hover {
+      background: hsl(var(--scroll-thumb) / 0.75);
+    }
+  }
+
+  /* Firefox has no such selector. These two are kept from Chrome on purpose:
+     there they would override the rules above. */
+  @supports not selector(::-webkit-scrollbar) {
+    .sidebar-scroll,
+    .slim-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: hsl(var(--scroll-thumb) / 0.45) transparent;
+    }
+  }
+
+  /* A screen marked `data-fill-screen` works like a till: it takes the window
+     under the header and holds still, and only its lists scroll. Not on a window
+     too short to leave the lists any room (a phone on its side), where the page
+     scrolls as usual. */
+  @media (min-height: 560px) {
+    .shell-column:has([data-fill-screen]) {
+      display: flex;
+      height: 100dvh;
+      flex-direction: column;
+    }
+
+    .shell-column:has([data-fill-screen]) > main {
+      display: flex;
+      width: 100%;
+      min-height: 0;
+      flex: 1 1 0%;
+      flex-direction: column;
+      padding-block: 0.75rem;
+    }
   }
 
   /* KPI cards size their figure against the card, not the viewport.

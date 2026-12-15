@@ -56,7 +56,7 @@
     "pino": "^10.3.1",
     "pino-http": "^11.0.0",
     "qrcode": "1.5.4",
-    "zod": "^3.25.76"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -88,7 +88,9 @@
     "qs": "^6.16.0",
     "uuid": "^11.1.1",
     "mysql2": "^3.24.3",
-    "deepmerge-ts": "^8.0.2"
+    "deepmerge-ts": "^8.0.2",
+    "effect": "^3.22.6",
+    "unzipper": "^0.12.5"
   },
   "allowScripts": {
     "@prisma/client": true,

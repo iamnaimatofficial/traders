@@ -1,12 +1,14 @@
 import { ApiError } from '@/lib/api';
+import { createBooking } from '@/features/bookings/bookings.api';
+import type { BookingDetail, CreateBookingPayload } from '@/features/bookings/bookings.api';
 import { createInvoice } from '@/features/invoices/invoices.api';
 import type { CreateInvoicePayload, CreateInvoiceResult } from '@/features/invoices/invoices.api';
 import { createIndexedDbStore, createMemoryStore } from './outbox-store';
-import type { OutboxSale, OutboxStore } from './outbox-store';
+import type { OutboxContent, OutboxSale, OutboxStore } from './outbox-store';
 
 /**
- * The offline outbox: sales made while the server could not be reached, and the
- * sync that sends them once it can.
+ * The offline outbox: sales and booked orders made while the server could not be
+ * reached, and the sync that sends them once it can.
  *
  * What makes it safe is the sale's `clientRequestId`. The server keeps one
  * invoice per id, so a sale may be sent any number of times — a retry after a
@@ -38,6 +40,13 @@ export interface QueueSaleInput {
   now?: Date;
 }
 
+export interface QueueBookingInput {
+  payload: CreateBookingPayload;
+  summary: OutboxSale['summary'];
+  user: { id: string; name: string };
+  now?: Date;
+}
+
 export interface SyncResult {
   synced: OutboxSale[];
   attention: OutboxSale[];
@@ -52,10 +61,12 @@ export interface SyncResult {
 }
 
 type Sender = (payload: CreateInvoicePayload, signal: AbortSignal) => Promise<CreateInvoiceResult>;
+type BookingSender = (payload: CreateBookingPayload, signal: AbortSignal) => Promise<BookingDetail>;
 
 interface OutboxDeps {
   store: OutboxStore;
   send: Sender;
+  sendBooking: BookingSender;
   /** Serialises syncing across tabs. Absent in tests and old browsers. */
   locks?: Pick<LockManager, 'request'>;
   now: () => Date;
@@ -78,6 +89,7 @@ function defaultDeps(): OutboxDeps {
   return {
     store,
     send: (payload, signal) => createInvoice(payload, signal),
+    sendBooking: (payload, signal) => createBooking(payload, signal),
     locks: typeof navigator !== 'undefined' && 'locks' in navigator ? navigator.locks : undefined,
     now: () => new Date(),
   };
@@ -145,13 +157,30 @@ export function isOutboxLoaded(): boolean {
 /** Saves a sale on this device. It is sent by the next sync. */
 export async function queueSale({ payload, summary, user, now = deps.now() }: QueueSaleInput): Promise<OutboxSale> {
   if (!payload.clientRequestId) throw new Error('A sale cannot be saved offline without its request id.');
+  // The moment of sale, not the moment it reached the server: a sale rung up
+  // at four and synced at six belongs to four o'clock in every report.
+  const content = { kind: 'sale' as const, payload: { ...payload, date: now.toISOString() } };
+  return queue(payload.clientRequestId, content, summary, user, now);
+}
+
+/** Saves a booked order on this device. It is sent by the next sync. */
+export async function queueBooking({ payload, summary, user, now = deps.now() }: QueueBookingInput): Promise<OutboxSale> {
+  const content = { kind: 'booking' as const, payload: { ...payload, bookedAt: payload.bookedAt ?? now.toISOString() } };
+  return queue(payload.clientRequestId, content, summary, user, now);
+}
+
+async function queue(
+  clientRequestId: string,
+  content: OutboxContent,
+  summary: OutboxSale['summary'],
+  user: { id: string; name: string },
+  now: Date,
+): Promise<OutboxSale> {
   const sequence = await deps.store.nextLocalSequence();
   const sale: OutboxSale = {
-    clientRequestId: payload.clientRequestId,
+    ...content,
+    clientRequestId,
     localNumber: `OFF-${String(sequence).padStart(4, '0')}`,
-    // The moment of sale, not the moment it reached the server: a sale rung up
-    // at four and synced at six belongs to four o'clock in every report.
-    payload: { ...payload, date: now.toISOString() },
     summary,
     userId: user.id,
     userName: user.name,
@@ -195,7 +224,8 @@ export async function clearSynced(): Promise<void> {
 
 type Outcome = 'synced' | 'attention' | 'offline' | 'signed-out';
 
-function isConnectionFailure(error: unknown): boolean {
+/** No answer, a timeout or a server fault: worth sending again. A refusal is not. */
+export function isConnectionFailure(error: unknown): boolean {
   if (!(error instanceof ApiError)) return true;
   return error.status === 0 || error.status === 408 || error.status === 429 || error.status >= 500;
 }
@@ -216,17 +246,23 @@ async function sendOne(sale: OutboxSale): Promise<{ outcome: Outcome; sale: Outb
   await deps.store.put(sending);
   await refreshOutbox();
 
-  const attempt = async (payload: CreateInvoicePayload) => {
+  const withTimeout = async <T,>(send: (signal: AbortSignal) => Promise<T>): Promise<T> => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), SEND_TIMEOUT_MS);
     try {
-      return await deps.send(payload, controller.signal);
+      return await send(controller.signal);
     } finally {
       clearTimeout(timer);
     }
   };
 
-  try {
+  /** Sends it, and says what the server called it. */
+  const deliver = async (): Promise<{ id: string; number: string }> => {
+    if (sending.kind === 'booking') {
+      const booking = await withTimeout((signal) => deps.sendBooking(sending.payload, signal));
+      return { id: booking.id, number: booking.number };
+    }
+    const attempt = (payload: CreateInvoicePayload) => withTimeout((signal) => deps.send(payload, signal));
     let result: CreateInvoiceResult;
     try {
       result = await attempt(sending.payload);
@@ -237,11 +273,16 @@ async function sendOne(sale: OutboxSale): Promise<{ outcome: Outcome; sale: Outb
       const { date: _ignored, ...undated } = sending.payload;
       result = await attempt(undated);
     }
+    return { id: result.invoice.id, number: result.invoice.invoiceNumber };
+  };
+
+  try {
+    const saved = await deliver();
     const synced: OutboxSale = {
       ...sending,
       status: 'synced',
-      invoiceId: result.invoice.id,
-      invoiceNumber: result.invoice.invoiceNumber,
+      invoiceId: saved.id,
+      invoiceNumber: saved.number,
       syncedAt: deps.now().toISOString(),
       lastError: null,
       nextAttemptAt: null,

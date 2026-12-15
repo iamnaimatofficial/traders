@@ -35,6 +35,9 @@ export interface TabsProps<T extends string> {
   idPrefix?: string;
   children: ReactNode;
   className?: string;
+  /** For a screen that lays the strip and the panel out itself. */
+  listClassName?: string;
+  panelClassName?: string;
 }
 
 export function Tabs<T extends string>({
@@ -45,6 +48,8 @@ export function Tabs<T extends string>({
   idPrefix = 'tab',
   children,
   className,
+  listClassName,
+  panelClassName,
 }: TabsProps<T>) {
   const listRef = useRef<HTMLDivElement>(null);
 
@@ -108,7 +113,10 @@ export function Tabs<T extends string>({
         role="tablist"
         aria-label={label}
         onKeyDown={onKeyDown}
-        className="mb-6 flex gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden shadow-[inset_0_-1px_0_hsl(var(--line))]"
+        className={cn(
+          'mb-6 flex shrink-0 gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden shadow-[inset_0_-1px_0_hsl(var(--line))]',
+          listClassName,
+        )}
       >
         {tabs.map((tab) => {
           const selected = tab.id === value;
@@ -147,7 +155,13 @@ export function Tabs<T extends string>({
         })}
       </div>
 
-      <div id={`panel-${value}`} role="tabpanel" aria-labelledby={`${idPrefix}-${value}`} tabIndex={0}>
+      <div
+        id={`panel-${value}`}
+        role="tabpanel"
+        aria-labelledby={`${idPrefix}-${value}`}
+        tabIndex={0}
+        className={panelClassName}
+      >
         {children}
       </div>
     </div>

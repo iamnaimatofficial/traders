@@ -7,6 +7,7 @@ import { cn } from '@/lib/cn';
 import { formatDate, formatMoney } from '@/lib/format';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { fetchInvoices } from '@/features/invoices/invoices.api';
+import { PERMISSIONS } from '@/features/auth/permissions';
 import { visibleSettingsGroups } from '@/features/settings/settings-sections';
 import { useSettingsAccess } from '@/features/settings/use-settings-access';
 import { NAV_GROUPS } from './nav-model';
@@ -128,8 +129,11 @@ function PaletteContent({ onClose, canSee }: { onClose: () => void; canSee: (ite
     const all: Command[] = [
       { id: 'action:new-sale', label: 'New sale', icon: Plus, to: '/sales-invoices/new', hint: 'Action' },
     ];
-    return all.filter((command) => term === '' || command.label.toLowerCase().includes(term));
-  }, [query]);
+    // Selling is offered only to somebody who can sell.
+    return all
+      .filter(() => canSee({ to: '', label: '', icon: Plus, available: true, anyOf: [PERMISSIONS.INVOICES_CREATE] }))
+      .filter((command) => term === '' || command.label.toLowerCase().includes(term));
+  }, [query, canSee]);
 
   const invoiceResults = useMemo<Command[]>(() => {
     if (!searchable) return [];

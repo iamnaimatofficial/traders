@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { hasAnyChange } from '../../utils/query.js';
+import { whenMissing } from '../../utils/zod-messages.js';
 
 /**
  * Units of measure are configurable data, not an enum.
@@ -10,7 +11,7 @@ import { hasAnyChange } from '../../utils/query.js';
  * on the invoice.
  */
 const unitNameField = z
-  .string({ required_error: 'Unit name is required.' })
+  .string(whenMissing('Unit name is required.'))
   .trim()
   .min(1, 'Unit name is required.')
   .max(20, 'Unit name must be 20 characters or fewer.');

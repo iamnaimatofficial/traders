@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { ZodRawShape } from 'zod';
+import { whenMissing } from './zod-messages.js';
 
 /**
  * Shared request-shape helpers for list and detail endpoints.
@@ -9,7 +10,7 @@ import type { ZodRawShape } from 'zod';
  */
 
 export const idParamSchema = z.object({
-  id: z.string().uuid('That record identifier is not valid.'),
+  id: z.string().guid('That record identifier is not valid.'),
 });
 
 export type IdParam = z.infer<typeof idParamSchema>;
@@ -28,7 +29,7 @@ export function optionalText(max: number, label: string) {
 /** A required, trimmed name-like field. */
 export function nameField(label: string, { min = 2, max = 150 }: { min?: number; max?: number } = {}) {
   return z
-    .string({ required_error: `${label} is required.` })
+    .string(whenMissing(`${label} is required.`))
     .trim()
     .min(min, `${label} must be at least ${min} characters.`)
     .max(max, `${label} must be ${max} characters or fewer.`);
@@ -54,7 +55,7 @@ export const localDateField = z
  * collector reconciles once the rounds are done. Anything else must be a route id.
  */
 export const routeFilterField = z
-  .union([z.string().uuid('That route is not valid.'), z.literal('all'), z.literal('none')])
+  .union([z.string().guid('That route is not valid.'), z.literal('all'), z.literal('none')])
   .default('all');
 
 /** A `pageSize` of 1 to `max`, 25 when not given. */

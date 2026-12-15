@@ -138,7 +138,7 @@ export function RecoveryAreasPanel() {
 
 const formSchema = z.object({
   name: requiredText('Area name', { min: 2, max: 80 }),
-  routeDay: z.enum(ROUTE_DAYS, { errorMap: () => ({ message: 'Choose the day this route is walked.' }) }),
+  routeDay: z.enum(ROUTE_DAYS, { error: 'Choose the day this route is walked.' }),
   notes: optionalTextInput('Notes', 500),
   active: z.boolean(),
 });

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { hasAnyChange } from '../../utils/query.js';
 import { listPaymentsQuerySchema } from '../payments/payment.schema.js';
+import { whenMissing } from '../../utils/zod-messages.js';
 
 /**
  * Bank accounts.
@@ -14,19 +15,19 @@ import { listPaymentsQuerySchema } from '../payments/payment.schema.js';
 const IBAN_PATTERN = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
 
 const bankNameField = z
-  .string({ required_error: 'Bank or wallet name is required.' })
+  .string(whenMissing('Bank or wallet name is required.'))
   .trim()
   .min(1, 'Bank or wallet name is required.')
   .max(80, 'Bank or wallet name must be 80 characters or fewer.');
 
 const accountTitleField = z
-  .string({ required_error: 'Account title is required.' })
+  .string(whenMissing('Account title is required.'))
   .trim()
   .min(1, 'Account title is required.')
   .max(120, 'Account title must be 120 characters or fewer.');
 
 const accountNumberField = z
-  .string({ required_error: 'Account number is required.' })
+  .string(whenMissing('Account number is required.'))
   .trim()
   .min(4, 'Account number must be at least 4 characters.')
   .max(40, 'Account number must be 40 characters or fewer.');
@@ -53,8 +54,8 @@ const ibanField = z
  * service's to decide, because only the database knows.
  */
 const paymentMethodIdField = z
-  .string({ required_error: 'Choose the payment method for this account.' })
-  .uuid('Choose the payment method for this account.');
+  .string(whenMissing('Choose the payment method for this account.'))
+  .guid('Choose the payment method for this account.');
 
 /**
  * Whether the list is narrowed to active or inactive accounts. The query string
@@ -63,7 +64,7 @@ const paymentMethodIdField = z
  */
 export const listBankAccountsQuerySchema = z.object({
   active: z
-    .enum(['true', 'false'], { errorMap: () => ({ message: 'Active must be true or false.' }) })
+    .enum(['true', 'false'], { error: 'Active must be true or false.' })
     .transform((value) => value === 'true')
     .optional(),
 });
@@ -94,7 +95,7 @@ export const updateBankAccountSchema = z
      * default, never simply unset, so there is no request that leaves the shop
      * without one other than deactivating its only account.
      */
-    isDefault: z.literal(true, { errorMap: () => ({ message: 'Choose another account to be the default instead.' }) }).optional(),
+    isDefault: z.literal(true, { error: 'Choose another account to be the default instead.' }).optional(),
     active: z.boolean().optional(),
   })
   .refine(hasAnyChange, { message: 'No changes were supplied.' });
@@ -127,8 +128,8 @@ export const bankAccountPaymentsQuerySchema = listPaymentsQuerySchema.pick({
  * reports. Not `idParamSchema`, which would refuse `none`.
  */
 export const bankAccountPaymentsParamSchema = z.object({
-  id: z.union([z.string().uuid('That bank account is not valid.'), z.literal('none')], {
-    errorMap: () => ({ message: 'That bank account is not valid.' }),
+  id: z.union([z.string().guid('That bank account is not valid.'), z.literal('none')], {
+    error: 'That bank account is not valid.',
   }),
 });
 

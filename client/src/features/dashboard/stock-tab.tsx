@@ -104,13 +104,15 @@ function StockFigures({ query }: { query: UseQueryResult<StockInsight> }) {
   const data = query.data;
   return (
     <StatGrid title="Stock now" className={cn('transition-opacity duration-200', query.isPlaceholderData && 'opacity-60')}>
-      <StatTile
-        icon={Coins}
-        tint="emerald"
-        label="Stock value at cost"
-        value={<MoneyText value={data.valueAtCost} currency={data.currency} />}
-        detail="What the shelves cost to fill"
-      />
+      {data.valueAtCost !== undefined && (
+        <StatTile
+          icon={Coins}
+          tint="emerald"
+          label="Stock value at cost"
+          value={<MoneyText value={data.valueAtCost} currency={data.currency} />}
+          detail="What the shelves cost to fill"
+        />
+      )}
       <StatTile
         icon={PackageCheck}
         label="Well stocked"
@@ -217,12 +219,14 @@ function SlowMovers({
   return (
     <>
       <p className="flex items-baseline justify-between gap-3 border-b border-line-subtle bg-warning-surface/40 px-5 py-3 text-caption text-ink-muted">
-        <span>
-          <span className="text-[0.9375rem] font-bold tracking-tight text-ink tabular">
-            {formatMoney(slow.totalValue, currency)}
-          </span>{' '}
-          tied up at cost
-        </span>
+        {slow.totalValue !== undefined && (
+          <span>
+            <span className="text-[0.9375rem] font-bold tracking-tight text-ink tabular">
+              {formatMoney(slow.totalValue, currency)}
+            </span>{' '}
+            tied up at cost
+          </span>
+        )}
         <span>{countOf(slow.count, 'product')}</span>
       </p>
       <div>
@@ -231,14 +235,15 @@ function SlowMovers({
             key={item.productId}
             label={item.name}
             note={`${formatQuantity(item.currentStock)} ${item.unit}, ${lastSold(item, summary)}`}
-            value={<Amount value={item.value} currency={currency} />}
+            value={item.value === undefined ? null : <Amount value={item.value} currency={currency} />}
           />
         ))}
       </div>
       {slow.count > slow.items.length && (
         <p className="border-t border-line-subtle px-5 py-2.5 text-caption text-ink-muted">
-          The {countOf(slow.items.length, 'product')} with the most money in them; {slow.count - slow.items.length} more
-          sit on the shelf.
+          {slow.totalValue === undefined
+            ? `${countOf(slow.items.length, 'product')} shown; ${slow.count - slow.items.length} more sit on the shelf.`
+            : `The ${countOf(slow.items.length, 'product')} with the most money in them; ${slow.count - slow.items.length} more sit on the shelf.`}
         </p>
       )}
     </>

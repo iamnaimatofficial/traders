@@ -17,6 +17,7 @@ export const PERMISSIONS = {
   INVOICES_CREATE: 'invoices.create',
   INVOICES_CANCEL: 'invoices.cancel',
   ORDERS_BOOK: 'orders.book',
+  BOOKINGS_REVIEW: 'bookings.review',
 
   PAYMENTS_VIEW: 'payments.view',
   PAYMENTS_RECEIVE: 'payments.receive',
@@ -42,6 +43,8 @@ export const PERMISSIONS = {
 
   DASHBOARD_VIEW: 'dashboard.view',
   REPORTS_VIEW: 'reports.view',
+  /** Cost prices, stock value at cost and profit. */
+  COSTS_VIEW: 'costs.view',
 
   USERS_MANAGE: 'users.manage',
   ROLES_MANAGE: 'roles.manage',

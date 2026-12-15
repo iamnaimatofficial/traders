@@ -80,7 +80,7 @@ async function cacheFirst(request) {
 }
 
 /** Product pictures add up; past this many, the oldest saved ones are dropped. */
-const MAX_UPLOADS = 400;
+const MAX_UPLOADS = 3000;
 
 async function trim(cache) {
   const keys = await cache.keys();

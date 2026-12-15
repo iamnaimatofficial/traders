@@ -2,6 +2,8 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { Ban, Clock, FileText, HandCoins, Plus, Receipt } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
+import { useSession } from '@/features/auth/session';
+import { PERMISSIONS } from '@/features/auth/permissions';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
 import { QuickRangeBar } from '@/components/ui/quick-range-bar';
@@ -28,6 +30,8 @@ const PAGE_SIZE = 15;
 
 export function InvoicesPage() {
   const navigate = useNavigate();
+  const { can } = useSession();
+  const canSell = can(PERMISSIONS.INVOICES_CREATE);
   const { search, setSearch, debouncedSearch, filters, setFilter, page, setPage, isFiltered } = useListFilters({
     customerId: 'all',
     areaId: 'all',
@@ -184,10 +188,12 @@ export function InvoicesPage() {
         title="Sales invoices"
         description="Every sale, with the stock and ledger effects it produced."
         actions={
-          <Button size="sm" onClick={() => navigate('/sales-invoices/new')}>
-            <Plus aria-hidden className="h-4 w-4" />
-            New sale
-          </Button>
+          canSell ? (
+            <Button size="sm" onClick={() => navigate('/sales-invoices/new')}>
+              <Plus aria-hidden className="h-4 w-4" />
+              New sale
+            </Button>
+          ) : undefined
         }
       />
 
@@ -319,7 +325,7 @@ export function InvoicesPage() {
             description: isFiltered
               ? 'Try a different search term, customer, route or date range.'
               : 'Record your first sale to start building sales history.',
-            action: isFiltered ? undefined : (
+            action: isFiltered || !canSell ? undefined : (
               <Button size="sm" onClick={() => navigate('/sales-invoices/new')}>
                 <Plus aria-hidden className="h-4 w-4" />
                 New sale

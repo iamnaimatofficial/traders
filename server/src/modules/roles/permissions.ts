@@ -24,6 +24,8 @@ export const PERMISSIONS = {
    * be given area routes and named on the invoices and challans they raise.
    */
   ORDERS_BOOK: 'orders.book',
+  /** Checking booked orders: changing, approving and rejecting them. */
+  BOOKINGS_REVIEW: 'bookings.review',
 
   // --- Money --------------------------------------------------------------
   PAYMENTS_VIEW: 'payments.view',
@@ -54,6 +56,8 @@ export const PERMISSIONS = {
   // --- Insight ------------------------------------------------------------
   DASHBOARD_VIEW: 'dashboard.view',
   REPORTS_VIEW: 'reports.view',
+  /** Cost prices, stock value at cost and profit. Without it the server leaves them out. */
+  COSTS_VIEW: 'costs.view',
 
   // --- Payroll ------------------------------------------------------------
   /** Read pay, deductions and payslips for the whole staff. */
@@ -106,7 +110,12 @@ export const PERMISSION_CATALOGUE: PermissionGroup[] = [
       {
         key: PERMISSIONS.ORDERS_BOOK,
         label: 'Book orders on a route',
-        description: 'Marks this role as an order booker. Users holding it can be assigned area routes and are named on the invoices and challans they raise.',
+        description: 'Marks this role as an order booker. Users holding it can be assigned area routes and can take orders, which the office checks before they become sales.',
+      },
+      {
+        key: PERMISSIONS.BOOKINGS_REVIEW,
+        label: 'Check booked orders',
+        description: 'See every booked order, change or reject it, and turn it into a sale. Approving also needs Create invoices.',
       },
     ],
   },
@@ -145,7 +154,12 @@ export const PERMISSION_CATALOGUE: PermissionGroup[] = [
     group: 'Insight',
     permissions: [
       { key: PERMISSIONS.DASHBOARD_VIEW, label: 'View the dashboard', description: 'The landing page: takings, profit, stock health.' },
-      { key: PERMISSIONS.REPORTS_VIEW, label: 'View reports', description: 'Run and export any of the reports.' },
+      { key: PERMISSIONS.REPORTS_VIEW, label: 'View reports', description: 'Run and export the reports.' },
+      {
+        key: PERMISSIONS.COSTS_VIEW,
+        label: 'See cost prices and profit',
+        description: 'Cost prices, stock value at cost, what deliveries cost, supplier statements and profit. Without it these are hidden.',
+      },
     ],
   },
   {
@@ -220,6 +234,7 @@ const STAFF_PERMISSIONS: Permission[] = [
   PERMISSIONS.DASHBOARD_VIEW,
   PERMISSIONS.INVOICES_VIEW,
   PERMISSIONS.INVOICES_CREATE,
+  PERMISSIONS.BOOKINGS_REVIEW,
   PERMISSIONS.CUSTOMERS_MANAGE,
   PERMISSIONS.PRODUCTS_MANAGE,
   PERMISSIONS.SUPPLIERS_VIEW,
@@ -230,18 +245,19 @@ const STAFF_PERMISSIONS: Permission[] = [
   PERMISSIONS.EXPENSES_VIEW,
   PERMISSIONS.RECOVERY_VIEW,
   PERMISSIONS.REPORTS_VIEW,
+  PERMISSIONS.COSTS_VIEW,
 ];
 
 /**
- * An order booker works a round: they raise orders for the customers on their
- * areas and collect against them. They do not touch the catalogue or settings.
+ * An order booker works a round: they book orders for the customers on their
+ * areas, which the office turns into sales, and collect against them. They make
+ * no sale or customer record themselves, and do not touch the catalogue or
+ * settings.
  */
 const ORDER_BOOKER_PERMISSIONS: Permission[] = [
   PERMISSIONS.ORDERS_BOOK,
   PERMISSIONS.DASHBOARD_VIEW,
   PERMISSIONS.INVOICES_VIEW,
-  PERMISSIONS.INVOICES_CREATE,
-  PERMISSIONS.CUSTOMERS_MANAGE,
   PERMISSIONS.STOCK_VIEW,
   PERMISSIONS.PAYMENTS_VIEW,
   PERMISSIONS.PAYMENTS_RECEIVE,

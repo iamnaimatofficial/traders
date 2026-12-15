@@ -77,6 +77,7 @@ export function CustomerFormDialog({
   onClose,
   customer,
   defaultName,
+  defaults,
   onCreated,
 }: {
   open: boolean;
@@ -84,6 +85,8 @@ export function CustomerFormDialog({
   customer: Customer | null;
   /** Prefills the name when opened from a search that found nothing. */
   defaultName?: string;
+  /** Prefills a new customer from details already taken, such as those on a booked order. */
+  defaults?: { phone?: string | null; address?: string | null; areaId?: string | null };
   /**
    * Called with the newly created customer, for a caller that opened this to
    * fill a field it is in the middle of — the sale screen selects it rather
@@ -124,6 +127,10 @@ export function CustomerFormDialog({
   });
 
   const { reset } = form;
+  // Taken apart so a caller passing a fresh object each render does not wipe what is being typed.
+  const defaultPhone = defaults?.phone ?? '';
+  const defaultAddress = defaults?.address ?? '';
+  const defaultAreaId = defaults?.areaId ?? '';
   useEffect(() => {
     if (!open) return;
     reset(
@@ -141,9 +148,15 @@ export function CustomerFormDialog({
             active: customer.active,
             whatsappOptOut: customer.whatsappOptOut ?? false,
           }
-        : { ...emptyValues, name: defaultName ?? '' },
+        : {
+            ...emptyValues,
+            name: defaultName ?? '',
+            phone: defaultPhone,
+            address: defaultAddress,
+            areaId: defaultAreaId,
+          },
     );
-  }, [open, customer, defaultName, reset]);
+  }, [open, customer, defaultName, defaultPhone, defaultAddress, defaultAreaId, reset]);
 
   // A new customer starts on the type the business has chosen as its usual one
   // (Settings → Business), or the first active type when none is set, so the most
@@ -158,6 +171,13 @@ export function CustomerFormDialog({
     const preferred = activeTypes.find((type) => type.id === defaultTypeId) ?? activeTypes[0];
     if (preferred) setValue('typeId', preferred.id);
   }, [open, customer, activeTypes, defaultTypeId, getValues, setValue]);
+
+  // A prefilled area cannot show until its option exists; put it back once the areas arrive.
+  const areaList = areas.data;
+  useEffect(() => {
+    if (!open || customer || !defaultAreaId || !areaList) return;
+    setValue('areaId', getValues('areaId'));
+  }, [open, customer, defaultAreaId, areaList, getValues, setValue]);
 
   const applyServerErrors = useServerErrors<CustomerFormValues>(form.setError, FIELDS);
 

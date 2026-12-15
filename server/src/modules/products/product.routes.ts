@@ -45,9 +45,11 @@ const READ_CATALOGUE = [
   PERMISSIONS.STOCK_VIEW,
 ] as const;
 
+// The list is also what an order is taken from, so booking is enough to read it,
+// and only it: not a product's own page or the totals.
 productsRouter.get(
   '/',
-  requirePermission(...READ_CATALOGUE),
+  requirePermission(...READ_CATALOGUE, PERMISSIONS.ORDERS_BOOK),
   validate({ query: listProductsQuerySchema }),
   asyncHandler(controller.list),
 );

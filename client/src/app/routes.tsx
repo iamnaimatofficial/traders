@@ -1,7 +1,9 @@
-import { Link, Route, Routes } from 'react-router-dom';
+import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/app-shell';
+import { canOpen, visibleItems } from '@/components/nav-model';
 import { Button } from '@/components/ui/button';
-import { EmptyState } from '@/components/ui/states';
+import { EmptyState, ForbiddenState } from '@/components/ui/states';
+import { useSession } from '@/features/auth/session';
 import { RedirectIfAuthenticated, RequireAuth, RequirePermission } from '@/features/auth/route-guards';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { LoginPage } from '@/features/auth/login-page';
@@ -11,6 +13,9 @@ import { SettingsIndex } from '@/features/settings/settings-index';
 import { SettingsLayout } from '@/features/settings/settings-layout';
 import { SettingsSectionPage } from '@/features/settings/settings-section-page';
 import { CustomersPage } from '@/features/customers/customers-page';
+import { BookOrderPage } from '@/features/bookings/book-order-page';
+import { BookedOrdersPage } from '@/features/bookings/booked-orders-page';
+import { BookingReviewPage } from '@/features/bookings/booking-review-page';
 import { ProductsPage } from '@/features/products/products-page';
 import { ProductDetailPage } from '@/features/products/product-detail-page';
 import { ProductFormPage } from '@/features/products/product-form-page';
@@ -28,6 +33,18 @@ import { BankAccountsPage } from '@/features/bank-accounts/bank-accounts-page';
 import { ReportsPage } from '@/features/reports/reports-page';
 import { ExpensesPage } from '@/features/expenses/expenses-page';
 import { RecoveryPage } from '@/features/recovery/recovery-page';
+
+/**
+ * "/" is where signing in lands. Whoever may not see the dashboard is taken to
+ * the first screen they can open, instead of being refused at the door.
+ */
+function HomeScreen() {
+  const { user, can } = useSession();
+  if (can(PERMISSIONS.DASHBOARD_VIEW)) return <DashboardPage />;
+
+  const [first] = visibleItems((item) => item.available && canOpen(item, user?.permissions ?? []));
+  return first ? <Navigate to={first.to} replace /> : <ForbiddenState />;
+}
 
 /**
  * Route configuration.
@@ -50,12 +67,18 @@ export function AppRoutes() {
           {/* Each screen sits behind the permission its own API calls need, so
               a user who reaches one by typing its URL is told plainly rather
               than shown a page that then fails every request it makes. */}
-          <Route element={<RequirePermission anyOf={[PERMISSIONS.DASHBOARD_VIEW]} />}>
-            <Route index element={<DashboardPage />} />
-          </Route>
+          <Route index element={<HomeScreen />} />
 
-          <Route element={<RequirePermission anyOf={[PERMISSIONS.CUSTOMERS_MANAGE]} />}>
+          {/* Order bookers read their own customers; the page hides adding and editing. */}
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.CUSTOMERS_MANAGE, PERMISSIONS.ORDERS_BOOK]} />}>
             <Route path="/customers" element={<CustomersPage />} />
+          </Route>
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.ORDERS_BOOK]} />}>
+            <Route path="/order-booking" element={<BookOrderPage />} />
+          </Route>
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.BOOKINGS_REVIEW]} />}>
+            <Route path="/bookings" element={<BookedOrdersPage />} />
+            <Route path="/bookings/:id" element={<BookingReviewPage />} />
           </Route>
           <Route
             element={

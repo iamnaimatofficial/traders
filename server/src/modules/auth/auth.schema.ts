@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { formatCnic, isCnicShaped, normalisePhone, phoneDigitCount } from '../../utils/identity.js';
+import { whenMissing } from '../../utils/zod-messages.js';
 
 /**
  * Shared field rules. The client mirrors these with the same messages so a
@@ -7,7 +8,7 @@ import { formatCnic, isCnicShaped, normalisePhone, phoneDigitCount } from '../..
  * server — but the server's copy is the one that decides.
  */
 export const emailField = z
-  .string({ required_error: 'Email address is required.' })
+  .string(whenMissing('Email address is required.'))
   .trim()
   .toLowerCase()
   .min(1, 'Email address is required.')
@@ -15,12 +16,12 @@ export const emailField = z
   .email('Enter a valid email address.');
 
 export const passwordField = z
-  .string({ required_error: 'Password is required.' })
+  .string(whenMissing('Password is required.'))
   .min(8, 'Password must be at least 8 characters.')
   .max(128, 'Password must be 128 characters or fewer.');
 
 export const nameField = z
-  .string({ required_error: 'Name is required.' })
+  .string(whenMissing('Name is required.'))
   .trim()
   .min(2, 'Name must be at least 2 characters.')
   .max(100, 'Name must be 100 characters or fewer.');
@@ -34,7 +35,7 @@ export const nameField = z
  * nobody, but a five-digit "number" is a typo.
  */
 export const phoneField = z
-  .string({ required_error: 'Phone number is required.' })
+  .string(whenMissing('Phone number is required.'))
   .trim()
   .min(1, 'Phone number is required.')
   .max(30, 'Phone number is too long.')
@@ -93,7 +94,7 @@ export const addressField = z
  */
 export const loginSchema = z.object({
   identifier: z
-    .string({ required_error: 'Enter your phone number or email address.' })
+    .string(whenMissing('Enter your phone number or email address.'))
     .trim()
     .min(1, 'Enter your phone number or email address.')
     .max(190, 'That is too long to be a phone number or an email address.'),

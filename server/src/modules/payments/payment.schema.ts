@@ -2,6 +2,7 @@ import { PaymentPartyType } from '@prisma/client';
 import { z } from 'zod';
 import { documentEncodingSchema, localDateField, optionalText, routeFilterField } from '../../utils/query.js';
 import { moneyField } from '../../utils/numeric.js';
+import { whenMissing } from '../../utils/zod-messages.js';
 
 /**
  * Payment request shapes.
@@ -22,7 +23,7 @@ import { moneyField } from '../../utils/numeric.js';
 export const SUGGESTED_PAYMENT_METHODS = ['Cash', 'Bank', 'Other'] as const;
 
 const paymentMethodField = z
-  .string({ required_error: 'Payment method is required.' })
+  .string(whenMissing('Payment method is required.'))
   .trim()
   .min(2, 'Payment method must be at least 2 characters.')
   .max(30, 'Payment method must be 30 characters or fewer.');
@@ -30,11 +31,11 @@ const paymentMethodField = z
 export const createPaymentSchema = z
   .object({
     partyType: z.nativeEnum(PaymentPartyType, {
-      errorMap: () => ({ message: 'Choose whether this payment is from a customer or to a supplier.' }),
+      error: 'Choose whether this payment is from a customer or to a supplier.',
     }),
     /** Exactly one of these is required, matching `partyType`. */
-    customerId: z.string().uuid('Choose a valid customer.').optional(),
-    supplierId: z.string().uuid('Choose a valid supplier.').optional(),
+    customerId: z.string().guid('Choose a valid customer.').optional(),
+    supplierId: z.string().guid('Choose a valid supplier.').optional(),
 
     amount: moneyField('Amount'),
     date: z.coerce.date().optional(),
@@ -50,14 +51,14 @@ export const createPaymentSchema = z
      * table and therefore what lets it count towards cash in hand, but a bare
      * name is still resolved by matching — see `resolvePaymentMethod`.
      */
-    paymentMethodId: z.string().uuid('Choose a valid payment method.').optional(),
+    paymentMethodId: z.string().guid('Choose a valid payment method.').optional(),
     /**
      * The bank account the money went into or came out of.
      *
      * Optional: a bank payment naming none goes to the default account, and cash
      * must not name one — see `resolveBankAccount`.
      */
-    bankAccountId: z.string().uuid('Choose an active bank account.').optional(),
+    bankAccountId: z.string().guid('Choose an active bank account.').optional(),
 
     /**
      * The order booker who collected a customer's money, printed on the WhatsApp receipt.
@@ -65,7 +66,7 @@ export const createPaymentSchema = z
      * payment screen suggests the booker of the customer's round, and the person recording
      * it confirms or changes that.
      */
-    receivedById: z.string().uuid('Choose an active order booker.').optional(),
+    receivedById: z.string().guid('Choose an active order booker.').optional(),
 
     /** Cheque number, transfer reference, receipt number — whatever the business uses. */
     reference: optionalText(100, 'Reference'),
@@ -76,7 +77,7 @@ export const createPaymentSchema = z
      * value returns the payment already recorded rather than taking the money
      * twice.
      */
-    clientRequestId: z.string().uuid('That request identifier is not valid.').optional(),
+    clientRequestId: z.string().guid('That request identifier is not valid.').optional(),
   })
   .refine((value) => Number(value.amount) > 0, {
     path: ['amount'],
@@ -101,7 +102,7 @@ export const createPaymentSchema = z
  * suggests the one who works that customer's round.
  */
 export const paymentReceiversQuerySchema = z.object({
-  customerId: z.string().uuid('That customer is not valid.').optional(),
+  customerId: z.string().guid('That customer is not valid.').optional(),
 });
 
 /**
@@ -111,8 +112,8 @@ export const paymentReceiversQuerySchema = z.object({
  */
 const paymentScopeShape = {
   search: z.string().trim().max(100).default(''),
-  customerId: z.union([z.string().uuid('That customer is not valid.'), z.literal('all')]).default('all'),
-  supplierId: z.union([z.string().uuid('That supplier is not valid.'), z.literal('all')]).default('all'),
+  customerId: z.union([z.string().guid('That customer is not valid.'), z.literal('all')]).default('all'),
+  supplierId: z.union([z.string().guid('That supplier is not valid.'), z.literal('all')]).default('all'),
   /**
    * The paying customer's recovery route. Only a customer sits on a round, so
    * choosing one leaves out every payment made to a supplier — they belong to no
@@ -150,7 +151,7 @@ export const paymentExportQuerySchema = z
   .object({
     ...paymentScopeShape,
     partyType: z.union([z.nativeEnum(PaymentPartyType), z.literal('all')]).default('all'),
-    format: z.enum(['pdf', 'xlsx'], { errorMap: () => ({ message: 'Choose pdf or xlsx.' }) }),
+    format: z.enum(['pdf', 'xlsx'], { error: 'Choose pdf or xlsx.' }),
     inline: z
       .enum(['true', 'false', '1', '0'])
       .default('false')

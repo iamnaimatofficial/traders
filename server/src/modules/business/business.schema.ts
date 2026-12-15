@@ -1,6 +1,7 @@
 import { SlipPaper } from '@prisma/client';
 import { z } from 'zod';
 import { moneyField } from '../../utils/numeric.js';
+import { whenMissing, whenWrongType } from '../../utils/zod-messages.js';
 
 /** The letterhead prints every stored number, so the list is capped. */
 export const PHONE_LIMIT = 4;
@@ -17,7 +18,7 @@ const optionalText = (max: number, label: string) =>
 
 export const updateBusinessSchema = z.object({
   name: z
-    .string({ required_error: 'Business name is required.' })
+    .string(whenMissing('Business name is required.'))
     .trim()
     .min(2, 'Business name must be at least 2 characters.')
     .max(150, 'Business name must be 150 characters or fewer.'),
@@ -37,7 +38,7 @@ export const updateBusinessSchema = z.object({
       z.object({
         label: optionalText(40, 'Phone name'),
         number: z
-          .string({ required_error: 'Phone number is required.' })
+          .string(whenMissing('Phone number is required.'))
           .trim()
           .max(50, 'Phone number must be 50 characters or fewer.'),
       }),
@@ -60,40 +61,40 @@ export const updateBusinessSchema = z.object({
   // Used to build invoice numbers in Phase 4. Restricted to characters that are
   // safe in a document reference and in a filename.
   invoicePrefix: z
-    .string({ required_error: 'Invoice prefix is required.' })
+    .string(whenMissing('Invoice prefix is required.'))
     .trim()
     .min(1, 'Invoice prefix is required.')
     .max(12, 'Invoice prefix must be 12 characters or fewer.')
     .regex(/^[A-Za-z0-9-/]+$/, 'Invoice prefix may contain letters, numbers, hyphens and slashes only.'),
 
   currency: z
-    .string({ required_error: 'Currency is required.' })
+    .string(whenMissing('Currency is required.'))
     .trim()
     .min(1, 'Currency is required.')
     .max(8, 'Currency must be 8 characters or fewer.'),
 
   // Nullable rather than defaulted: customer types are configurable data, so
   // there is no hardcoded fallback type in business logic.
-  defaultCustomerTypeId: z.string().uuid('Choose a valid customer type.').nullable().optional(),
+  defaultCustomerTypeId: z.string().guid('Choose a valid customer type.').nullable().optional(),
 
   /**
    * IANA zone the shop trades in. Validated against the runtime's own zone
    * database rather than a hand-maintained list, so it cannot drift.
    */
   timezone: z
-    .string({ required_error: 'Time zone is required.' })
+    .string(whenMissing('Time zone is required.'))
     .trim()
     .min(1, 'Time zone is required.')
     .max(64, 'Time zone must be 64 characters or fewer.'),
 
   defaultPaymentMethod: z
-    .string({ required_error: 'Default payment method is required.' })
+    .string(whenMissing('Default payment method is required.'))
     .trim()
     .min(2, 'Default payment method must be at least 2 characters.')
     .max(30, 'Default payment method must be 30 characters or fewer.'),
 
   lowStockThreshold: z.coerce
-    .number({ invalid_type_error: 'Low stock threshold must be a number.' })
+    .number(whenWrongType('Low stock threshold must be a number.'))
     .nonnegative('Low stock threshold cannot be negative.')
     .max(1_000_000, 'Low stock threshold is unrealistically large.'),
 
@@ -135,7 +136,7 @@ export const updateBusinessSchema = z.object({
    * defaulting it would silently switch codes back on for a shop that had turned
    * them off. Neither is a thing the save was asked to do.
    */
-  invoiceShowSku: z.boolean({ invalid_type_error: 'Choose whether to print SKUs.' }).optional(),
+  invoiceShowSku: z.boolean(whenWrongType('Choose whether to print SKUs.')).optional(),
 
   /** Standing note printed beneath the items on every invoice. Blank prints none. */
   invoiceNote: optionalText(300, 'Invoice note'),
@@ -144,14 +145,14 @@ export const updateBusinessSchema = z.object({
    * The roll in the counter's thermal printer, or OFF for none. Optional for the same
    * reason as `invoiceShowSku`: absent leaves it as it is.
    */
-  slipPaper: z.nativeEnum(SlipPaper, { errorMap: () => ({ message: 'Choose Off, 80 mm or 58 mm.' }) }).optional(),
+  slipPaper: z.nativeEnum(SlipPaper, { error: 'Choose Off, 80 mm or 58 mm.' }).optional(),
   /** Whether saving a sale opens its slip, ready to print. Absent leaves it as it is. */
-  slipAfterSale: z.boolean({ invalid_type_error: 'Choose whether a slip opens after each sale.' }).optional(),
+  slipAfterSale: z.boolean(whenWrongType('Choose whether a slip opens after each sale.')).optional(),
   /**
    * Whether New sale shows the scan box for a barcode scanner. Optional for the same
    * reason as `invoiceShowSku`: absent leaves it as it is.
    */
-  barcodeScanner: z.boolean({ invalid_type_error: 'Choose whether New sale shows the scan box.' }).optional(),
+  barcodeScanner: z.boolean(whenWrongType('Choose whether New sale shows the scan box.')).optional(),
 });
 
 export type UpdateBusinessInput = z.infer<typeof updateBusinessSchema>;

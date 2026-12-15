@@ -3,6 +3,8 @@ import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Boxes, Plus, Wallet } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
+import { useSession } from '@/features/auth/session';
+import { PERMISSIONS } from '@/features/auth/permissions';
 import { ButtonLink } from '@/components/ui/button';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { formatLongDateKey } from '@/lib/format';
@@ -30,6 +32,7 @@ const PERIODS = CHART_WINDOWS.map((window) => ({ value: String(window), label: `
  * drawn at once and never wait on any of them.
  */
 export function DashboardPage() {
+  const { can } = useSession();
   const [params, setParams] = useSearchParams();
   const tab = tabFrom(params.get('tab'));
   const days = daysFrom(params.get('days'));
@@ -78,10 +81,18 @@ export function DashboardPage() {
               <Boxes aria-hidden className="h-4 w-4 text-ink-muted" />
               Stock
             </ButtonLink>
-            <ButtonLink to="/sales-invoices/new" variant="primary">
-              <Plus aria-hidden className="h-4 w-4" />
-              New sale
-            </ButtonLink>
+            {can(PERMISSIONS.INVOICES_CREATE) && (
+              <ButtonLink to="/sales-invoices/new" variant="primary">
+                <Plus aria-hidden className="h-4 w-4" />
+                New sale
+              </ButtonLink>
+            )}
+            {!can(PERMISSIONS.INVOICES_CREATE) && can(PERMISSIONS.ORDERS_BOOK) && (
+              <ButtonLink to="/order-booking" variant="primary">
+                <Plus aria-hidden className="h-4 w-4" />
+                Book order
+              </ButtonLink>
+            )}
           </div>
         }
       />

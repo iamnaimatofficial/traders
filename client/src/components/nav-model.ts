@@ -2,6 +2,8 @@ import {
   BarChart3,
   Boxes,
   CircleDollarSign,
+  ClipboardCheck,
+  ClipboardList,
   Landmark,
   LayoutDashboard,
   Package,
@@ -42,11 +44,13 @@ export interface NavItem {
    * sidebar has no business knowing the names.
    */
   anyOf?: Permission[];
+  /** Left out for a role that books orders and does nothing else. */
+  notForBookingOnly?: boolean;
   available: boolean;
   /** Extra terms the command palette should match on, beyond the label. */
   keywords?: string[];
   /** A live count shown beside the label in the sidebar. */
-  badge?: 'recoveryAttention';
+  badge?: 'recoveryAttention' | 'pendingBookings';
 }
 
 export interface NavGroup {
@@ -54,6 +58,8 @@ export interface NavGroup {
   /** `null` renders no heading — used for the single-item landing group. */
   label: string | null;
   items: NavItem[];
+  /** Kept at the foot of the sidebar, below the list that scrolls, with no heading. */
+  pinned?: boolean;
 }
 
 /**
@@ -81,6 +87,23 @@ export const NAV_GROUPS: NavGroup[] = [
     id: 'operations',
     label: 'Operations',
     items: [
+      {
+        to: '/order-booking',
+        label: 'Book order',
+        icon: ClipboardList,
+        anyOf: [PERMISSIONS.ORDERS_BOOK],
+        available: true,
+        keywords: ['order', 'booking', 'booker'],
+      },
+      {
+        to: '/bookings',
+        label: 'Booked orders',
+        icon: ClipboardCheck,
+        anyOf: [PERMISSIONS.BOOKINGS_REVIEW],
+        available: true,
+        badge: 'pendingBookings',
+        keywords: ['order', 'booking', 'approve', 'confirm'],
+      },
       {
         to: '/sales-invoices',
         label: 'Sales invoices',
@@ -140,7 +163,10 @@ export const NAV_GROUPS: NavGroup[] = [
         to: '/customers',
         label: 'Customers',
         icon: Users,
-        anyOf: [PERMISSIONS.CUSTOMERS_MANAGE],
+        // Order bookers read their own customers here; adding and editing stay hidden.
+        anyOf: [PERMISSIONS.CUSTOMERS_MANAGE, PERMISSIONS.ORDERS_BOOK],
+        // With nothing but booking, customers are picked on the order itself.
+        notForBookingOnly: true,
         available: true,
         keywords: ['client', 'buyer'],
       },
@@ -187,6 +213,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'admin',
     label: 'Administration',
+    pinned: true,
     items: [
       {
         to: '/settings',
@@ -199,6 +226,12 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
 ];
+
+/** Whether someone holding these permissions is offered this destination. */
+export function canOpen(item: NavItem, granted: readonly string[]): boolean {
+  if (item.notForBookingOnly && granted.every((permission) => permission === PERMISSIONS.ORDERS_BOOK)) return false;
+  return !item.anyOf || item.anyOf.some((permission) => granted.includes(permission));
+}
 
 /** Every item the current user may see, flattened. */
 export function visibleItems(canSee: (item: NavItem) => boolean): NavItem[] {

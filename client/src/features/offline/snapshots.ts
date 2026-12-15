@@ -27,6 +27,7 @@ export const SNAPSHOT_KEYS = [
   'bookers',
   'paymentMethods',
   'bankAccounts',
+  'areas',
 ] as const;
 export type SnapshotName = (typeof SNAPSHOT_KEYS)[number];
 

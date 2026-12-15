@@ -26,7 +26,7 @@ export async function setup(req: Request, res: Response): Promise<void> {
 export async function login(req: Request, res: Response): Promise<void> {
   const { body } = validated<{ body: typeof loginSchema }>(req);
   const result = await authService.login(body);
-  setSessionCookie(res, result.token, sessionTtlMs());
+  setSessionCookie(res, result.token, sessionTtlMs(result.ttl));
   ok(res, result.user);
 }
 
@@ -43,9 +43,9 @@ export async function me(req: Request, res: Response): Promise<void> {
 export async function changePassword(req: Request, res: Response): Promise<void> {
   if (!req.user) throw unauthenticated();
   const { body } = validated<{ body: typeof changePasswordSchema }>(req);
-  const token = await authService.changeOwnPassword(req.user.id, body);
+  const session = await authService.changeOwnPassword(req.user.id, body);
   // Every prior session is now invalid; refresh the caller's own cookie so the
   // password change does not sign them out of the tab they are working in.
-  setSessionCookie(res, token, sessionTtlMs());
+  setSessionCookie(res, session.token, sessionTtlMs(session.ttl));
   noContent(res);
 }

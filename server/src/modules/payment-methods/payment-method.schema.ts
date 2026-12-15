@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { hasAnyChange } from '../../utils/query.js';
+import { whenMissing } from '../../utils/zod-messages.js';
 
 /**
  * Payment methods are configurable data, not an enum.
@@ -13,7 +14,7 @@ import { hasAnyChange } from '../../utils/query.js';
  * names are snapshotted into, so a name can never be too long to record.
  */
 const nameField = z
-  .string({ required_error: 'Payment method name is required.' })
+  .string(whenMissing('Payment method name is required.'))
   .trim()
   .min(2, 'Payment method name must be at least 2 characters.')
   .max(30, 'Payment method name must be 30 characters or fewer.');

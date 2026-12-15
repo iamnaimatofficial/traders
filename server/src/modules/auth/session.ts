@@ -2,6 +2,7 @@ import type { CookieOptions, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { env } from '../../config/env.js';
 import { invalidSession } from '../../utils/app-error.js';
+import { PERMISSIONS } from '../roles/permissions.js';
 
 /**
  * Session issuing and verification.
@@ -30,10 +31,23 @@ export interface SessionPayload {
   tokenVersion: number;
 }
 
-export function issueSessionToken(payload: SessionPayload): string {
+/**
+ * How long a sign-in lasts.
+ *
+ * A booker opens the app in shops with no signal, where signing in again is not
+ * possible, so theirs lasts a week. Anybody who can make a sale keeps the
+ * shorter time set for the business.
+ */
+export function sessionTtlFor(permissions: readonly string[]): string {
+  const bookerOnly =
+    permissions.includes(PERMISSIONS.ORDERS_BOOK) && !permissions.includes(PERMISSIONS.INVOICES_CREATE);
+  return bookerOnly ? '7d' : env.SESSION_TTL;
+}
+
+export function issueSessionToken(payload: SessionPayload, ttl: string = env.SESSION_TTL): string {
   return jwt.sign({ tokenVersion: payload.tokenVersion }, env.JWT_SECRET, {
     subject: payload.sub,
-    expiresIn: env.SESSION_TTL as jwt.SignOptions['expiresIn'],
+    expiresIn: ttl as jwt.SignOptions['expiresIn'],
     issuer: 'naimat-traders',
   });
 }
