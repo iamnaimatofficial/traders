@@ -737,31 +737,29 @@ describe('when WhatsApp ends the session', () => {
     await r.conn.stop();
   });
 
-  // 500 is WhatsApp calling the saved login broken; 411, a mismatch between it and the phone.
-  for (const code of [500, 411]) {
-    it(`stops retrying a login WhatsApp calls broken (${code}) three times in a row, and asks for a new link`, async () => {
-      const r = await connected();
-
-      for (let close = 0; close < 3; close += 1) {
-        if (close > 0) await vi.advanceTimersByTimeAsync(r.conn.getStatus().retryInSeconds! * 1000);
-        r.sockets.at(-1)!.close(code);
-        await settle();
-      }
-
-      expect(r.conn.getStatus().state).toBe('LOGGED_OUT');
-      expect(r.conn.getStatus().message).toMatch(/saved WhatsApp login stopped working/i);
-      expect(r.clearAuth).toHaveBeenCalledOnce();
-      const sockets = r.sockets.length;
-      await vi.advanceTimersByTimeAsync(5 * 60_000);
-      expect(r.sockets).toHaveLength(sockets);
-      await r.conn.stop();
-    });
-  }
-
-  it('retries a single "broken" close like any other drop, in case it passes', async () => {
+  // 411 is WhatsApp telling the app the account no longer works with this kind of login.
+  it('stops retrying a login WhatsApp calls a mismatch (411) three times in a row, and asks for a new link', async () => {
     const r = await connected();
 
-    r.sockets[0]!.close(500);
+    for (let close = 0; close < 3; close += 1) {
+      if (close > 0) await vi.advanceTimersByTimeAsync(r.conn.getStatus().retryInSeconds! * 1000);
+      r.sockets.at(-1)!.close(411);
+      await settle();
+    }
+
+    expect(r.conn.getStatus().state).toBe('LOGGED_OUT');
+    expect(r.conn.getStatus().message).toMatch(/saved WhatsApp login stopped working/i);
+    expect(r.clearAuth).toHaveBeenCalledOnce();
+    const sockets = r.sockets.length;
+    await vi.advanceTimersByTimeAsync(5 * 60_000);
+    expect(r.sockets).toHaveLength(sockets);
+    await r.conn.stop();
+  });
+
+  it('retries a single mismatch (411) like any other drop, in case it passes', async () => {
+    const r = await connected();
+
+    r.sockets[0]!.close(411);
     await settle();
     expect(r.conn.getStatus().state).toBe('RECONNECTING');
     await vi.advanceTimersByTimeAsync(2_000);
@@ -771,11 +769,54 @@ describe('when WhatsApp ends the session', () => {
     // Connected again in between, so these two do not add up to "three in a row".
     for (let close = 0; close < 2; close += 1) {
       if (close > 0) await vi.advanceTimersByTimeAsync(r.conn.getStatus().retryInSeconds! * 1000);
-      r.sockets.at(-1)!.close(500);
+      r.sockets.at(-1)!.close(411);
       await settle();
     }
 
     expect(r.conn.getStatus().state).toBe('RECONNECTING');
+    expect(r.clearAuth).not.toHaveBeenCalled();
+    await r.conn.stop();
+  });
+
+  // The library documents 500 as a server-side error: "the session is not known to be bad".
+  // A WhatsApp outage can return it for as long as it lasts, and a login deleted during one
+  // cannot be got back without the phone, so it is retried like a dropped connection.
+  it('keeps the saved login through any run of server errors (500), retrying with back-off', async () => {
+    const r = await connected();
+
+    for (let close = 0; close < 8; close += 1) {
+      if (close > 0) await vi.advanceTimersByTimeAsync(r.conn.getStatus().retryInSeconds! * 1000);
+      r.sockets.at(-1)!.close(500);
+      await settle();
+    }
+
+    const status = r.conn.getStatus();
+    expect(status.state).toBe('RECONNECTING');
+    expect(status.attempts).toBe(8);
+    expect(r.clearAuth).not.toHaveBeenCalled();
+    // The way out stays in view and names the code, so whoever helps the shop can see why.
+    expect(status.message).toContain('WhatsApp code 500');
+    expect(status.message).toMatch(/unlink and link again/i);
+    // And it is still trying: the next retry is already waiting, and opens another socket.
+    expect(r.sockets).toHaveLength(8);
+    await vi.advanceTimersByTimeAsync(status.retryInSeconds! * 1000);
+    expect(r.sockets).toHaveLength(9);
+    await r.conn.stop();
+  });
+
+  it('recovers by itself when the server errors (500) stop', async () => {
+    const r = await connected();
+
+    for (let close = 0; close < 4; close += 1) {
+      if (close > 0) await vi.advanceTimersByTimeAsync(r.conn.getStatus().retryInSeconds! * 1000);
+      r.sockets.at(-1)!.close(500);
+      await settle();
+    }
+    await vi.advanceTimersByTimeAsync(r.conn.getStatus().retryInSeconds! * 1000);
+    r.sockets.at(-1)!.open();
+    await settle();
+
+    expect(r.conn.getStatus()).toMatchObject({ state: 'CONNECTED', attempts: null });
     expect(r.clearAuth).not.toHaveBeenCalled();
     await r.conn.stop();
   });

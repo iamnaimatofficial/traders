@@ -7,6 +7,7 @@ import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { apiRateLimiter } from './middleware/rate-limit.js';
+import { refreshStorageUsage } from './middleware/storage-usage.js';
 import { webApp } from './middleware/web-app.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
@@ -116,6 +117,7 @@ export function createApp({ webAppDir = env.WEB_APP_ROOT }: CreateAppOptions = {
   // never be counted against — or blocked by — the ceiling on real traffic.
   api.use('/health', healthRouter);
   api.use(apiRateLimiter);
+  api.use(refreshStorageUsage);
   api.use('/auth', authRouter);
   api.use('/users', usersRouter);
   api.use('/roles', rolesRouter);
@@ -148,7 +150,8 @@ export function createApp({ webAppDir = env.WEB_APP_ROOT }: CreateAppOptions = {
   // The Windows app's one process serves the screens as well. After the API, so
   // no path of the app can shadow one of the API's; before the 404, so a route of
   // the app (/sales/new) gets the page rather than a JSON error.
-  if (webAppDir) app.use(webApp(webAppDir));
+  // Pictures held in R2 are shown from another origin, which the page's policy must name.
+  if (webAppDir) app.use(webApp(webAppDir, env.R2 ? new URL(env.R2.publicUrl).origin : undefined));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

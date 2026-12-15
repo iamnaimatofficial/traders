@@ -22,6 +22,10 @@ export type ErrorCode =
   | 'RATE_LIMITED'
   /** The deployment cannot keep an uploaded file; the feature is off, not broken. */
   | 'STORAGE_READ_ONLY'
+  /** Object storage did not answer or refused the request; the upload or removal did not happen. */
+  | 'STORAGE_UNAVAILABLE'
+  /** This month's allowance of requests to object storage is used up; it is not used again until next month. */
+  | 'STORAGE_LIMIT_REACHED'
   /** The code expects a table or column the database does not have: migrations were not applied. */
   | 'DATABASE_OUT_OF_DATE'
   | 'PAYLOAD_TOO_LARGE'

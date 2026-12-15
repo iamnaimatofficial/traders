@@ -10,6 +10,7 @@ import { calculateInvoiceTotals } from '../invoices/invoice-totals.js';
 import { ORDER_BOOKER } from '../roles/order-booker.js';
 import { PERMISSIONS } from '../roles/permissions.js';
 import { routeScopeFor } from '../roles/route-scope.js';
+import { offerPicture } from '../storage/r2-usage.js';
 import { BOOKING_LIFE_MS, CLOSED_BOOKING_KEEP_MS, bookingState } from './booking.lifecycle.js';
 import type { BookingState } from './booking.lifecycle.js';
 import type { CreateBookingInput, ListBookingsQuery, UpdateBookingInput } from './booking.schema.js';
@@ -222,7 +223,7 @@ function toLineView(item: DetailRow['items'][number]): BookingLineView {
     inStock: decimalToString(product.currentStock),
     productActive: product.active,
     unitActive: isBase || (unit?.active ?? false),
-    imagePath: product.imagePath,
+    imagePath: offerPicture(product.imagePath),
   };
 }
 

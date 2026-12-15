@@ -332,6 +332,11 @@ docker compose --env-file .env.docker up -d --build
 | `client/docker/` | Site config, and the entrypoint that picks HTTP or HTTPS |
 | `.env.docker.example` | Every variable a containerised deployment needs |
 
+**Pictures in Cloudflare R2** — `docs/R2-STORAGE.md`. Optional, for any of the
+above: product pictures and the logo are kept in an R2 bucket instead of on the
+server's disk (`STORAGE_DRIVER=r2`), and a separate command moves the pictures
+already on disk, as a dry run first. Nothing changes until you switch it on.
+
 **Directly on a host** — `docs/DEPLOYMENT.md` is the runbook: one Linux host
 with PostgreSQL, the API under PM2 and Nginx serving the web app and proxying
 `/api`. The pieces live in `deploy/`:

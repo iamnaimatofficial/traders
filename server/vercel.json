@@ -9,7 +9,7 @@
       "maxDuration": 30,
       "memory": 1024,
       "includeFiles": "assets/**",
-      "excludeFiles": "node_modules/{@whiskeysockets,libsignal,whatsapp-rust-bridge,sharp,@img}/**"
+      "excludeFiles": "node_modules/{@whiskeysockets,libsignal,baileys-core,protococktail,whatsapp-rust-bridge}/**"
     }
   },
   "rewrites": [{ "source": "/(.*)", "destination": "/api" }]

@@ -21,6 +21,11 @@ loadServerEnv(serverRoot);
 
 const durationPattern = /^\d+(ms|s|m|h|d)$/;
 
+/** An empty value in a `.env` file means "not set", not "set to nothing". */
+function blankToUndefined<T extends z.ZodType>(schema: T) {
+  return z.preprocess((value) => (value === '' ? undefined : value), schema.optional());
+}
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().max(65_535).default(4000),
@@ -38,15 +43,65 @@ const envSchema = z.object({
     .transform((value) => value === 'true'),
   UPLOAD_DIR: z.string().min(1).default('./uploads'),
   /**
-   * Whether this deployment can keep a file it is given.
+   * Whether this deployment can keep a file it is given, and where.
    *
    * `local` writes to UPLOAD_DIR, which must be durable storage. `readonly`
    * is for a platform whose filesystem is wiped between requests — a
    * serverless runtime — where an upload would appear to succeed and then be
    * gone. There, uploads are refused with an explanation and documents fall
-   * back to the logo bundled with the API.
+   * back to the logo bundled with the API. `r2` keeps new uploads in a
+   * Cloudflare R2 bucket and needs the R2 settings below.
    */
-  STORAGE_DRIVER: z.enum(['local', 'readonly']).default('local'),
+  STORAGE_DRIVER: z.enum(['local', 'readonly', 'r2']).default('local'),
+  /**
+   * Cloudflare R2, reached through its S3-compatible API.
+   *
+   * All five are required together. They are checked when STORAGE_DRIVER is
+   * `r2`, and also whenever any one of them is set, so a half-finished
+   * configuration fails at boot instead of on the first upload. With the driver
+   * still `local` they are what lets the migration script copy existing images
+   * before the switch. Blank counts as unset.
+   */
+  CLOUDFLARE_ACCOUNT_ID: blankToUndefined(z.string().min(1)),
+  R2_ACCESS_KEY_ID: blankToUndefined(z.string().min(1)),
+  R2_SECRET_ACCESS_KEY: blankToUndefined(z.string().min(1)),
+  R2_BUCKET_NAME: blankToUndefined(z.string().min(1)),
+  /** The public address the bucket is served from — a custom domain in production. */
+  R2_PUBLIC_URL: blankToUndefined(z.string().url('R2_PUBLIC_URL must be an absolute URL')),
+  /** Only to point at something other than R2, such as a local stand-in for tests. */
+  R2_ENDPOINT: blankToUndefined(z.string().url('R2_ENDPOINT must be an absolute URL')),
+  /**
+   * Stops using R2 for the rest of the month once the requests this application has
+   * made reach the limits below, so the free tier is never exceeded.
+   *
+   * While the limit is reached the server makes no further request to R2: uploads are
+   * refused with an explanation, and pictures that live in R2 are left out of the
+   * answers so every screen shows its default image (documents print with the
+   * bundled logo). Pictures kept on the local disk are unaffected. A new month starts
+   * from zero. Turn it off with `false` — on a paid plan, say — and nothing is
+   * counted or refused. Blank counts as unset, which is on.
+   */
+  R2_USAGE_LIMIT_ENABLED: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z
+      .enum(['true', 'false'], { error: 'R2_USAGE_LIMIT_ENABLED must be true or false' })
+      .default('true')
+      .transform((value) => value === 'true'),
+  ),
+  /**
+   * Cloudflare's free tier per month: Class A (writes) 1 million, Class B (reads) 10
+   * million. See https://developers.cloudflare.com/r2/pricing/. Lower them to leave a
+   * margin: only the requests this server makes are counted, not the ones a browser
+   * makes to the public address, so Cloudflare's own count is always the higher one.
+   */
+  R2_MONTHLY_CLASS_A_LIMIT: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().positive().default(1_000_000),
+  ),
+  R2_MONTHLY_CLASS_B_LIMIT: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().positive().default(10_000_000),
+  ),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
   /** Requests per IP per 15 minutes across the whole API. */
@@ -146,8 +201,71 @@ if (data.WHATSAPP_ENABLED) {
   }
 }
 
+export interface R2Config {
+  accountId: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  bucket: string;
+  /** Where the bucket is served from, without a trailing slash. */
+  publicUrl: string;
+  /** The S3 API address. */
+  endpoint: string;
+  /** The monthly request ceiling that keeps R2 inside its free tier. */
+  usage: UsageLimitConfig;
+}
+
+export interface UsageLimitConfig {
+  /** Off means nothing is counted and nothing is refused. */
+  enabled: boolean;
+  /** Class A requests (writes) allowed per calendar month (UTC). */
+  classA: number;
+  /** Class B requests (reads) allowed per calendar month (UTC). */
+  classB: number;
+}
+
+const R2_REQUIRED = [
+  'CLOUDFLARE_ACCOUNT_ID',
+  'R2_ACCESS_KEY_ID',
+  'R2_SECRET_ACCESS_KEY',
+  'R2_BUCKET_NAME',
+  'R2_PUBLIC_URL',
+] as const;
+
+function readR2Config(): R2Config | undefined {
+  const missing = R2_REQUIRED.filter((name) => !data[name]);
+  // Whether anyone has started setting R2 up. `CLOUDFLARE_ACCOUNT_ID` does not count: it is
+  // a common shell and CI variable (Cloudflare's own tools read it), and a deployment that
+  // merely has it must not be refused for not having the rest.
+  const anySet = R2_REQUIRED.some((name) => name !== 'CLOUDFLARE_ACCOUNT_ID' && Boolean(data[name]));
+  if (data.STORAGE_DRIVER !== 'r2' && !anySet) return undefined;
+
+  if (missing.length > 0) {
+    const reason = data.STORAGE_DRIVER === 'r2' ? 'STORAGE_DRIVER=r2' : 'the R2 settings are partly filled in';
+    throw new Error(
+      `Invalid R2 configuration:\n${missing.map((name) => `  - ${name} is required when ${reason}.`).join('\n')}`,
+    );
+  }
+
+  const accountId = data.CLOUDFLARE_ACCOUNT_ID!;
+  return {
+    accountId,
+    accessKeyId: data.R2_ACCESS_KEY_ID!,
+    secretAccessKey: data.R2_SECRET_ACCESS_KEY!,
+    bucket: data.R2_BUCKET_NAME!,
+    publicUrl: data.R2_PUBLIC_URL!.replace(/\/+$/, ''),
+    endpoint: (data.R2_ENDPOINT ?? `https://${accountId}.r2.cloudflarestorage.com`).replace(/\/+$/, ''),
+    usage: {
+      enabled: data.R2_USAGE_LIMIT_ENABLED,
+      classA: data.R2_MONTHLY_CLASS_A_LIMIT,
+      classB: data.R2_MONTHLY_CLASS_B_LIMIT,
+    },
+  };
+}
+
 export const env = {
   ...data,
+  /** Cloudflare R2 settings: set when STORAGE_DRIVER is `r2`, or whenever all of them are present. */
+  R2: readR2Config(),
   /** Absolute upload root — resolved once so no module has to guess the cwd. */
   UPLOAD_ROOT: path.resolve(serverRoot, data.UPLOAD_DIR),
   /** Absolute web app folder, when this process serves the screens too. */
@@ -170,6 +288,9 @@ export function assertProductionSafety(): void {
   if (!env.COOKIE_SECURE) problems.push('COOKIE_SECURE must be true in production (session cookies would be sent over plain HTTP).');
   if (env.APP_ORIGIN.startsWith('http://')) problems.push('APP_ORIGIN must use HTTPS in production.');
   if (/change|replace|example|secret-change/i.test(env.JWT_SECRET)) problems.push('JWT_SECRET still contains placeholder text.');
+  if (env.STORAGE_DRIVER === 'r2' && env.R2 && !env.R2.publicUrl.startsWith('https://')) {
+    problems.push('R2_PUBLIC_URL must use HTTPS in production (the pictures would be blocked or sent in clear text).');
+  }
 
   if (problems.length > 0) {
     throw new Error(`Unsafe production configuration:\n${problems.map((p) => `  - ${p}`).join('\n')}`);

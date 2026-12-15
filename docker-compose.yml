@@ -91,6 +91,19 @@ services:
       # session cookie that is not Secure travels in clear text.
       COOKIE_SECURE: "true"
       UPLOAD_DIR: /app/uploads
+      # Where pictures are kept: `local` (the volume below) unless .env.docker says
+      # `r2`. The R2 values are all blank by default, which means "not in use".
+      # See docs/R2-STORAGE.md.
+      STORAGE_DRIVER: ${STORAGE_DRIVER:-local}
+      CLOUDFLARE_ACCOUNT_ID: ${CLOUDFLARE_ACCOUNT_ID:-}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-}
+      R2_BUCKET_NAME: ${R2_BUCKET_NAME:-}
+      R2_PUBLIC_URL: ${R2_PUBLIC_URL:-}
+      R2_ENDPOINT: ${R2_ENDPOINT:-}
+      R2_USAGE_LIMIT_ENABLED: ${R2_USAGE_LIMIT_ENABLED:-true}
+      R2_MONTHLY_CLASS_A_LIMIT: ${R2_MONTHLY_CLASS_A_LIMIT:-1000000}
+      R2_MONTHLY_CLASS_B_LIMIT: ${R2_MONTHLY_CLASS_B_LIMIT:-10000000}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-10}
       API_RATE_LIMIT_MAX: ${API_RATE_LIMIT_MAX:-600}

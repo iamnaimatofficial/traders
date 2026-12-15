@@ -125,11 +125,34 @@ rejects `Math.round` in server code to keep float arithmetic out of money paths.
 
 ### Storage is abstracted
 
-Business services hand a buffer to `storeFile` and receive a public URL back. The
-MVP writes to local disk under `UPLOAD_DIR`; replacing that with object storage
-later touches only `storage.service.ts`. Filenames are server-generated UUIDs,
-every resolved path is checked to be inside its bucket, and uploads are buffered
-in memory so no request ever writes to a path derived from client input.
+Business services hand a buffer to `storeFile` and receive a public URL back.
+`storage.service.ts` is the one entry point and has three drivers, chosen by
+`STORAGE_DRIVER`: `local` (disk under `UPLOAD_DIR`, the default), `readonly`
+(serverless hosts: uploads refused) and `r2` (Cloudflare R2 over the S3 protocol,
+using the AWS SDK; `r2-store.ts` is the thin wrapper around the SDK). Uploads are
+buffered in memory so no request ever writes to a path derived from client input.
+
+- **Local** filenames are server-generated UUIDs and every resolved path is
+  checked to be inside its bucket.
+- **R2** objects are named from their content — `products/<product id>/<hash>.webp`,
+  `business/<business id>/logo-<hash>.png` — after `image-pipeline.ts` (Sharp) has
+  checked the file's magic bytes, capped its pixel count, applied EXIF rotation,
+  resized it and dropped its metadata. Content names make a re-upload a no-op and
+  allow `Cache-Control: immutable`. R2 failures surface as `503 STORAGE_UNAVAILABLE`
+  and never take anything else down; R2 is not contacted at boot.
+- The database keeps the URL column (`imagePath`, `logoPath`) and has a nullable key
+  column beside it (`imageKey`, `logoKey`). A row with a key is in R2, a row
+  without one is a legacy local file; both are served, so the move is gradual and
+  reversible. `migrate-to-r2.ts` (run by `npm run storage:migrate`) moves old files:
+  dry run by default, every upload read back and hashed before its row is updated,
+  idempotent, and it never deletes a local file.
+- Every request the server makes to R2 is counted per calendar month (`StorageUsage`, one
+  row a month, in the database so every process shares it). Once either of Cloudflare's
+  free-tier limits is reached, R2 is not used again until the next month: uploads answer
+  `503 STORAGE_LIMIT_REACHED` and a picture that lives in R2 is left out of the answers,
+  so the screen shows its default image. `R2_USAGE_LIMIT_ENABLED=false` turns it off.
+
+Full runbook: [R2-STORAGE.md](R2-STORAGE.md).
 
 ### Fail fast at boot
 
