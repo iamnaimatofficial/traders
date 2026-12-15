@@ -38,15 +38,23 @@ function inlineScriptHashes(html: string): string[] {
   return hashes;
 }
 
-/** Production's page policy, word for word, with the page's own inline scripts allowed by hash. */
-export function contentSecurityPolicy(html: string): string {
+/**
+ * Production's page policy, word for word, with the page's own inline scripts allowed by hash.
+ *
+ * `mediaOrigin` is where product pictures live when they are kept in R2 (the origin
+ * of R2_PUBLIC_URL). It is named in `img-src`, so the page may show them, and in
+ * `connect-src`, so the service worker and the offline picture cache may fetch them
+ * to keep a copy. Nothing else changes.
+ */
+export function contentSecurityPolicy(html: string, mediaOrigin?: string): string {
+  const media = mediaOrigin ? ` ${mediaOrigin}` : '';
   return [
     "default-src 'self'",
     `script-src ${["'self'", ...inlineScriptHashes(html)].join(' ')}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data: blob:",
+    `img-src 'self' data: blob:${media}`,
     "font-src 'self'",
-    "connect-src 'self'",
+    `connect-src 'self'${media}`,
     "frame-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",
@@ -62,7 +70,7 @@ interface Page {
   csp: string;
 }
 
-export function webApp(root: string): Router {
+export function webApp(root: string, mediaOrigin?: string): Router {
   const indexFile = path.join(root, 'index.html');
   // Fails the start, like an unwritable upload folder does: a server that answers
   // every page with an error is worse than one that says what is missing.
@@ -79,7 +87,7 @@ export function webApp(root: string): Router {
     const stats = statSync(indexFile);
     if (!cached || cached.mtimeMs !== stats.mtimeMs || cached.size !== stats.size) {
       const html = readFileSync(indexFile, 'utf8');
-      cached = { mtimeMs: stats.mtimeMs, size: stats.size, html, csp: contentSecurityPolicy(html) };
+      cached = { mtimeMs: stats.mtimeMs, size: stats.size, html, csp: contentSecurityPolicy(html, mediaOrigin) };
     }
     return cached;
   };

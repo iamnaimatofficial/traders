@@ -4,7 +4,7 @@ import { prisma } from '../../config/prisma.js';
 import { conflict } from '../../utils/app-error.js';
 import { decimalToString, toDecimal } from '../../utils/numeric.js';
 import { amountInWords } from '../../utils/amount-in-words.js';
-import { defaultLogo, keyFromUrl, readStoredFile } from '../storage/storage.service.js';
+import { defaultLogo, readStoredImage } from '../storage/storage.service.js';
 import { printableLogo } from './logo.js';
 
 /**
@@ -161,6 +161,7 @@ export async function loadBusiness(): Promise<InvoiceDocumentBusiness> {
       currency: true,
       timezone: true,
       logoPath: true,
+      logoKey: true,
       invoiceNote: true,
       invoiceShowSku: true,
       phones: { select: { number: true }, orderBy: { sortOrder: 'asc' } },
@@ -172,7 +173,7 @@ export async function loadBusiness(): Promise<InvoiceDocumentBusiness> {
     throw conflict('Business settings have not been initialised. Complete first-run setup.');
   }
 
-  const key = keyFromUrl('business', business.logoPath);
+  const stored = await readStoredImage('business', { url: business.logoPath, key: business.logoKey });
 
   return {
     name: business.name,
@@ -184,7 +185,7 @@ export async function loadBusiness(): Promise<InvoiceDocumentBusiness> {
     // with the API. A deployment that cannot accept uploads still prints a
     // letterhead, and a shop that simply has not got round to it gets one too.
     // A WebP upload is redrawn as a PNG, the only kinds a PDF or a workbook embeds.
-    logo: await printableLogo((key ? await readStoredFile('business', key) : null) ?? (await defaultLogo())),
+    logo: await printableLogo(stored ?? (await defaultLogo())),
     note: business.invoiceNote,
     showSku: business.invoiceShowSku,
   };

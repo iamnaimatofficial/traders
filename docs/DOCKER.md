@@ -145,6 +145,13 @@ docker run --rm -v naimat-traders_uploads:/data -v "$PWD":/out alpine \
   tar czf /out/uploads-$(date +%F).tar.gz -C /data .
 ```
 
+With pictures in Cloudflare R2 (see [R2-STORAGE.md](R2-STORAGE.md)) the
+`uploads` volume holds only the pictures not yet moved; the rest are in the
+bucket, and the database backup holds the rows that name them. To move the
+pictures on the volume into R2:
+`docker compose --env-file .env.docker exec api node dist/scripts/migrate-images-to-r2.js`
+(a dry run; add `--apply` when its report looks right).
+
 Copy both off the server. A backup that lives only on the machine it protects is
 not a backup. `deploy/backup-database.sh` does the same for the non-Docker
 install and is worth reading for the retention logic.

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { MapPin, Pencil, Phone } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { PictureImg } from '@/components/ui/picture-img';
 import { formatMoney, timeZoneCity } from '@/lib/format';
 import type { BusinessSettings } from './business.api';
 import { SUPPLIED_LOGO } from './supplied-logo';
@@ -77,7 +78,7 @@ export function BusinessCard({
                 compact ? 'h-12 w-12' : 'h-14 w-14',
               )}
             >
-              <img src={logo} alt="" className="max-h-full max-w-full object-contain" />
+              <PictureImg src={logo} alt="" className="max-h-full max-w-full object-contain" />
             </span>
             <div className="min-w-0">
               <p className={cn('font-extrabold leading-tight tracking-[-0.03em]', compact ? 'text-lg' : 'text-[1.375rem]')}>
@@ -177,7 +178,7 @@ export function InvoicePreview({
   return (
     <div className="rounded-[0.875rem] bg-paper p-4 text-paper-ink shadow-[0_26px_44px_-20px_rgb(0_0_0/0.75)]">
       <div className="flex items-start gap-2.5">
-        <img src={logoSrc} alt="" className="h-9 w-9 shrink-0 rounded-md object-contain" />
+        <PictureImg src={logoSrc} alt="" className="h-9 w-9 shrink-0 rounded-md object-contain" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[0.8125rem] font-extrabold">{name}</p>
           {address && <p className="whitespace-pre-line text-[0.6875rem] leading-snug text-paper-muted">{address}</p>}

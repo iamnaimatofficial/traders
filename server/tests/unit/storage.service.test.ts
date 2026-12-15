@@ -46,6 +46,30 @@ describe('storeFile', () => {
     ).rejects.toThrowError(/smaller than/);
   });
 
+  it('rejects bytes that are not an image, whatever type the browser declared', async () => {
+    await expect(
+      storeFile({
+        bucket: 'business',
+        buffer: Buffer.from('#!/bin/sh\nrm -rf /'),
+        mimeType: 'image/png',
+        maxBytes: 1024,
+        allowedTypes: IMAGE_TYPES,
+      }),
+    ).rejects.toMatchObject({ status: 422, message: /not a valid/i });
+  });
+
+  it('names the file after what it really is, not after what the browser said', async () => {
+    const webp = Buffer.concat([Buffer.from('RIFF'), Buffer.from([0, 0, 0, 0]), Buffer.from('WEBPVP8 ')]);
+    const stored = await storeFile({
+      bucket: 'business',
+      buffer: webp,
+      mimeType: 'image/png',
+      maxBytes: 1024,
+      allowedTypes: IMAGE_TYPES,
+    });
+    expect(stored.key).toMatch(/\.webp$/);
+  });
+
   it('rejects an empty file', async () => {
     await expect(
       storeFile({ bucket: 'business', buffer: Buffer.alloc(0), mimeType: 'image/png', maxBytes: 1024, allowedTypes: IMAGE_TYPES }),

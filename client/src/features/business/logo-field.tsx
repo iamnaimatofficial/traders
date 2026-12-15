@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ImageUp, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { PictureImg } from '@/components/ui/picture-img';
 import { FormAlert, SettingRow } from '@/components/ui/field';
 import { businessQueryKey, removeBusinessLogo, uploadBusinessLogo } from './business.api';
 import type { BusinessSettings } from './business.api';
@@ -65,7 +66,7 @@ export function LogoField({ settings }: { settings: BusinessSettings }) {
             and otherwise the logo that ships with the system — which is what the
             document renderer falls back to. On white, as it prints. */}
         <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-control border border-line bg-paper p-1">
-          <img
+          <PictureImg
             src={settings.logoPath ?? SUPPLIED_LOGO}
             alt={`${settings.name} logo`}
             className="max-h-full max-w-full object-contain"

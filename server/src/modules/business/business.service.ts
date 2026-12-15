@@ -1,11 +1,11 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
-import { env } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { conflict, unprocessable } from '../../utils/app-error.js';
 import { assertValidTimeZone } from '../../utils/date-range.js';
 import { decimalToString, toDecimal } from '../../utils/numeric.js';
-import { IMAGE_TYPES, deleteFile, keyFromUrl, storeFile } from '../storage/storage.service.js';
+import { IMAGE_TYPES, discardStored, releaseStored, storeFile, uploadsEnabled } from '../storage/storage.service.js';
+import type { StoredFile } from '../storage/storage.service.js';
 import type { UpdateBusinessInput } from './business.schema.js';
 
 /**
@@ -63,7 +63,7 @@ function toView(row: BusinessRow): BusinessView {
     ...row,
     lowStockThreshold: row.lowStockThreshold.toString(),
     openingCashBalance: decimalToString(row.openingCashBalance),
-    uploadsEnabled: env.STORAGE_DRIVER === 'local',
+    uploadsEnabled: uploadsEnabled(),
   };
 }
 
@@ -180,9 +180,11 @@ export async function updateBusiness(input: UpdateBusinessInput): Promise<Busine
  */
 export async function updateBusinessLogo(file: { buffer: Buffer; mimetype: string }): Promise<BusinessView> {
   const current = await requireBusinessRow();
+  const previous = await readLogoRef(current.id);
 
   const stored = await storeFile({
     bucket: 'business',
+    ownerId: current.id,
     buffer: file.buffer,
     mimeType: file.mimetype,
     maxBytes: LOGO_MAX_BYTES,
@@ -190,36 +192,73 @@ export async function updateBusinessLogo(file: { buffer: Buffer; mimetype: strin
   });
 
   try {
-    const updated = await prisma.business.update({
-      where: { id: current.id },
-      data: { logoPath: stored.url },
-      select: businessSelect,
+    // As for a product picture: in R2 the same logo is the same object, so the row is
+    // changed only if it still says what it said when it was read. Local files keep
+    // their old last-write-wins behaviour.
+    const swapped = await prisma.business.updateMany({
+      where: stored.objectKey ? { id: current.id, logoPath: previous.url, logoKey: previous.key } : { id: current.id },
+      data: { logoPath: stored.url, logoKey: stored.objectKey },
     });
 
-    const previousKey = keyFromUrl('business', current.logoPath);
-    if (previousKey && previousKey !== stored.key) {
-      await deleteFile('business', previousKey);
+    if (swapped.count === 0) {
+      const now = await prisma.business.findUnique({ where: { id: current.id }, select: { logoKey: true } });
+      // The same logo, saved by a request that got there first: nothing to undo.
+      if (stored.objectKey && now?.logoKey === stored.objectKey) {
+        return toView(await prisma.business.findUniqueOrThrow({ where: { id: current.id }, select: businessSelect }));
+      }
+      throw conflict('The logo was changed by someone else a moment ago. Reload and try again.');
     }
+
+    const updated = await prisma.business.findUniqueOrThrow({ where: { id: current.id }, select: businessSelect });
+
+    await releaseStored('business', current.id, previous, stored.key);
 
     logger.info({ businessId: updated.id, bytes: stored.bytes }, 'Business logo updated');
     return toView(updated);
   } catch (error) {
-    // Roll the filesystem back so a failed update does not orphan the upload.
-    await deleteFile('business', stored.key);
+    await discardUnlessInUse(current.id, stored);
     throw error;
   }
 }
 
+/**
+ * Takes back what this request stored — unless the business now names it, because
+ * another request saved the same logo and committed first. If that cannot be told,
+ * the object is left: an orphan is better than a deleted logo.
+ */
+async function discardUnlessInUse(businessId: string, stored: StoredFile): Promise<void> {
+  if (stored.objectKey) {
+    try {
+      if ((await prisma.business.count({ where: { logoKey: stored.objectKey } })) > 0) return;
+    } catch {
+      return;
+    }
+  }
+  await discardStored('business', businessId, stored);
+}
+
 export async function removeBusinessLogo(): Promise<BusinessView> {
   const current = await requireBusinessRow();
+  const previous = await readLogoRef(current.id);
   const updated = await prisma.business.update({
     where: { id: current.id },
-    data: { logoPath: null },
+    data: { logoPath: null, logoKey: null },
     select: businessSelect,
   });
 
-  const key = keyFromUrl('business', current.logoPath);
-  if (key) await deleteFile('business', key);
+  await releaseStored('business', current.id, previous);
 
   return toView(updated);
+}
+
+/**
+ * Where the logo is stored. Read on its own so the key, which is the storage
+ * layer's business, never becomes part of what the settings screen receives.
+ */
+async function readLogoRef(businessId: string): Promise<{ url: string | null; key: string | null }> {
+  const row = await prisma.business.findUniqueOrThrow({
+    where: { id: businessId },
+    select: { logoPath: true, logoKey: true },
+  });
+  return { url: row.logoPath, key: row.logoKey };
 }

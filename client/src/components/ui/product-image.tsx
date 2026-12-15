@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Package } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { PictureImg } from './picture-img';
 
 const SIZES = {
   /** Beside a name in a dense list. */
@@ -34,7 +35,7 @@ export interface ProductImageProps {
 export function ProductImage({ src, alt = '', size = 'sm', className }: ProductImageProps) {
   // Remembers which address failed, so a new `src` gets a fresh attempt.
   const [failed, setFailed] = useState<string | null>(null);
-  const showImage = Boolean(src) && failed !== src;
+  const shown = src && failed !== src ? src : null;
 
   return (
     <span
@@ -44,15 +45,15 @@ export function ProductImage({ src, alt = '', size = 'sm', className }: ProductI
         className,
       )}
     >
-      {showImage ? (
+      {shown ? (
         // Filled to the box with absolute positioning, not a percentage height: inside a
         // grid cell a percentage resolves against the picture's own natural size, so a
         // tall or wide photo outgrows the box and gets clipped to its top.
-        <img
-          src={src ?? undefined}
+        <PictureImg
+          src={shown}
           alt={alt}
           loading="lazy"
-          onError={() => setFailed(src ?? null)}
+          onError={() => setFailed(shown)}
           className="absolute inset-0 h-full w-full object-contain p-0.5"
         />
       ) : (
@@ -82,5 +83,5 @@ export function ImageWithFallback({
 }) {
   const [failed, setFailed] = useState<string | null>(null);
   if (failed === src) return <>{fallback}</>;
-  return <img src={src} alt={alt} className={className} onError={() => setFailed(src)} />;
+  return <PictureImg src={src} alt={alt} className={className} onError={() => setFailed(src)} />;
 }
