@@ -16,7 +16,9 @@ export async function keepPictures(paths: readonly (string | null | undefined)[]
   for (const path of new Set(paths)) {
     if (!path) continue;
     try {
-      if (!(await cache.match(path))) await cache.add(path);
+      // `ignoreVary`: a picture on the media domain answers with `Vary: Origin`, which a
+      // plain lookup would never match, so every one would be fetched again on every visit.
+      if (!(await cache.match(path, { ignoreVary: true }))) await cache.add(path);
     } catch {
       // A missing file, a full disk or a dropped line: the next visit tries again.
     }

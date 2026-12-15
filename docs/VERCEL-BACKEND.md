@@ -115,6 +115,20 @@ Point the rewrite at the API project instead of at Render. In
 Drop the `/uploads` rewrite, or leave it — under `readonly` nothing is ever
 served from there, so it only ever 404s.
 
+### Pictures in R2
+
+`readonly` is the right setting if you do not need uploads here. If you do,
+`STORAGE_DRIVER=r2` lets this deployment accept logos and product pictures,
+because they go to Cloudflare R2 over HTTPS instead of to the discarded
+filesystem. Set it and the five `R2_*` values in this project's environment, add
+the media domain to the `img-src` and `connect-src` of the Content-Security-Policy
+in `client/vercel.json` (Vercel cannot read an environment variable there), and
+follow [R2-STORAGE.md](R2-STORAGE.md). Pictures that are already in R2 are shown
+whichever driver is set. `server/vercel.json` no longer excludes `sharp`, which the
+picture pipeline needs; this combination has been tested only against a local
+stand-in for R2, not on Vercel itself, so check an upload on a preview deployment
+first.
+
 Vercel cannot read an environment variable in a rewrite destination, so this URL
 has to be committed. Everything else about the web app project is unchanged from
 [RENDER-VERCEL.md](RENDER-VERCEL.md#3-web-app-on-vercel): root directory

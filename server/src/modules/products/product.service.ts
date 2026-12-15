@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
-import { duplicateField, notFound, unprocessable } from '../../utils/app-error.js';
+import { conflict, duplicateField, notFound, unprocessable } from '../../utils/app-error.js';
 import { activeFilter, searchFilter, skipFor } from '../../utils/query.js';
 import {
   decimalToString,
@@ -10,7 +10,8 @@ import {
   toDecimal,
   toOptionalDecimal,
 } from '../../utils/numeric.js';
-import { IMAGE_TYPES, deleteFile, keyFromUrl, storeFile } from '../storage/storage.service.js';
+import { IMAGE_TYPES, discardStored, releaseStored, storeFile } from '../storage/storage.service.js';
+import type { StoredFile } from '../storage/storage.service.js';
 import { businessLowStockThreshold } from '../stock/stock.service.js';
 import { findUnitByName } from '../units/unit.service.js';
 import type {
@@ -553,16 +554,20 @@ export async function updateProduct(id: string, input: UpdateProductInput): Prom
 }
 
 /**
- * Replaces the product image. The previous file is removed only after the new
- * path is committed, mirroring the business-logo flow, so a failed write can
- * never leave the record pointing at a file that is gone.
+ * Replaces the product image. The previous one is removed only after the new
+ * address is committed, mirroring the business-logo flow, so a failed write can
+ * never leave the record pointing at a picture that is gone.
  */
 export async function updateProductImage(id: string, file: { buffer: Buffer; mimetype: string }): Promise<ProductView> {
-  const existing = await prisma.product.findUnique({ where: { id }, select: { id: true, imagePath: true } });
+  const existing = await prisma.product.findUnique({
+    where: { id },
+    select: { id: true, imagePath: true, imageKey: true },
+  });
   if (!existing) throw notFound('That product was not found.');
 
   const stored = await storeFile({
     bucket: 'products',
+    ownerId: id,
     buffer: file.buffer,
     mimeType: file.mimetype,
     maxBytes: IMAGE_MAX_BYTES,
@@ -570,31 +575,69 @@ export async function updateProductImage(id: string, file: { buffer: Buffer; mim
   });
 
   try {
-    const row = await prisma.product.update({
-      where: { id },
-      data: { imagePath: stored.url },
-      select: productSelect,
+    // In R2 an object's name is its content, so two requests can meet at the same
+    // object. The row is therefore changed only if it still says what it said when it
+    // was read; otherwise someone else changed the picture meanwhile, and what they
+    // saved must be neither undone nor deleted from under them. (Local files have
+    // random names and have always been last-write-wins; that is left as it was.)
+    const swapped = await prisma.product.updateMany({
+      where: stored.objectKey ? { id, imagePath: existing.imagePath, imageKey: existing.imageKey } : { id },
+      data: { imagePath: stored.url, imageKey: stored.objectKey },
     });
 
-    const previousKey = keyFromUrl('products', existing.imagePath);
-    if (previousKey && previousKey !== stored.key) await deleteFile('products', previousKey);
+    if (swapped.count === 0) {
+      const current = await prisma.product.findUnique({ where: { id }, select: { imageKey: true } });
+      // The same picture, saved by a request that got there first: nothing to undo.
+      if (stored.objectKey && current?.imageKey === stored.objectKey) {
+        return toView(await prisma.product.findUniqueOrThrow({ where: { id }, select: productSelect }));
+      }
+      throw conflict("This product's picture was changed by someone else a moment ago. Reload and try again.");
+    }
+
+    const row = await prisma.product.findUniqueOrThrow({ where: { id }, select: productSelect });
+
+    await releaseStored('products', id, { url: existing.imagePath, key: existing.imageKey }, stored.key);
 
     logger.info({ productId: id, bytes: stored.bytes }, 'Product image updated');
     return toView(row);
   } catch (error) {
-    await deleteFile('products', stored.key);
+    await discardUnlessInUse(id, stored);
     throw error;
   }
 }
 
+/**
+ * Takes back the object this request stored — unless some product's row now names it.
+ * Another request may have saved the very same picture and committed first; deleting
+ * the object then would leave that row pointing at nothing. If it cannot be told
+ * (the database is the thing that failed), the object is left: an orphan costs a few
+ * kilobytes, a deleted picture costs a product its photo.
+ */
+async function discardUnlessInUse(id: string, stored: StoredFile): Promise<void> {
+  if (stored.objectKey) {
+    try {
+      if ((await prisma.product.count({ where: { imageKey: stored.objectKey } })) > 0) return;
+    } catch {
+      return;
+    }
+  }
+  await discardStored('products', id, stored);
+}
+
 export async function removeProductImage(id: string): Promise<ProductView> {
-  const existing = await prisma.product.findUnique({ where: { id }, select: { id: true, imagePath: true } });
+  const existing = await prisma.product.findUnique({
+    where: { id },
+    select: { id: true, imagePath: true, imageKey: true },
+  });
   if (!existing) throw notFound('That product was not found.');
 
-  const row = await prisma.product.update({ where: { id }, data: { imagePath: null }, select: productSelect });
+  const row = await prisma.product.update({
+    where: { id },
+    data: { imagePath: null, imageKey: null },
+    select: productSelect,
+  });
 
-  const key = keyFromUrl('products', existing.imagePath);
-  if (key) await deleteFile('products', key);
+  await releaseStored('products', id, { url: existing.imagePath, key: existing.imageKey });
 
   return toView(row);
 }

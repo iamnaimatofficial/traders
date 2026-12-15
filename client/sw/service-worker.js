@@ -18,6 +18,9 @@
  *   /assets/, /fonts/       → cache first (their names change when they do);
  *   /uploads/               → product pictures and the logo: cached copy at once,
  *                             refreshed in the background;
+ *   media-domain pictures   → the same pictures when they are kept in R2 and asked for
+ *                             with CORS: the copy kept, fetched once (their names are
+ *                             content hashes, so a name never changes);
  *   /api/                   → never touched.
  */
 
@@ -79,6 +82,23 @@ async function cacheFirst(request) {
   return response;
 }
 
+/**
+ * A product picture or a logo on the media domain: `products/<id>/<hash>.webp` or
+ * `business/<id>/logo-<hash>.png`. Only those, and only when the page asked with CORS
+ * and for an image, so the worker never answers for some other site's file or an
+ * opaque response it could not read.
+ */
+const MEDIA_PICTURE = /^\/(products|business)\/[^/]+\/[^/]+$/;
+
+function isMediaPicture(request, url) {
+  return (
+    url.origin !== self.location.origin &&
+    request.mode === 'cors' &&
+    request.destination === 'image' &&
+    MEDIA_PICTURE.test(url.pathname)
+  );
+}
+
 /** Product pictures add up; past this many, the oldest saved ones are dropped. */
 const MAX_UPLOADS = 3000;
 
@@ -99,10 +119,33 @@ async function staleWhileRevalidate(request) {
   return cached ?? (await refresh) ?? new Response('', { status: 504 });
 }
 
+/**
+ * Cache first, and never asked twice: the name of a picture on the media domain is a
+ * hash of its bytes, so what is kept can never be out of date. Only a good answer is
+ * kept; a refusal or an error page must not become the picture for a year.
+ */
+async function mediaPicture(request) {
+  const cache = await caches.open(UPLOADS_CACHE);
+  // `ignoreVary`: a CORS answer carries `Vary: Origin`, which would otherwise never match.
+  const cached = await cache.match(request, { ignoreVary: true });
+  if (cached) return cached;
+  try {
+    const response = await fetch(request);
+    if (response.ok) void cache.put(request, response.clone()).then(() => trim(cache));
+    return response;
+  } catch {
+    return new Response('', { status: 504 });
+  }
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
+  if (isMediaPicture(request, url)) {
+    event.respondWith(mediaPicture(request));
+    return;
+  }
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
 

@@ -60,6 +60,10 @@ Two things in `render.yaml` need a paid instance, and both matter:
 - **The disk.** Render's filesystem is otherwise ephemeral, so every deploy
   deletes the logos and product images shopkeepers uploaded — silently. The
   blueprint mounts a disk at `/var/data/uploads` and points `UPLOAD_DIR` at it.
+- **Optionally, no disk at all for pictures.** With `STORAGE_DRIVER=r2` (and the
+  five `R2_*` values added under the service's Environment tab) logos and product
+  pictures live in Cloudflare R2 instead, and survive deploys without a disk. See
+  [R2-STORAGE.md](R2-STORAGE.md).
 - **Not the `free` plan.** Free services sleep after 15 minutes idle and take
   around a minute to answer the next request. A till cannot wait a minute.
 

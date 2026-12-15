@@ -148,7 +148,8 @@ export function createApp({ webAppDir = env.WEB_APP_ROOT }: CreateAppOptions = {
   // The Windows app's one process serves the screens as well. After the API, so
   // no path of the app can shadow one of the API's; before the 404, so a route of
   // the app (/sales/new) gets the page rather than a JSON error.
-  if (webAppDir) app.use(webApp(webAppDir));
+  // Pictures held in R2 are shown from another origin, which the page's policy must name.
+  if (webAppDir) app.use(webApp(webAppDir, env.R2 ? new URL(env.R2.publicUrl).origin : undefined));
 
   app.use(notFoundHandler);
   app.use(errorHandler);

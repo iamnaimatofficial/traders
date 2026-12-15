@@ -2,7 +2,7 @@ import { Prisma, type RouteDay } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { conflict, notFound } from '../../utils/app-error.js';
 import { normaliseDecimalString } from '../../utils/numeric.js';
-import { defaultLogo, keyFromUrl, readStoredFile } from '../storage/storage.service.js';
+import { defaultLogo, readStoredImage } from '../storage/storage.service.js';
 import { routeScopeFor } from '../roles/route-scope.js';
 import type { RecoveryChallanQuery } from './recovery.schema.js';
 
@@ -120,6 +120,7 @@ async function loadBusiness(): Promise<RecoveryChallanBusiness> {
       currency: true,
       timezone: true,
       logoPath: true,
+      logoKey: true,
       phones: { select: { number: true }, orderBy: { sortOrder: 'asc' } },
     },
     orderBy: { createdAt: 'asc' },
@@ -129,7 +130,7 @@ async function loadBusiness(): Promise<RecoveryChallanBusiness> {
     throw conflict('Business settings have not been initialised. Complete first-run setup.');
   }
 
-  const key = keyFromUrl('business', business.logoPath);
+  const stored = await readStoredImage('business', { url: business.logoPath, key: business.logoKey });
 
   return {
     name: business.name,
@@ -140,7 +141,7 @@ async function loadBusiness(): Promise<RecoveryChallanBusiness> {
     // The shop's own logo when it has uploaded one, otherwise the one shipped
     // with the API. A deployment that cannot accept uploads still prints a
     // letterhead, and a shop that simply has not got round to it gets one too.
-    logo: (key ? await readStoredFile('business', key) : null) ?? (await defaultLogo()),
+    logo: stored ?? (await defaultLogo()),
   };
 }
 

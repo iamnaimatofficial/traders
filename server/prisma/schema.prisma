@@ -259,6 +259,10 @@ model Business {
   id            String  @id @default(uuid()) @db.Uuid
   name          String  @default("Naimat Traders")
   logoPath      String?
+  /// The R2 object key of the logo, null while it is still a local file. `logoPath`
+  /// stays the public URL, so every existing reader keeps working; the key is what
+  /// replacing and deleting go by, so no URL is ever parsed to decide what to remove.
+  logoKey       String?
   address       String?
   invoicePrefix String  @default("NT-")
   currency      String  @default("PKR")
@@ -446,6 +450,8 @@ model Product {
   currentStock      Decimal            @default(0) @db.Decimal(14, 3)
   minimumStock      Decimal            @default(0) @db.Decimal(14, 3)
   imagePath         String?
+  /// The R2 object key of the image, null while it is still a local file. See `Business.logoKey`.
+  imageKey          String?
   description       String?
   active            Boolean            @default(true)
   createdAt         DateTime           @default(now())

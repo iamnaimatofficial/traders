@@ -73,6 +73,7 @@ Production values that differ from the template:
 | `APP_ORIGIN` | the public HTTPS origin, e.g. `https://shop.example.com` |
 | `COOKIE_SECURE` | `true` |
 | `UPLOAD_DIR` | `./uploads` (inside `server/`; back it up, see §7) |
+| `STORAGE_DRIVER` | `local` (the default). To keep pictures in Cloudflare R2 instead, see [R2-STORAGE.md](R2-STORAGE.md) |
 | `LOG_LEVEL` | `info` |
 
 The API refuses to start in production if `COOKIE_SECURE` is not `true`, if
@@ -171,7 +172,8 @@ git checkout <previous-commit> && ./deploy/deploy.sh   # without the pull, or re
 `deploy/backup-database.sh` writes a compressed `pg_dump` to `backups/` and
 keeps fourteen days. Schedule it nightly as the service user, and copy the
 uploads directory with it — logos and product images live on disk, not in the
-database:
+database (once pictures are moved to R2 they are in the bucket, not on disk, and the
+rows that name them are in the database backup; see [R2-STORAGE.md](R2-STORAGE.md)):
 
 ```cron
 0 2 * * * /var/www/naimat-traders/deploy/backup-database.sh >> /var/log/naimat-backup.log 2>&1

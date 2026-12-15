@@ -170,3 +170,46 @@ describe('the page security policy', () => {
     expect(contentSecurityPolicy(html)).toContain(`script-src 'self' ${browserHash('one()')} ${browserHash('\ntwo()\n')};`);
   });
 });
+
+describe('the page policy when pictures live on a media domain', () => {
+  const html = pageWith(THEME_SCRIPT);
+  const MEDIA = 'https://media.example.test';
+
+  it('is production\'s policy, unchanged, when there is no media domain', () => {
+    const csp = contentSecurityPolicy(html);
+
+    expect(csp).toContain("img-src 'self' data: blob:;");
+    expect(csp).toContain("connect-src 'self';");
+    expect(csp).not.toContain('https:');
+  });
+
+  it('lets the page show pictures from the media domain, and the service worker keep them for offline use', () => {
+    const csp = contentSecurityPolicy(html, MEDIA);
+
+    expect(csp).toContain(`img-src 'self' data: blob: ${MEDIA};`);
+    expect(csp).toContain(`connect-src 'self' ${MEDIA};`);
+  });
+
+  it('opens nothing else', () => {
+    const plain = contentSecurityPolicy(html);
+    const withMedia = contentSecurityPolicy(html, MEDIA);
+
+    const without = (policy: string) => policy.split('; ').filter((part) => !part.startsWith('img-src') && !part.startsWith('connect-src'));
+    expect(without(withMedia)).toEqual(without(plain));
+  });
+
+  it('is what the app sends when it is told about the media domain', async () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'naimat-web-app-media-'));
+    try {
+      writeFileSync(path.join(root, 'index.html'), html);
+      const media = express();
+      media.use(webApp(root, MEDIA));
+
+      const response = await request(media).get('/').expect(200);
+
+      expect(response.headers['content-security-policy']).toBe(contentSecurityPolicy(html, MEDIA));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
