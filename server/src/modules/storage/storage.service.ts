@@ -6,6 +6,7 @@ import { logger } from '../../config/logger.js';
 import { AppError, unprocessable } from '../../utils/app-error.js';
 import { NOT_VALID_IMAGE_MESSAGE, detectFormat, processImage } from './image-pipeline.js';
 import type { DetectedFormat, ImageProfile, ProcessedImage } from './image-pipeline.js';
+import { objectCache } from './object-cache.js';
 import { r2Store } from './r2-store.js';
 
 /**
@@ -288,15 +289,30 @@ export async function readStoredFile(bucket: StorageBucket, key: string): Promis
 const IMAGE_MEMORY_LIMIT = 4;
 const recentImages = new Map<string, Buffer>();
 
+function remember(key: string, bytes: Buffer): void {
+  recentImages.set(key, bytes);
+  if (recentImages.size > IMAGE_MEMORY_LIMIT) recentImages.delete(recentImages.keys().next().value as string);
+}
+
 /**
  * A stored picture's bytes, wherever it lives: R2 for a row with a key, the disk
  * for a legacy row. Null when it cannot be read — documents then print without
  * it or with the bundled logo, instead of failing.
+ *
+ * A picture from R2 is looked for in memory, then in this machine's own copy (see
+ * object-cache.ts), and only then asked of R2 — which is counted against the month's
+ * allowance, and which a copy on disk makes unnecessary after the first read.
  */
 export async function readStoredImage(bucket: StorageBucket, ref: StoredRef): Promise<Buffer | null> {
   if (ref.key) {
     const remembered = recentImages.get(ref.key);
     if (remembered) return remembered;
+
+    const kept = await objectCache()?.get(ref.key);
+    if (kept) {
+      remember(ref.key, kept);
+      return kept;
+    }
 
     const store = r2Store();
     if (!store) {
@@ -309,8 +325,8 @@ export async function readStoredImage(bucket: StorageBucket, ref: StoredRef): Pr
         logger.warn({ bucket, key: ref.key }, 'The stored picture is not in R2');
         return null;
       }
-      recentImages.set(ref.key, bytes);
-      if (recentImages.size > IMAGE_MEMORY_LIMIT) recentImages.delete(recentImages.keys().next().value as string);
+      remember(ref.key, bytes);
+      await objectCache()?.put(ref.key, bytes);
       return bytes;
     } catch {
       // The store has already logged why.

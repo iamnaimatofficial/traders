@@ -64,6 +64,52 @@ only ever sees the public address of a finished picture.
   media domain are asked for with CORS so the service worker can read and keep
   them; see [CORS](#cors-rule) below.
 
+## How few requests reach R2
+
+A busy shop does not make a busy bucket, because a picture passes through four layers and
+only what the first three did not answer reaches R2:
+
+| Layer | Where | What it saves | Setting |
+| --- | --- | --- | --- |
+| 1. The device | the browser's own cache, and the offline store of the web app | A device downloads a picture **once**. Every later order, search, invoice or screen on that device uses its own copy, with no request at all. A picture's name is its content and it is sent `immutable` for a year, so the copy is never checked again. | built in |
+| 2. Cloudflare's cache | in front of your media domain | The devices of a city share one copy: only the first request for a picture from each Cloudflare location reaches R2. | a **custom domain** on the bucket; `npm run storage:check` proves it works |
+| 3. This server | a folder on its disk | The business logo is read from R2 **once**, not once per restart or per process, and a printed document still carries the real logo while R2 is unreachable or the month's allowance is used up. | `R2_LOCAL_CACHE_DIR`, `R2_LOCAL_CACHE_MAX_MB` |
+| 4. R2 | the bucket | Whatever is left. | the monthly limit |
+
+**What 100,000 orders cost.** Nothing. Taking an order, searching products, posting
+an invoice or printing a slip never asks R2 for a product picture: the address is in the
+database and the device loads it from its own copy (layer 1). What reaches R2 in a day is an
+upload (one check and one write), the occasional logo read, and the first request for each
+picture from each Cloudflare location. For example, a catalogue of 5,000 pictures used on 20
+devices in one city is about 5,000 requests to R2 on the first day with Cloudflare's cache
+in front (each new device downloads the pictures once, to work offline, and the cache
+answers all but the first), and close to none after that. Without the cache it would be up
+to 5,000 × 20 = 100,000 reads on the first day, still only once per device.
+
+- **Use a custom domain, never the `r2.dev` address.** Cloudflare says an `r2.dev` address
+  is rate limited, meant for development, and has no caching; caching needs a custom
+  domain. Cloudflare caches `.webp` and `.png` files by default and honours the
+  `Cache-Control: public, max-age=31536000, immutable` these pictures are sent with, so
+  no Cache Rule is needed. `npm run storage:check` asks for its probe picture twice and
+  reports `Cloudflare cache`: `PASS` when the second answer came from the cache, and
+  otherwise says what it saw (no header, `DYNAMIC`, `BYPASS`) and what to change.
+- **Each Cloudflare location keeps its own copy** (the cache pages say a resource is cached
+  in the data centre that served the request), so a new location's first request for a
+  picture still reaches R2 once. `storage:check` can only show the location it runs from.
+- **Not stated on Cloudflare's pricing page:** whether a request answered from the cache is
+  billed. It follows from R2 billing the requests *it* receives, and the cache answering
+  means R2 never receives it, but it is an inference; watch R2's own usage figures in the
+  Cloudflare dashboard for the first weeks.
+- **What the monthly counter sees.** Only this server's own requests (uploads, checks, logo
+  reads). Browsers fetch pictures from the public address directly, so neither the cache hits
+  nor the misses are visible here; the dashboard is the source of truth for those.
+- **The copy on this server** holds only what this server reads: the business logo for
+  documents. Names are content, so a copy is never stale and is never refreshed. It lives in
+  the machine's temporary folder by default (set `R2_LOCAL_CACHE_DIR` to keep it elsewhere,
+  `R2_LOCAL_CACHE_MAX_MB` for its size, 64 by default; `0` turns it off). It is only a
+  convenience: if the folder cannot be written the server works as before and asks R2.
+  The copy is not served to browsers; they use the media domain.
+
 ## 1. Cloudflare setup
 
 1. **Create a bucket** (R2 → Create bucket). Note its name.
@@ -112,6 +158,8 @@ whenever `server/.env` also sets that name, and a normal install copied from
 | `R2_BUCKET_NAME` | the bucket's name |
 | `R2_PUBLIC_URL` | the public address, `https://media.yourshop.com` (origin only — no path, no trailing `/`; must be `https` in production) |
 | `R2_ENDPOINT` | optional. Defaults to `https://<account id>.r2.cloudflarestorage.com`; set it only for an EU/FedRAMP jurisdiction bucket or a test stand-in |
+| `R2_LOCAL_CACHE_DIR` | optional. Where this server keeps its copy of the pictures it reads ([how few requests reach R2](#how-few-requests-reach-r2)). Blank means the machine's temporary folder |
+| `R2_LOCAL_CACHE_MAX_MB` | optional. The most that folder may hold; the picture used longest ago goes first. `64` by default, `0` turns the copy off |
 
 If `STORAGE_DRIVER=r2`, or any of `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
 `R2_BUCKET_NAME`, `R2_PUBLIC_URL` is set, the server **refuses to start** unless
@@ -233,9 +281,9 @@ commands already compiled in):
 docker compose --env-file .env.docker exec api node dist/scripts/check-storage.js
 ```
 
-It writes a small probe object, reads it back through the API and through the
-public address, looks at the cache header and the CORS answer, and deletes the
-probe. Every line is `PASS`, `WARN` or `FAIL`:
+It writes a small probe picture, reads it back through the API and through the
+public address, looks at the cache header and the CORS answer, asks for it again to
+see whether Cloudflare's cache answers the repeat, and deletes the probe. Every line is `PASS`, `WARN` or `FAIL`:
 
 ```
   PASS  upload — the credentials can write to the bucket
@@ -244,6 +292,7 @@ probe. Every line is `PASS`, `WARN` or `FAIL`:
   PASS  public address — serves the same bytes
   PASS  cache header — public, max-age=31536000, immutable
   WARN  CORS for the app — no Access-Control-Allow-Origin for https://shop.example.com. …
+  PASS  Cloudflare cache — request 2 was answered from Cloudflare's cache, so repeats like it do not reach R2. …
   PASS  cleanup — the probe object is removed
 ```
 
@@ -397,6 +446,7 @@ The local files were never touched, so going back is a database question:
 | Upload answers `503 STORAGE_UNAVAILABLE` | R2 could not be reached or refused the request. The server log has the reason (operation, status, error name; never the credentials). Run `npm run storage:check`. A wrong key or bucket name shows as `AccessDenied`/`NoSuchBucket`. |
 | Uploads answer `503 STORAGE_LIMIT_REACHED` and pictures show as the default image | This month's request allowance is used up (see [the monthly request limit](#the-monthly-request-limit)). `npm run storage:usage` shows the numbers. Wait for the next month, raise `R2_MONTHLY_CLASS_A_LIMIT` / `R2_MONTHLY_CLASS_B_LIMIT` and restart, or set `R2_USAGE_LIMIT_ENABLED=false` on a paid plan. |
 | Pictures are blank, the console says the image was blocked by Content Security Policy | [Step 3](#3-let-the-page-show-the-pictures) was not done, or the domain written there is not the one in `R2_PUBLIC_URL`. |
+| `storage:check` warns `Cloudflare cache` (no header, `DYNAMIC`, `BYPASS`, or never a hit) | Pictures are not being answered by Cloudflare's cache, so every request reaches R2 and counts. Almost always `R2_PUBLIC_URL` is an `r2.dev` address or a domain that is not connected to the bucket as a custom domain; otherwise a Cache Rule or a cookie rule on that hostname is bypassing the cache. The line says which. Run the check again after the fix. |
 | Pictures show but are missing when offline | The CORS rule (step 1) is missing, or does not list the web app's exact address. `storage:check` shows `WARN`. |
 | The migration reports `failed: its content differs from what was sent` | R2 returned different bytes than were sent. The row was not changed; run it again. If it repeats, check `storage:check` and the network between the server and R2. |
 | The migration reports `skipped: the local file was not found` | The row points at a file that is not in `--source`. Either the file was already lost, or you are running on the wrong machine/folder. The row is left alone. |
@@ -409,6 +459,9 @@ The suite runs the real AWS SDK against an in-process S3-compatible stand-in
 server, truncated and corrupted downloads. That proves the application's own
 behaviour; it cannot prove that **your** bucket accepts the credentials, serves
 the domain, or carries the CORS rule. `npm run storage:check` is that proof, and
-has to be run once with the real values. Likewise, the monthly counter was tested against
+has to be run once with the real values. The verdict `storage:check` gives about Cloudflare's cache was tested
+on the header values Cloudflare documents, and the command was rehearsed against stand-ins that mimic a working
+cache, a `DYNAMIC` answer and no header; whether your domain's cache really answers is what the real run shows.
+Likewise, the monthly counter was tested against
 the stand-in and a real database, not compared with Cloudflare's dashboard: check the two
 agree after the first week.

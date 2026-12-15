@@ -22,6 +22,7 @@ Object.assign(process.env, {
   R2_BUCKET_NAME: FAKE_BUCKET,
   R2_PUBLIC_URL: PUBLIC,
   R2_ENDPOINT: fake.endpoint,
+  R2_LOCAL_CACHE_MAX_MB: '0',
 });
 
 const { prisma } = await import('../../src/config/prisma.js');

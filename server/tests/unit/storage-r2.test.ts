@@ -1,4 +1,5 @@
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import sharp from 'sharp';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -15,8 +16,10 @@ const PUBLIC = 'https://media.example.test';
 const IMMUTABLE = 'public, max-age=31536000, immutable';
 
 let fake: FakeS3;
+/** The folder this case keeps its copies in, so no case sees another's. */
+let cacheDir: string;
 
-async function load(driver: 'r2' | 'local' | 'readonly' = 'r2', endpoint = fake.endpoint) {
+async function load(driver: 'r2' | 'local' | 'readonly' = 'r2', endpoint = fake.endpoint, extra: Record<string, string> = {}) {
   vi.resetModules();
   vi.stubEnv('STORAGE_DRIVER', driver);
   vi.stubEnv('CLOUDFLARE_ACCOUNT_ID', 'acct');
@@ -25,6 +28,11 @@ async function load(driver: 'r2' | 'local' | 'readonly' = 'r2', endpoint = fake.
   vi.stubEnv('R2_BUCKET_NAME', FAKE_BUCKET);
   vi.stubEnv('R2_PUBLIC_URL', PUBLIC);
   vi.stubEnv('R2_ENDPOINT', endpoint);
+  // What is counted is tested against a real database elsewhere; these cases need none.
+  vi.stubEnv('R2_USAGE_LIMIT_ENABLED', 'false');
+  vi.stubEnv('R2_LOCAL_CACHE_DIR', cacheDir);
+  vi.stubEnv('R2_LOCAL_CACHE_MAX_MB', undefined);
+  for (const [name, value] of Object.entries(extra)) vi.stubEnv(name, value);
   const storage = await import('../../src/modules/storage/storage.service.js');
   const { env } = await import('../../src/config/env.js');
   return { storage, env };
@@ -48,10 +56,14 @@ beforeAll(async () => {
 afterAll(async () => {
   await fake.stop();
 });
-beforeEach(() => fake.reset());
-afterEach(() => {
+beforeEach(async () => {
+  fake.reset();
+  cacheDir = await mkdtemp(path.join(os.tmpdir(), 'naimat-r2-copy-'));
+});
+afterEach(async () => {
   vi.unstubAllEnvs();
   vi.resetModules();
+  await rm(cacheDir, { recursive: true, force: true });
 });
 
 describe('storeFile on r2', () => {
@@ -268,6 +280,58 @@ describe('readStoredImage', () => {
     await storage.readStoredImage('business', { url: stored.url, key: stored.key });
     await storage.readStoredImage('business', { url: stored.url, key: stored.key });
     expect(fake.count('GET')).toBe(1);
+  });
+
+  describe('the copy kept on this machine', () => {
+    const logoRequest = async (storage: Awaited<ReturnType<typeof load>>['storage']) =>
+      storage.storeFile({ ...request(await jpeg(), { bucket: 'business', ownerId: 'b1' }), allowedTypes: storage.IMAGE_TYPES });
+
+    it('spares R2 a second read after the server restarts', async () => {
+      const first = await load();
+      const stored = await logoRequest(first.storage);
+      await first.storage.readStoredImage('business', { url: stored.url, key: stored.key });
+      expect(fake.count('GET')).toBe(1);
+
+      // A restart: nothing in memory, the same folder.
+      const restarted = await load();
+      const bytes = await restarted.storage.readStoredImage('business', { url: stored.url, key: stored.key });
+
+      expect(bytes?.equals(fake.objects.get(stored.key)!.body)).toBe(true);
+      expect(fake.count('GET')).toBe(1);
+    });
+
+    it('still has the picture when R2 cannot be reached', async () => {
+      const first = await load();
+      const stored = await logoRequest(first.storage);
+      await first.storage.readStoredImage('business', { url: stored.url, key: stored.key });
+      const dead = await startFakeS3();
+      const endpoint = dead.endpoint;
+      await dead.stop();
+
+      const offline = await load('r2', endpoint);
+      const bytes = await offline.storage.readStoredImage('business', { url: stored.url, key: stored.key });
+
+      expect(bytes?.equals(fake.objects.get(stored.key)!.body)).toBe(true);
+    });
+
+    it('keeps nothing for a picture that could not be read', async () => {
+      const { storage } = await load();
+      await storage.readStoredImage('business', { url: `${PUBLIC}/business/b1/logo-000000000000.png`, key: 'business/b1/logo-000000000000.png' });
+
+      expect(await readdir(cacheDir)).toEqual([]);
+    });
+
+    it('is not used at all when its size is set to 0', async () => {
+      const first = await load('r2', fake.endpoint, { R2_LOCAL_CACHE_MAX_MB: '0' });
+      const stored = await logoRequest(first.storage);
+      await first.storage.readStoredImage('business', { url: stored.url, key: stored.key });
+
+      const restarted = await load('r2', fake.endpoint, { R2_LOCAL_CACHE_MAX_MB: '0' });
+      await restarted.storage.readStoredImage('business', { url: stored.url, key: stored.key });
+
+      expect(fake.count('GET')).toBe(2);
+      expect(await readdir(cacheDir)).toEqual([]);
+    });
   });
 
   it('answers null for an object that is missing', async () => {

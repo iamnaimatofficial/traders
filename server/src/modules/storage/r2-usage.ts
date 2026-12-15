@@ -1,6 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { env } from '../../config/env.js';
-import type { R2Config, UsageLimitConfig } from '../../config/env.js';
+import type { UsageLimitConfig } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { prisma } from '../../config/prisma.js';
 import { AppError } from '../../utils/app-error.js';
@@ -177,7 +177,7 @@ export function createUsageLimiter(policy: UsageLimitConfig, deps: LimiterDeps =
 }
 
 /** The limiter an R2 configuration asks for: none when R2 is not configured or the limit is switched off. */
-export function usageLimiterFor(config: R2Config | undefined): UsageLimiter | null {
+export function usageLimiterFor(config: { usage: UsageLimitConfig } | undefined): UsageLimiter | null {
   if (!config || !config.usage.enabled) return null;
   return createUsageLimiter(config.usage);
 }

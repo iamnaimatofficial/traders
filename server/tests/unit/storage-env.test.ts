@@ -1,3 +1,5 @@
+import os from 'node:os';
+import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -23,6 +25,8 @@ function stub(values: Record<string, string>): void {
     'R2_USAGE_LIMIT_ENABLED',
     'R2_MONTHLY_CLASS_A_LIMIT',
     'R2_MONTHLY_CLASS_B_LIMIT',
+    'R2_LOCAL_CACHE_DIR',
+    'R2_LOCAL_CACHE_MAX_MB',
   ]) {
     vi.stubEnv(name, undefined);
   }
@@ -65,6 +69,8 @@ describe('STORAGE_DRIVER=r2', () => {
       endpoint: 'https://acct123.r2.cloudflarestorage.com',
       // Cloudflare's free tier, with the limit on.
       usage: { enabled: true, classA: 1_000_000, classB: 10_000_000 },
+      // A copy of what the server reads, kept in the machine's temporary folder.
+      cache: { dir: path.join(os.tmpdir(), 'naimat-r2-cache'), maxBytes: 64 * 1024 * 1024 },
     });
   });
 
@@ -126,6 +132,38 @@ describe('the monthly request limit', () => {
 
   it('does not count as starting an R2 setup on its own', async () => {
     stub({ STORAGE_DRIVER: 'local', R2_USAGE_LIMIT_ENABLED: 'false', R2_MONTHLY_CLASS_A_LIMIT: '5' });
+    expect((await loadEnv()).R2).toBeUndefined();
+  });
+});
+
+describe('the copy of R2 pictures kept on this machine', () => {
+  it('is on by default, in the temporary folder, at 64 MB', async () => {
+    stub({ STORAGE_DRIVER: 'r2', ...R2_VARIABLES });
+    expect((await loadEnv()).R2?.cache).toEqual({ dir: path.join(os.tmpdir(), 'naimat-r2-cache'), maxBytes: 64 * 1024 * 1024 });
+  });
+
+  it('takes its folder and size from the settings', async () => {
+    stub({ STORAGE_DRIVER: 'r2', ...R2_VARIABLES, R2_LOCAL_CACHE_DIR: os.tmpdir(), R2_LOCAL_CACHE_MAX_MB: '5' });
+    expect((await loadEnv()).R2?.cache).toEqual({ dir: path.resolve(os.tmpdir()), maxBytes: 5 * 1024 * 1024 });
+  });
+
+  it('is off when the size is 0', async () => {
+    stub({ STORAGE_DRIVER: 'r2', ...R2_VARIABLES, R2_LOCAL_CACHE_MAX_MB: '0' });
+    expect((await loadEnv()).R2?.cache).toBeNull();
+  });
+
+  it('treats blank values as not set, as docker-compose passes them', async () => {
+    stub({ STORAGE_DRIVER: 'r2', ...R2_VARIABLES, R2_LOCAL_CACHE_DIR: '', R2_LOCAL_CACHE_MAX_MB: '' });
+    expect((await loadEnv()).R2?.cache).toEqual({ dir: path.join(os.tmpdir(), 'naimat-r2-cache'), maxBytes: 64 * 1024 * 1024 });
+  });
+
+  it.each(['-1', '1.5', 'lots'])('refuses a size of %s at start-up', async (value) => {
+    stub({ STORAGE_DRIVER: 'r2', ...R2_VARIABLES, R2_LOCAL_CACHE_MAX_MB: value });
+    await expect(loadEnv()).rejects.toThrowError(/R2_LOCAL_CACHE_MAX_MB/);
+  });
+
+  it('does not count as starting an R2 setup on its own', async () => {
+    stub({ STORAGE_DRIVER: 'local', R2_LOCAL_CACHE_MAX_MB: '5' });
     expect((await loadEnv()).R2).toBeUndefined();
   });
 });
