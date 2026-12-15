@@ -1426,3 +1426,16 @@ model OrderBookingItem {
   @@index([bookingId])
   @@index([productId])
 }
+
+/// How many requests this application has made to Cloudflare R2 in one calendar
+/// month (UTC), in Cloudflare's two billed classes. It is what lets the server stop
+/// using R2 before the free tier runs out: see storage/r2-usage.ts. One row a month.
+model StorageUsage {
+  /// The month, as "2026-12".
+  month     String   @id
+  /// Class A: writes (PutObject) and listings.
+  classA    Int      @default(0)
+  /// Class B: reads (GetObject, HeadObject).
+  classB    Int      @default(0)
+  updatedAt DateTime @updatedAt
+}

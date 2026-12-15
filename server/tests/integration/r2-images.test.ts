@@ -26,6 +26,7 @@ Object.assign(process.env, {
 
 const { prisma } = await import('../../src/config/prisma.js');
 const { env } = await import('../../src/config/env.js');
+const { usageMonth } = await import('../../src/modules/storage/r2-usage.js');
 const database = await import('../helpers/database.js');
 const masterData = await import('../helpers/master-data.js');
 
@@ -95,6 +96,22 @@ suite('pictures on R2', () => {
       expect(object?.contentType).toBe('image/webp');
       expect(object?.cacheControl).toBe('public, max-age=31536000, immutable');
       expect((await sharp(object!.body).metadata()).width).toBe(1024);
+    });
+
+    it('counts the requests it makes to R2 against this month: the upload is Class A, the check before it Class B', async () => {
+      await upload(await picture('#aa5522')).expect(200);
+
+      const usage = await prisma.storageUsage.findUniqueOrThrow({ where: { month: usageMonth(new Date()) } });
+      expect(usage).toMatchObject({ classA: 1, classB: 1 });
+    });
+
+    it('counts nothing for a picture it did not have to write again, apart from the check', async () => {
+      const picked = await picture('#aa5522');
+      await upload(picked).expect(200);
+      await upload(picked).expect(200);
+
+      const usage = await prisma.storageUsage.findUniqueOrThrow({ where: { month: usageMonth(new Date()) } });
+      expect(usage).toMatchObject({ classA: 1, classB: 2 });
     });
 
     it('replaces the old one: the new object is there and the old one is gone', async () => {

@@ -12,6 +12,7 @@ import {
 } from '../../utils/numeric.js';
 import { IMAGE_TYPES, discardStored, releaseStored, storeFile } from '../storage/storage.service.js';
 import type { StoredFile } from '../storage/storage.service.js';
+import { offerPicture } from '../storage/r2-usage.js';
 import { businessLowStockThreshold } from '../stock/stock.service.js';
 import { findUnitByName } from '../units/unit.service.js';
 import type {
@@ -115,6 +116,8 @@ function toView(row: ProductRow): ProductView {
   const { baseUnit, units, ...rest } = row;
   return {
     ...rest,
+    // A picture in R2 is not offered once the month's request allowance is used up.
+    imagePath: offerPicture(row.imagePath),
     unit: baseUnit.name,
     units: units.map((unit) => ({
       id: unit.id,

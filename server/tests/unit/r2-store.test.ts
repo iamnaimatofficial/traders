@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { R2Config } from '../../src/config/env.js';
 import { createR2Store } from '../../src/modules/storage/r2-store.js';
+import type { R2StoreConfig } from '../../src/modules/storage/r2-store.js';
+import { fakeBudget as budget } from '../helpers/fake-budget.js';
 import { FAKE_BUCKET, startFakeS3 } from '../helpers/fake-s3.js';
 import type { FakeS3 } from '../helpers/fake-s3.js';
 
@@ -8,7 +9,7 @@ const SECRET = 'super-secret-access-key-value';
 const ACCESS = 'AKIATESTACCESSKEYID';
 
 let fake: FakeS3;
-const configFor = (endpoint: string): R2Config => ({
+const configFor = (endpoint: string): R2StoreConfig => ({
   accountId: 'acct',
   accessKeyId: ACCESS,
   secretAccessKey: SECRET,
@@ -128,5 +129,70 @@ describe('R2 store failures', () => {
     const everything = `${error?.message} ${error?.stack} ${JSON.stringify(error)}`;
     expect(everything).not.toContain(SECRET);
     expect(everything).not.toContain(ACCESS);
+  });
+});
+
+describe('R2 store under a monthly budget', () => {
+  it('counts an upload as a Class A request and a size check or a download as Class B', async () => {
+    const limited = budget();
+    const store = createR2Store(configFor(fake.endpoint), { budget: limited.value });
+
+    await store.put('products/a/one.webp', BYTES, { contentType: 'image/webp', cacheControl: IMMUTABLE });
+    await store.head('products/a/one.webp');
+    await store.get('products/a/one.webp');
+
+    expect(limited.spent).toEqual(['A', 'B', 'B']);
+  });
+
+  it('does not count a delete, which Cloudflare does not charge for, but still asks whether R2 may be used', async () => {
+    const limited = budget();
+    const store = createR2Store(configFor(fake.endpoint), { budget: limited.value });
+    await store.put('products/a/one.webp', BYTES, { contentType: 'image/webp', cacheControl: IMMUTABLE });
+    limited.spent.length = 0;
+
+    await store.remove('products/a/one.webp');
+
+    expect(limited.spent).toEqual([]);
+    expect(limited.opened()).toBe(1);
+    expect(fake.objects.has('products/a/one.webp')).toBe(false);
+  });
+
+  it('asks before it makes the request, so a refusal reaches nothing', async () => {
+    const store = createR2Store(configFor(fake.endpoint), { budget: budget(0).value });
+
+    await expect(store.put('k/x.webp', BYTES, { contentType: 'image/webp', cacheControl: IMMUTABLE })).rejects.toMatchObject({
+      status: 503,
+      code: 'STORAGE_LIMIT_REACHED',
+    });
+    await expect(store.head('k/x.webp')).rejects.toMatchObject({ code: 'STORAGE_LIMIT_REACHED' });
+    await expect(store.get('k/x.webp')).rejects.toMatchObject({ code: 'STORAGE_LIMIT_REACHED' });
+    await expect(store.remove('k/x.webp')).rejects.toMatchObject({ code: 'STORAGE_LIMIT_REACHED' });
+
+    expect(fake.calls).toEqual([]);
+  });
+
+  it('stops part-way: the requests the budget allows go through, the next one is refused', async () => {
+    const store = createR2Store(configFor(fake.endpoint), { budget: budget(2).value });
+
+    await store.head('k/a.webp');
+    await store.head('k/b.webp');
+    await expect(store.head('k/c.webp')).rejects.toMatchObject({ code: 'STORAGE_LIMIT_REACHED' });
+
+    expect(fake.calls.map((call) => call.key)).toEqual(['k/a.webp', 'k/b.webp']);
+  });
+
+  it('is not slowed by a refusal: no retries, and it is not reported as storage being down', async () => {
+    const store = createR2Store(configFor(fake.endpoint), { budget: budget(0).value });
+
+    const error = await store.get('k/x.webp').then(() => null, (caught: unknown) => caught);
+
+    expect(error).toMatchObject({ code: 'STORAGE_LIMIT_REACHED' });
+    expect(error).not.toMatchObject({ code: 'STORAGE_UNAVAILABLE' });
+  });
+
+  it('works as before with no budget', async () => {
+    const store = createR2Store(configFor(fake.endpoint));
+    await store.put('k/free.webp', BYTES, { contentType: 'image/webp', cacheControl: IMMUTABLE });
+    await expect(store.head('k/free.webp')).resolves.toEqual({ bytes: BYTES.byteLength });
   });
 });

@@ -146,6 +146,11 @@ buffered in memory so no request ever writes to a path derived from client input
   reversible. `migrate-to-r2.ts` (run by `npm run storage:migrate`) moves old files:
   dry run by default, every upload read back and hashed before its row is updated,
   idempotent, and it never deletes a local file.
+- Every request the server makes to R2 is counted per calendar month (`StorageUsage`, one
+  row a month, in the database so every process shares it). Once either of Cloudflare's
+  free-tier limits is reached, R2 is not used again until the next month: uploads answer
+  `503 STORAGE_LIMIT_REACHED` and a picture that lives in R2 is left out of the answers,
+  so the screen shows its default image. `R2_USAGE_LIMIT_ENABLED=false` turns it off.
 
 Full runbook: [R2-STORAGE.md](R2-STORAGE.md).
 

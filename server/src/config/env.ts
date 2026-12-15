@@ -70,6 +70,38 @@ const envSchema = z.object({
   R2_PUBLIC_URL: blankToUndefined(z.string().url('R2_PUBLIC_URL must be an absolute URL')),
   /** Only to point at something other than R2, such as a local stand-in for tests. */
   R2_ENDPOINT: blankToUndefined(z.string().url('R2_ENDPOINT must be an absolute URL')),
+  /**
+   * Stops using R2 for the rest of the month once the requests this application has
+   * made reach the limits below, so the free tier is never exceeded.
+   *
+   * While the limit is reached the server makes no further request to R2: uploads are
+   * refused with an explanation, and pictures that live in R2 are left out of the
+   * answers so every screen shows its default image (documents print with the
+   * bundled logo). Pictures kept on the local disk are unaffected. A new month starts
+   * from zero. Turn it off with `false` — on a paid plan, say — and nothing is
+   * counted or refused. Blank counts as unset, which is on.
+   */
+  R2_USAGE_LIMIT_ENABLED: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z
+      .enum(['true', 'false'], { error: 'R2_USAGE_LIMIT_ENABLED must be true or false' })
+      .default('true')
+      .transform((value) => value === 'true'),
+  ),
+  /**
+   * Cloudflare's free tier per month: Class A (writes) 1 million, Class B (reads) 10
+   * million. See https://developers.cloudflare.com/r2/pricing/. Lower them to leave a
+   * margin: only the requests this server makes are counted, not the ones a browser
+   * makes to the public address, so Cloudflare's own count is always the higher one.
+   */
+  R2_MONTHLY_CLASS_A_LIMIT: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().positive().default(1_000_000),
+  ),
+  R2_MONTHLY_CLASS_B_LIMIT: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().positive().default(10_000_000),
+  ),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
   /** Requests per IP per 15 minutes across the whole API. */
@@ -178,6 +210,17 @@ export interface R2Config {
   publicUrl: string;
   /** The S3 API address. */
   endpoint: string;
+  /** The monthly request ceiling that keeps R2 inside its free tier. */
+  usage: UsageLimitConfig;
+}
+
+export interface UsageLimitConfig {
+  /** Off means nothing is counted and nothing is refused. */
+  enabled: boolean;
+  /** Class A requests (writes) allowed per calendar month (UTC). */
+  classA: number;
+  /** Class B requests (reads) allowed per calendar month (UTC). */
+  classB: number;
 }
 
 const R2_REQUIRED = [
@@ -211,6 +254,11 @@ function readR2Config(): R2Config | undefined {
     bucket: data.R2_BUCKET_NAME!,
     publicUrl: data.R2_PUBLIC_URL!.replace(/\/+$/, ''),
     endpoint: (data.R2_ENDPOINT ?? `https://${accountId}.r2.cloudflarestorage.com`).replace(/\/+$/, ''),
+    usage: {
+      enabled: data.R2_USAGE_LIMIT_ENABLED,
+      classA: data.R2_MONTHLY_CLASS_A_LIMIT,
+      classB: data.R2_MONTHLY_CLASS_B_LIMIT,
+    },
   };
 }
 

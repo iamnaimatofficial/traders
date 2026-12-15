@@ -89,7 +89,7 @@ export async function resetDatabase(): Promise<void> {
       "PaymentMethod", "BankAccount", "RecoverySettings",
       "ProductUnit", "Product", "Unit", "Category", "Customer", "CustomerType",
       "UserRoute", "RecoveryArea", "Supplier",
-      "Business", "User", "RolePermission", "Role"
+      "Business", "User", "RolePermission", "Role", "StorageUsage"
     RESTART IDENTITY CASCADE
   `);
 }

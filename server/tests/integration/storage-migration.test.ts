@@ -9,6 +9,7 @@ import { migrateImages, verifyMigrated } from '../../src/modules/storage/migrate
 import type { MigrationOptions } from '../../src/modules/storage/migrate-to-r2.js';
 import { createR2Store } from '../../src/modules/storage/r2-store.js';
 import type { R2Store } from '../../src/modules/storage/r2-store.js';
+import { fakeBudget } from '../helpers/fake-budget.js';
 import { FAKE_BUCKET, startFakeS3 } from '../helpers/fake-s3.js';
 import type { FakeS3 } from '../helpers/fake-s3.js';
 import { SKIP_REASON, createBusinessRecord, databaseAvailable, migrateTestDatabase, resetDatabase } from '../helpers/database.js';
@@ -380,6 +381,91 @@ suite('moving local pictures to R2', () => {
       const report = await migrateImages(options({ verifyPublic: true }), deps({ fetchPublic: servesFromFake }));
 
       expect(report.counts.succeeded).toBe(1);
+    });
+  });
+
+  describe('when this month’s allowance of R2 requests runs out', () => {
+    const limitedStore = (allowed: number) => {
+      const budget = fakeBudget(allowed);
+      const limited = createR2Store(
+        {
+          accountId: 'acct',
+          accessKeyId: 'test-access-key',
+          secretAccessKey: 'test-secret-key',
+          bucket: FAKE_BUCKET,
+          publicUrl: PUBLIC,
+          endpoint: fake.endpoint,
+        },
+        { budget: budget.value },
+      );
+      return { budget, limited };
+    };
+
+    /** One picture takes four requests: is it there, put it, check its size, read it back. */
+    it('stops at the picture it cannot finish, leaves the others untouched, and says how many are waiting', async () => {
+      for (const sku of ['A', 'B', 'C', 'D']) await productWithFile(sku, await jpeg('#aa5522', 1600, 1200 + sku.charCodeAt(0)));
+      const { limited } = limitedStore(6);
+
+      const report = await migrateImages(options(), deps({ store: limited }));
+
+      expect(report.counts.succeeded).toBe(1);
+      expect(report.counts.failed).toBe(1);
+      expect(report.entries).toHaveLength(2);
+      expect(report.stoppedEarly).toMatchObject({ notAttempted: 2 });
+      expect(report.stoppedEarly?.reason).toMatch(/allowance/i);
+
+      const rows = await prisma.product.findMany({ select: { imagePath: true, imageKey: true } });
+      expect(rows.filter((row) => row.imageKey !== null)).toHaveLength(1);
+      expect(rows.filter((row) => row.imageKey === null && row.imagePath?.startsWith('/uploads/'))).toHaveLength(3);
+      expect(fake.calls).toHaveLength(6);
+    });
+
+    it('does not try the picture again, since trying again could only be refused again', async () => {
+      for (const sku of ['A', 'B']) await productWithFile(sku, await jpeg('#aa5522', 1600, 1200 + sku.charCodeAt(0)));
+      const { limited, budget } = limitedStore(6);
+
+      await migrateImages(options({ retries: 3 }), deps({ store: limited }));
+
+      // Four requests for the first picture, then the second: is it there, put it, and the refused size check.
+      expect(budget.asked()).toBe(7);
+    });
+
+    it('is finished by a later run, once there is room: nothing is done twice', async () => {
+      for (const sku of ['A', 'B', 'C', 'D']) await productWithFile(sku, await jpeg('#aa5522', 1600, 1200 + sku.charCodeAt(0)));
+      await migrateImages(options(), deps({ store: limitedStore(6).limited }));
+
+      const report = await migrateImages(options(), deps());
+
+      expect(report.stoppedEarly).toBeUndefined();
+      expect(report.alreadyMigrated).toBe(1);
+      expect(report.counts.succeeded + report.counts.duplicate).toBe(3);
+      expect(report.counts.failed).toBe(0);
+      const rows = await prisma.product.findMany({ select: { imageKey: true } });
+      expect(rows.every((row) => row.imageKey !== null)).toBe(true);
+    });
+
+    it('lets a dry run carry on without asking R2 again once it has been refused', async () => {
+      for (const sku of ['A', 'B', 'C']) await productWithFile(sku, await jpeg('#aa5522', 1600, 1200 + sku.charCodeAt(0)));
+      const { limited, budget } = limitedStore(0);
+
+      const report = await migrateImages(options({ apply: false }), deps({ store: limited }));
+
+      expect(report.counts['would-migrate']).toBe(3);
+      expect(report.entries[0]?.reason).toMatch(/allowance/i);
+      expect(budget.asked()).toBe(1);
+    });
+
+    it('stops checking afterwards and says how many it did not get to, rather than calling them fine', async () => {
+      for (const sku of ['A', 'B', 'C']) await productWithFile(sku, await jpeg('#aa5522', 1600, 1200 + sku.charCodeAt(0)));
+      await migrateImages(options(), deps());
+      const { limited } = limitedStore(2);
+
+      const result = await verifyMigrated(deps({ store: limited }), { verifyPublic: false });
+
+      expect(result.checked).toBe(3);
+      expect(result.problems).toEqual([]);
+      expect(result.stoppedEarly).toMatchObject({ notChecked: 2 });
+      expect(result.stoppedEarly?.reason).toMatch(/allowance/i);
     });
   });
 

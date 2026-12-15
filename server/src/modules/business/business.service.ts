@@ -6,6 +6,7 @@ import { assertValidTimeZone } from '../../utils/date-range.js';
 import { decimalToString, toDecimal } from '../../utils/numeric.js';
 import { IMAGE_TYPES, discardStored, releaseStored, storeFile, uploadsEnabled } from '../storage/storage.service.js';
 import type { StoredFile } from '../storage/storage.service.js';
+import { offerPicture } from '../storage/r2-usage.js';
 import type { UpdateBusinessInput } from './business.schema.js';
 
 /**
@@ -61,6 +62,8 @@ export interface BusinessView extends Omit<BusinessRow, 'lowStockThreshold' | 'o
 function toView(row: BusinessRow): BusinessView {
   return {
     ...row,
+    // A logo in R2 is not offered once the month's request allowance is used up.
+    logoPath: offerPicture(row.logoPath),
     lowStockThreshold: row.lowStockThreshold.toString(),
     openingCashBalance: decimalToString(row.openingCashBalance),
     uploadsEnabled: uploadsEnabled(),

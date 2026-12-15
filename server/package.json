@@ -32,6 +32,7 @@
     "db:clean": "node scripts/reset-databases.mjs",
     "db:seed:products": "tsx prisma/seed-products.ts",
     "storage:check": "node dist/scripts/check-storage.js",
+    "storage:usage": "node dist/scripts/storage-usage.js",
     "storage:migrate": "node dist/scripts/migrate-images-to-r2.js"
   },
   "dependencies": {

@@ -56,6 +56,10 @@ only ever sees the public address of a finished picture.
   logo) at the same moment, the one that read the record first is refused with
   `409 CONFLICT` ("changed by someone else a moment ago") and nothing of the other
   is touched; the same picture sent twice together simply succeeds.
+- **A monthly ceiling.** The server counts every request it makes to R2 and, once the
+  month's free allowance is used up, stops using R2 until the next month: uploads are
+  refused, and pictures kept in R2 show as the default image. It is on by default;
+  see [the monthly request limit](#the-monthly-request-limit).
 - **Offline.** The order screen keeps pictures on the device. Pictures on the
   media domain are asked for with CORS so the service worker can read and keep
   them; see [CORS](#cors-rule) below.
@@ -121,6 +125,79 @@ Docker: `docker-compose.yml` passes all of these (including `R2_ENDPOINT`) throu
 from `.env.docker`.
 Render: add them under the service's Environment tab. Vercel API: see
 [the note in VERCEL-BACKEND.md](VERCEL-BACKEND.md#pictures-in-r2).
+
+### The monthly request limit
+
+Cloudflare's free tier gives each month **1 million Class A** requests (writes such as
+`PutObject`, and listings) and **10 million Class B** requests (reads such as
+`GetObject` and `HeadObject`); deletes and the data transfer itself (egress) are free
+([pricing](https://developers.cloudflare.com/r2/pricing/)). To stay inside it, the
+server counts every request it makes to R2 — before making it, in the database
+(`StorageUsage`, one row a month) — and once **either** class reaches its limit it
+**stops using R2 until the next month**.
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `R2_USAGE_LIMIT_ENABLED` | `true` | `false` turns the limit off: nothing is counted and nothing is refused. For a paid plan. |
+| `R2_MONTHLY_CLASS_A_LIMIT` | `1000000` | Writes allowed per month. |
+| `R2_MONTHLY_CLASS_B_LIMIT` | `10000000` | Reads allowed per month. |
+
+A blank value means the default; a value that is not a whole number above zero
+stops the server from starting, so a typo cannot quietly switch the protection off.
+Docker passes all three through from `.env.docker`.
+
+**While the limit is reached**
+
+- A new product picture or logo is refused with `503 STORAGE_LIMIT_REACHED` and the
+  message "Picture storage has used up its request allowance for this month…". The row
+  keeps what it had, and nothing is sent to R2.
+- A picture that lives in R2 is left out of the answers (its address is `null`) — in
+  the product list, a single product, the business settings, and the lines of an
+  invoice or a booking — so every screen shows its default image and the browser
+  makes no request to R2 for it. The row still holds the picture; it comes back by
+  itself when the month turns. Pictures still on the local disk (`/uploads/…`)
+  are not affected.
+- Printed invoices and recovery slips make no request to R2: they use the logo bundled
+  with the API (a logo this process read a moment earlier may still be drawn from its
+  memory).
+- Removing a picture still clears the product; the object stays in the bucket, since
+  R2 is not used. It is a few kilobytes and harmless.
+- `npm run storage:migrate` stops at the first picture it cannot finish, says how many
+  it did not get to (they are untouched) and exits with 1. Run it again next month, or
+  raise the limit. `--verify-all` stops the same way and does not call the rest fine.
+- The upload buttons stay on the screen; the message above explains why a try fails.
+  (The screens hide them only for a deployment that cannot store files at all.)
+
+**What is counted — read this**
+
+- Only the requests **this server** makes: the check before an upload, the upload, the
+  logo read for a document, and a migration. The requests a browser makes to the public
+  address are made straight to Cloudflare and **cannot be seen here**, and they are
+  where most Class B requests come from. Cloudflare's own count is therefore always the
+  higher one. If that matters, set the limits a little lower than the real ones (for
+  example 800000 and 8000000), and watch Cloudflare's dashboard (R2 → Metrics). The
+  pricing page does not say whether a picture served from Cloudflare's cache on a
+  custom domain counts as an R2 request, so this has not been assumed either way.
+- A call counts once, even if the SDK had to retry it (up to three attempts).
+- The month is the **calendar month in UTC**. Cloudflare's page says its allowance is
+  monthly but not where the month starts, so the two may differ by up to a day.
+- `storage:check` makes about five requests that are not counted.
+- If the count cannot be read or written (the database is down), R2 is **not used** and
+  an upload answers `503 STORAGE_UNAVAILABLE`: it fails safe.
+
+**Timing.** Each process asks the database at most every 30 seconds whether the limit
+has been reached, so one that did not make the last request itself may keep showing
+R2 pictures for up to that long. When the month turns, everything is back at once.
+A process remembers "reached" until the month turns or it restarts: after raising a
+limit mid-month, restart the API.
+
+```bash
+cd server
+npm run storage:usage
+```
+
+lists the last twelve months against the limits. In Docker:
+`docker compose --env-file .env.docker exec api node dist/scripts/storage-usage.js`.
 
 ## 3. Let the page show the pictures
 
@@ -318,6 +395,7 @@ The local files were never touched, so going back is a database question:
 | --- | --- |
 | The server will not start: `Invalid R2 configuration` | A variable is missing; the message names it. Or `R2_PUBLIC_URL` is not `https` in production. |
 | Upload answers `503 STORAGE_UNAVAILABLE` | R2 could not be reached or refused the request. The server log has the reason (operation, status, error name; never the credentials). Run `npm run storage:check`. A wrong key or bucket name shows as `AccessDenied`/`NoSuchBucket`. |
+| Uploads answer `503 STORAGE_LIMIT_REACHED` and pictures show as the default image | This month's request allowance is used up (see [the monthly request limit](#the-monthly-request-limit)). `npm run storage:usage` shows the numbers. Wait for the next month, raise `R2_MONTHLY_CLASS_A_LIMIT` / `R2_MONTHLY_CLASS_B_LIMIT` and restart, or set `R2_USAGE_LIMIT_ENABLED=false` on a paid plan. |
 | Pictures are blank, the console says the image was blocked by Content Security Policy | [Step 3](#3-let-the-page-show-the-pictures) was not done, or the domain written there is not the one in `R2_PUBLIC_URL`. |
 | Pictures show but are missing when offline | The CORS rule (step 1) is missing, or does not list the web app's exact address. `storage:check` shows `WARN`. |
 | The migration reports `failed: its content differs from what was sent` | R2 returned different bytes than were sent. The row was not changed; run it again. If it repeats, check `storage:check` and the network between the server and R2. |
@@ -331,4 +409,6 @@ The suite runs the real AWS SDK against an in-process S3-compatible stand-in
 server, truncated and corrupted downloads. That proves the application's own
 behaviour; it cannot prove that **your** bucket accepts the credentials, serves
 the domain, or carries the CORS rule. `npm run storage:check` is that proof, and
-has to be run once with the real values.
+has to be run once with the real values. Likewise, the monthly counter was tested against
+the stand-in and a real database, not compared with Cloudflare's dashboard: check the two
+agree after the first week.

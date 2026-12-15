@@ -45,8 +45,17 @@ async function main(): Promise<number> {
     const result = await verifyMigrated({ prisma, store }, { verifyPublic: options.verifyPublic });
     console.log(`Checked ${result.checked} picture(s) in R2${options.verifyPublic ? ' and at their public addresses' : ''}.`);
     for (const problem of result.problems) console.log(`  PROBLEM ${problem.table} ${problem.id}  ${problem.key}  (${problem.reason})`);
-    console.log(result.problems.length === 0 ? 'Everything is where the database says it is.' : `${result.problems.length} problem(s) found.`);
-    return result.problems.length === 0 ? 0 : 1;
+    if (result.stoppedEarly) {
+      console.log(`\nSTOPPED EARLY: ${result.stoppedEarly.reason}. ${result.stoppedEarly.notChecked} picture(s) were not checked.`);
+    }
+    console.log(
+      result.problems.length > 0
+        ? `${result.problems.length} problem(s) found.`
+        : result.stoppedEarly
+          ? 'Nothing wrong was found in what was checked, but not everything was checked.'
+          : 'Everything is where the database says it is.',
+    );
+    return result.problems.length === 0 && !result.stoppedEarly ? 0 : 1;
   }
 
   if (options.apply && !store) {
@@ -78,10 +87,15 @@ async function main(): Promise<number> {
   if (report.sharedContent.length > 0) console.log(`${report.sharedContent.length} file(s) are used by more than one record.`);
   if (report.localFilesNotReferenced.length > 0) console.log(`${report.localFilesNotReferenced.length} local file(s) are not used by any unfinished record; they are listed in the report.`);
   console.log(`Report: ${reportPath}`);
+  if (report.stoppedEarly) {
+    console.log(
+      `\nSTOPPED EARLY: ${report.stoppedEarly.reason}. ${report.stoppedEarly.notAttempted} picture(s) were not attempted and are untouched.`,
+    );
+  }
   if (counts.failed > 0) console.log('Run the same command again to retry what failed.');
   if (report.mode === 'dry-run') console.log('Nothing has been changed. Add --apply to do it for real.');
 
-  return counts.failed > 0 ? 1 : 0;
+  return counts.failed > 0 || report.stoppedEarly ? 1 : 0;
 }
 
 main()

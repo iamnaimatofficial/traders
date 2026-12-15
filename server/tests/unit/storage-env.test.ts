@@ -16,7 +16,16 @@ const R2_VARIABLES = {
 function stub(values: Record<string, string>): void {
   vi.resetModules();
   // Anything the machine's own environment sets must not leak into a case.
-  for (const name of [...Object.keys(R2_VARIABLES), 'R2_ENDPOINT', 'STORAGE_DRIVER']) vi.stubEnv(name, undefined);
+  for (const name of [
+    ...Object.keys(R2_VARIABLES),
+    'R2_ENDPOINT',
+    'STORAGE_DRIVER',
+    'R2_USAGE_LIMIT_ENABLED',
+    'R2_MONTHLY_CLASS_A_LIMIT',
+    'R2_MONTHLY_CLASS_B_LIMIT',
+  ]) {
+    vi.stubEnv(name, undefined);
+  }
   for (const [name, value] of Object.entries(values)) vi.stubEnv(name, value);
 }
 
@@ -54,6 +63,8 @@ describe('STORAGE_DRIVER=r2', () => {
       bucket: 'naimat-media',
       publicUrl: 'https://media.example.test',
       endpoint: 'https://acct123.r2.cloudflarestorage.com',
+      // Cloudflare's free tier, with the limit on.
+      usage: { enabled: true, classA: 1_000_000, classB: 10_000_000 },
     });
   });
 
@@ -65,6 +76,57 @@ describe('STORAGE_DRIVER=r2', () => {
   it('rejects a public URL that is not a URL', async () => {
     stub({ STORAGE_DRIVER: 'r2', ...R2_VARIABLES, R2_PUBLIC_URL: 'not a url' });
     await expect(loadEnv()).rejects.toThrowError(/R2_PUBLIC_URL/);
+  });
+});
+
+describe('the monthly request limit', () => {
+  it('is on by default, at the free tier of 1 million Class A and 10 million Class B requests', async () => {
+    stub({ STORAGE_DRIVER: 'r2', ...R2_VARIABLES });
+    expect((await loadEnv()).R2?.usage).toEqual({ enabled: true, classA: 1_000_000, classB: 10_000_000 });
+  });
+
+  it('is turned off by R2_USAGE_LIMIT_ENABLED=false', async () => {
+    stub({ STORAGE_DRIVER: 'r2', ...R2_VARIABLES, R2_USAGE_LIMIT_ENABLED: 'false' });
+    expect((await loadEnv()).R2?.usage.enabled).toBe(false);
+  });
+
+  it('takes the limits from the environment, for a lower safety margin or a paid plan', async () => {
+    stub({
+      STORAGE_DRIVER: 'r2',
+      ...R2_VARIABLES,
+      R2_MONTHLY_CLASS_A_LIMIT: '900000',
+      R2_MONTHLY_CLASS_B_LIMIT: '9000000',
+    });
+    const usage = (await loadEnv()).R2?.usage;
+    expect(usage?.classA).toBe(900_000);
+    expect(usage?.classB).toBe(9_000_000);
+  });
+
+  it('treats blank values as not set, as docker-compose passes them', async () => {
+    stub({
+      STORAGE_DRIVER: 'r2',
+      ...R2_VARIABLES,
+      R2_USAGE_LIMIT_ENABLED: '',
+      R2_MONTHLY_CLASS_A_LIMIT: '',
+      R2_MONTHLY_CLASS_B_LIMIT: '',
+    });
+    expect((await loadEnv()).R2?.usage).toEqual({ enabled: true, classA: 1_000_000, classB: 10_000_000 });
+  });
+
+  it.each([
+    ['R2_USAGE_LIMIT_ENABLED', 'maybe'],
+    ['R2_MONTHLY_CLASS_A_LIMIT', '0'],
+    ['R2_MONTHLY_CLASS_A_LIMIT', 'a lot'],
+    ['R2_MONTHLY_CLASS_B_LIMIT', '-5'],
+    ['R2_MONTHLY_CLASS_B_LIMIT', '1.5'],
+  ])('refuses %s=%s at start-up, so a typo cannot quietly switch the protection off', async (name, value) => {
+    stub({ STORAGE_DRIVER: 'r2', ...R2_VARIABLES, [name]: value });
+    await expect(loadEnv()).rejects.toThrowError(new RegExp(name));
+  });
+
+  it('does not count as starting an R2 setup on its own', async () => {
+    stub({ STORAGE_DRIVER: 'local', R2_USAGE_LIMIT_ENABLED: 'false', R2_MONTHLY_CLASS_A_LIMIT: '5' });
+    expect((await loadEnv()).R2).toBeUndefined();
   });
 });
 

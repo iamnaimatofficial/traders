@@ -7,6 +7,7 @@ import { env } from './config/env.js';
 import { logger } from './config/logger.js';
 import { errorHandler, notFoundHandler } from './middleware/error-handler.js';
 import { apiRateLimiter } from './middleware/rate-limit.js';
+import { refreshStorageUsage } from './middleware/storage-usage.js';
 import { webApp } from './middleware/web-app.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
@@ -116,6 +117,7 @@ export function createApp({ webAppDir = env.WEB_APP_ROOT }: CreateAppOptions = {
   // never be counted against — or blocked by — the ceiling on real traffic.
   api.use('/health', healthRouter);
   api.use(apiRateLimiter);
+  api.use(refreshStorageUsage);
   api.use('/auth', authRouter);
   api.use('/users', usersRouter);
   api.use('/roles', rolesRouter);

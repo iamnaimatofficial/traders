@@ -17,6 +17,7 @@ import { decimalToString, optionalDecimalToString } from '../../utils/numeric.js
 import { getBusinessTimezone } from '../business/business.service.js';
 import { ORDER_BOOKER } from '../roles/order-booker.js';
 import { lockProducts, postStockMovements } from '../stock/stock.service.js';
+import { offerPicture } from '../storage/r2-usage.js';
 import { calculateInvoiceTotals, formatDraftNumber, formatInvoiceNumber } from './invoice-totals.js';
 import type {
   CreateInvoiceInput,
@@ -264,7 +265,7 @@ function toDetail(row: InvoiceDetailRow): InvoiceDetailView {
       discountValue: decimalToString(item.discountValue),
       discount: decimalToString(item.discount),
       lineTotal: decimalToString(item.lineTotal),
-      imagePath: item.product.imagePath,
+      imagePath: offerPicture(item.product.imagePath),
     })),
   };
 }

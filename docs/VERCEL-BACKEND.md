@@ -127,7 +127,9 @@ follow [R2-STORAGE.md](R2-STORAGE.md). Pictures that are already in R2 are shown
 whichever driver is set. `server/vercel.json` no longer excludes `sharp`, which the
 picture pipeline needs; this combination has been tested only against a local
 stand-in for R2, not on Vercel itself, so check an upload on a preview deployment
-first.
+first. The monthly request limit ([R2-STORAGE.md](R2-STORAGE.md#the-monthly-request-limit))
+keeps its count in the database, which every function instance shares, so it works
+here too; it needs the `StorageUsage` table, created by the same `prisma migrate deploy`.
 
 Vercel cannot read an environment variable in a rewrite destination, so this URL
 has to be committed. Everything else about the web app project is unchanged from

@@ -5,6 +5,7 @@ import type { PrismaClient } from '@prisma/client';
 import { passThroughImage, processImage } from './image-pipeline.js';
 import type { ProcessedImage } from './image-pipeline.js';
 import type { R2Store } from './r2-store.js';
+import { isLimitReached } from './r2-usage.js';
 import { IMMUTABLE_CACHE_CONTROL, objectKeyFor } from './storage.service.js';
 import type { StorageBucket } from './storage.service.js';
 
@@ -88,6 +89,11 @@ export interface MigrationReport {
   /** Files in the upload folder that no unfinished row points at. Listed, never uploaded or touched. */
   localFilesNotReferenced: string[];
   totals: { bytesBefore: number; bytesAfter: number };
+  /**
+   * Present when the run ended before its list did, with why and how many pictures it
+   * never got to. Those rows are untouched; running again picks them up.
+   */
+  stoppedEarly?: { reason: string; notAttempted: number };
 }
 
 interface Candidate {
@@ -100,6 +106,9 @@ interface Candidate {
 const LOCAL_PATH = /^\/uploads\/(products|business)\/([^/\\]+)$/;
 const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 const reasonOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Why a run stopped before the end of its list. Running out of requests is the same on every picture, so it ends the run. */
+const ALLOWANCE_USED_UP = 'the monthly allowance of R2 requests is used up; run it again next month, or raise the limits';
 const realSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 async function withAttempts<T>(attempts: number, sleep: (ms: number) => Promise<void>, task: () => Promise<T>): Promise<T> {
@@ -109,6 +118,7 @@ async function withAttempts<T>(attempts: number, sleep: (ms: number) => Promise<
       return await task();
     } catch (error) {
       lastError = error;
+      if (isLimitReached(error)) break;
       if (attempt < attempts) await sleep(500 * 2 ** (attempt - 1));
     }
   }
@@ -219,7 +229,11 @@ export async function migrateImages(options: MigrationOptions, deps: MigrationDe
     deps.onEntry?.(entry);
   };
 
-  for (const candidate of candidates) {
+  let stoppedEarly: MigrationReport['stoppedEarly'];
+  // A dry run that is refused stops asking R2 and says so on the rest.
+  let r2Note: string | undefined;
+
+  for (const [position, candidate] of candidates.entries()) {
     const base = { table: candidate.table, id: candidate.id, path: candidate.path } as const;
 
     const file = localFileFor(options.sourceDir, candidate);
@@ -259,12 +273,13 @@ export async function migrateImages(options: MigrationOptions, deps: MigrationDe
 
     if (!options.apply) {
       let existing: { bytes: number } | null = null;
-      let note: string | undefined;
-      if (store) {
+      let note = r2Note;
+      if (store && !r2Note) {
         try {
           existing = await store.head(key);
         } catch (error) {
           note = `R2 could not be checked: ${reasonOf(error)}`;
+          if (isLimitReached(error)) r2Note = note;
         }
       }
       const present = existing?.bytes === image.buffer.byteLength;
@@ -301,6 +316,10 @@ export async function migrateImages(options: MigrationOptions, deps: MigrationDe
       totals.bytesAfter += sizes.bytesAfter;
     } catch (error) {
       await record({ ...base, ...sizes, status: 'failed', reason: reasonOf(error) });
+      if (isLimitReached(error)) {
+        stoppedEarly = { reason: ALLOWANCE_USED_UP, notAttempted: candidates.length - position - 1 };
+        break;
+      }
     }
   }
 
@@ -329,12 +348,15 @@ export async function migrateImages(options: MigrationOptions, deps: MigrationDe
       .map(([hash, ids]) => ({ sha256: hash, ids })),
     localFilesNotReferenced: localFilesNotReferenced.sort(),
     totals,
+    ...(stoppedEarly ? { stoppedEarly } : {}),
   };
 }
 
 export interface VerifyReport {
   checked: number;
   problems: { table: string; id: string; key: string; reason: string }[];
+  /** Present when the check ended early: those pictures were not checked, which is not the same as being fine. */
+  stoppedEarly?: { reason: string; notChecked: number };
 }
 
 /**
@@ -357,7 +379,8 @@ export async function verifyMigrated(deps: MigrationDeps, options: { verifyPubli
   ];
 
   const problems: VerifyReport['problems'] = [];
-  for (const row of rows) {
+  let stoppedEarly: VerifyReport['stoppedEarly'];
+  for (const [position, row] of rows.entries()) {
     const name = /([0-9a-f]{12})\.[a-z]+$/.exec(row.key)?.[1];
     if (!name) {
       problems.push({ ...row, reason: 'the key is not in the form this tool writes' });
@@ -367,8 +390,12 @@ export async function verifyMigrated(deps: MigrationDeps, options: { verifyPubli
       const problem = await checkObject(store, row.key, { sha256Start: name }, fetchPublic);
       if (problem) problems.push({ ...row, reason: problem });
     } catch (error) {
+      if (isLimitReached(error)) {
+        stoppedEarly = { reason: ALLOWANCE_USED_UP, notChecked: rows.length - position };
+        break;
+      }
       problems.push({ ...row, reason: reasonOf(error) });
     }
   }
-  return { checked: rows.length, problems };
+  return { checked: rows.length, problems, ...(stoppedEarly ? { stoppedEarly } : {}) };
 }

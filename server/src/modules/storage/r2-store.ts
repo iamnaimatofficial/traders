@@ -9,6 +9,8 @@ import { env } from '../../config/env.js';
 import type { R2Config } from '../../config/env.js';
 import { logger } from '../../config/logger.js';
 import { AppError } from '../../utils/app-error.js';
+import { r2Usage } from './r2-usage.js';
+import type { RequestBudget } from './r2-usage.js';
 
 /**
  * Cloudflare R2, reached through its S3-compatible API.
@@ -23,6 +25,10 @@ import { AppError } from '../../utils/app-error.js';
  * `STORAGE_UNAVAILABLE` whose message is fit for the screen, and the specifics
  * go to the log. An object that is simply not there is not a failure: `head` and
  * `get` answer `null`.
+ *
+ * Under a monthly budget (see r2-usage.ts) each request is counted before it is
+ * made, and once the budget is used up none is made at all: the call fails with a
+ * 503 `STORAGE_LIMIT_REACHED` and nothing reaches R2.
  */
 
 export interface PutOptions {
@@ -71,7 +77,16 @@ function unavailable(operation: string, key: string, error: unknown): AppError {
   return new AppError(503, 'STORAGE_UNAVAILABLE', UNAVAILABLE_MESSAGE);
 }
 
-export function createR2Store(config: R2Config): R2Store {
+/** What the store needs to know of the configuration: where, and with which credentials. */
+export type R2StoreConfig = Omit<R2Config, 'usage'>;
+
+export interface R2StoreOptions {
+  /** Asked before every request. Without one, nothing is counted or refused. */
+  budget?: RequestBudget;
+}
+
+export function createR2Store(config: R2StoreConfig, options: R2StoreOptions = {}): R2Store {
+  const budget = options.budget;
   const client = new S3Client({
     region: 'auto',
     endpoint: config.endpoint,
@@ -88,7 +103,9 @@ export function createR2Store(config: R2Config): R2Store {
   const Bucket = config.bucket;
 
   return {
-    async put(key, body, options) {
+    async put(key, body, putOptions) {
+      // Class A. Asked outside the try below: a refusal is not a storage failure.
+      await budget?.spend('A');
       try {
         await client.send(
           new PutObjectCommand({
@@ -96,8 +113,8 @@ export function createR2Store(config: R2Config): R2Store {
             Key: key,
             Body: body,
             ContentLength: body.byteLength,
-            ContentType: options.contentType,
-            CacheControl: options.cacheControl,
+            ContentType: putOptions.contentType,
+            CacheControl: putOptions.cacheControl,
           }),
         );
       } catch (error) {
@@ -106,6 +123,7 @@ export function createR2Store(config: R2Config): R2Store {
     },
 
     async head(key) {
+      await budget?.spend('B');
       try {
         const response = await client.send(new HeadObjectCommand({ Bucket, Key: key }));
         return { bytes: response.ContentLength ?? 0 };
@@ -116,6 +134,7 @@ export function createR2Store(config: R2Config): R2Store {
     },
 
     async get(key) {
+      await budget?.spend('B');
       try {
         const response = await client.send(new GetObjectCommand({ Bucket, Key: key }));
         const bytes = await response.Body?.transformToByteArray();
@@ -127,6 +146,8 @@ export function createR2Store(config: R2Config): R2Store {
     },
 
     async remove(key) {
+      // Free to Cloudflare, so not counted; but once the limit is reached R2 is not used at all.
+      await budget?.assertOpen();
       try {
         await client.send(new DeleteObjectCommand({ Bucket, Key: key }));
       } catch (error) {
@@ -144,6 +165,6 @@ let shared: R2Store | null | undefined;
 
 /** The store the environment describes, or null when R2 is not configured. */
 export function r2Store(): R2Store | null {
-  if (shared === undefined) shared = env.R2 ? createR2Store(env.R2) : null;
+  if (shared === undefined) shared = env.R2 ? createR2Store(env.R2, { budget: r2Usage() ?? undefined }) : null;
   return shared;
 }
