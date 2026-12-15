@@ -141,16 +141,12 @@
     --sidebar-raised: 232 39% 18%;
     --sidebar-item-hover: 230 36% 16%;
     --sidebar-item-active: 229 31% 21%;
-    /* The current page: a white tab on the navy, found at a glance. */
-    --sidebar-current: 0 0% 100%;
-    --sidebar-current-ink: 226 41% 10%; /* #0F1424 · 18.3:1 */
-    --sidebar-current-mark: 163 94% 24%; /* #047857 · 5.5:1, the tab's icon */
     --sidebar-ink: 0 0% 100%;
     --sidebar-ink-muted: 228 26% 78%; /* #B9BFD6 · 9.8:1 — idle items */
     --sidebar-ink-subtle: 228 21% 62%; /* #8A92B2 · 5.9:1 — group names */
     --sidebar-line: 230 29% 21%;
     --sidebar-brand: 160 84% 39%; /* the emerald NT mark, navy ink on it */
-    --sidebar-marker: 158 64% 52%; /* #34D399 · the active page's bar, profit on navy */
+    --sidebar-marker: 158 64% 52%; /* #34D399 · counts and profit on navy */
     --sidebar-danger: 351 95% 71%; /* #FB7185 · a loss on navy */
     --sidebar-warning: 43 96% 56%; /* #FBBF24 · a caution on navy */
 
@@ -358,9 +354,6 @@
       --sidebar-raised: 230 37% 15%;
       --sidebar-item-hover: 229 36% 15%;
       --sidebar-item-active: 229 32% 20%;
-      --sidebar-current: 225 43% 95%; /* #EBEEF7 · softer than white at night */
-      --sidebar-current-ink: 229 31% 11%;
-      --sidebar-current-mark: 163 94% 24%;
       --sidebar-ink: 0 0% 100%;
       --sidebar-ink-muted: 228 26% 78%; /* 10.2:1 */
       --sidebar-ink-subtle: 228 21% 62%; /* 6.1:1 */

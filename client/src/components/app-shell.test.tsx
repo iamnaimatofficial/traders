@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { AppShell } from './app-shell';
@@ -58,5 +58,25 @@ describe('the sidebar', () => {
     const dashboard = screen.getByRole('link', { name: 'Dashboard' });
 
     expect(collapse.compareDocumentPosition(dashboard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('fills the current page with the brand colour, and no other', () => {
+    open();
+
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    const current = within(nav).getByRole('link', { name: 'Sales invoices' });
+
+    expect(current).toHaveAttribute('aria-current', 'page');
+    expect(current).toHaveClass('bg-sidebar-brand', 'text-accent-solid-ink');
+    expect(within(nav).getByRole('link', { name: 'Dashboard' })).not.toHaveClass('bg-sidebar-brand');
+  });
+
+  // On a short window the list scrolls, and a highlight out of sight is no highlight.
+  it('brings the current page into view', () => {
+    const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
+    open();
+
+    const nav = screen.getByRole('navigation', { name: 'Primary' });
+    expect(scrolled.mock.contexts).toContain(within(nav).getByRole('link', { name: 'Sales invoices' }));
   });
 });

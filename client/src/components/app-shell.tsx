@@ -106,6 +106,14 @@ export function AppShell() {
   const pendingBookings = usePendingBookings(Boolean(user) && showsBookingBadge);
   const badgeCounts: Record<NonNullable<NavItem['badge']>, number | undefined> = { recoveryAttention, pendingBookings };
 
+  // On a short window the list scrolls: the current page is brought into view,
+  // because a highlight out of sight is no highlight.
+  useEffect(() => {
+    document
+      .querySelectorAll('[data-nav-scroll] [aria-current="page"]')
+      .forEach((link) => link.scrollIntoView({ block: 'nearest' }));
+  }, [location.pathname, drawerOpen, collapsed, user]);
+
   if (!user) return null;
 
   const handleSignOut = async () => {
@@ -182,7 +190,7 @@ export function AppShell() {
 
       <nav id="primary-nav" aria-label="Primary" className="flex min-h-0 flex-1 flex-col">
         {/* `relative` keeps the screen-reader-only text of the rail inside the scroller. */}
-        <div data-nav-scroll className="sidebar-scroll relative min-h-0 flex-1 overflow-y-auto px-2 py-1">
+        <div data-nav-scroll className="sidebar-scroll relative min-h-0 flex-1 overflow-y-auto px-3 py-1">
           {scrollingGroups.map((group) => {
             const headingId = `nav-group-${group.id}`;
 
@@ -192,7 +200,7 @@ export function AppShell() {
                   <p
                     id={headingId}
                     className={cn(
-                      'px-2.5 pb-0.5 pt-2 text-caption font-medium text-sidebar-ink-subtle',
+                      'px-3 pb-1.5 pt-4 text-caption font-semibold text-sidebar-ink-subtle',
                       // In rail mode the heading is kept for screen readers and
                       // replaced visually by the divider above the group.
                       collapsed && 'lg:sr-only',
@@ -201,8 +209,8 @@ export function AppShell() {
                     {group.label}
                   </p>
                 )}
-                {group.label && collapsed && <hr className="mx-2 my-1.5 hidden border-sidebar-line lg:block" />}
-                <ul aria-labelledby={group.label ? headingId : undefined} className="space-y-px">
+                {group.label && collapsed && <hr className="mx-2 my-2.5 hidden border-sidebar-line lg:block" />}
+                <ul aria-labelledby={group.label ? headingId : undefined} className="space-y-1">
                   {rows(group.items)}
                 </ul>
               </div>
@@ -215,7 +223,7 @@ export function AppShell() {
           <ul
             key={group.id}
             aria-label={group.label ?? undefined}
-            className="shrink-0 space-y-px border-t border-sidebar-line px-2 py-1.5"
+            className="shrink-0 space-y-1 border-t border-sidebar-line px-3 py-2"
           >
             {rows(group.items)}
           </ul>
@@ -224,7 +232,7 @@ export function AppShell() {
 
       <div
         className={cn(
-          'flex shrink-0 items-center gap-2.5 px-4 pb-3 pt-1.5',
+          'flex shrink-0 items-center gap-2.5 px-4 pb-3 pt-2',
           // With nothing pinned, this line is what parts the list from the person.
           pinnedGroups.length === 0 && 'border-t border-sidebar-line pt-3',
           collapsed && 'lg:flex-col lg:gap-1.5 lg:px-2',
@@ -373,14 +381,14 @@ function NavRow({ item, collapsed, count }: { item: NavItem; collapsed: boolean;
   const { to, label, icon: Icon, available, badge } = item;
   // Taller below `lg`, where the list is in the drawer and worked with a thumb.
   const row = cn(
-    'flex h-10 items-center gap-2.5 rounded-lg px-2.5 text-body-sm font-medium lg:h-8',
+    'flex h-11 items-center gap-3 rounded-lg px-3 text-body font-medium lg:h-10',
     collapsed && 'lg:justify-center lg:px-0',
   );
 
   if (!available) {
     return (
       <span aria-disabled title="Available in a later release" className={cn(row, 'cursor-not-allowed text-sidebar-ink-subtle')}>
-        <Icon aria-hidden className="h-4 w-4 shrink-0" />
+        <Icon aria-hidden className="h-[18px] w-[18px] shrink-0" />
         <span className={cn('truncate', collapsed && 'lg:sr-only')}>{label}</span>
         <span className={cn('ml-auto text-caption', collapsed && 'lg:hidden')}>Soon</span>
       </span>
@@ -396,20 +404,24 @@ function NavRow({ item, collapsed, count }: { item: NavItem; collapsed: boolean;
         cn(
           row,
           'transition',
+          // The brand's own colour, so where you are is the loudest thing on the
+          // navy. Navy ink on it: white on this emerald measures only 2.5:1.
           isActive
-            ? 'bg-sidebar-current text-sidebar-current-ink'
+            ? 'bg-sidebar-brand font-semibold text-accent-solid-ink'
             : 'text-sidebar-ink-muted hover:bg-sidebar-hover hover:text-sidebar-ink',
         )
       }
     >
       {({ isActive }) => (
         <>
-          <Icon aria-hidden className={cn('h-4 w-4 shrink-0', isActive && 'text-sidebar-current-mark')} />
+          <Icon aria-hidden className="h-[18px] w-[18px] shrink-0" />
           <span className={cn('truncate', collapsed && 'lg:sr-only')}>{label}</span>
           {badge && (count ?? 0) > 0 && (
             <span
               className={cn(
-                'ml-auto rounded-full bg-sidebar-marker px-1.5 text-[0.6875rem] font-bold leading-4 text-accent-solid-ink',
+                'ml-auto rounded-full px-1.5 text-[0.6875rem] font-bold leading-[1.125rem]',
+                // An emerald count would vanish on the emerald row, so there it turns round.
+                isActive ? 'bg-accent-solid-ink text-sidebar-marker' : 'bg-sidebar-marker text-accent-solid-ink',
                 collapsed && 'lg:hidden',
               )}
             >
