@@ -568,8 +568,8 @@ export async function updateBooking(id: string, input: UpdateBookingInput, actor
 }
 
 /**
- * A booker taking back their own order. Waiting, rejected or expired, it never
- * became a sale and may go. Once the office has made a sale or a draft of it, it stays.
+ * Removing an order: a booker their own, the office anybody's. Waiting, rejected
+ * or expired, it never became a sale and may go. Once it is a sale or a draft, it stays.
  */
 export async function deleteBooking(id: string, actor: Actor): Promise<void> {
   await prisma.$transaction(async (tx) => {
@@ -578,12 +578,12 @@ export async function deleteBooking(id: string, actor: Actor): Promise<void> {
       where: { id },
       select: { bookerId: true, status: true },
     });
-    if (!booking || booking.bookerId !== actor.id) throw notFound('That order was not found.');
+    if (!booking || (booking.bookerId !== actor.id && !reviews(actor))) throw notFound('That order was not found.');
     if (booking.status === BookingStatus.APPROVED) {
       throw conflict('This order is already a sale, so it cannot be deleted.');
     }
     await tx.orderBooking.delete({ where: { id } });
-    logger.info({ bookingId: id, by: actor.id }, 'Order booking deleted by its booker');
+    logger.info({ bookingId: id, by: actor.id }, 'Order booking deleted');
   });
 }
 

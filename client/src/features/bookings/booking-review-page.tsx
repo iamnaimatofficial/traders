@@ -398,31 +398,44 @@ function ReviewEditor({
               </Callout>
             )}
 
-            {canApprove && (
-              <>
+            {/* Held at the foot of the window while the card runs past it. */}
+            <div className="sticky bottom-0 z-10 -mx-4 -mb-4 grid grid-cols-1 gap-2 rounded-b-[inherit] border-t border-line bg-surface px-4 py-3">
+              {canApprove && (
                 <Button
+                  variant="success"
                   onClick={() => submit('confirm')}
                   loading={approve.isPending && approve.variables === 'confirm'}
                   disabled={busy || stale || form.customerId === ''}
                 >
                   Confirm sale
                 </Button>
+              )}
+              <div className="flex flex-wrap gap-2 [&>*]:flex-1">
+                {canApprove && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => submit('draft')}
+                    loading={approve.isPending && approve.variables === 'draft'}
+                    disabled={busy || stale || form.customerId === ''}
+                  >
+                    Save as draft
+                  </Button>
+                )}
                 <Button
-                  variant="secondary"
-                  onClick={() => submit('draft')}
-                  loading={approve.isPending && approve.variables === 'draft'}
-                  disabled={busy || stale || form.customerId === ''}
+                  size="sm"
+                  variant="info"
+                  onClick={saveOnly}
+                  loading={save.isPending}
+                  disabled={busy || stale || !hasChanges(changes)}
                 >
-                  Save as draft
+                  Save changes
                 </Button>
-              </>
-            )}
-            <Button variant="secondary" onClick={saveOnly} loading={save.isPending} disabled={busy || stale || !hasChanges(changes)}>
-              Save changes
-            </Button>
-            <Button variant="ghost" onClick={() => setRejecting(true)} disabled={busy}>
-              Reject order
-            </Button>
+                <Button size="sm" variant="danger-soft" onClick={() => setRejecting(true)} disabled={busy}>
+                  Reject order
+                </Button>
+              </div>
+            </div>
           </Card>
         }
       >

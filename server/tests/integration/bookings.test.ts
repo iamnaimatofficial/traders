@@ -242,6 +242,25 @@ suite('order bookings', () => {
       await request(app).delete(`/api/bookings/${done.id}`).set('Cookie', bookerCookies).expect(409);
       expect(await prisma.orderBooking.count()).toBe(1);
     });
+
+    it('lets the office delete a booker’s order that is not a sale', async () => {
+      const waiting = await booked();
+      await request(app).delete(`/api/bookings/${waiting.id}`).set('Cookie', staffCookies).expect(204);
+
+      const rejected = await booked();
+      await request(app)
+        .post(`/api/bookings/${rejected.id}/reject`)
+        .set('Cookie', adminCookies)
+        .send({ reason: 'Shop closed' })
+        .expect(200);
+      await request(app).delete(`/api/bookings/${rejected.id}`).set('Cookie', adminCookies).expect(204);
+
+      const done = await booked();
+      await approve(done.id).expect(200);
+      await request(app).delete(`/api/bookings/${done.id}`).set('Cookie', adminCookies).expect(409);
+      expect(await prisma.orderBooking.count()).toBe(1);
+      expect(await prisma.invoice.count()).toBe(1);
+    });
   });
 
   // ---- reviewing ---------------------------------------------------------

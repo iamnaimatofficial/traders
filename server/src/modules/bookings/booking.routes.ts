@@ -41,7 +41,12 @@ bookingsRouter.patch(
   validate({ params: idParamSchema, body: updateBookingSchema }),
   asyncHandler(controller.update),
 );
-bookingsRouter.delete('/:id', requirePermission(BOOK), validate({ params: idParamSchema }), asyncHandler(controller.remove));
+bookingsRouter.delete(
+  '/:id',
+  requirePermission(BOOK, REVIEW),
+  validate({ params: idParamSchema }),
+  asyncHandler(controller.remove),
+);
 bookingsRouter.post(
   '/:id/approve',
   requirePermission(REVIEW),

@@ -3,16 +3,11 @@ import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useIsMutating, useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
-import { Callout } from '@/components/ui/callout';
 import { Card } from '@/components/ui/card';
-import { Combobox } from '@/components/ui/combobox';
 import type { ComboboxOption } from '@/components/ui/combobox';
 import { Dialog } from '@/components/ui/dialog';
-import { Field, Input, Select, Textarea } from '@/components/ui/field';
-import { SidePanelLayout } from '@/components/ui/layout';
 import { ErrorState, LoadingState } from '@/components/ui/states';
 import { Tabs } from '@/components/ui/tabs';
-import { PageHeading } from '@/components/app-shell';
 import { ApiError } from '@/lib/api';
 import { formatMoney, formatQuantity } from '@/lib/format';
 import { toast } from '@/lib/toast';
@@ -31,7 +26,8 @@ import type { BookingDetail, CreateBookingPayload } from './bookings.api';
 import { addToCart, cartProblem, cartTotals, customerNameOf, emptyDraft, toBookingPayload } from './cart';
 import type { CartLine, OrderDraft } from './cart';
 import { MyBookings } from './my-bookings';
-import { OrderCart } from './order-cart';
+import { OrderCart, OrderFooter } from './order-cart';
+import { OrderCustomer } from './order-customer';
 import { ProductBrowser } from './product-browser';
 import { UnitSheet } from './unit-sheet';
 
@@ -92,9 +88,14 @@ export function BookOrderPage() {
   });
   const currency = business.data?.currency ?? 'PKR';
 
+  // Taking an order works like a till: the window holds still and the lists
+  // scroll. The bookings already sent are an ordinary page.
+  const till = tab === 'new';
+
   return (
-    <>
-      <PageHeading title="Book order" description="Take a shop's order. The office checks it before it becomes a sale." />
+    <div data-fill-screen={till || undefined} className={till ? 'flex min-h-0 flex-1 flex-col' : undefined}>
+      {/* The tabs say where this is; a second title would cost a phone a row of products. */}
+      <h1 className="sr-only">Book order</h1>
       <Tabs<PageTab>
         label="Book order sections"
         value={tab}
@@ -103,10 +104,13 @@ export function BookOrderPage() {
           { id: 'new', label: 'New order' },
           { id: 'mine', label: 'My bookings' },
         ]}
+        className={till ? 'flex min-h-0 flex-1 flex-col' : undefined}
+        listClassName={till ? 'mb-2.5' : 'mb-4'}
+        panelClassName={till ? 'flex min-h-0 flex-1 flex-col' : undefined}
       >
         {tab === 'mine' ? <MyBookings currency={currency} /> : <NewOrder currency={currency} />}
       </Tabs>
-    </>
+    </div>
   );
 }
 
@@ -271,97 +275,6 @@ function NewOrder({ currency }: { currency: string }) {
     );
   }
 
-  const newCustomer = draft.newCustomer;
-  const startNewCustomer = (name: string) =>
-    update({
-      customerId: '',
-      customerName: '',
-      newCustomer: { name, phone: '', address: '', areaId: areaChoices.length === 1 && needsArea ? (areaChoices[0]?.id ?? '') : '' },
-    });
-  const editNewCustomer = (patch: Partial<NonNullable<OrderDraft['newCustomer']>>) => {
-    if (newCustomer) update({ newCustomer: { ...newCustomer, ...patch } });
-  };
-
-  const customerCard = (
-    <Card className="grid grid-cols-1 gap-3 p-4">
-      {newCustomer ? (
-        <>
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-h3">New customer</h2>
-            <Button size="sm" variant="ghost" onClick={() => update({ newCustomer: null })}>
-              Choose an existing customer
-            </Button>
-          </div>
-          <Field label="Shop or customer name" required>
-            {(control) => (
-              <Input {...control} autoComplete="off" value={newCustomer.name} onChange={(event) => editNewCustomer({ name: event.target.value })} />
-            )}
-          </Field>
-          <Field label="Phone">
-            {(control) => (
-              <Input {...control} type="tel" autoComplete="off" value={newCustomer.phone} onChange={(event) => editNewCustomer({ phone: event.target.value })} />
-            )}
-          </Field>
-          <Field label="Area" required={needsArea}>
-            {(control) => (
-              <Select {...control} value={newCustomer.areaId} onChange={(event) => editNewCustomer({ areaId: event.target.value })}>
-                <option value="">{needsArea ? 'Choose an area' : 'No area'}</option>
-                {areaChoices.map((area) => (
-                  <option key={area.id} value={area.id}>
-                    {area.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Field label="Address">
-            {(control) => (
-              <Textarea {...control} rows={2} value={newCustomer.address} onChange={(event) => editNewCustomer({ address: event.target.value })} />
-            )}
-          </Field>
-        </>
-      ) : (
-        <>
-          <Field label="Customer" required>
-            {(control) => (
-              <Combobox
-                {...control}
-                value={draft.customerId}
-                options={customerOptions}
-                placeholder="Search by name, phone or address"
-                allowClear
-                onChange={(customerId) =>
-                  update({
-                    customerId,
-                    customerName: customers.data?.find((customer) => customer.id === customerId)?.name ?? '',
-                  })
-                }
-                quickAdd={{ label: 'New customer', onSelect: startNewCustomer }}
-              />
-            )}
-          </Field>
-          <Button variant="secondary" size="sm" className="justify-self-start" onClick={() => startNewCustomer('')}>
-            + New customer
-          </Button>
-        </>
-      )}
-    </Card>
-  );
-
-  const sendControls = (
-    <div className="grid grid-cols-1 gap-2">
-      {error && <Callout tone="danger">{error}</Callout>}
-      <Button onClick={submit} loading={sending} disabled={draft.lines.length === 0}>
-        Send order
-      </Button>
-      {draft.lines.length > 0 && (
-        <Button variant="ghost" size="sm" disabled={sending} onClick={() => update(emptyDraft())}>
-          Clear order
-        </Button>
-      )}
-    </div>
-  );
-
   // Nothing may change while the order is on its way: a line added then would be
   // in neither the order sent nor the one left behind.
   const held = (content: ReactNode) => (
@@ -371,8 +284,22 @@ function NewOrder({ currency }: { currency: string }) {
   );
 
   const cart = held(<OrderCart draft={draft} currency={currency} onChange={update} />);
+  const footer = (
+    <OrderFooter
+      draft={draft}
+      currency={currency}
+      onChange={update}
+      error={error}
+      sending={sending}
+      onSend={submit}
+      onClear={() => update(emptyDraft())}
+    />
+  );
   const count = `${draft.lines.length} ${draft.lines.length === 1 ? 'item' : 'items'}`;
 
+  const customer = held(
+    <OrderCustomer draft={draft} options={customerOptions} areas={areaChoices} needsArea={needsArea} onChange={update} />,
+  );
   const browser = held(
     <ProductBrowser products={products.data ?? []} currency={currency} onPick={setPicked} inOrder={inOrder} />,
   );
@@ -380,23 +307,28 @@ function NewOrder({ currency }: { currency: string }) {
   return (
     <>
       {wide ? (
-        <SidePanelLayout
-          side={
-            <Card className="sticky top-4 grid max-h-[calc(100dvh-6rem)] grid-cols-1 gap-3 overflow-y-auto p-4">
+        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,22rem)] grid-rows-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,25rem)]">
+          <div className="flex min-h-0 min-w-0 flex-col gap-2.5">
+            {customer}
+            {browser}
+          </div>
+          <Card className="flex min-h-0 flex-col overflow-hidden">
+            <div className="flex shrink-0 items-baseline justify-between gap-2 border-b border-line px-4 py-2.5">
               <h2 className="text-h3">Order</h2>
+              <span className="text-caption text-ink-muted">{count}</span>
+            </div>
+            <div data-scroll className="slim-scroll relative min-h-0 flex-1 overflow-y-auto px-4">
               {cart}
-              {sendControls}
-            </Card>
-          }
-        >
-          {held(customerCard)}
-          {browser}
-        </SidePanelLayout>
+            </div>
+            <div className="shrink-0 border-t border-line bg-surface px-4 py-3">{footer}</div>
+          </Card>
+        </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 pb-24">
-          {held(customerCard)}
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5">
+          {customer}
           {browser}
-          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-surface px-4 py-3 shadow-2xl">
+          {/* Reaches the edges of the screen, and stays under the thumb. */}
+          <div className="sticky bottom-0 z-20 -mx-4 -mb-3 shrink-0 border-t border-line bg-surface px-4 py-2.5 md:-mx-8 md:px-8">
             <Button className="w-full justify-between" disabled={draft.lines.length === 0} onClick={() => setCartOpen(true)}>
               <span>
                 {count}, {formatMoney(totals.total, currency)}
@@ -404,8 +336,10 @@ function NewOrder({ currency }: { currency: string }) {
               <span>View order</span>
             </Button>
           </div>
-          <Dialog open={cartOpen} onClose={() => setCartOpen(false)} title="Order" footer={sendControls}>
-            <div className="px-5 py-3">{cart}</div>
+          <Dialog open={cartOpen} onClose={() => setCartOpen(false)} title="Order" footer={footer}>
+            <div data-scroll className="px-5 py-1">
+              {cart}
+            </div>
           </Dialog>
         </div>
       )}

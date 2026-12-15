@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, onlineManager } from '@tanstack/react-query';
@@ -89,6 +89,13 @@ const send = async (user: User) => {
 };
 
 const sent = () => stub!.calls.filter((call) => call.key === 'POST /api/bookings');
+
+/** A till-sized screen, where the order sits beside the products. */
+const wideScreen = () =>
+  vi.spyOn(window, 'matchMedia').mockImplementation(
+    (query) =>
+      ({ matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }) as unknown as MediaQueryList,
+  );
 
 describe('booking an order', () => {
   it('sends the chosen unit at its list price, with no payment', async () => {
@@ -202,7 +209,10 @@ describe('booking an order', () => {
     const user = open({ 'POST /api/bookings': dataResponse({ id: 'bk1', number: 'BK-000001' }, 201) });
     await screen.findByRole('button', { name: /basmati rice/i });
     await user.click(screen.getByRole('button', { name: '+ New customer' }));
-    await user.type(screen.getByLabelText(/shop or customer name/i), 'Noor Store');
+    const sheet = () => screen.getByRole('dialog', { name: 'New customer' });
+    await user.type(within(sheet()).getByLabelText(/shop or customer name/i), 'Noor Store');
+    await user.click(within(sheet()).getByRole('button', { name: 'Done' }));
+    expect(screen.getByText('Noor Store')).toBeInTheDocument();
     await addCartons(user, '1');
     await send(user);
 
@@ -211,11 +221,60 @@ describe('booking an order', () => {
     expect(sent()).toHaveLength(0);
 
     await user.click(within(dialog).getByRole('button', { name: /close/i }));
-    await user.selectOptions(screen.getByLabelText(/^area/i), 'a2');
+    await user.click(screen.getByRole('button', { name: 'Edit new customer' }));
+    await user.selectOptions(within(sheet()).getByLabelText(/^area/i), 'a2');
+    await user.click(within(sheet()).getByRole('button', { name: 'Done' }));
     await send(user);
 
     await waitFor(() => expect(sent()).toHaveLength(1));
     expect(sent()[0]?.body).toMatchObject({ newCustomer: { name: 'Noor Store', areaId: 'a2', phone: null } });
     expect(sent()[0]?.body).not.toHaveProperty('customerId');
+  });
+
+  it('goes back to the list of customers when a new one was opened by mistake', async () => {
+    const user = open();
+    await screen.findByRole('button', { name: /basmati rice/i });
+
+    await user.click(screen.getByRole('button', { name: '+ New customer' }));
+    await user.click(within(screen.getByRole('dialog', { name: 'New customer' })).getByRole('button', { name: 'Done' }));
+
+    expect(screen.getByRole('combobox', { name: /customer/i })).toBeInTheDocument();
+  });
+
+  // The till layout: the products and the order's lines scroll, the button does not.
+  it('keeps Send order in place while the products and the order scroll', async () => {
+    wideScreen();
+    const user = open();
+    await addCartons(user, '1');
+
+    const send = screen.getByRole('button', { name: 'Send order' });
+    expect(send.closest('[data-scroll]')).toBeNull();
+    expect(screen.getByRole('button', { name: /remove basmati rice/i }).closest('[data-scroll]')).not.toBeNull();
+    expect(screen.getByRole('button', { name: /^basmati rice 5kg/i }).closest('[data-scroll]')).not.toBeNull();
+  });
+
+  it('shows the discount and total beside Send order', async () => {
+    const user = open();
+    await addCartons(user, '2');
+    await user.click(screen.getByRole('button', { name: /view order/i }));
+    const dialog = screen.getByRole('dialog', { name: 'Order' });
+    await user.type(within(dialog).getByRole('textbox', { name: 'Order discount' }), '100');
+
+    const footer = within(dialog).getByRole('button', { name: 'Send order' }).closest('[data-order-footer]') as HTMLElement;
+    expect(footer).toHaveTextContent('2,300.00');
+    expect(within(footer).getByRole('textbox', { name: 'Order discount' })).toHaveValue('100');
+  });
+
+  it('empties the order only on a second tap', async () => {
+    const user = open();
+    await addCartons(user, '1');
+    await user.click(screen.getByRole('button', { name: /view order/i }));
+    const dialog = screen.getByRole('dialog', { name: 'Order' });
+
+    await user.click(within(dialog).getByRole('button', { name: 'Clear' }));
+    expect(within(dialog).getByText('Basmati Rice 5kg')).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Clear all?' }));
+    expect(within(dialog).queryByText('Basmati Rice 5kg')).not.toBeInTheDocument();
   });
 });

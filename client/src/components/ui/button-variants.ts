@@ -9,7 +9,7 @@ import { cn } from '@/lib/cn';
  * breaks React Fast Refresh.
  */
 
-export type ButtonVariant = 'primary' | 'secondary' | 'destructive' | 'ghost';
+export type ButtonVariant = 'primary' | 'secondary' | 'destructive' | 'ghost' | 'success' | 'info' | 'danger-soft';
 export type ButtonSize = 'sm' | 'md';
 
 const VARIANTS: Record<ButtonVariant, string> = {
@@ -23,6 +23,12 @@ const VARIANTS: Record<ButtonVariant, string> = {
   secondary: 'border border-line bg-surface text-ink shadow-xs hover:bg-surface-sunken',
   destructive: 'bg-danger text-white hover:bg-danger-solid',
   ghost: 'text-ink-muted hover:bg-surface-sunken hover:text-ink',
+  // Row actions, told apart by colour as well as by word: green makes a sale,
+  // indigo only looks, red takes something away. The two tints stay quieter than
+  // the green, so a list of them still has one thing to press first.
+  success: 'bg-accent text-accent-ink shadow-xs hover:bg-accent-hover active:bg-accent-active',
+  info: 'border border-info-line bg-info-surface text-info hover:border-info-solid',
+  'danger-soft': 'border border-danger-line bg-danger-surface text-danger hover:border-danger-solid',
 };
 
 /**

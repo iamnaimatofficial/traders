@@ -58,6 +58,8 @@ export interface NavGroup {
   /** `null` renders no heading — used for the single-item landing group. */
   label: string | null;
   items: NavItem[];
+  /** Kept at the foot of the sidebar, below the list that scrolls, with no heading. */
+  pinned?: boolean;
 }
 
 /**
@@ -211,6 +213,7 @@ export const NAV_GROUPS: NavGroup[] = [
   {
     id: 'admin',
     label: 'Administration',
+    pinned: true,
     items: [
       {
         to: '/settings',

@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react';
-import { LayoutGrid, Search, Table2 } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { Search } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/field';
 import { ProductImage } from '@/components/ui/product-image';
@@ -46,6 +46,13 @@ export function ProductBrowser({ products, currency, onPick, inOrder }: ProductB
   const [category, setCategory] = useState('');
   const [view, setView] = useState<View>(readView);
   const [shown, setShown] = useState(PAGE);
+  const list = useRef<HTMLDivElement>(null);
+
+  /** A new search or category starts from its first product. */
+  const restart = () => {
+    setShown(PAGE);
+    if (list.current) list.current.scrollTop = 0;
+  };
 
   const chooseView = (next: View) => {
     setView(next);
@@ -75,8 +82,8 @@ export function ProductBrowser({ products, currency, onPick, inOrder }: ProductB
   const visible = matching.slice(0, shown);
 
   return (
-    <section aria-label="Products" className="grid grid-cols-1 gap-3">
-      <div className="flex flex-wrap items-center gap-2">
+    <section aria-label="Products" className="flex min-h-0 flex-1 flex-col gap-2.5">
+      <div className="flex shrink-0 items-center gap-2">
         <div className="relative min-w-0 flex-1">
           <Search aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-ink-subtle" />
           <Input
@@ -87,7 +94,7 @@ export function ProductBrowser({ products, currency, onPick, inOrder }: ProductB
             value={term}
             onChange={(event) => {
               setTerm(event.target.value);
-              setShown(PAGE);
+              restart();
             }}
           />
         </div>
@@ -101,13 +108,10 @@ export function ProductBrowser({ products, currency, onPick, inOrder }: ProductB
             { value: 'table', label: 'Table' },
           ]}
         />
-        <span aria-hidden className="hidden text-ink-subtle sm:block">
-          {view === 'grid' ? <LayoutGrid className="h-4 w-4" /> : <Table2 className="h-4 w-4" />}
-        </span>
       </div>
 
       {categories.length > 1 && (
-        <div role="group" aria-label="Category" className="flex gap-2 overflow-x-auto pb-1 [scrollbar-width:none]">
+        <div role="group" aria-label="Category" className="flex shrink-0 gap-2 overflow-x-auto [scrollbar-width:none]">
           {[['', 'All'] as const, ...categories].map(([id, name]) => (
             <button
               key={id || 'all'}
@@ -115,7 +119,7 @@ export function ProductBrowser({ products, currency, onPick, inOrder }: ProductB
               aria-pressed={category === id}
               onClick={() => {
                 setCategory(id);
-                setShown(PAGE);
+                restart();
               }}
               className={cn(
                 'shrink-0 whitespace-nowrap rounded-full border px-3 py-1.5 text-body-sm font-medium transition',
@@ -128,12 +132,14 @@ export function ProductBrowser({ products, currency, onPick, inOrder }: ProductB
         </div>
       )}
 
+      {/* The only part of the catalogue that scrolls: search and categories stay put. */}
+      <div ref={list} data-scroll className="slim-scroll relative min-h-0 flex-1 overflow-y-auto p-0.5">
       {sellable.length === 0 ? (
         <EmptyState compact description="Nothing is in stock at the moment." />
       ) : matching.length === 0 ? (
         <EmptyState compact description="No product matches. Try another word or category." />
       ) : view === 'grid' ? (
-        <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-4">
+        <ul className="grid grid-cols-2 gap-2.5 sm:grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))]">
           {visible.map((product) => (
             <li key={product.id} className="grid grid-cols-1">
               <button
@@ -141,7 +147,7 @@ export function ProductBrowser({ products, currency, onPick, inOrder }: ProductB
                 onClick={() => onPick(product)}
                 className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface p-2 text-left shadow-xs transition hover:border-brand disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-line"
               >
-                <ProductImage src={product.imagePath} className="h-28 w-full sm:h-32" />
+                <ProductImage src={product.imagePath} className="h-24 w-full sm:h-28" />
                 <span className="line-clamp-2 text-body-sm font-semibold text-ink">{product.name}</span>
                 <span className="tabular text-body-sm text-ink">
                   {formatMoney(product.sellingPrice, currency)} / {product.unit}
@@ -208,10 +214,11 @@ export function ProductBrowser({ products, currency, onPick, inOrder }: ProductB
       )}
 
       {matching.length > visible.length && (
-        <Button variant="ghost" onClick={() => setShown((count) => count + PAGE)}>
+        <Button variant="ghost" className="mt-2 w-full" onClick={() => setShown((count) => count + PAGE)}>
           Show more ({matching.length - visible.length} left)
         </Button>
       )}
+      </div>
     </section>
   );
 }

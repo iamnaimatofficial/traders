@@ -13,6 +13,11 @@ export function bookingStatusOf(booking: Pick<BookingSummary, 'state' | 'invoice
   return { label: 'Confirmed', tone: 'success' };
 }
 
+/** Still the office's to confirm: not dealt with, and not out of time. */
+export function isWaiting(booking: Pick<BookingSummary, 'state' | 'expiresAt'>, now: number = Date.now()): boolean {
+  return booking.state === 'PENDING' && Date.parse(booking.expiresAt) > now;
+}
+
 /** How long a waiting order has before it expires. */
 export function timeLeft(expiresAt: string, now: number = Date.now()): string {
   const minutes = Math.floor((Date.parse(expiresAt) - now) / 60_000);
