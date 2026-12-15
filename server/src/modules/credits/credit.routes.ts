@@ -50,15 +50,18 @@ creditsRouter.get(
   validate({ query: listOutstandingQuerySchema }),
   asyncHandler(suppliers.listOutstanding),
 );
+// A supplier's statement lists every delivery with what it cost.
 creditsRouter.get(
   '/suppliers/:id/ledger',
   requirePermission(PERMISSIONS.CREDITS_VIEW),
+  requirePermission(PERMISSIONS.COSTS_VIEW),
   validate({ params: idParamSchema, query: listLedgerQuerySchema }),
   asyncHandler(suppliers.ledger),
 );
 creditsRouter.get(
   '/suppliers/:id/ledger/export',
   requirePermission(PERMISSIONS.CREDITS_VIEW),
+  requirePermission(PERMISSIONS.COSTS_VIEW),
   validate({ params: idParamSchema, query: ledgerExportQuerySchema }),
   asyncHandler(suppliers.exportStatement),
 );

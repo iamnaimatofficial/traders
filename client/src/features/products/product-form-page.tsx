@@ -33,6 +33,8 @@ import {
   uploadProductImage,
 } from './products.api';
 import type { Product } from './products.api';
+import { PERMISSIONS } from '@/features/auth/permissions';
+import { useSession } from '@/features/auth/session';
 
 /**
  * Add and edit a product, as a page rather than a dialog.
@@ -99,6 +101,13 @@ const productFormSchema = z.object({
   active: z.boolean(),
 });
 
+/**
+ * The same form for somebody editing a product without seeing costs: what it
+ * cost is neither shown to them nor sent back. Adding a product still asks,
+ * since there is nothing stored yet to reveal.
+ */
+const productFormSchemaWithoutCost = productFormSchema.extend({ purchasePrice: z.string() });
+
 type ProductFormValues = z.infer<typeof productFormSchema>;
 
 const FIELDS = [
@@ -162,7 +171,7 @@ function valuesOf(product: Product): ProductFormValues {
       wholesalePrice: unit.wholesalePrice ?? '',
       barcode: unit.barcode ?? '',
     })),
-    purchasePrice: product.purchasePrice,
+    purchasePrice: product.purchasePrice ?? '',
     sellingPrice: product.sellingPrice,
     wholesalePrice: product.wholesalePrice ?? '',
     minimumStock: product.minimumStock,
@@ -206,6 +215,8 @@ export function ProductFormPage() {
 
 function ProductForm({ product, onDone }: { product: Product | null; onDone: (saved: Product) => void }) {
   const isEdit = product !== null;
+  const { can } = useSession();
+  const asksCost = !isEdit || can(PERMISSIONS.COSTS_VIEW);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [formError, setFormError] = useState<string | null>(null);
@@ -223,7 +234,7 @@ function ProductForm({ product, onDone }: { product: Product | null; onDone: (sa
   });
 
   const form = useForm<ProductFormValues>({
-    resolver: zodResolver(productFormSchema),
+    resolver: zodResolver(asksCost ? productFormSchema : productFormSchemaWithoutCost),
     defaultValues: product ? valuesOf(product) : emptyValues,
   });
   const { control } = form;
@@ -288,7 +299,7 @@ function ProductForm({ product, onDone }: { product: Product | null; onDone: (sa
           wholesalePrice: blankToNull(unit.wholesalePrice),
           barcode: blankToNull(unit.barcode),
         })),
-        purchasePrice: values.purchasePrice.trim(),
+        ...(asksCost ? { purchasePrice: values.purchasePrice.trim() } : {}),
         sellingPrice: values.sellingPrice.trim(),
         wholesalePrice: blankToNull(values.wholesalePrice),
         minimumStock: values.minimumStock.trim() === '' ? '0' : values.minimumStock.trim(),
@@ -426,11 +437,13 @@ function ProductForm({ product, onDone }: { product: Product | null; onDone: (sa
         <Card>
           <CardHeader title="Pricing" description={`Per one ${baseUnitName}. Selling units carry their own prices.`} />
           <CardBody className={FORM_GRID}>
-            <Field label="Purchase price" required error={form.formState.errors.purchasePrice?.message}>
-              {(controlProps) => (
-                <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('purchasePrice')} />
-              )}
-            </Field>
+            {asksCost && (
+              <Field label="Purchase price" required error={form.formState.errors.purchasePrice?.message}>
+                {(controlProps) => (
+                  <Input {...controlProps} inputMode="decimal" placeholder="0.00" {...form.register('purchasePrice')} />
+                )}
+              </Field>
+            )}
 
             <Field label="Selling price" required error={form.formState.errors.sellingPrice?.message}>
               {(controlProps) => (

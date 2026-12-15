@@ -29,10 +29,9 @@ const readView = (): View => {
   }
 };
 
-const outOfStock = (product: ProductOption) => !(Number(product.currentStock) > 0);
+const inStock = (product: ProductOption) => Number(product.currentStock) > 0;
 
-const stockText = (product: ProductOption) =>
-  outOfStock(product) ? 'Out of stock' : `${formatQuantity(product.currentStock)} ${product.unit}`;
+const stockText = (product: ProductOption) => `${formatQuantity(product.currentStock)} ${product.unit}`;
 
 export interface ProductBrowserProps {
   products: readonly ProductOption[];
@@ -57,17 +56,21 @@ export function ProductBrowser({ products, currency, onPick, inOrder }: ProductB
     }
   };
 
+  // Only what can be sold today. The list arrives with the active products;
+  // the ones with an empty shelf are left out here, saved copy and all.
+  const sellable = useMemo(() => products.filter(inStock), [products]);
+
   const categories = useMemo(() => {
     const names = new Map<string, string>();
-    for (const product of products) {
+    for (const product of sellable) {
       if (product.category) names.set(product.category.id, product.category.name);
     }
     return [...names].sort((a, b) => a[1].localeCompare(b[1]));
-  }, [products]);
+  }, [sellable]);
 
   const matching = useMemo(
-    () => searchProducts(products, term).filter((product) => !category || product.category?.id === category),
-    [products, term, category],
+    () => searchProducts(sellable, term).filter((product) => !category || product.category?.id === category),
+    [sellable, term, category],
   );
   const visible = matching.slice(0, shown);
 
@@ -125,7 +128,9 @@ export function ProductBrowser({ products, currency, onPick, inOrder }: ProductB
         </div>
       )}
 
-      {matching.length === 0 ? (
+      {sellable.length === 0 ? (
+        <EmptyState compact description="Nothing is in stock at the moment." />
+      ) : matching.length === 0 ? (
         <EmptyState compact description="No product matches. Try another word or category." />
       ) : view === 'grid' ? (
         <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 2xl:grid-cols-4">
@@ -134,7 +139,6 @@ export function ProductBrowser({ products, currency, onPick, inOrder }: ProductB
               <button
                 type="button"
                 onClick={() => onPick(product)}
-                disabled={outOfStock(product)}
                 className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface p-2 text-left shadow-xs transition hover:border-brand disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-line"
               >
                 <ProductImage src={product.imagePath} className="h-28 w-full sm:h-32" />
@@ -142,7 +146,7 @@ export function ProductBrowser({ products, currency, onPick, inOrder }: ProductB
                 <span className="tabular text-body-sm text-ink">
                   {formatMoney(product.sellingPrice, currency)} / {product.unit}
                 </span>
-                <span className={cn('text-caption', outOfStock(product) ? 'text-danger' : 'text-ink-muted')}>
+                <span className="text-caption text-ink-muted">
                   {stockText(product)}
                   {(product.units?.length ?? 0) > 0 && ` · also ${product.units.map((unit) => unit.unitName).join(', ')}`}
                 </span>
@@ -170,7 +174,7 @@ export function ProductBrowser({ products, currency, onPick, inOrder }: ProductB
             </thead>
             <tbody className="divide-y divide-line">
               {visible.map((product) => (
-                <tr key={product.id} className={cn(outOfStock(product) && 'opacity-50')}>
+                <tr key={product.id}>
                   <td className="px-3 py-2">
                     <div className="flex items-center gap-3">
                       <ProductImage src={product.imagePath} size="md" />
@@ -190,7 +194,6 @@ export function ProductBrowser({ products, currency, onPick, inOrder }: ProductB
                     <Button
                       size="sm"
                       variant="secondary"
-                      disabled={outOfStock(product)}
                       onClick={() => onPick(product)}
                       aria-label={`Add ${product.name}`}
                     >

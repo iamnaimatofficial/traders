@@ -12,7 +12,7 @@ import { useSession } from '@/features/auth/session';
 import { OfflineSync } from '@/features/offline/offline-sync';
 import { ConnectionBanner, OutboxButton } from '@/features/offline/outbox-panel';
 import { CommandPalette } from './command-palette';
-import { NAV_GROUPS, crumbsFor } from './nav-model';
+import { NAV_GROUPS, canOpen, crumbsFor } from './nav-model';
 import type { NavItem } from './nav-model';
 
 /** What a sidebar count is a count of, read after the number by a screen reader. */
@@ -92,7 +92,7 @@ export function AppShell() {
     return () => document.removeEventListener('keydown', onKeyDown);
   }, []);
 
-  const canSee = useCallback((item: NavItem) => !item.anyOf || can(...item.anyOf), [can]);
+  const canSee = useCallback((item: NavItem) => canOpen(item, user?.permissions ?? []), [user]);
 
   // Counts for the items that carry a badge, fetched only when that item is
   // visible to this user. A count that cannot load leaves the badge off.

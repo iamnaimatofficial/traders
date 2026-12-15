@@ -96,6 +96,7 @@ const TEXT: [string, string][] = [
   ['info', 'info-surface'],
   ['sidebar-ink-muted', 'sidebar-surface'],
   ['sidebar-ink-subtle', 'sidebar-surface'],
+  ['sidebar-current-ink', 'sidebar-current'],
   ['sidebar-marker', 'sidebar-surface'],
   ['sidebar-danger', 'sidebar-surface'],
   ['sidebar-warning', 'sidebar-surface'],
@@ -115,6 +116,7 @@ const MARKS: [string, string][] = [
   ['info-solid', 'surface'],
   ['chart-1', 'surface'],
   ['chart-profit', 'surface'],
+  ['sidebar-current-mark', 'sidebar-current'],
 ];
 
 const { light, dark } = palettes();

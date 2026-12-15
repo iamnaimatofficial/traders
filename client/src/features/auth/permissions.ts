@@ -43,6 +43,8 @@ export const PERMISSIONS = {
 
   DASHBOARD_VIEW: 'dashboard.view',
   REPORTS_VIEW: 'reports.view',
+  /** Cost prices, stock value at cost and profit. */
+  COSTS_VIEW: 'costs.view',
 
   USERS_MANAGE: 'users.manage',
   ROLES_MANAGE: 'roles.manage',

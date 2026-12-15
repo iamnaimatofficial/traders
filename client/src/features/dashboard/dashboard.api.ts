@@ -7,16 +7,17 @@ export type InvoiceStatus = 'POSTED' | 'CANCELLED';
 /** The headline lines of a profit and loss statement, as decimal strings. */
 export interface DashboardProfitFigures {
   revenue: string;
-  costOfGoodsSold: string;
+  /** This and the other cost and profit figures are left out for someone who may not see costs. */
+  costOfGoodsSold?: string;
   /** `revenue − costOfGoodsSold`. */
-  grossProfit: string;
+  grossProfit?: string;
   expenses: string;
   expenseCount: number;
   /** `grossProfit − expenses`. */
-  netProfit: string;
+  netProfit?: string;
   /** Shares of revenue, one decimal ("25.2"); null with no sales. */
-  grossMargin: string | null;
-  netMargin: string | null;
+  grossMargin?: string | null;
+  netMargin?: string | null;
   /** Running costs as a share of sales. */
   expenseShare: string | null;
 }
@@ -42,15 +43,15 @@ export interface DashboardSummary {
       date: string;
       sales: string;
       received: string;
-      grossProfit: string;
+      grossProfit?: string;
       salesChange: string | null;
       receivedChange: string | null;
-      grossProfitChange: string | null;
+      grossProfitChange?: string | null;
     };
     month: { from: string; to: string; sales: string; salesChange: string | null };
   };
   /** Gross profit for each of the last 7 local days, oldest first, ending today. */
-  profitTrend: { date: string; grossProfit: string }[];
+  profitTrend?: { date: string; grossProfit: string }[];
   sales: { todayTotal: string; todayCount: number; monthTotal: string; monthCount: number };
   /**
    * Today's money by where it stands, rather than by what was sold.
@@ -117,11 +118,11 @@ export interface DashboardSummary {
 /** Revenue, cost, expenses and what is left, over the same window as the charts. */
 export interface DashboardProfitSummary {
   revenue: string;
-  costOfGoodsSold: string;
-  grossProfit: string;
+  costOfGoodsSold?: string;
+  grossProfit?: string;
   expenses: string;
   expenseCount: number;
-  netProfit: string;
+  netProfit?: string;
   /** Largest first. */
   byCategory: { categoryId: string; categoryName: string; amount: string; count: number }[];
 }
@@ -138,7 +139,7 @@ export interface DashboardCharts {
   currency: string;
   days: number;
   /** One point per local day, including days with no sales. */
-  salesOverview: { date: string; total: string; cost: string; profit: string; invoices: number }[];
+  salesOverview: { date: string; total: string; cost?: string; profit?: string; invoices: number }[];
   /** One point per local day, including days when nothing was collected. */
   cashCollected: { date: string; amount: string; receipts: number }[];
   topProducts: { productId: string; name: string; sku: string; quantity: string; revenue: string }[];
@@ -209,8 +210,8 @@ export interface SalesInsight {
     creditShare: string | null;
   };
   /** Twelve local months, oldest first, the current one to date; `month` is `YYYY-MM`. */
-  months: { month: string; sales: string; grossProfit: string }[];
-  categories: { categoryId: string; name: string; sales: string; grossProfit: string; margin: string | null }[];
+  months: { month: string; sales: string; grossProfit?: string }[];
+  categories: { categoryId: string; name: string; sales: string; grossProfit?: string; margin?: string | null }[];
   /** `weekday` 0 is Monday; `hour` is the local hour the sale was recorded. */
   hours: { from: number; to: number; cells: { weekday: number; hour: number; sales: string; invoices: number }[] };
 }
@@ -236,16 +237,16 @@ export interface MoneyInsight {
 export interface StockInsight {
   currency: string;
   days: number;
-  valueAtCost: string;
+  valueAtCost?: string;
   activeProducts: number;
   inStock: number;
   lowStock: number;
   outOfStock: number;
   daysLeft: { productId: string; name: string; unit: string; currentStock: string; perDay: string; daysLeft: number | null }[];
   slowMoving: {
-    totalValue: string;
+    totalValue?: string;
     count: number;
-    items: { productId: string; name: string; unit: string; currentStock: string; value: string; lastSoldAt: string | null }[];
+    items: { productId: string; name: string; unit: string; currentStock: string; value?: string; lastSoldAt: string | null }[];
   };
 }
 

@@ -44,6 +44,8 @@ export interface NavItem {
    * sidebar has no business knowing the names.
    */
   anyOf?: Permission[];
+  /** Left out for a role that books orders and does nothing else. */
+  notForBookingOnly?: boolean;
   available: boolean;
   /** Extra terms the command palette should match on, beyond the label. */
   keywords?: string[];
@@ -161,6 +163,8 @@ export const NAV_GROUPS: NavGroup[] = [
         icon: Users,
         // Order bookers read their own customers here; adding and editing stay hidden.
         anyOf: [PERMISSIONS.CUSTOMERS_MANAGE, PERMISSIONS.ORDERS_BOOK],
+        // With nothing but booking, customers are picked on the order itself.
+        notForBookingOnly: true,
         available: true,
         keywords: ['client', 'buyer'],
       },
@@ -219,6 +223,12 @@ export const NAV_GROUPS: NavGroup[] = [
     ],
   },
 ];
+
+/** Whether someone holding these permissions is offered this destination. */
+export function canOpen(item: NavItem, granted: readonly string[]): boolean {
+  if (item.notForBookingOnly && granted.every((permission) => permission === PERMISSIONS.ORDERS_BOOK)) return false;
+  return !item.anyOf || item.anyOf.some((permission) => granted.includes(permission));
+}
 
 /** Every item the current user may see, flattened. */
 export function visibleItems(canSee: (item: NavItem) => boolean): NavItem[] {

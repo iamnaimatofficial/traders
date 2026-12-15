@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import { validated } from '../../middleware/validate.js';
 import { created, ok, paginationMeta } from '../../utils/http.js';
 import { unauthenticated } from '../../utils/app-error.js';
+import { omit, seesCosts } from '../roles/costs.js';
 import * as service from './stock.service.js';
 import { recordBulkEntry } from './stock-bulk.service.js';
 import type {
@@ -25,7 +26,13 @@ export async function summary(_req: Request, res: Response): Promise<void> {
 export async function createMovement(req: Request, res: Response): Promise<void> {
   if (!req.user) throw unauthenticated();
   const { body } = validated<{ body: typeof createMovementSchema }>(req);
-  created(res, await service.recordManualMovement(body, req.user.id));
+  const recorded = await service.recordManualMovement(body, req.user.id);
+  if (seesCosts(req) || !recorded.purchase) {
+    created(res, recorded);
+    return;
+  }
+  // What they typed comes back to them; the cost price it averaged into does not.
+  created(res, { ...recorded, purchase: omit(recorded.purchase, 'costPrice', 'previousCostPrice') });
 }
 
 /** 201 for a delivery recorded now, 200 for one that had already been recorded under the same batch id. */
@@ -40,7 +47,8 @@ export async function createBulkEntry(req: Request, res: Response): Promise<void
 export async function listMovements(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof listMovementsQuerySchema }>(req);
   const { rows, total } = await service.listMovements(query);
-  ok(res, rows, paginationMeta(total, query.page, query.pageSize));
+  const shown = seesCosts(req) ? rows : rows.map((row) => omit(row, 'unitCost', 'totalCost'));
+  ok(res, shown, paginationMeta(total, query.page, query.pageSize));
 }
 
 export async function productDetail(req: Request, res: Response): Promise<void> {

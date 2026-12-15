@@ -56,6 +56,8 @@ export const PERMISSIONS = {
   // --- Insight ------------------------------------------------------------
   DASHBOARD_VIEW: 'dashboard.view',
   REPORTS_VIEW: 'reports.view',
+  /** Cost prices, stock value at cost and profit. Without it the server leaves them out. */
+  COSTS_VIEW: 'costs.view',
 
   // --- Payroll ------------------------------------------------------------
   /** Read pay, deductions and payslips for the whole staff. */
@@ -152,7 +154,12 @@ export const PERMISSION_CATALOGUE: PermissionGroup[] = [
     group: 'Insight',
     permissions: [
       { key: PERMISSIONS.DASHBOARD_VIEW, label: 'View the dashboard', description: 'The landing page: takings, profit, stock health.' },
-      { key: PERMISSIONS.REPORTS_VIEW, label: 'View reports', description: 'Run and export any of the reports.' },
+      { key: PERMISSIONS.REPORTS_VIEW, label: 'View reports', description: 'Run and export the reports.' },
+      {
+        key: PERMISSIONS.COSTS_VIEW,
+        label: 'See cost prices and profit',
+        description: 'Cost prices, stock value at cost, what deliveries cost, supplier statements and profit. Without it these are hidden.',
+      },
     ],
   },
   {
@@ -238,6 +245,7 @@ const STAFF_PERMISSIONS: Permission[] = [
   PERMISSIONS.EXPENSES_VIEW,
   PERMISSIONS.RECOVERY_VIEW,
   PERMISSIONS.REPORTS_VIEW,
+  PERMISSIONS.COSTS_VIEW,
 ];
 
 /**

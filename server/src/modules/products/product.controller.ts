@@ -3,6 +3,7 @@ import { validated } from '../../middleware/validate.js';
 import { CONTENT_TYPES, created, ok, paginationMeta, sendDocument } from '../../utils/http.js';
 import { unprocessable } from '../../utils/app-error.js';
 import { PERMISSIONS } from '../roles/permissions.js';
+import { omit, seesCosts } from '../roles/costs.js';
 import * as service from './product.service.js';
 import { importProducts } from './product-import.service.js';
 import { buildImportTemplate, getImportSpec } from './product-import.template.js';
@@ -16,30 +17,36 @@ import type {
 } from './product.schema.js';
 import type { idParamSchema } from '../../utils/query.js';
 
+/** A product as this person may be shown it: without what it cost, unless they may see that. */
+function shown(req: Request, product: service.ProductView) {
+  return seesCosts(req) ? product : omit(product, 'purchasePrice');
+}
+
 export async function list(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof listProductsQuerySchema }>(req);
   const { rows, total } = await service.listProducts(query);
-  ok(res, rows, paginationMeta(total, query.page, query.pageSize));
+  ok(res, rows.map((row) => shown(req, row)), paginationMeta(total, query.page, query.pageSize));
 }
 
 export async function stats(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof productStatsQuerySchema }>(req);
-  ok(res, await service.getProductStats(query));
+  const totals = await service.getProductStats(query);
+  ok(res, seesCosts(req) ? totals : omit(totals, 'stockValue'));
 }
 
 export async function detail(req: Request, res: Response): Promise<void> {
   const { params } = validated<{ params: typeof idParamSchema }>(req);
-  ok(res, await service.getProduct(params.id));
+  ok(res, shown(req, await service.getProduct(params.id)));
 }
 
 export async function create(req: Request, res: Response): Promise<void> {
   const { body } = validated<{ body: typeof createProductSchema }>(req);
-  created(res, await service.createProduct(body));
+  created(res, shown(req, await service.createProduct(body)));
 }
 
 export async function update(req: Request, res: Response): Promise<void> {
   const { params, body } = validated<{ params: typeof idParamSchema; body: typeof updateProductSchema }>(req);
-  ok(res, await service.updateProduct(params.id, body));
+  ok(res, shown(req, await service.updateProduct(params.id, body)));
 }
 
 export async function importSpec(_req: Request, res: Response): Promise<void> {

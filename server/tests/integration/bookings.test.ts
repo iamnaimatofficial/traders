@@ -233,7 +233,7 @@ suite('order bookings', () => {
       await request(app).patch(`/api/bookings/${mine.id}`).set('Cookie', bookerCookies).send({ notes: 'x' }).expect(403);
     });
 
-    it('lets a booker delete only a waiting order', async () => {
+    it('lets a booker delete a waiting order but not a sale', async () => {
       const waiting = await booked();
       await request(app).delete(`/api/bookings/${waiting.id}`).set('Cookie', bookerCookies).expect(204);
 

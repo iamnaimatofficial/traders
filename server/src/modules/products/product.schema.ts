@@ -74,6 +74,8 @@ const unitsField = z
 
 const productScopeShape = {
   categoryId: z.union([z.string().uuid('That category is not valid.'), z.literal('all')]).default('all'),
+  /** `true` leaves out what has nothing on the shelf. A word, since `?inStock=false` must not mean yes. */
+  inStock: z.enum(['true', 'false']).optional(),
 };
 
 /** Pages up to PICKER_PAGE_SIZE: the sale screen's product picker reads the whole active list at once. */

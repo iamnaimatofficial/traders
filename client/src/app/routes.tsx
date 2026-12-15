@@ -1,7 +1,9 @@
-import { Link, Route, Routes } from 'react-router-dom';
+import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/app-shell';
+import { canOpen, visibleItems } from '@/components/nav-model';
 import { Button } from '@/components/ui/button';
-import { EmptyState } from '@/components/ui/states';
+import { EmptyState, ForbiddenState } from '@/components/ui/states';
+import { useSession } from '@/features/auth/session';
 import { RedirectIfAuthenticated, RequireAuth, RequirePermission } from '@/features/auth/route-guards';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { LoginPage } from '@/features/auth/login-page';
@@ -33,6 +35,18 @@ import { ExpensesPage } from '@/features/expenses/expenses-page';
 import { RecoveryPage } from '@/features/recovery/recovery-page';
 
 /**
+ * "/" is where signing in lands. Whoever may not see the dashboard is taken to
+ * the first screen they can open, instead of being refused at the door.
+ */
+function HomeScreen() {
+  const { user, can } = useSession();
+  if (can(PERMISSIONS.DASHBOARD_VIEW)) return <DashboardPage />;
+
+  const [first] = visibleItems((item) => item.available && canOpen(item, user?.permissions ?? []));
+  return first ? <Navigate to={first.to} replace /> : <ForbiddenState />;
+}
+
+/**
  * Route configuration.
  *
  * Public routes are wrapped in `RedirectIfAuthenticated`; everything else sits
@@ -53,9 +67,7 @@ export function AppRoutes() {
           {/* Each screen sits behind the permission its own API calls need, so
               a user who reaches one by typing its URL is told plainly rather
               than shown a page that then fails every request it makes. */}
-          <Route element={<RequirePermission anyOf={[PERMISSIONS.DASHBOARD_VIEW]} />}>
-            <Route index element={<DashboardPage />} />
-          </Route>
+          <Route index element={<HomeScreen />} />
 
           {/* Order bookers read their own customers; the page hides adding and editing. */}
           <Route element={<RequirePermission anyOf={[PERMISSIONS.CUSTOMERS_MANAGE, PERMISSIONS.ORDERS_BOOK]} />}>

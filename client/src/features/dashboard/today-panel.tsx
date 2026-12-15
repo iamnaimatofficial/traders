@@ -31,8 +31,11 @@ const CELL_EDGES = ['', 'border-l', 'border-t xl:border-l xl:border-t-0', 'borde
  */
 export function TodayPanel({ data, links }: { data: DashboardSummary; links: { sales: string; profit: string } }) {
   const headingId = useId();
-  const { currency, sales, todayMoney, cash, profit, comparison, profitTrend } = data;
+  const { currency, sales, todayMoney, cash, profit, comparison, profitTrend = [] } = data;
   const trend = profitTrend.map((day) => Number(day.grossProfit));
+  // Absent, not zero: the server leaves profit out for someone who may not see it.
+  const { grossProfit, grossMargin, netProfit } = profit.today;
+  const showsProfit = grossProfit !== undefined && netProfit !== undefined;
 
   return (
     <section aria-labelledby={headingId} className="today-panel relative mb-6 overflow-hidden rounded-hero text-white">
@@ -47,7 +50,7 @@ export function TodayPanel({ data, links }: { data: DashboardSummary; links: { s
         <p className="text-caption text-sidebar-ink-subtle">Compared with last {weekdayOfKey(comparison.today.date)}</p>
       </div>
 
-      <div className="grid grid-cols-2 xl:grid-cols-[1fr_1fr_1fr_1.3fr]">
+      <div className={cn('grid grid-cols-2', showsProfit ? 'xl:grid-cols-[1fr_1fr_1fr_1.3fr]' : 'xl:grid-cols-3')}>
         <HeroFigure
           position={0}
           icon={FileText}
@@ -74,6 +77,8 @@ export function TodayPanel({ data, links }: { data: DashboardSummary; links: { s
         />
         <HeroFigure
           position={2}
+          // Three figures leave the third on a line of its own on a phone: it takes the whole line.
+          wide={!showsProfit}
           icon={Banknote}
           label="Cash in hand"
           value={<MoneyText value={cash.inHand} currency={currency} />}
@@ -83,19 +88,21 @@ export function TodayPanel({ data, links }: { data: DashboardSummary; links: { s
           detail={cash.openingDate ? undefined : 'No opening balance set, so this is movement only'}
           detailTone={cash.openingDate ? undefined : 'warning'}
         />
-        <HeroFigure
-          position={3}
-          icon={TrendingUp}
-          tint="emerald"
-          label="Gross profit"
-          to={links.profit}
-          value={<MoneyText value={profit.today.grossProfit} currency={currency} />}
-          valueTone={Number(profit.today.grossProfit) < 0 ? 'loss' : 'profit'}
-          change={comparison.today.grossProfitChange}
-          caption={profit.today.grossMargin === null ? 'No sales yet' : `${formatPercent(profit.today.grossMargin)} margin`}
-          detail={`Net ${formatMoney(profit.today.netProfit, currency)} after today's expenses`}
-          trend={trend}
-        />
+        {showsProfit && (
+          <HeroFigure
+            position={3}
+            icon={TrendingUp}
+            tint="emerald"
+            label="Gross profit"
+            to={links.profit}
+            value={<MoneyText value={grossProfit} currency={currency} />}
+            valueTone={Number(grossProfit) < 0 ? 'loss' : 'profit'}
+            change={comparison.today.grossProfitChange}
+            caption={grossMargin == null ? 'No sales yet' : `${formatPercent(grossMargin)} margin`}
+            detail={`Net ${formatMoney(netProfit, currency)} after today's expenses`}
+            trend={trend}
+          />
+        )}
       </div>
     </section>
   );
@@ -110,6 +117,7 @@ export function TodayPanel({ data, links }: { data: DashboardSummary; links: { s
  */
 function HeroFigure({
   position,
+  wide,
   icon: Icon,
   tint = 'glass',
   label,
@@ -123,6 +131,8 @@ function HeroFigure({
   trend,
 }: {
   position: 0 | 1 | 2 | 3;
+  /** Takes the whole row on a narrow screen. */
+  wide?: boolean;
   icon: LucideIcon;
   tint?: 'glass' | 'emerald';
   label: string;
@@ -141,6 +151,7 @@ function HeroFigure({
       className={cn(
         'kpi-card relative grid min-w-0 grid-cols-[auto_minmax(0,1fr)] content-start gap-x-2.5 border-white/[0.08] px-5 pb-6 pt-4 sm:px-6',
         CELL_EDGES[position],
+        wide && 'col-span-2 xl:col-span-1',
       )}
     >
       {to && (

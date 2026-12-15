@@ -567,16 +567,21 @@ export async function updateBooking(id: string, input: UpdateBookingInput, actor
   return getBooking(id, actor);
 }
 
-/** A booker taking back their own order before the office has decided on it. */
+/**
+ * A booker taking back their own order. Waiting, rejected or expired, it never
+ * became a sale and may go. Once the office has made a sale or a draft of it, it stays.
+ */
 export async function deleteBooking(id: string, actor: Actor): Promise<void> {
   await prisma.$transaction(async (tx) => {
     await lockBooking(tx, id);
     const booking = await tx.orderBooking.findUnique({
       where: { id },
-      select: { bookerId: true, status: true, expiresAt: true },
+      select: { bookerId: true, status: true },
     });
     if (!booking || booking.bookerId !== actor.id) throw notFound('That order was not found.');
-    assertWaiting(booking);
+    if (booking.status === BookingStatus.APPROVED) {
+      throw conflict('This order is already a sale, so it cannot be deleted.');
+    }
     await tx.orderBooking.delete({ where: { id } });
     logger.info({ bookingId: id, by: actor.id }, 'Order booking deleted by its booker');
   });

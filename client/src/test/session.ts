@@ -30,6 +30,7 @@ export const STAFF_PERMISSIONS: Permission[] = [
   PERMISSIONS.EXPENSES_VIEW,
   PERMISSIONS.RECOVERY_VIEW,
   PERMISSIONS.REPORTS_VIEW,
+  PERMISSIONS.COSTS_VIEW,
 ];
 
 /** Field work: books orders on a round and collects against it. */

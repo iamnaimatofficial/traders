@@ -34,20 +34,23 @@ function profitTone(amount: string): 'danger' | 'success' {
 export function MonthStrip({ data, monthStart }: { data: DashboardSummary; monthStart: string }) {
   const { currency, today, sales, profit, comparison } = data;
   const month = profit.month;
-  const pnl = reportPath('profit-summary', monthStart, today);
+  // The statement is offered only to someone who was sent its figures.
+  const pnl = month.netProfit === undefined ? undefined : reportPath('profit-summary', monthStart, today);
 
   return (
     <StatGrid
       title="This month"
       meta={formatDayRange(monthStart, today)}
       action={
-        <Link
-          to={pnl}
-          className="inline-flex items-center gap-0.5 rounded-sm text-body-sm font-semibold text-accent hover:underline"
-        >
-          Profit and loss report
-          <ChevronRight aria-hidden className="h-4 w-4" />
-        </Link>
+        pnl && (
+          <Link
+            to={pnl}
+            className="inline-flex items-center gap-0.5 rounded-sm text-body-sm font-semibold text-accent hover:underline"
+          >
+            Profit and loss report
+            <ChevronRight aria-hidden className="h-4 w-4" />
+          </Link>
+        )
       }
     >
       <StatTile
@@ -61,22 +64,24 @@ export function MonthStrip({ data, monthStart }: { data: DashboardSummary; month
         detail={countOf(sales.monthCount, 'invoice')}
         to={reportPath('sales-daily', monthStart, today)}
       />
-      <StatTile
-        icon={TrendingUp}
-        tint="emerald"
-        label="Gross profit"
-        value={<MoneyText value={month.grossProfit} currency={currency} />}
-        tone={Number(month.grossProfit) < 0 ? 'danger' : 'default'}
-        meter={{
-          percent: month.grossMargin,
-          tint: 'emerald',
-          caption:
-            month.grossMargin === null
-              ? `Goods cost ${formatMoney(month.costOfGoodsSold, currency)}`
-              : `${formatPercent(month.grossMargin)} margin, goods cost ${formatMoney(month.costOfGoodsSold, currency)}`,
-        }}
-        to={pnl}
-      />
+      {month.grossProfit !== undefined && month.costOfGoodsSold !== undefined && (
+        <StatTile
+          icon={TrendingUp}
+          tint="emerald"
+          label="Gross profit"
+          value={<MoneyText value={month.grossProfit} currency={currency} />}
+          tone={Number(month.grossProfit) < 0 ? 'danger' : 'default'}
+          meter={{
+            percent: month.grossMargin ?? null,
+            tint: 'emerald',
+            caption:
+              month.grossMargin == null
+                ? `Goods cost ${formatMoney(month.costOfGoodsSold, currency)}`
+                : `${formatPercent(month.grossMargin)} margin, goods cost ${formatMoney(month.costOfGoodsSold, currency)}`,
+          }}
+          to={pnl}
+        />
+      )}
       <StatTile
         icon={Receipt}
         tint="amber"
@@ -92,20 +97,22 @@ export function MonthStrip({ data, monthStart }: { data: DashboardSummary; month
         }}
         to="/expenses"
       />
-      <StatTile
-        icon={CircleDollarSign}
-        tint={Number(month.netProfit) < 0 ? 'rose' : 'emerald'}
-        label="Net profit"
-        value={<MoneyText value={month.netProfit} currency={currency} />}
-        tone={profitTone(month.netProfit)}
-        meter={{
-          percent: month.netMargin,
-          tint: 'emerald',
-          caption:
-            month.netMargin === null ? 'Gross profit less expenses' : `${formatPercent(month.netMargin)} margin after all costs`,
-        }}
-        to={pnl}
-      />
+      {month.netProfit !== undefined && (
+        <StatTile
+          icon={CircleDollarSign}
+          tint={Number(month.netProfit) < 0 ? 'rose' : 'emerald'}
+          label="Net profit"
+          value={<MoneyText value={month.netProfit} currency={currency} />}
+          tone={profitTone(month.netProfit)}
+          meter={{
+            percent: month.netMargin ?? null,
+            tint: 'emerald',
+            caption:
+              month.netMargin == null ? 'Gross profit less expenses' : `${formatPercent(month.netMargin)} margin after all costs`,
+          }}
+          to={pnl}
+        />
+      )}
     </StatGrid>
   );
 }

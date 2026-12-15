@@ -18,7 +18,8 @@ import { StatGrid, StatTile } from '@/components/ui/stat-tile';
 import { ErrorState, LoadingState } from '@/components/ui/states';
 import { formatMoney } from '@/lib/format';
 import { cn } from '@/lib/cn';
-import { useCurrentUser } from '@/features/auth/session';
+import { PERMISSIONS } from '@/features/auth/permissions';
+import { useCurrentUser, useSession } from '@/features/auth/session';
 import { categorise } from './report-catalog';
 import { usePinnedReports } from './report-pins';
 import { fetchReport, reportQueryKey } from './reports.api';
@@ -309,7 +310,9 @@ function ReportLink({ to, report, badge }: { to: string; report: ReportCatalogue
 function SummaryCards({ range, hrefFor }: { range: SummaryRange; hrefFor: (key: ReportKey) => string }) {
   const sales = useSummaryReport('sales-daily', range);
   const cash = useSummaryReport('cash-daily', range);
-  const profit = useSummaryReport('profit', range);
+  const { can } = useSession();
+  const seesCosts = can(PERMISSIONS.COSTS_VIEW);
+  const profit = useSummaryReport('profit', range, seesCosts);
   const owing = useSummaryReport('credit-customers', { from: '', to: '' });
   const lowStock = useSummaryReport('stock-low', { from: '', to: '' });
 
@@ -351,14 +354,16 @@ function SummaryCards({ range, hrefFor }: { range: SummaryRange; hrefFor: (key: 
         to={hrefFor('cash-daily')}
       />
 
-      <StatTile
-        icon={TrendingUp}
-        tint="emerald"
-        label="Gross profit"
-        value={money(profit, 'grossProfit', currency)}
-        detail={detailFor(profit, () => 'Sales less cost of goods, before expenses')}
-        to={hrefFor('profit')}
-      />
+      {seesCosts && (
+        <StatTile
+          icon={TrendingUp}
+          tint="emerald"
+          label="Gross profit"
+          value={money(profit, 'grossProfit', currency)}
+          detail={detailFor(profit, () => 'Sales less cost of goods, before expenses')}
+          to={hrefFor('profit')}
+        />
+      )}
 
       <StatTile
         icon={HandCoins}
@@ -402,11 +407,12 @@ type SummaryQuery = ReturnType<typeof useSummaryReport>;
  * `keepPreviousData` on purpose: changing the period should redraw the figures
  * when they arrive, not empty all five cards in the meantime.
  */
-function useSummaryReport(key: ReportKey, range: SummaryRange) {
+function useSummaryReport(key: ReportKey, range: SummaryRange, enabled = true) {
   const query: ReportQuery = { dateFrom: range.from, dateTo: range.to };
   return useQuery({
     queryKey: reportQueryKey(key, query),
     queryFn: ({ signal }) => fetchReport(key, query, signal),
+    enabled,
     placeholderData: keepPreviousData,
     staleTime: 60_000,
   });

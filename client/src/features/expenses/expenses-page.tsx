@@ -46,6 +46,7 @@ const PAGE_SIZE = 15;
 export function ExpensesPage() {
   const { can } = useSession();
   const canManage = can(PERMISSIONS.EXPENSES_MANAGE);
+  const seesCosts = can(PERMISSIONS.COSTS_VIEW);
 
   // Computed once per mount rather than on every render, so the default range
   // is stable while the screen is open.
@@ -187,7 +188,7 @@ export function ExpensesPage() {
       {/* The cards follow the dates but not the category: profit is a question
           about the whole shop over a period, not about one kind of spending. */}
       <KpiBand
-        label="Profit and expenses"
+        label={seesCosts ? 'Profit and expenses' : 'Sales and expenses'}
         scope={[describeRange(filters.dateFrom, filters.dateTo)]}
         isPending={summary.isPending}
         isError={summary.isError}
@@ -200,13 +201,15 @@ export function ExpensesPage() {
           value={summary.data && <MoneyText value={summary.data.revenue} currency={currency} />}
           detail="Posted invoices"
         />
-        <KpiCard
-          icon={TrendingUp}
-          tint="emerald"
-          label="Gross profit"
-          value={summary.data && <MoneyText value={summary.data.grossProfit} currency={currency} />}
-          detail={summary.data && `Goods cost ${formatMoney(summary.data.costOfGoodsSold, currency)}`}
-        />
+        {seesCosts && (
+          <KpiCard
+            icon={TrendingUp}
+            tint="emerald"
+            label="Gross profit"
+            value={summary.data && <MoneyText value={summary.data.grossProfit ?? '0'} currency={currency} />}
+            detail={summary.data && `Goods cost ${formatMoney(summary.data.costOfGoodsSold ?? '0', currency)}`}
+          />
+        )}
         <KpiCard
           icon={Receipt}
           tint="amber"
@@ -214,14 +217,16 @@ export function ExpensesPage() {
           value={summary.data && <MoneyText value={summary.data.expenses} currency={currency} />}
           detail={summary.data && `${summary.data.expenseCount} recorded`}
         />
-        <KpiCard
-          icon={CircleDollarSign}
-          tint="emerald"
-          label="Net profit"
-          value={summary.data && <MoneyText value={summary.data.netProfit} currency={currency} />}
-          detail="Gross profit less expenses"
-          tone={netProfit < 0 ? 'danger' : 'success'}
-        />
+        {seesCosts && (
+          <KpiCard
+            icon={CircleDollarSign}
+            tint="emerald"
+            label="Net profit"
+            value={summary.data && <MoneyText value={summary.data.netProfit ?? '0'} currency={currency} />}
+            detail="Gross profit less expenses"
+            tone={netProfit < 0 ? 'danger' : 'success'}
+          />
+        )}
       </KpiBand>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:items-start">

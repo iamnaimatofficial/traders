@@ -7,6 +7,8 @@ import { ErrorState } from '@/components/ui/states';
 import { StatGrid, StatTile } from '@/components/ui/stat-tile';
 import { cn } from '@/lib/cn';
 import { countOf, formatMoney, formatPercent } from '@/lib/format';
+import { PERMISSIONS } from '@/features/auth/permissions';
+import { useSession } from '@/features/auth/session';
 import {
   dashboardChartsQueryKey,
   dashboardInsightQueryKey,
@@ -26,6 +28,8 @@ import { TwelveMonthChart } from './twelve-month-chart';
  * and the best sellers. Cancelled sales are left out of all of it.
  */
 export function SalesTab({ days }: { days: ChartWindow }) {
+  const { can } = useSession();
+  const seesCosts = can(PERMISSIONS.COSTS_VIEW);
   const sales = useQuery({
     queryKey: dashboardInsightQueryKey('sales', days),
     queryFn: ({ signal }) => fetchSalesInsight(days, signal),
@@ -42,8 +46,12 @@ export function SalesTab({ days }: { days: ChartWindow }) {
       <SalesFigures query={sales} />
 
       <ChartCard
-        title="Revenue & profit"
-        description={`Last ${days} days: daily sales, and what they left after the cost of the goods.`}
+        title={seesCosts ? 'Revenue & profit' : 'Revenue'}
+        description={
+          seesCosts
+            ? `Last ${days} days: daily sales, and what they left after the cost of the goods.`
+            : `Last ${days} days: daily sales.`
+        }
         icon={ChartColumn}
         query={charts}
         loadingLabel="Loading sales…"
@@ -68,8 +76,10 @@ export function SalesTab({ days }: { days: ChartWindow }) {
 
       <div className="mb-6 grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)] xl:items-start">
         <ChartCard
-          title="Sales and profit, last 12 months"
-          description="This month so far in solid navy; the line is gross profit."
+          title={seesCosts ? 'Sales and profit, last 12 months' : 'Sales, last 12 months'}
+          description={
+            seesCosts ? 'This month so far in solid navy; the line is gross profit.' : 'This month so far in solid navy.'
+          }
           icon={CalendarRange}
           query={sales}
           loadingLabel="Loading the months…"
@@ -84,7 +94,7 @@ export function SalesTab({ days }: { days: ChartWindow }) {
 
         <ChartCard
           title="Sales by category"
-          description={`Last ${days} days, with what each one left.`}
+          description={seesCosts ? `Last ${days} days, with what each one left.` : `Last ${days} days.`}
           icon={Tags}
           tint="violet"
           query={sales}

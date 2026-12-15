@@ -176,14 +176,16 @@ export function ProductDetailPage() {
                     </span>
                   }
                 />
-                <Row
-                  label="Stock value at cost"
-                  value={
-                    <span className="tabular">
-                      {formatMoney(String(Number(data.currentStock) * Number(data.purchasePrice)), currency)}
-                    </span>
-                  }
-                />
+                {data.purchasePrice !== undefined && (
+                  <Row
+                    label="Stock value at cost"
+                    value={
+                      <span className="tabular">
+                        {formatMoney(String(Number(data.currentStock) * Number(data.purchasePrice)), currency)}
+                      </span>
+                    }
+                  />
+                )}
               </dl>
             </CardBody>
           </Card>
@@ -192,7 +194,9 @@ export function ProductDetailPage() {
             <CardHeader title="Pricing" description={`Per one ${data.unit}.`} />
             <CardBody>
               <dl className="grid grid-cols-1 gap-2 text-sm">
-                <Row label="Purchase" value={<span className="tabular">{formatMoney(data.purchasePrice, currency)}</span>} />
+                {data.purchasePrice !== undefined && (
+                  <Row label="Purchase" value={<span className="tabular">{formatMoney(data.purchasePrice, currency)}</span>} />
+                )}
                 <Row label="Selling" value={<span className="tabular">{formatMoney(data.sellingPrice, currency)}</span>} />
                 <Row
                   label="Wholesale"
@@ -204,7 +208,9 @@ export function ProductDetailPage() {
                     )
                   }
                 />
-                <Margin purchase={data.purchasePrice} selling={data.sellingPrice} currency={currency} />
+                {data.purchasePrice !== undefined && (
+                  <Margin purchase={data.purchasePrice} selling={data.sellingPrice} currency={currency} />
+                )}
               </dl>
             </CardBody>
           </Card>

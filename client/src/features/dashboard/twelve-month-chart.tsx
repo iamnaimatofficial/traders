@@ -16,6 +16,9 @@ type Month = SalesInsight['months'][number];
  */
 export function TwelveMonthChart({ months, currency }: { months: Month[]; currency: string }) {
   const CHART = useChartTheme();
+  // Without costs the server sends no profit, and the chart is sales alone.
+  const withProfit = months.some((month) => month.grossProfit !== undefined);
+  const heading = withProfit ? 'Sales and gross profit' : 'Sales';
   const points = months.map((month) => ({ ...month, salesValue: Number(month.sales), profitValue: Number(month.grossProfit) }));
   const current = points.at(-1);
   const best = points.reduce<(typeof points)[number] | undefined>(
@@ -26,16 +29,18 @@ export function TwelveMonthChart({ months, currency }: { months: Month[]; curren
   return (
     <figure className="m-0">
       <figcaption className="sr-only">
-        Sales and gross profit for each of the last twelve months
+        {heading} for each of the last twelve months
         {current ? `, ${formatMonthKey(current.month, 'long')} to date` : ''}.
       </figcaption>
       <table className="sr-only">
-        <caption>Sales and gross profit by month, last twelve months</caption>
+        <caption>
+          {heading} by month, last twelve months
+        </caption>
         <thead>
           <tr>
             <th scope="col">Month</th>
             <th scope="col">Sales</th>
-            <th scope="col">Gross profit</th>
+            {withProfit && <th scope="col">Gross profit</th>}
           </tr>
         </thead>
         <tbody>
@@ -43,7 +48,7 @@ export function TwelveMonthChart({ months, currency }: { months: Month[]; curren
             <tr key={point.month}>
               <th scope="row">{formatMonthKey(point.month, 'long')}</th>
               <td>{formatMoney(point.sales, currency)}</td>
-              <td>{formatMoney(point.grossProfit, currency)}</td>
+              {withProfit && <td>{formatMoney(point.grossProfit ?? '0', currency)}</td>}
             </tr>
           ))}
         </tbody>
@@ -90,24 +95,28 @@ export function TwelveMonthChart({ months, currency }: { months: Month[]; curren
                 <Cell key={point.month} fill={index === points.length - 1 ? CHART.BAR_STRONG : CHART.BAR} />
               ))}
             </Bar>
-            <Line
-              type="monotone"
-              dataKey="profitValue"
-              stroke={CHART.PROFIT}
-              strokeWidth={2.4}
-              dot={{ r: 2.5, fill: CHART.PROFIT, strokeWidth: 0 }}
-              activeDot={{ r: 4 }}
-              isAnimationActive={false}
-            />
+            {withProfit && (
+              <Line
+                type="monotone"
+                dataKey="profitValue"
+                stroke={CHART.PROFIT}
+                strokeWidth={2.4}
+                dot={{ r: 2.5, fill: CHART.PROFIT, strokeWidth: 0 }}
+                activeDot={{ r: 4 }}
+                isAnimationActive={false}
+              />
+            )}
           </ComposedChart>
         </ResponsiveContainer>
       </div>
       <p aria-hidden className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-caption text-ink-muted">
         <LegendKey colour={CHART.BAR}>Sales</LegendKey>
         <LegendKey colour={CHART.BAR_STRONG}>This month so far</LegendKey>
-        <LegendKey colour={CHART.PROFIT} line>
-          Gross profit
-        </LegendKey>
+        {withProfit && (
+          <LegendKey colour={CHART.PROFIT} line>
+            Gross profit
+          </LegendKey>
+        )}
       </p>
     </figure>
   );
@@ -116,15 +125,17 @@ export function TwelveMonthChart({ months, currency }: { months: Month[]; curren
 function MonthTooltip({ active, payload, currency }: ChartTooltipProps & { currency: string }) {
   const point = payload?.[0]?.payload as Month | undefined;
   if (!active || !point) return null;
-  const margin = formatShare(point.grossProfit, point.sales);
+  const margin = point.grossProfit === undefined ? null : formatShare(point.grossProfit, point.sales);
   return (
     <div className="rounded-lg border border-line bg-surface-raised px-3 py-2 text-caption shadow-lg">
       <p className="font-semibold text-ink">{formatMonthKey(point.month, 'long')}</p>
       <p className="text-ink tabular">Sales {formatMoney(point.sales, currency)}</p>
-      <p className="text-ink-muted tabular">
-        Gross profit {formatMoney(point.grossProfit, currency)}
-        {margin && Number(point.grossProfit) > 0 ? `, ${margin} margin` : ''}
-      </p>
+      {point.grossProfit !== undefined && (
+        <p className="text-ink-muted tabular">
+          Gross profit {formatMoney(point.grossProfit, currency)}
+          {margin && Number(point.grossProfit) > 0 ? `, ${margin} margin` : ''}
+        </p>
+      )}
     </div>
   );
 }

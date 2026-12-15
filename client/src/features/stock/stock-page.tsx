@@ -279,10 +279,15 @@ export function StockPage() {
               {recorded.purchase.supplierName
                 ? `${formatMoney(recorded.purchase.totalCost, currency)} was added to what you owe ${recorded.purchase.supplierName}. `
                 : `Purchase of ${formatMoney(recorded.purchase.totalCost, currency)} recorded. `}
-              Cost price is now {formatMoney(recorded.purchase.costPrice, currency)} per {recorded.unit}
-              {recorded.purchase.costPrice !== recorded.purchase.previousCostPrice &&
-                ` (was ${formatMoney(recorded.purchase.previousCostPrice, currency)})`}
-              .
+              {recorded.purchase.costPrice !== undefined && (
+                <>
+                  Cost price is now {formatMoney(recorded.purchase.costPrice, currency)} per {recorded.unit}
+                  {recorded.purchase.previousCostPrice !== undefined &&
+                    recorded.purchase.costPrice !== recorded.purchase.previousCostPrice &&
+                    ` (was ${formatMoney(recorded.purchase.previousCostPrice, currency)})`}
+                  .
+                </>
+              )}
             </>
           )}
         </Callout>
