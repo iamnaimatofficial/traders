@@ -1,3 +1,4 @@
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
@@ -101,6 +102,19 @@ const envSchema = z.object({
   R2_MONTHLY_CLASS_B_LIMIT: z.preprocess(
     (value) => (value === '' ? undefined : value),
     z.coerce.number().int().positive().default(10_000_000),
+  ),
+  /**
+   * Where this machine keeps a copy of the R2 pictures it has read (the business logo, for
+   * documents), so R2 is asked once, not once per restart, and a document can still be
+   * drawn with its logo when R2 cannot be reached or the month's allowance is used up.
+   * A picture's name is its content, so a copy is never stale. Blank is the machine's
+   * temporary folder; a relative path is read from the server folder, like UPLOAD_DIR.
+   */
+  R2_LOCAL_CACHE_DIR: blankToUndefined(z.string().min(1)),
+  /** The most that folder may hold, in megabytes; the picture used longest ago goes first. 0 turns it off. */
+  R2_LOCAL_CACHE_MAX_MB: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.coerce.number().int().nonnegative().default(64),
   ),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
@@ -212,6 +226,8 @@ export interface R2Config {
   endpoint: string;
   /** The monthly request ceiling that keeps R2 inside its free tier. */
   usage: UsageLimitConfig;
+  /** The copy of R2 pictures kept on this machine; null when it is turned off. */
+  cache: { dir: string; maxBytes: number } | null;
 }
 
 export interface UsageLimitConfig {
@@ -259,6 +275,15 @@ function readR2Config(): R2Config | undefined {
       classA: data.R2_MONTHLY_CLASS_A_LIMIT,
       classB: data.R2_MONTHLY_CLASS_B_LIMIT,
     },
+    cache:
+      data.R2_LOCAL_CACHE_MAX_MB === 0
+        ? null
+        : {
+            dir: data.R2_LOCAL_CACHE_DIR
+              ? path.resolve(serverRoot, data.R2_LOCAL_CACHE_DIR)
+              : path.join(os.tmpdir(), 'naimat-r2-cache'),
+            maxBytes: data.R2_LOCAL_CACHE_MAX_MB * 1024 * 1024,
+          },
   };
 }
 

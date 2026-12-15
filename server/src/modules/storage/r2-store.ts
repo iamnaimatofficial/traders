@@ -78,7 +78,7 @@ function unavailable(operation: string, key: string, error: unknown): AppError {
 }
 
 /** What the store needs to know of the configuration: where, and with which credentials. */
-export type R2StoreConfig = Omit<R2Config, 'usage'>;
+export type R2StoreConfig = Omit<R2Config, 'usage' | 'cache'>;
 
 export interface R2StoreOptions {
   /** Asked before every request. Without one, nothing is counted or refused. */

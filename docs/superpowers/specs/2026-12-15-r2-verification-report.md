@@ -21,7 +21,7 @@ any real data were never touched, and no real R2 credentials were used.
 | Server typecheck (`tsc --noEmit`) | clean |
 | Server lint (`eslint .`) | clean |
 | Server build (`npm run build`), compiled commands in `dist/scripts/` | succeeds |
-| Server tests (full suite, after the monthly limit) | 103 files: 101 passed, 1 skipped, 1 failed. 2281 tests passed, 2 skipped, **1 failed**: `storage.service.test.ts > deleteFile > refuses to delete outside its bucket`, which stats the repository-root `.env` and this machine has none (present before this work, unrelated to it) |
+| Server tests (full suite, after the cache layers; four shards) | 105 files: 104 passed, 1 skipped, 1 failed. 2323 tests passed, 2 skipped, **1 failed**: `storage.service.test.ts > deleteFile > refuses to delete outside its bucket`, which stats the repository-root `.env` and this machine has none (present before this work, unrelated to it). Run with `TZ=UTC` |
 | Client typecheck (`tsc -b --force`) | clean |
 | Client lint (`eslint .`) | 0 errors; 7 warnings, all in files this work did not touch |
 | Client tests | 97 files, 1221 tests passed |
@@ -32,10 +32,12 @@ any real data were never touched, and no real R2 credentials were used.
 
 | File | Tests | Covers |
 | --- | --- | --- |
-| `tests/unit/storage-env.test.ts` | 21 | Configuration: missing/blank/partial R2 values, defaults, https in production; the monthly limit's three settings (defaults, off, custom, blank, refused when invalid) |
+| `tests/unit/storage-env.test.ts` | 29 | Configuration: missing/blank/partial R2 values, defaults, https in production; the monthly limit's three settings (defaults, off, custom, blank, refused when invalid) |
 | `tests/unit/image-pipeline.test.ts` | 23 | Format by bytes; EXIF rotation and metadata removal; CMYK; animated WebP (first frame); small pictures not enlarged; transparency; empty, truncated, text, SVG and GIF refused; over-pixel-limit refused; deterministic hash; burst of uploads two at a time |
 | `tests/unit/r2-store.test.ts` | 17 | Real SDK vs the stand-in: retries, give-up after 3, connection refused → 503, not-found → null, no credentials in logs; under a budget: class of each request, nothing reaches R2 once refused |
-| `tests/unit/storage-r2.test.ts` | 22 | The `r2` driver: dedupe, keys, rollback only for what this call created, tampered keys never reach delete |
+| `tests/unit/storage-r2.test.ts` | 34 | The `r2` driver: dedupe, keys, rollback only for what this call created, tampered keys never reach delete; the local copy (survives a restart, used when R2 is unreachable, nothing kept for a failed read, off at 0) |
+| `tests/unit/object-cache.test.ts` | 19 | The disk copy: round trip, same name as in R2, no half-written files, refuses names that are not object names (`..`, absolute, backslash, too deep), lets go of the one used longest ago, never the one just given, an unusable folder is an empty cache |
+| `tests/unit/edge-cache.test.ts` | 11 | The verdict on Cloudflare's `cf-cache-status`: HIT (any request) passes; no header, DYNAMIC, BYPASS and never-a-hit each warn with what to change |
 | `tests/unit/storage.service.test.ts` | +2 | Local driver: byte-signature check, extension from the real format |
 | `tests/unit/web-app.test.ts` | +4 | Page policy with and without a media domain |
 | `tests/unit/migration-args.test.ts` | 13 | Command line: dry run by default, bad options refused, `--help` |
@@ -119,6 +121,38 @@ under the real ones). The pricing page does not say whether cached reads on a cu
 count, nor where its month starts; neither was assumed. It was not compared with a real
 Cloudflare dashboard.
 
+## Keeping requests to R2 low (added after the monthly limit)
+
+Asked for: do not go to the cloud every time; keep objects locally; call R2 less so the limit is not
+reached early, for a shop taking very many orders over the same products.
+
+**Where requests really come from (read from the code before changing it):** orders, searches, invoices
+and slips never read a product picture from R2; the address is in the database and the device loads
+it, once, then from its own copy (browser cache, `immutable` for a year, and the service worker's
+offline store). The server itself reads R2 only for the business logo on printed documents. So
+the volume that matters is browsers fetching pictures from the media domain (first load per device,
+plus every device downloading the whole catalogue once to work offline).
+
+- **Server disk copy** (`object-cache.ts`, read order memory, disk, R2): the logo is read from R2 once
+  rather than once per restart or process, and documents keep the real logo when R2 is unreachable or
+  the month's allowance is used up. Names are content, so a copy is never stale. Bounded (64 MB, least
+  recently used goes first), any disk problem makes it an empty cache rather than an error, names that
+  are not object names are refused so nothing can be written outside the folder.
+  Settings `R2_LOCAL_CACHE_DIR`, `R2_LOCAL_CACHE_MAX_MB` (0 = off).
+- **Cloudflare's cache in front of the media domain** is the large lever for browser reads, and it needs
+  no code: a custom domain on the bucket (not `r2.dev`, which Cloudflare says is rate limited and
+  not cached). `storage:check` now asks for a probe picture twice and reports `Cloudflare cache`
+  (`cf-cache-status`), saying what to change if it was not answered from the cache. The probe is a real
+  `.png` because Cloudflare caches by file extension and a `.txt` probe would have reported a false warning.
+- **Rehearsal** of the compiled `storage:check` against the stand-in bucket and three stand-in public
+  addresses: cache working (MISS then HIT) gave `PASS` naming request 2; `DYNAMIC` gave `WARN` with the
+  Cache Rule to add; no header gave `WARN` naming `r2.dev` and the custom domain. All three exit 0.
+- **Not done, on purpose:** serving pictures through this API from its disk (it would put every picture
+  request on the shop's server and give up the CDN); thumbnails; reading Cloudflare's own usage figures.
+- **Not verified:** that Cloudflare's cache answers for your domain (the real `storage:check` shows it), and
+  whether a cache hit is billed: Cloudflare's pricing page does not say. The docs call that an inference and
+  advise watching R2's usage figures in the Cloudflare dashboard.
+
 ## Rulings and known limits
 
 1. Nothing is committed, on a branch or otherwise (your rule; shared folder).
@@ -148,3 +182,6 @@ Known limit: the 4 machine-specific failures this laptop normally shows were 1 i
 23. Extra command beyond the request: `npm run storage:usage`.
 
 Deferred (not done): reading Cloudflare's own usage figures with a read-only API token would count the browser reads too; it needs a new secret and was not asked for.
+24. The server disk copy sits in the machine's temporary folder by default and holds only what the server reads (the logo): pictures are not copied there, because the server never serves them.
+25. The integration tests that count R2 requests run with the copy off (`R2_LOCAL_CACHE_MAX_MB=0`), because the copy is shared by every run on a machine and would otherwise make their counts depend on what an earlier run left; the copy has its own tests.
+26. `storage:check` waits 1.5 s and asks up to two more times for a hit, since Cloudflare may need a moment to store the first copy; the verdict is a warning, never a failure, because caching is a deployment choice and a pass shows only the location the command runs from.
