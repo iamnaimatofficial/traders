@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { hasAnyChange, listQuerySchema, nameField, optionalText } from '../../utils/query.js';
 import { moneyField } from '../../utils/numeric.js';
+import { whenMissing } from '../../utils/zod-messages.js';
 
 /**
  * Expense request shapes.
@@ -17,7 +18,7 @@ import { moneyField } from '../../utils/numeric.js';
 
 /** Payment method is free text with suggested values, exactly as for payments. */
 const paymentMethodField = z
-  .string({ required_error: 'Payment method is required.' })
+  .string(whenMissing('Payment method is required.'))
   .trim()
   .min(2, 'Payment method must be at least 2 characters.')
   .max(30, 'Payment method must be 30 characters or fewer.');
@@ -26,13 +27,13 @@ const localDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Use a date in YYYY-MM
 
 export const createExpenseSchema = z
   .object({
-    categoryId: z.string({ required_error: 'Category is required.' }).uuid('Choose a valid expense category.'),
+    categoryId: z.string(whenMissing('Category is required.')).guid('Choose a valid expense category.'),
     amount: moneyField('Amount'),
     /** Optional; defaults to today. Backdating is allowed, a future date is not. */
     date: z.coerce.date().optional(),
     paymentMethod: paymentMethodField,
     /** Links the expense to the method table; see `resolvePaymentMethod`. */
-    paymentMethodId: z.string().uuid('Choose a valid payment method.').optional(),
+    paymentMethodId: z.string().guid('Choose a valid payment method.').optional(),
     reference: optionalText(100, 'Reference'),
     notes: optionalText(500, 'Notes'),
   })
@@ -47,11 +48,11 @@ export const createExpenseSchema = z
 
 export const updateExpenseSchema = z
   .object({
-    categoryId: z.string().uuid('Choose a valid expense category.').optional(),
+    categoryId: z.string().guid('Choose a valid expense category.').optional(),
     amount: moneyField('Amount').optional(),
     date: z.coerce.date().optional(),
     paymentMethod: paymentMethodField.optional(),
-    paymentMethodId: z.string().uuid('Choose a valid payment method.').optional(),
+    paymentMethodId: z.string().guid('Choose a valid payment method.').optional(),
     reference: optionalText(100, 'Reference'),
     notes: optionalText(500, 'Notes'),
   })
@@ -72,7 +73,7 @@ export const updateExpenseSchema = z
  */
 export const listExpensesQuerySchema = z.object({
   search: z.string().trim().max(100, 'Search term is too long.').default(''),
-  categoryId: z.union([z.string().uuid('That category is not valid.'), z.literal('all')]).default('all'),
+  categoryId: z.union([z.string().guid('That category is not valid.'), z.literal('all')]).default('all'),
   dateFrom: localDate.optional(),
   dateTo: localDate.optional(),
   page: z.coerce.number().int().positive('Page must be 1 or greater.').default(1),

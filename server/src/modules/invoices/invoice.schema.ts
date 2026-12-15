@@ -9,6 +9,7 @@ import {
   routeFilterField,
 } from '../../utils/query.js';
 import { moneyField, quantityField } from '../../utils/numeric.js';
+import { whenMissing } from '../../utils/zod-messages.js';
 
 /**
  * Invoice request shapes.
@@ -20,9 +21,9 @@ import { moneyField, quantityField } from '../../utils/numeric.js';
  */
 
 export const invoiceItemSchema = z.object({
-  productId: z.string({ required_error: 'Product is required.' }).uuid('Choose a valid product.'),
+  productId: z.string(whenMissing('Product is required.')).guid('Choose a valid product.'),
   /** The selling unit. Omitted means the product's base unit. */
-  unitId: z.string().uuid('Choose a valid unit.').optional(),
+  unitId: z.string().guid('Choose a valid unit.').optional(),
   /** In the selling unit. */
   quantity: quantityField('Quantity'),
   /** Unit price at the moment of sale, per selling unit; snapshotted onto the invoice item. */
@@ -37,7 +38,7 @@ const lineKey = (item: { productId: string; unitId?: string }) => `${item.produc
 
 const invoiceBody = z
   .object({
-    customerId: z.string({ required_error: 'Customer is required.' }).uuid('Choose a valid customer.'),
+    customerId: z.string(whenMissing('Customer is required.')).guid('Choose a valid customer.'),
 
     /**
      * Optional; defaults to now. Backdating is allowed because stock is often
@@ -75,7 +76,7 @@ const invoiceBody = z
      * Read only when the sale is posted outright. A draft carries no account, so
      * posting one later always falls back to the default.
      */
-    bankAccountId: z.string().uuid('Choose an active bank account.').optional(),
+    bankAccountId: z.string().guid('Choose an active bank account.').optional(),
 
     notes: optionalText(1000, 'Notes'),
 
@@ -88,14 +89,14 @@ const invoiceBody = z
      * field names the booker explicitly. The service checks the user really can
      * book orders — the id alone proves nothing.
      */
-    orderBookerId: z.string().uuid('Choose a valid order booker.').optional(),
+    orderBookerId: z.string().guid('Choose a valid order booker.').optional(),
 
     /**
      * Idempotency key. The browser generates one per invoice being drafted, so a
      * retry or a double submit returns the invoice already posted rather than
      * selling the same stock twice.
      */
-    clientRequestId: z.string().uuid('That request identifier is not valid.').optional(),
+    clientRequestId: z.string().guid('That request identifier is not valid.').optional(),
   });
 
 type InvoiceBody = z.infer<typeof invoiceBody>;
@@ -109,9 +110,9 @@ type InvoiceBody = z.infer<typeof invoiceBody>;
  * is the worst moment to discover it — the customer is at the counter and the
  * bill they were shown is not one the system will accept.
  */
-function withInvoiceRules<S extends z.ZodType<InvoiceBody, z.ZodTypeDef, unknown>>(schema: S) {
+function withInvoiceRules<S extends z.ZodType<InvoiceBody>>(schema: S) {
   return schema
-    .refine((value) => value.draft || value.items.length >= 1, {
+    .refine((value: InvoiceBody) => value.draft || value.items.length >= 1, {
       path: ['items'],
       /**
        * A posted sale must have something on it; a draft need not.
@@ -124,15 +125,15 @@ function withInvoiceRules<S extends z.ZodType<InvoiceBody, z.ZodTypeDef, unknown
        */
       message: 'Add at least one item to the invoice.',
     })
-    .refine((value) => value.items.every((item) => Number(item.quantity) > 0), {
+    .refine((value: InvoiceBody) => value.items.every((item) => Number(item.quantity) > 0), {
       path: ['items'],
       message: 'Every item must have a quantity greater than zero.',
     })
-    .refine((value) => new Set(value.items.map(lineKey)).size === value.items.length, {
+    .refine((value: InvoiceBody) => new Set(value.items.map(lineKey)).size === value.items.length, {
       path: ['items'],
       message: 'Each product and unit may appear only once on an invoice. Combine the duplicate lines.',
     })
-    .refine((value) => !value.date || value.date.getTime() <= Date.now() + 60_000, {
+    .refine((value: InvoiceBody) => !value.date || value.date.getTime() <= Date.now() + 60_000, {
       path: ['date'],
       message: 'The invoice date cannot be in the future.',
     });
@@ -190,7 +191,7 @@ export const invoicePdfQuerySchema = documentEncodingSchema.extend({
  */
 export const invoiceSlipQuerySchema = invoicePdfQuerySchema.extend({
   paper: z
-    .enum(['80', '58'], { errorMap: () => ({ message: 'Choose an 80 mm or a 58 mm roll.' }) })
+    .enum(['80', '58'], { error: 'Choose an 80 mm or a 58 mm roll.' })
     .optional()
     .transform((value) => (value === undefined ? undefined : (Number(value) as 80 | 58))),
 });
@@ -203,7 +204,7 @@ export const invoiceSlipQuerySchema = invoicePdfQuerySchema.extend({
  * select, and a filter added here reaches both or neither.
  */
 const invoiceScopeShape = {
-  customerId: z.union([z.string().uuid('That customer is not valid.'), z.literal('all')]).default('all'),
+  customerId: z.union([z.string().guid('That customer is not valid.'), z.literal('all')]).default('all'),
   /**
    * The customer's recovery route. An invoice has no route of its own — a sale is
    * booked against a customer, and the customer is what sits on a round — so this

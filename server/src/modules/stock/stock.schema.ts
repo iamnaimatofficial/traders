@@ -2,6 +2,7 @@ import { StockDirection, StockMovementType } from '@prisma/client';
 import { z } from 'zod';
 import { listQuerySchemaWith, optionalText } from '../../utils/query.js';
 import { optionalMoneyField, quantityField } from '../../utils/numeric.js';
+import { whenMissing } from '../../utils/zod-messages.js';
 
 /**
  * Stock request shapes.
@@ -36,9 +37,9 @@ export const FIXED_DIRECTIONS: Record<ManualMovementType, StockDirection | null>
 
 export const createMovementSchema = z
   .object({
-    productId: z.string({ required_error: 'Product is required.' }).uuid('Choose a valid product.'),
+    productId: z.string(whenMissing('Product is required.')).guid('Choose a valid product.'),
     movementType: z.enum(MANUAL_MOVEMENT_TYPES, {
-      errorMap: () => ({ message: 'Choose a movement type. Sales and reversals are recorded by invoices, not here.' }),
+      error: 'Choose a movement type. Sales and reversals are recorded by invoices, not here.',
     }),
     /** Required for adjustments; ignored for the types with a fixed direction. */
     direction: z.nativeEnum(StockDirection).optional(),
@@ -49,7 +50,7 @@ export const createMovementSchema = z
      * existed. Only the id travels: the conversion is read from the product
      * server-side, so a request cannot decide what a carton is worth.
      */
-    unitId: z.string().uuid('Choose a valid unit.').optional(),
+    unitId: z.string().guid('Choose a valid unit.').optional(),
     quantity: quantityField('Quantity'),
     /**
      * What one unit of this entry cost, counted in the unit the quantity is in —
@@ -64,7 +65,7 @@ export const createMovementSchema = z
      * Who it was bought from. Naming a supplier posts the total to what the shop
      * owes them, so it needs a cost to post — see the refinement below.
      */
-    supplierId: z.string().uuid('Choose a valid supplier.').optional(),
+    supplierId: z.string().guid('Choose a valid supplier.').optional(),
     notes: optionalText(500, 'Notes'),
   })
   .refine(
@@ -97,9 +98,9 @@ export const BULK_ENTRY_MAX_LINES = 200;
 
 const bulkLineSchema = z
   .object({
-    productId: z.string({ required_error: 'Product is required.' }).uuid('Choose a valid product.'),
+    productId: z.string(whenMissing('Product is required.')).guid('Choose a valid product.'),
     /** Omitted means the product's base unit; the server decides what any other unit is worth. */
-    unitId: z.string().uuid('Choose a valid unit.').optional(),
+    unitId: z.string().guid('Choose a valid unit.').optional(),
     quantity: quantityField('Quantity'),
     /** What one unit cost, counted in the unit the quantity is in. Blank for stock that simply turned up. */
     unitCost: optionalMoneyField('Cost'),
@@ -126,8 +127,8 @@ export const createBulkEntrySchema = z
      * connection — returns what the first send did rather than receiving the
      * goods a second time.
      */
-    batchId: z.string({ required_error: 'A batch id is required.' }).uuid('That batch id is not valid.'),
-    supplierId: z.string().uuid('Choose a valid supplier.').optional(),
+    batchId: z.string(whenMissing('A batch id is required.')).guid('That batch id is not valid.'),
+    supplierId: z.string().guid('Choose a valid supplier.').optional(),
     /** Written on every movement in the delivery, e.g. the supplier's invoice number. */
     notes: optionalText(500, 'Notes'),
     lines: z
@@ -151,12 +152,12 @@ export const createBulkEntrySchema = z
   });
 
 export const listStockQuerySchema = listQuerySchemaWith({
-  categoryId: z.union([z.string().uuid('That category is not valid.'), z.literal('all')]).default('all'),
+  categoryId: z.union([z.string().guid('That category is not valid.'), z.literal('all')]).default('all'),
   stockStatus: z.enum(['IN_STOCK', 'LOW_STOCK', 'OUT_OF_STOCK', 'all']).default('all'),
 });
 
 export const listMovementsQuerySchema = z.object({
-  productId: z.union([z.string().uuid('That product is not valid.'), z.literal('all')]).default('all'),
+  productId: z.union([z.string().guid('That product is not valid.'), z.literal('all')]).default('all'),
   movementType: z.union([z.nativeEnum(StockMovementType), z.literal('all')]).default('all'),
   page: z.coerce.number().int().positive('Page must be 1 or greater.').default(1),
   pageSize: z.coerce.number().int().min(1).max(100, 'Page size may not exceed 100.').default(25),

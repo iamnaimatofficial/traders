@@ -32,7 +32,7 @@ import { documentEncodingSchema } from '../../utils/query.js';
  * built by the browser; the comma form is what a person types or pastes. Both
  * reach the same place rather than one of them silently meaning nothing.
  */
-function multiValue(): z.ZodEffects<z.ZodTypeAny, string[], unknown> {
+function multiValue() {
   return z.preprocess((value) => {
     if (value === undefined || value === null || value === '') return undefined;
     const parts = Array.isArray(value) ? value : [value];
@@ -40,17 +40,17 @@ function multiValue(): z.ZodEffects<z.ZodTypeAny, string[], unknown> {
       .flatMap((part) => String(part).split(','))
       .map((part) => part.trim())
       .filter((part) => part !== '');
-  }, z.array(z.string())) as z.ZodEffects<z.ZodTypeAny, string[], unknown>;
+  }, z.array(z.string()));
 }
 
 export const recoveryChallanQuerySchema = z.object({
   areaIds: multiValue()
-    .pipe(z.array(z.string().uuid('Choose a valid area.')).max(60, 'Too many areas in one challan.'))
+    .pipe(z.array(z.string().guid('Choose a valid area.')).max(60, 'Too many areas in one challan.'))
     .optional(),
   routeDays: multiValue()
-    .pipe(z.array(z.nativeEnum(RouteDay, { errorMap: () => ({ message: 'Choose a valid route day.' }) })))
+    .pipe(z.array(z.nativeEnum(RouteDay, { error: 'Choose a valid route day.' })))
     .optional(),
-  orderBookerId: z.string().uuid('Choose a valid order booker.').optional(),
+  orderBookerId: z.string().guid('Choose a valid order booker.').optional(),
 });
 
 /**

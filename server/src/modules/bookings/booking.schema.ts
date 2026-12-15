@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { invoiceItemSchema } from '../invoices/invoice.schema.js';
 import { moneyField } from '../../utils/numeric.js';
 import { nameField, optionalText, pageSizeField } from '../../utils/query.js';
+import { whenMissing } from '../../utils/zod-messages.js';
 
 /**
  * Order booking request shapes.
@@ -28,14 +29,14 @@ const newCustomerSchema = z.object({
   name: nameField('Customer name'),
   phone: optionalText(50, 'Phone number'),
   address: optionalText(500, 'Address'),
-  areaId: z.string().uuid('Choose a valid area.').nullable().optional(),
+  areaId: z.string().guid('Choose a valid area.').nullable().optional(),
 });
 
 export const createBookingSchema = z
   .object({
     /** One per order, made on the device, so sending it twice books it once. */
-    clientRequestId: z.string().uuid('That request identifier is not valid.'),
-    customerId: z.string().uuid('Choose a valid customer.').optional(),
+    clientRequestId: z.string().guid('That request identifier is not valid.'),
+    customerId: z.string().guid('Choose a valid customer.').optional(),
     newCustomer: newCustomerSchema.optional(),
     items: itemsSchema,
     discount: moneyField('Discount').default('0'),
@@ -54,12 +55,12 @@ const seenVersion = z.string().datetime().optional();
 export const updateBookingSchema = z
   .object({
     expectedUpdatedAt: seenVersion,
-    customerId: z.string().uuid('Choose a valid customer.').optional(),
+    customerId: z.string().guid('Choose a valid customer.').optional(),
     items: itemsSchema.optional(),
     discount: moneyField('Discount').optional(),
     notes: optionalText(1000, 'Notes'),
     /** `null` credits no booker, for when the one who took the order can no longer be credited. */
-    bookerId: z.string().uuid('Choose a valid order booker.').nullable().optional(),
+    bookerId: z.string().guid('Choose a valid order booker.').nullable().optional(),
   })
   .refine(({ expectedUpdatedAt: _, ...changes }) => Object.values(changes).some((entry) => entry !== undefined), {
     message: 'Nothing to change.',
@@ -71,7 +72,7 @@ export const approveBookingSchema = z
     expectedUpdatedAt: seenVersion,
     paidAmount: moneyField('Paid amount').default('0'),
     paymentMethod: z.string().trim().min(2).max(30).optional(),
-    bankAccountId: z.string().uuid('Choose an active bank account.').optional(),
+    bankAccountId: z.string().guid('Choose an active bank account.').optional(),
   })
   .refine((value) => value.mode === 'confirm' || Number(value.paidAmount) === 0, {
     path: ['paidAmount'],
@@ -81,7 +82,7 @@ export const approveBookingSchema = z
 
 export const rejectBookingSchema = z.object({
   reason: z
-    .string({ required_error: 'Say why the order is rejected.' })
+    .string(whenMissing('Say why the order is rejected.'))
     .trim()
     .min(2, 'Say why the order is rejected.')
     .max(300, 'Reason must be 300 characters or fewer.'),

@@ -115,6 +115,12 @@ describe('isPositive', () => {
     expect(isPositive('0.01')).toBe(true);
     expect(isPositive('25000')).toBe(true);
   });
+
+  it('is false, rather than an error, for something that is not a number', () => {
+    expect(isPositive('abc')).toBe(false);
+    expect(isPositive('')).toBe(false);
+    expect(isPositive(null as unknown as string)).toBe(false);
+  });
 });
 
 describe('percentChange', () => {

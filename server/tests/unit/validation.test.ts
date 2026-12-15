@@ -157,6 +157,27 @@ describe('user schemas', () => {
       expect(createUserSchema.safeParse({ ...commission, commissionRate: '2.5' }).success).toBe(true);
     });
 
+    it('answers a pay figure that is not a number with a message for that field, not a crash', () => {
+      for (const salaryType of ['FIXED', 'COMMISSION'] as const) {
+        const result = createUserSchema.safeParse({ ...base, salaryType, salary: 'lots', commissionRate: 'a lot' });
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          const fields = result.error.issues.map((issue) => issue.path[0]);
+          expect(fields).toContain(salaryType === 'FIXED' ? 'salary' : 'commissionRate');
+        }
+      }
+    });
+
+    it('judges the pay pair only once the rest of the form is right, so one fix is not buried under another', () => {
+      const result = createUserSchema.safeParse({ name: 'A', phone: '12', password: 'short', roleId: 'not-a-role', salary: '0' });
+      expect(result.success).toBe(false);
+      if (!result.success) {
+        const fields = result.error.issues.map((issue) => issue.path[0]);
+        expect(fields).toEqual(expect.arrayContaining(['name', 'phone', 'password', 'roleId']));
+        expect(fields).not.toContain('salary');
+      }
+    });
+
     it('puts the pay error on the field the operator has to fix', () => {
       const result = createUserSchema.safeParse({ ...base, salaryType: 'COMMISSION', salary: '0' });
       expect(result.success).toBe(false);

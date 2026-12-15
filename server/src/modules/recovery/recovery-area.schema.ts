@@ -1,6 +1,7 @@
 import { RouteDay } from '@prisma/client';
 import { z } from 'zod';
 import { hasAnyChange, listQuerySchemaWith, optionalText } from '../../utils/query.js';
+import { whenMissing } from '../../utils/zod-messages.js';
 
 /**
  * Recovery areas.
@@ -10,13 +11,13 @@ import { hasAnyChange, listQuerySchemaWith, optionalText } from '../../utils/que
  */
 
 const areaNameField = z
-  .string({ required_error: 'Area name is required.' })
+  .string(whenMissing('Area name is required.'))
   .trim()
   .min(2, 'Area name must be at least 2 characters.')
   .max(80, 'Area name must be 80 characters or fewer.');
 
 const routeDayField = z.nativeEnum(RouteDay, {
-  errorMap: () => ({ message: 'Choose the day this route is walked.' }),
+  error: 'Choose the day this route is walked.',
 });
 
 export const listRecoveryAreasQuerySchema = listQuerySchemaWith({

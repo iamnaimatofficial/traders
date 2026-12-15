@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { documentEncodingSchema, localDateField } from '../../utils/query.js';
+import { whenMissing } from '../../utils/zod-messages.js';
 
 const STATUSES = ['QUEUED', 'SENDING', 'SENT', 'FAILED', 'SKIPPED', 'CANCELLED'] as const;
 
@@ -18,9 +19,9 @@ export const listMessagesQuerySchema = z.object({
  * report, and an invoice or statement is sent as a document, not pasted in.
  */
 export const sendMessageSchema = z.object({
-  phone: z.string({ required_error: 'A phone number is required.' }).trim().min(1, 'A phone number is required.').max(30, 'That phone number is too long.'),
-  body: z.string({ required_error: 'The message cannot be empty.' }).trim().min(1, 'The message cannot be empty.').max(1000, 'Keep the message under 1000 characters.'),
-  customerId: z.string().uuid('That customer is not valid.').optional(),
+  phone: z.string(whenMissing('A phone number is required.')).trim().min(1, 'A phone number is required.').max(30, 'That phone number is too long.'),
+  body: z.string(whenMissing('The message cannot be empty.')).trim().min(1, 'The message cannot be empty.').max(1000, 'Keep the message under 1000 characters.'),
+  customerId: z.string().guid('That customer is not valid.').optional(),
   recipientName: z.string().trim().max(100).optional(),
 });
 
@@ -34,15 +35,16 @@ export const bulkReminderSchema = z.object({
       search: z.string().trim().max(100).default(''),
       status: z.enum(['active', 'inactive', 'all']).default('active'),
       areaId: z
-        .union([z.string().uuid('That area route is not valid.'), z.literal('all'), z.literal('none')])
+        .union([z.string().guid('That area route is not valid.'), z.literal('all'), z.literal('none')])
         .default('all'),
     })
-    .default({}),
+    // Not `.default({})`: the default must go through the fields' own defaults, as it did in Zod 3.
+    .prefault({}),
   withStatement: z.boolean().default(false),
   dryRun: z.boolean().default(false),
 });
 
-const messageLanguage = z.enum(['ROMAN_URDU', 'URDU'], { errorMap: () => ({ message: 'Choose Roman Urdu or Urdu.' }) });
+const messageLanguage = z.enum(['ROMAN_URDU', 'URDU'], { error: 'Choose Roman Urdu or Urdu.' });
 
 export const updateSettingsSchema = z
   .object({

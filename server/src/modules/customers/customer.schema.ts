@@ -9,18 +9,19 @@ import {
   pageSizeField,
 } from '../../utils/query.js';
 import { moneyField, optionalMoneyField } from '../../utils/numeric.js';
+import { whenMissing } from '../../utils/zod-messages.js';
 
 /** What narrows the customer list; the totals band above it takes the same set. */
 const customerScopeShape = {
   /** Filter by customer type; `all` leaves the list unfiltered. */
-  typeId: z.union([z.string().uuid('That customer type is not valid.'), z.literal('all')]).default('all'),
+  typeId: z.union([z.string().guid('That customer type is not valid.'), z.literal('all')]).default('all'),
   /**
    * Filter by recovery area. `all` leaves the list unfiltered; `none` finds the
    * customers no round covers, which is the list an admin needs when setting
    * routes up.
    */
   areaId: z
-    .union([z.string().uuid('That area is not valid.'), z.literal('all'), z.literal('none')])
+    .union([z.string().guid('That area is not valid.'), z.literal('all'), z.literal('none')])
     .default('all'),
 };
 
@@ -41,10 +42,10 @@ export const createCustomerSchema = z.object({
   address: optionalText(500, 'Address'),
   /** How reminders address this customer, e.g. "Haji Sahib". Falls back to their name when empty. */
   addressAs: optionalText(60, 'Bulane ka naam'),
-  typeId: z.string({ required_error: 'Customer type is required.' }).uuid('Choose a valid customer type.'),
+  typeId: z.string(whenMissing('Customer type is required.')).guid('Choose a valid customer type.'),
 
   /** The recovery round this customer sits on. Optional — a walk-in has none. */
-  areaId: z.string().uuid('Choose a valid area.').nullable().optional(),
+  areaId: z.string().guid('Choose a valid area.').nullable().optional(),
 
   /**
    * Balance carried in from the business's previous records. It is recorded as
@@ -73,9 +74,9 @@ export const updateCustomerSchema = z
     phone: optionalText(50, 'Phone number'),
     address: optionalText(500, 'Address'),
     addressAs: optionalText(60, 'Bulane ka naam'),
-    typeId: z.string().uuid('Choose a valid customer type.').optional(),
+    typeId: z.string().guid('Choose a valid customer type.').optional(),
     /** `null` takes the customer off their round. */
-    areaId: z.string().uuid('Choose a valid area.').nullable().optional(),
+    areaId: z.string().guid('Choose a valid area.').nullable().optional(),
     creditLimit: optionalMoneyField('Credit limit'),
     notes: optionalText(1000, 'Notes'),
     active: z.boolean().optional(),

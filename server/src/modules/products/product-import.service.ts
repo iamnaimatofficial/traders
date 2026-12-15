@@ -6,7 +6,7 @@ import { logger } from '../../config/logger.js';
 import { conflict } from '../../utils/app-error.js';
 import { quantityField, toDecimal, toOptionalDecimal } from '../../utils/numeric.js';
 import { postOpeningStockBatch } from '../stock/stock.service.js';
-import { createProductSchema } from './product.schema.js';
+import { createProductSchema, importedProductUpdateSchema } from './product.schema.js';
 import { HEADING_OF, SAMPLE_SKU_PREFIX } from './product-import.columns.js';
 import type { ImportColumnKey } from './product-import.columns.js';
 import { readImportFile } from './product-import.read.js';
@@ -173,7 +173,7 @@ function parseActive(text: string | undefined): boolean | 'invalid' | undefined 
 }
 
 /** Which import column a field of the product schema came from. */
-function columnOfPath(path: readonly (string | number)[]): ImportColumnKey | null {
+function columnOfPath(path: readonly PropertyKey[]): ImportColumnKey | null {
   const [field, , inner] = path;
   if (field === 'units') {
     if (inner === 'sellingPrice') return 'packPrice';
@@ -417,7 +417,7 @@ function planRows(rows: readonly ImportRow[], catalog: Catalog, lookups: Lookups
         if (category) candidate.categoryId = category.id ?? PLACEHOLDER_ID;
       }
 
-      const parsed = createProductSchema.partial().safeParse(candidate);
+      const parsed = importedProductUpdateSchema.safeParse(candidate);
       if (!parsed.success) {
         const reported = new Set<string>();
         for (const issue of parsed.error.issues) {

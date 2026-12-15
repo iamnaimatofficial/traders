@@ -10,6 +10,7 @@ import {
   pageSizeField,
 } from '../../utils/query.js';
 import { moneyField, optionalMoneyField, quantityField } from '../../utils/numeric.js';
+import { whenMissing } from '../../utils/zod-messages.js';
 
 /**
  * Products.
@@ -29,7 +30,7 @@ import { moneyField, optionalMoneyField, quantityField } from '../../utils/numer
 
 /** SKUs are stored upper-case so the unique constraint is effectively case-insensitive. */
 const skuField = z
-  .string({ required_error: 'SKU is required.' })
+  .string(whenMissing('SKU is required.'))
   .trim()
   .min(1, 'SKU is required.')
   .max(64, 'SKU must be 64 characters or fewer.')
@@ -54,7 +55,7 @@ const unitNameField = z
   .optional();
 
 export const productUnitSchema = z.object({
-  unitId: z.string({ required_error: 'Unit is required.' }).uuid('Choose a valid unit.'),
+  unitId: z.string(whenMissing('Unit is required.')).guid('Choose a valid unit.'),
   /** Base units in one of this unit, e.g. 24 for a carton of 24 pieces. */
   conversion: quantityField('Conversion'),
   sellingPrice: moneyField('Selling price'),
@@ -73,7 +74,7 @@ const unitsField = z
   });
 
 const productScopeShape = {
-  categoryId: z.union([z.string().uuid('That category is not valid.'), z.literal('all')]).default('all'),
+  categoryId: z.union([z.string().guid('That category is not valid.'), z.literal('all')]).default('all'),
   /** `true` leaves out what has nothing on the shelf. A word, since `?inStock=false` must not mean yes. */
   inStock: z.enum(['true', 'false']).optional(),
 };
@@ -92,10 +93,10 @@ export const createProductSchema = z.object({
   name: nameField('Product name', { min: 2, max: 150 }),
   sku: skuField,
   barcode: barcodeField,
-  categoryId: z.string({ required_error: 'Category is required.' }).uuid('Choose a valid category.'),
+  categoryId: z.string(whenMissing('Category is required.')).guid('Choose a valid category.'),
 
   /** The base unit, by id. Alternatively `unit` by name; `pcs` when neither is given. */
-  baseUnitId: z.string().uuid('Choose a valid unit.').optional(),
+  baseUnitId: z.string().guid('Choose a valid unit.').optional(),
   unit: unitNameField,
   /** Additional selling units. Empty for a product sold only in its base unit. */
   units: unitsField.default([]),
@@ -112,13 +113,27 @@ export const createProductSchema = z.object({
   active: z.boolean().default(true),
 });
 
+/**
+ * What one row of an import may change on a product that already exists: any
+ * field of a new product, none required, and none filled in on the row's behalf.
+ *
+ * Not `createProductSchema.partial()`. Since Zod 4 a field's default survives
+ * `.partial()`, so a row that never mentions the minimum stock or the active
+ * flag would reset them to 0 and "yes" — quietly reactivating a hidden product.
+ */
+export const importedProductUpdateSchema = createProductSchema.partial().extend({
+  units: unitsField.optional(),
+  minimumStock: quantityField('Minimum stock').optional(),
+  active: z.boolean().optional(),
+});
+
 export const updateProductSchema = z
   .object({
     name: nameField('Product name', { min: 2, max: 150 }).optional(),
     sku: skuField.optional(),
     barcode: barcodeField,
-    categoryId: z.string().uuid('Choose a valid category.').optional(),
-    baseUnitId: z.string().uuid('Choose a valid unit.').optional(),
+    categoryId: z.string().guid('Choose a valid category.').optional(),
+    baseUnitId: z.string().guid('Choose a valid unit.').optional(),
     unit: unitNameField,
     /** When present, replaces the product's selling units as a set. */
     units: unitsField.optional(),

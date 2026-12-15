@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { hasAnyChange, listQuerySchema, optionalText } from '../../utils/query.js';
 import { ALL_PERMISSIONS } from './permissions.js';
+import { whenMissing } from '../../utils/zod-messages.js';
 
 /**
  * Role request shapes.
@@ -11,7 +12,7 @@ import { ALL_PERMISSIONS } from './permissions.js';
  */
 
 const roleNameField = z
-  .string({ required_error: 'Role name is required.' })
+  .string(whenMissing('Role name is required.'))
   .trim()
   .min(2, 'Role name must be at least 2 characters.')
   .max(60, 'Role name must be 60 characters or fewer.');

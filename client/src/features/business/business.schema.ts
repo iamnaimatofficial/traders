@@ -56,7 +56,7 @@ export const businessFormSchema = z.object({
     .min(2, 'Default payment method must be at least 2 characters.')
     .max(30, 'Default payment method must be 30 characters or fewer.'),
   lowStockThreshold: z.coerce
-    .number({ invalid_type_error: 'Low stock threshold must be a number.' })
+    .number({ error: 'Low stock threshold must be a number.' })
     .nonnegative('Low stock threshold cannot be negative.'),
   /**
    * Cash counted in the drawer when the shop adopted this system, and the day

@@ -97,9 +97,18 @@ export function optionalDecimalToString(value: Prisma.Decimal | null): string | 
   return value === null ? null : value.toString();
 }
 
-/** True when a decimal string represents a value greater than zero. */
+/**
+ * True when a decimal string represents a value greater than zero.
+ *
+ * Total on purpose: a rule that compares two fields can be handed a field that
+ * has already failed its own check, and "not a number" is simply "not positive".
+ */
 export function isPositive(value: string): boolean {
-  return new Prisma.Decimal(value).gt(0);
+  try {
+    return new Prisma.Decimal(value).gt(0);
+  } catch {
+    return false;
+  }
 }
 
 /**

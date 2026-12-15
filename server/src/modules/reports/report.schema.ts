@@ -48,10 +48,10 @@ export const dateRangeSchema = z.object({
 
 export const reportQuerySchema = dateRangeSchema.extend({
   search: z.string().trim().max(100).default(''),
-  customerId: z.union([z.string().uuid('That customer is not valid.'), z.literal('all')]).default('all'),
-  supplierId: z.union([z.string().uuid('That supplier is not valid.'), z.literal('all')]).default('all'),
-  productId: z.union([z.string().uuid('That product is not valid.'), z.literal('all')]).default('all'),
-  categoryId: z.union([z.string().uuid('That category is not valid.'), z.literal('all')]).default('all'),
+  customerId: z.union([z.string().guid('That customer is not valid.'), z.literal('all')]).default('all'),
+  supplierId: z.union([z.string().guid('That supplier is not valid.'), z.literal('all')]).default('all'),
+  productId: z.union([z.string().guid('That product is not valid.'), z.literal('all')]).default('all'),
+  categoryId: z.union([z.string().guid('That category is not valid.'), z.literal('all')]).default('all'),
   /**
    * Narrowings the two credit reports accept so the Credits screen can export
    * exactly the list it is showing.
@@ -77,7 +77,7 @@ export const reportQuerySchema = dateRangeSchema.extend({
    * is the default, so the Reports screen is unchanged.
    */
   areaId: z
-    .union([z.string().uuid('That area route is not valid.'), z.literal('all'), z.literal('none')])
+    .union([z.string().guid('That area route is not valid.'), z.literal('all'), z.literal('none')])
     .default('all'),
   /**
    * Reports are read whole — a page of a total is not a total — but the row
@@ -88,12 +88,12 @@ export const reportQuerySchema = dateRangeSchema.extend({
 
 export const reportKeyParamSchema = z.object({
   report: z.enum(REPORT_KEYS, {
-    errorMap: () => ({ message: `Unknown report. Choose one of: ${REPORT_KEYS.join(', ')}.` }),
+    error: `Unknown report. Choose one of: ${REPORT_KEYS.join(', ')}.`,
   }),
 });
 
 export const exportFormatSchema = z.object({
-  format: z.enum(['xlsx', 'pdf'], { errorMap: () => ({ message: 'Choose xlsx or pdf.' }) }),
+  format: z.enum(['xlsx', 'pdf'], { error: 'Choose xlsx or pdf.' }),
   /**
    * Whether the document opens in the browser or is saved.
    *
