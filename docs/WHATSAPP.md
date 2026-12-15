@@ -78,7 +78,7 @@ A normal stop (PM2 restart, Ctrl+C) releases the lease and closes the connection
 | Waiting for scan | QR code is showing | Scan it from the phone; the code refreshes itself |
 | Connecting / Reconnecting | Reaching WhatsApp with a linked account; retries are automatic, 2 s growing to 60 s, and the screen shows which attempt is next | Normally nothing. **Reconnect now** skips the wait; if it keeps failing (after 5 tries the message changes and names WhatsApp's code), check the internet, then **Unlink and link again** |
 | Connected | Ready to send | — |
-| Unlinked | The phone logged the device out (WhatsApp's "device removed", whichever code it comes with), or WhatsApp called the saved login broken (codes 500 / 411) three times in a row | Press **Link again** |
+| Unlinked | The phone logged the device out (WhatsApp's "device removed", whichever code it comes with), or WhatsApp reported that the account no longer matches the saved login (code 411) three times in a row. A server error on WhatsApp's side (code 500) never unlinks: it is retried like any dropped connection, however long it lasts | Press **Link again** |
 | Taken over | The same login was opened somewhere else | Close the other session, then press **Reconnect now**, or **Unlink and link again** |
 | Refused | WhatsApp refused the connection | Check the number is not restricted on the phone, then **Reconnect now**, or **Unlink and link again** |
 | Problem | The stored login could not be read (wrong key?) | Restore the key, or press **Link again** to start over |

@@ -90,15 +90,21 @@ const REASON = {
   connectionReplaced: 440,
   forbidden: 403,
   restartRequired: 515,
-  badSession: 500,
   multideviceMismatch: 411,
 } as const;
 
 const BACKOFF_START_MS = 2_000;
 const BACKOFF_CAP_MS = 60_000;
 /**
- * WhatsApp calling the saved login broken this many times in a row means it is: retrying
- * the same keys can only fail the same way. One such close alone may pass, so it is retried.
+ * WhatsApp telling the app, this many times in a row, that the account no longer works with
+ * this kind of login (411) means it does: retrying the same keys can only fail the same way.
+ * One such close alone may pass, so it is retried.
+ *
+ * A 500 is deliberately not counted. The library documents it as an error on WhatsApp's side
+ * that leaves the session intact, and an outage can return it for as long as it lasts. The
+ * login is stored nowhere but here, and getting one back needs the phone, so it is never
+ * thrown away on that evidence: a run of 500s is retried with back-off like any other drop,
+ * and after a few tries the message names the code and offers "unlink and link again".
  */
 const BROKEN_LOGIN_LIMIT = 3;
 /** After this many failed tries the message stops promising and says what to check. */
@@ -634,7 +640,7 @@ export class WhatsAppConnection {
       return;
     }
 
-    if (code === REASON.badSession || code === REASON.multideviceMismatch) {
+    if (code === REASON.multideviceMismatch) {
       this.brokenCloses += 1;
       if (this.brokenCloses >= BROKEN_LOGIN_LIMIT) {
         // Retrying these keys every minute for ever is what left the shop stuck before.
