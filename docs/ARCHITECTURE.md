@@ -676,6 +676,26 @@ document policy lives in `deploy/nginx/naimat-traders.conf` and must allow
 `blob:` for frames and images — the invoice print preview shows the PDF from an
 object URL. Changing what the SPA loads means changing that file.
 
+### The theme boot script is allowed by hash, in three places
+
+`client/index.html` carries one inline script that sets light or dark before the first
+paint, and the policy is `script-src 'self'`, which blocks inline scripts. Each way the
+page is served names that script by its SHA-256 instead of loosening the policy:
+
+- **The API's own web-app server** (the Windows app): `contentSecurityPolicy` in
+  `server/src/middleware/web-app.ts` hashes whatever inline scripts `index.html` has,
+  at start-up, so it cannot go stale.
+- **Vercel:** the hash is written into `client/vercel.json`. `client/src/lib/page-policy.test.ts`
+  recomputes it from `index.html` and fails, printing the new value, when the script is
+  edited and the file is not.
+- **Nginx and Docker** (`deploy/nginx/naimat-traders.conf`, `client/docker/app-body.conf`):
+  not yet. They still say `script-src 'self'`, so the script is blocked there and the page
+  can flash the wrong theme on load. Add the same hash to both policies when one of them
+  is used for real; the value is the one in `vercel.json`.
+
+The browser hashes the script after turning CRLF into LF, so a hash taken from a Windows
+checkout's file bytes is wrong; every place above normalises first.
+
 ### Deploys are scripted and forward-only
 
 `deploy/deploy.sh` is the only supported way to update production. It takes a
@@ -831,6 +851,19 @@ orders at a time: Today, Yesterday, a date from the calendar, or All days.
   *Generate summary* reads the day again and opens the full breakdown. A failed or
   offline summary only hides the figures; the orders stay on screen.
 
+### The office's Booked orders, a day at a time
+
+Booked orders opens on the shop's **today** too, with the same day bar, and puts four
+cards over the list: Orders (waiting and confirmed), Order value (and what is left to
+pay), Cash received, and Units sold, one figure to each kind of unit. The list takes
+`date=`, the cards take `summary?whose=everyone`, and both refresh every minute. All
+days lists everything and shows no cards, because the summary is one day's.
+
+A day filter must not hide work: an order nobody confirms expires. So the screen
+compares the count of everything waiting (`/bookings/pending-count`) with what waits on
+the day showing, and when there is more it says so, with a button that lists every
+waiting order.
+
 ### A new customer starts on today's round
 
 A booker walks a different round each day. When they add a customer from the order
@@ -860,3 +893,66 @@ tomorrow's sheet while leaving yesterday's invoice untouched.
 
 Both documents omit the Order Booker line entirely when there is none, rather
 than printing a placeholder.
+
+## Picking dates
+
+No screen uses the browser's own `<input type="date">` or `type="month"`. They look
+different in every browser, cannot be styled, take a mouse-only pick on some phones
+and give no say over the first day of the week. One set of components in
+`client/src/components/ui` replaces them; a new screen takes a date from one of these
+and never from a bare input.
+
+| Component | For |
+| --- | --- |
+| `DatePicker` | One day. A typed box plus a calendar button. |
+| `DateRangeField` | A from and to pair, with named periods (`Today`, `Last 7 days`…). |
+| `MonthPicker` | A whole month, for payroll. A grid of month names, not a typed field. |
+| `FilterDate` (in `toolbar.tsx`) | A `DatePicker` sized for a filter row. |
+
+### The value is ISO; the box shows day first
+
+Every component takes and returns `yyyy-mm-dd` (`yyyy-mm` for a month), the same text
+the API and the URL use. Only the display is `dd-mm-yyyy`, which is how the shop
+writes dates. `lib/date-input.ts` holds the one pair that converts: `formatDateInput`
+and `parseDateInput`. The parser accepts `15-12-2026`, `15/12/26`, `15.12.2026`,
+`15122026` and `2026-12-15`, rejects dates that do not exist (`31-02-2026`) and years
+outside 1900–2100, and reads a two-digit year of 00–49 as 20yy and 50–99 as 19yy.
+
+A typed date is taken when it is finished — on Enter or when the box loses focus —
+never on each key. Otherwise a list would be asked for `1`, `15`, `15-`, `15-1`…, and
+the day would change under the person typing. A draft that is not a real date, or is
+outside `min` and `max`, is put back to the last good value and nothing is sent.
+Entering the box selects its text so typing replaces the date, as a native box does.
+
+### The calendar stays inside a dialog
+
+The app's `Dialog` is a native `<dialog>` opened with `showModal()`, which puts it in
+the top layer and makes everything outside it inert. A calendar portalled to `<body>`
+would therefore be unclickable inside any dialog. `PickerPopover` stays in the
+dialog's own tree and uses the popover API (`popover="manual"`) to join the top layer
+above it. Where that API is missing (jsdom, old browsers) it falls back to a plain
+fixed box.
+
+- **Desktop (`sm` and wider):** placed under the box, flipped above when there is no
+  room, clamped to the window and repositioned on scroll and resize.
+- **Phone:** a bottom sheet with a dimmed backdrop, so the calendar is not squeezed
+  under a keyboard or off the edge.
+- **Keys:** Escape closes the calendar only, not the dialog around it; a press outside
+  closes it without taking focus back from whatever was pressed.
+
+The heading button of the calendar steps out from days to months to years, so a
+birthday or an old opening balance is a few clicks and not dozens of arrows.
+
+### Forms use `Controller`
+
+A react-hook-form field cannot `register` a component that is not a bare input, so
+the expense date, the opening-cash date and the joining date are wired with
+`Controller`.
+
+Emptying a date box always sends `''`, so each form decides what that means. Only the
+opening-cash date is optional: its form maps `''` to `null`
+(`business-form-values.ts`), and it alone passes `clearable` for a Clear button. The
+expense date and the joining date are required, so emptying them shows "Date is
+required." and "Choose the joining date." before anything is sent — the server cannot
+read a blank date and would otherwise answer with a field error after the round trip.
+Pass `clearable` only where an empty date is a real value.

@@ -5,7 +5,7 @@ import { Card, CardHeader } from '@/components/ui/card';
 import { Button, ButtonLink } from '@/components/ui/button';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
-import { Input } from '@/components/ui/field';
+import { MonthPicker } from '@/components/ui/month-picker';
 import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
 import { MoneyText } from '@/components/ui/money-text';
 import { formatMoney } from '@/lib/format';
@@ -240,13 +240,13 @@ export function PayrollMonthPanel() {
               <label htmlFor="payroll-month" className="text-sm font-medium">
                 Month
               </label>
-              <Input
+              <MonthPicker
                 id="payroll-month"
-                type="month"
-                className="h-9 w-44 text-sm"
+                wrapperClassName="w-44"
+                className="h-9 text-sm"
                 value={month}
                 max={currentMonth()}
-                onChange={(event) => event.target.value && setMonth(event.target.value)}
+                onChange={(next) => next && setMonth(next)}
               />
             </div>
           }

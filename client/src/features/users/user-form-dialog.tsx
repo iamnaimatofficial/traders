@@ -2,13 +2,14 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BadgeCheck, Banknote, LogOut, Route as RouteIcon, UserRound } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Callout } from '@/components/ui/callout';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Field, FormAlert, Input, Select, Textarea } from '@/components/ui/field';
 import { useServerErrors } from '@/lib/use-server-errors';
 import { useSession } from '@/features/auth/session';
@@ -83,7 +84,7 @@ function buildSchema(mode: 'create' | 'edit') {
       cnic: optional(
         z.string().trim().refine((value) => value.replace(/\D/g, '').length === 13, 'A CNIC has 13 digits, like 12345-1234567-1.'),
       ),
-      joiningDate: z.string(),
+      joiningDate: z.string().min(1, 'Choose the joining date.'),
       salaryType: z.enum(['FIXED', 'COMMISSION']),
       salary: moneyShape,
       commissionRate: moneyShape.refine((value) => value === '' || Number(value) <= 100, 'Cannot be more than 100%.'),
@@ -414,7 +415,23 @@ export function UserFormDialog({
           </Field>
 
           <Field label="Joining date" error={form.formState.errors.joiningDate?.message}>
-            {(controlProps) => <Input {...controlProps} type="date" max={today()} {...form.register('joiningDate')} />}
+            {(controlProps) => (
+              <Controller
+                control={form.control}
+                name="joiningDate"
+                render={({ field }) => (
+                  <DatePicker
+                    {...controlProps}
+                    ref={field.ref}
+                    name={field.name}
+                    value={field.value ?? ''}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    max={today()}
+                  />
+                )}
+              />
+            )}
           </Field>
 
           <Field label="Address" description="Optional." error={form.formState.errors.address?.message} span="full">

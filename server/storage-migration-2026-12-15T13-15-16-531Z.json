@@ -1,0 +1,142 @@
+{
+  "mode": "dry-run",
+  "startedAt": "2026-12-15T13:15:16.537Z",
+  "finishedAt": "2026-12-15T13:15:28.404Z",
+  "counts": {
+    "succeeded": 0,
+    "duplicate": 0,
+    "failed": 0,
+    "skipped": 0,
+    "would-migrate": 13
+  },
+  "entries": [
+    {
+      "table": "Product",
+      "id": "0a97b471-b337-4b5e-96c5-346fbc5419f9",
+      "path": "/uploads/products/9d6721e5-82cb-4812-abe4-cf0b8dd6edfa.png",
+      "key": "products/0a97b471-b337-4b5e-96c5-346fbc5419f9/f0c85dad3225.webp",
+      "bytesBefore": 2377216,
+      "bytesAfter": 157136,
+      "status": "would-migrate"
+    },
+    {
+      "table": "Product",
+      "id": "17af6c7e-806b-484e-ae9d-6a3a395a2fdc",
+      "path": "/uploads/products/61017e33-3693-44b6-b126-80c8a0a3a068.png",
+      "key": "products/17af6c7e-806b-484e-ae9d-6a3a395a2fdc/035517a2f596.webp",
+      "bytesBefore": 1947111,
+      "bytesAfter": 116670,
+      "status": "would-migrate"
+    },
+    {
+      "table": "Product",
+      "id": "253a783f-1e2e-4f47-8526-f11c4046f4c7",
+      "path": "/uploads/products/2b961e41-80b4-4662-a959-3e7fdf1f9acf.png",
+      "key": "products/253a783f-1e2e-4f47-8526-f11c4046f4c7/4893df95931e.webp",
+      "bytesBefore": 2307440,
+      "bytesAfter": 115734,
+      "status": "would-migrate"
+    },
+    {
+      "table": "Product",
+      "id": "702a2155-59c0-449f-afc3-550b02641a22",
+      "path": "/uploads/products/b5ec795a-9e35-4980-ba84-14b3161c55da.png",
+      "key": "products/702a2155-59c0-449f-afc3-550b02641a22/5ad5d8f8dcd2.webp",
+      "bytesBefore": 2812159,
+      "bytesAfter": 216476,
+      "status": "would-migrate"
+    },
+    {
+      "table": "Product",
+      "id": "86694bde-aa23-40ed-b230-1080aba23d91",
+      "path": "/uploads/products/1b954b8a-21f1-4913-90f3-0ddafb5c37aa.png",
+      "key": "products/86694bde-aa23-40ed-b230-1080aba23d91/5bdd3408a8cd.webp",
+      "bytesBefore": 2896259,
+      "bytesAfter": 98916,
+      "status": "would-migrate"
+    },
+    {
+      "table": "Product",
+      "id": "8f8c4351-5c48-48ac-995f-68d4cc3a88c7",
+      "path": "/uploads/products/53e7588f-bda1-4bcf-bf34-4537d789f0e0.png",
+      "key": "products/8f8c4351-5c48-48ac-995f-68d4cc3a88c7/30acfc3046ee.webp",
+      "bytesBefore": 1949414,
+      "bytesAfter": 141572,
+      "status": "would-migrate"
+    },
+    {
+      "table": "Product",
+      "id": "9007a610-e6e7-4649-b0c9-fdda4248618a",
+      "path": "/uploads/products/6dd88f55-54c9-4a46-9777-abdbcff12869.png",
+      "key": "products/9007a610-e6e7-4649-b0c9-fdda4248618a/8b8a0eb7caf4.webp",
+      "bytesBefore": 2012495,
+      "bytesAfter": 142470,
+      "status": "would-migrate"
+    },
+    {
+      "table": "Product",
+      "id": "9ae4ec2a-7dc6-4da4-87d5-b063ce4637a9",
+      "path": "/uploads/products/7d075163-97e5-43bc-b4f1-343008ab2adb.png",
+      "key": "products/9ae4ec2a-7dc6-4da4-87d5-b063ce4637a9/82290ef21835.webp",
+      "bytesBefore": 2082921,
+      "bytesAfter": 144992,
+      "status": "would-migrate"
+    },
+    {
+      "table": "Product",
+      "id": "aaade276-2a43-4251-9a71-f88a6286c6e7",
+      "path": "/uploads/products/4be771b2-d081-487a-9485-df96b60a77bf.png",
+      "key": "products/aaade276-2a43-4251-9a71-f88a6286c6e7/786b9fad739f.webp",
+      "bytesBefore": 733787,
+      "bytesAfter": 70896,
+      "status": "would-migrate"
+    },
+    {
+      "table": "Product",
+      "id": "e2709991-9088-4dc6-a3d0-09a9b133d53a",
+      "path": "/uploads/products/2fff91fd-d108-4a1a-9601-c77b0c29c462.png",
+      "key": "products/e2709991-9088-4dc6-a3d0-09a9b133d53a/ecb5a6373cd2.webp",
+      "bytesBefore": 1722679,
+      "bytesAfter": 123394,
+      "status": "would-migrate"
+    },
+    {
+      "table": "Product",
+      "id": "f2a83623-307e-455e-9e2a-514198077746",
+      "path": "/uploads/products/918d5cde-24c3-408e-b7fb-141abd371a0e.png",
+      "key": "products/f2a83623-307e-455e-9e2a-514198077746/812ad284197d.webp",
+      "bytesBefore": 2053105,
+      "bytesAfter": 124444,
+      "status": "would-migrate"
+    },
+    {
+      "table": "Product",
+      "id": "f99f7a64-e303-49d1-8477-a6eb57049ec2",
+      "path": "/uploads/products/2e67722d-f8e2-4cf2-a0a6-652eff3d58bf.png",
+      "key": "products/f99f7a64-e303-49d1-8477-a6eb57049ec2/dfd12ebb94db.webp",
+      "bytesBefore": 1882059,
+      "bytesAfter": 92700,
+      "status": "would-migrate"
+    },
+    {
+      "table": "Business",
+      "id": "df87f5bf-b4d2-4d1e-9693-463dd749cf78",
+      "path": "/uploads/business/070bd302-8204-4443-a74a-7ff6e5ce89d3.png",
+      "key": "business/df87f5bf-b4d2-4d1e-9693-463dd749cf78/logo-ac8c8eb9dc25.png",
+      "bytesBefore": 865283,
+      "bytesAfter": 289096,
+      "status": "would-migrate"
+    }
+  ],
+  "alreadyMigrated": 1,
+  "sharedContent": [],
+  "localFilesNotReferenced": [
+    "business/ad755e99-1e56-44c2-b705-bdc1a099651a.png",
+    "products/608fbce6-6d71-4f04-8cd5-471fa2a6a039.png",
+    "products/cb313d04-ad0c-45ba-ad4e-26cafa217b36.png"
+  ],
+  "totals": {
+    "bytesBefore": 25641928,
+    "bytesAfter": 1834496
+  }
+}

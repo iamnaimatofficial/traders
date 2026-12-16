@@ -3,20 +3,27 @@ import { Link } from 'react-router-dom';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { PageHeading } from '@/components/app-shell';
 import { Button } from '@/components/ui/button';
+import { Callout } from '@/components/ui/callout';
 import { Badge, Card } from '@/components/ui/card';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
+import { cn } from '@/lib/cn';
 import { formatDateTime, formatMoney } from '@/lib/format';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { useSession } from '@/features/auth/session';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { ConfirmSaleDialog, DeleteOrderDialog, RowActions } from './booked-order-actions';
-import { bookingStatusOf, editedByBooker, timeLeft } from './booking-status';
+import { STATUS_EDGE, bookingStatusOf, editedByBooker, timeLeft } from './booking-status';
 import { bookingsQueryKey, fetchBookings } from './bookings.api';
 import type { BookingSummary, BookingsQuery } from './bookings.api';
+import { ALL_DAYS, shopToday, useDaySummary } from './day-range';
+import type { Day } from './day-range';
+import { DayBar, Figure } from './day-summary';
+import { OfficeDayFigures } from './office-day-figures';
+import { usePendingBookings } from './use-pending-bookings';
 
 /** The orders the bookers have taken, for the office to check. */
 export function BookedOrdersPage() {
@@ -26,7 +33,16 @@ export function BookedOrdersPage() {
   const [asking, setAsking] = useState<{ to: 'confirm' | 'delete'; row: BookingSummary } | null>(null);
   // A table needs the room for its buttons; anything narrower gets a card each.
   const asTable = useMediaQuery('(min-width: 1280px)');
-  const query: BookingsQuery = { status, page, pageSize: 25 };
+  const business = useQuery({
+    queryKey: businessQueryKey,
+    queryFn: ({ signal }) => fetchBusiness(signal),
+    staleTime: 5 * 60_000,
+  });
+  // The screen opens on the shop's today; null until another day is chosen, so it follows midnight.
+  const [picked, setPicked] = useState<Day | null>(null);
+  const today = shopToday(business.data?.timezone);
+  const day = picked ?? today;
+  const query: BookingsQuery = { status, page, pageSize: 25, ...(day === ALL_DAYS ? {} : { date: day }) };
   const bookings = useQuery({
     queryKey: bookingsQueryKey(query),
     queryFn: ({ signal }) => fetchBookings(query, signal),
@@ -34,21 +50,25 @@ export function BookedOrdersPage() {
     // Orders arrive while the office is looking at the list.
     refetchInterval: 60_000,
   });
-  const business = useQuery({
-    queryKey: businessQueryKey,
-    queryFn: ({ signal }) => fetchBusiness(signal),
-    staleTime: 5 * 60_000,
-  });
+  const summary = useDaySummary(day, { whose: 'everyone', refetchInterval: 60_000 });
+  const waitingInAll = usePendingBookings(true);
   const currency = business.data?.currency ?? 'PKR';
   const canConfirm = can(PERMISSIONS.INVOICES_CREATE);
 
-  const empty = {
-    title: status === 'waiting' ? 'Nothing waiting' : 'No orders yet',
-    description:
-      status === 'waiting'
-        ? 'Orders the bookers send appear here until you confirm, save as draft or reject them.'
-        : 'Orders are kept here for 30 days after you deal with them.',
-  };
+  const empty =
+    day === ALL_DAYS
+      ? {
+          title: status === 'waiting' ? 'Nothing waiting' : 'No orders yet',
+          description:
+            status === 'waiting'
+              ? 'Orders the bookers send appear here until you confirm, save as draft or reject them.'
+              : 'Orders are kept here for 30 days after you deal with them.',
+        }
+      : {
+          title: status === 'waiting' ? 'Nothing waiting' : 'No orders',
+          description:
+            status === 'waiting' ? 'No order taken on this day is waiting.' : 'No order was taken on this day.',
+        };
 
   const actions = (row: BookingSummary, className: string) => (
     <RowActions
@@ -107,6 +127,13 @@ export function BookedOrdersPage() {
 
   const rows = bookings.data?.data;
   const meta = bookings.data?.meta;
+  // A day filter must not hide work: an order nobody confirms runs out. Counted from the
+  // day's figures, or from the list itself when it is showing only what waits.
+  // A list still on screen from the day before says nothing about the day just picked.
+  const listed = status === 'waiting' && !bookings.isPlaceholderData ? meta?.total : undefined;
+  const waitingShown = summary.data?.waiting ?? listed;
+  const waitingElsewhere =
+    day !== ALL_DAYS && waitingInAll !== undefined && waitingShown !== undefined ? Math.max(waitingInAll - waitingShown, 0) : 0;
   // The order as the list now has it: one the booker changed while the office had the dialog open is shown as changed.
   const askedRow = asking ? (rows?.find((row) => row.id === asking.row.id) ?? asking.row) : null;
 
@@ -131,6 +158,42 @@ export function BookedOrdersPage() {
           />
         }
       />
+
+      <div className="mb-4">
+        <DayBar
+          day={day}
+          today={today}
+          onChange={(next) => {
+            setPicked(next === today ? null : next);
+            setPage(1);
+          }}
+        />
+      </div>
+
+      {day !== ALL_DAYS && <OfficeDayFigures summary={summary} day={day} today={today} currency={currency} />}
+
+      {waitingElsewhere > 0 && (
+        <Callout tone="warning" role="status" className="mb-4">
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span>
+              {waitingElsewhere === 1
+                ? '1 more order is waiting from another day.'
+                : `${waitingElsewhere} more orders are waiting from other days.`}
+            </span>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                setStatus('waiting');
+                setPicked(ALL_DAYS);
+                setPage(1);
+              }}
+            >
+              Show all waiting
+            </Button>
+          </span>
+        </Callout>
+      )}
 
       {asTable ? (
         <Card>
@@ -159,41 +222,44 @@ export function BookedOrdersPage() {
       ) : (
         <>
           <ul aria-label="Booked orders" className="grid grid-cols-1 gap-3 md:grid-cols-2">
-            {rows.map((row) => (
-              <li key={row.id} className="grid grid-cols-1">
-                <Card className="grid grid-cols-1 content-between gap-2.5 p-3">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="flex items-center gap-2 font-semibold text-ink">
-                        <span className="truncate">{row.customerName}</span>
-                        {row.newCustomer && <Badge tone="warning">New</Badge>}
-                      </p>
-                      <p className="text-caption text-ink-muted">
-                        {row.number} · {row.bookerName} · {formatDateTime(row.bookedAt)}
-                      </p>
+            {rows.map((row) => {
+              const state = bookingStatusOf(row);
+              const cash = Number(row.cashReceived);
+              return (
+                <li key={row.id} className="grid grid-cols-1">
+                  <Card className={cn('grid grid-cols-1 content-between gap-3 border-l-4 p-4', STATUS_EDGE[state.tone])}>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-2 font-semibold text-ink">
+                          <span className="truncate">{row.customerName}</span>
+                          {row.newCustomer && <Badge tone="warning">New</Badge>}
+                        </p>
+                        <p className="tabular text-caption text-ink-muted">
+                          {row.number} · {row.bookerName} · {formatDateTime(row.bookedAt)}
+                        </p>
+                      </div>
+                      <div className="grid shrink-0 justify-items-end gap-1">
+                        <Badge tone={state.tone}>{state.label}</Badge>
+                        {editedByBooker(row) && <Badge tone="warning">Edited by booker</Badge>}
+                      </div>
                     </div>
-                    <div className="shrink-0">
-                      <Badge tone={bookingStatusOf(row).tone}>{bookingStatusOf(row).label}</Badge>
+                    <div
+                      className={cn('grid gap-2 rounded-lg bg-surface-sunken px-3 py-2', cash > 0 ? 'grid-cols-3' : 'grid-cols-1')}
+                    >
+                      <Figure label="Total" value={formatMoney(row.total, currency)} />
+                      {cash > 0 && (
+                        <>
+                          <Figure label="Cash received" value={formatMoney(cash, currency)} tone="success" />
+                          <Figure label="Left to pay" value={formatMoney(Math.max(Number(row.total) - cash, 0), currency)} />
+                        </>
+                      )}
                     </div>
-                  </div>
-                  {editedByBooker(row) && (
-                    <div className="flex">
-                      <Badge tone="warning">Edited by booker</Badge>
-                    </div>
-                  )}
-                  <p className="flex items-baseline justify-between gap-2">
-                    <span className="tabular text-h2">{formatMoney(row.total, currency)}</span>
-                    {row.state === 'PENDING' && <span className="text-caption text-ink-muted">{timeLeft(row.expiresAt)}</span>}
-                  </p>
-                  {Number(row.cashReceived) > 0 && (
-                    <p className="tabular text-body-sm text-ink-muted">
-                      Cash received <span className="font-semibold text-success">{formatMoney(row.cashReceived, currency)}</span>
-                    </p>
-                  )}
-                  {actions(row, '[&>*]:flex-1')}
-                </Card>
-              </li>
-            ))}
+                    {row.state === 'PENDING' && <p className="text-caption text-ink-muted">{timeLeft(row.expiresAt)}</p>}
+                    {actions(row, '[&>*]:flex-1')}
+                  </Card>
+                </li>
+              );
+            })}
           </ul>
           {meta && meta.pageCount > 1 && (
             <div className="mt-3 flex items-center justify-center gap-3">

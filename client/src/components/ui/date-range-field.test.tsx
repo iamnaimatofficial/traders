@@ -41,12 +41,32 @@ describe('DateRangeField', () => {
     expect(screen.getByText('To')).toBeInTheDocument();
   });
 
-  it('reports a typed date as an ISO string', async () => {
+  it('reports a typed date as an ISO string, once it is finished', async () => {
     render(<Harness />);
 
-    await userEvent.type(screen.getByLabelText('From'), '2026-06-01');
+    await userEvent.type(screen.getByLabelText('From'), '01-06-2026');
+    // Not on every key: a list behind the range would refetch for `0`, `01`, `01-`.
+    expect(value()).toBe('|');
+
+    await userEvent.keyboard('{Enter}');
 
     await waitFor(() => expect(value()).toBe('2026-06-01|'));
+  });
+
+  it('puts a date that is not a day back, and keeps the other end', async () => {
+    render(<Harness />);
+
+    await userEvent.type(screen.getByLabelText('From'), '01-06-2026{Enter}');
+    await userEvent.type(screen.getByLabelText('To'), '31-02-2026{Enter}');
+
+    expect(value()).toBe('2026-06-01|');
+    expect(screen.getByLabelText('To')).toHaveValue('');
+  });
+
+  it('has one calendar for both ends, not one for each', () => {
+    render(<Harness />);
+
+    expect(screen.getAllByRole('button', { name: /calendar|date range/i })).toHaveLength(1);
   });
 
   it('keeps the calendar closed until it is asked for', async () => {

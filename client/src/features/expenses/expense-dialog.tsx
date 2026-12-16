@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { FormDialog } from '@/components/ui/form-dialog';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import { blankToNull, moneyInput, optionalTextInput, requiredSelect } from '@/lib/form-schema';
 import { useServerErrors } from '@/lib/use-server-errors';
@@ -199,7 +200,23 @@ export function ExpenseDialog({
         description="The day the money went out. Backdating is allowed."
         error={form.formState.errors.date?.message}
       >
-        {(controlProps) => <Input {...controlProps} type="date" max={todayLocal()} {...form.register('date')} />}
+        {(controlProps) => (
+          <Controller
+            control={form.control}
+            name="date"
+            render={({ field }) => (
+              <DatePicker
+                {...controlProps}
+                ref={field.ref}
+                name={field.name}
+                value={field.value ?? ''}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                max={todayLocal()}
+              />
+            )}
+          />
+        )}
       </Field>
 
       <Field label="Paid by" required error={form.formState.errors.paymentMethod?.message}>

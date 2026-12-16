@@ -5,6 +5,7 @@ import { renderWithProviders } from '@/test/render';
 import { administrator, staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub, StubResponse } from '@/test/api-mock';
+import { formatDateInput } from '@/lib/date-input';
 import { describeRange } from '@/lib/date-ranges';
 import { ExpensesPage } from './expenses-page';
 import { currentMonthRange } from './expenses.api';
@@ -93,8 +94,9 @@ describe('ExpensesPage', () => {
     renderWithProviders(<ExpensesPage />, { user: admin });
 
     const month = currentMonthRange();
-    expect(await screen.findByLabelText(/from date/i)).toHaveValue(month.dateFrom);
-    expect(screen.getByLabelText(/to date/i)).toHaveValue(month.dateTo);
+    // By role: each date box also has a calendar button that carries its name.
+    expect(await screen.findByRole('textbox', { name: /from date/i })).toHaveValue(formatDateInput(month.dateFrom));
+    expect(screen.getByRole('textbox', { name: /to date/i })).toHaveValue(formatDateInput(month.dateTo));
 
     // Both requests carry that range, so the table and the figures agree.
     await waitFor(() => {

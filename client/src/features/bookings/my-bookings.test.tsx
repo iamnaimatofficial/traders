@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@/test/render';
 import { orderBooker } from '@/test/session';
@@ -100,9 +100,18 @@ const detail = (overrides: Record<string, unknown> = {}) => ({
   ],
 });
 
+/** Local calendar days, as the day bar and the server both name them. */
+const dayKey = (offsetDays = 0) => {
+  const date = new Date();
+  date.setDate(date.getDate() + offsetDays);
+  return `${date.getFullYear()}-${`${date.getMonth() + 1}`.padStart(2, '0')}-${`${date.getDate()}`.padStart(2, '0')}`;
+};
+
 /** What the server says of one day: two orders counted, one more that fell through. */
 const dayFigures = (overrides: Record<string, unknown> = {}) => ({
-  date: '2026-12-15',
+  // Today, by the same clock the screen reads. A date written out here is today
+  // only on the day it was written, and every test about "today" fails after it.
+  date: dayKey(),
   orders: 2,
   waiting: 1,
   confirmed: 1,
@@ -377,13 +386,6 @@ describe('when the office got there first', () => {
   });
 });
 
-/** Local calendar days, as the day bar and the server both name them. */
-const dayKey = (offsetDays = 0) => {
-  const date = new Date();
-  date.setDate(date.getDate() + offsetDays);
-  return `${date.getFullYear()}-${`${date.getMonth() + 1}`.padStart(2, '0')}-${`${date.getDate()}`.padStart(2, '0')}`;
-};
-
 const asked = (key: string) => calls(key).map((call) => new URL(call.url, 'http://x').searchParams.get('date'));
 
 describe('a day at a time', () => {
@@ -480,12 +482,14 @@ describe('a day at a time', () => {
     expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('shows any day picked from the calendar', async () => {
-    open();
+  it('shows any day typed into the date box', async () => {
+    const user = open();
     await screen.findByText('BK-000001', { exact: false });
 
-    // A calendar sets the whole date at once; it is never typed a key at a time.
-    fireEvent.change(screen.getByLabelText('Pick a day'), { target: { value: '2026-12-01' } });
+    // Taken once it is finished, not on every key: the list is not asked for `0`, `01`, `01-`.
+    const box = screen.getByLabelText('Pick a day');
+    await user.clear(box);
+    await user.type(box, '01-12-2026{Enter}');
 
     await waitFor(() => expect(asked('GET /api/bookings')).toContain('2026-12-01'));
     expect(asked('GET /api/bookings/summary')).toContain('2026-12-01');

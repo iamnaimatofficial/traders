@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithProviders } from '@/test/render';
 import { administrator, staffUser } from '@/test/session';
@@ -150,10 +150,14 @@ describe('PayrollMonthPanel', () => {
     render({ 'GET /api/payroll': dataResponse(overview()) });
     await screen.findByText('Ali Raza');
 
-    // A month field takes a whole value at once; typing it character by character is not how it is used.
-    fireEvent.change(screen.getByLabelText('Month'), { target: { value: '2026-09' } });
+    // A month is chosen from the calendar, which opens on the year being shown.
+    await userEvent.click(screen.getByLabelText('Month'));
+    const calendar = screen.getByRole('dialog', { name: /choose a month/i });
+    await userEvent.click(within(calendar).getByRole('button', { name: 'Previous year' }));
+    await userEvent.click(within(calendar).getByRole('button', { name: 'September' }));
 
-    await waitFor(() => expect(stub?.calls.some((call) => call.key === 'GET /api/payroll' && call.url.includes('month=2026-09'))).toBe(true));
+    const year = new Date().getFullYear() - 1;
+    await waitFor(() => expect(stub?.calls.some((call) => call.key === 'GET /api/payroll' && call.url.includes(`month=${year}-09`))).toBe(true));
   });
 
   it('offers a manager every action, in the right place for each row', async () => {

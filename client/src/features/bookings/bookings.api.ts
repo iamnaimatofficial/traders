@@ -146,13 +146,14 @@ export interface BookingsQuery {
 
 export const bookingsQueryKey = (query?: Partial<BookingsQuery>) => ['bookings', 'list', query ?? {}] as const;
 export const bookingQueryKey = (id: string) => ['bookings', 'detail', id] as const;
-export const bookingSummaryQueryKey = (date: string) => ['bookings', 'summary', date] as const;
+export const bookingSummaryQueryKey = (date: string, whose: 'mine' | 'everyone' = 'mine') =>
+  ['bookings', 'summary', date, whose] as const;
 export const pendingBookingsQueryKey = ['bookings', 'pending-count'] as const;
 
 export const fetchBookings = (query: BookingsQuery, signal?: AbortSignal): Promise<Paginated<BookingSummary>> =>
   apiList<BookingSummary>('/bookings', { signal, query: { ...query } });
 
-/** A booker's day, added up by the server. Orders turned down or run out are left out of every figure. */
+/** A day of orders, added up by the server: a booker's own, or everyone's for the office. Orders turned down or run out are left out of every figure. */
 export interface BookingDaySummary {
   date: string;
   orders: number;
@@ -168,8 +169,8 @@ export interface BookingDaySummary {
   products: { productName: string; unitName: string; quantity: string; amount: string }[];
 }
 
-export const fetchBookingDaySummary = (date: string, signal?: AbortSignal) =>
-  apiRequest<BookingDaySummary>('/bookings/summary', { signal, query: { whose: 'mine', date } });
+export const fetchBookingDaySummary = (date: string, signal?: AbortSignal, whose: 'mine' | 'everyone' = 'mine') =>
+  apiRequest<BookingDaySummary>('/bookings/summary', { signal, query: { whose, date } });
 
 export const fetchBooking = (id: string, signal?: AbortSignal) =>
   apiRequest<BookingDetail>(`/bookings/${id}`, { signal });

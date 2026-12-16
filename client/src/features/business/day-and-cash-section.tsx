@@ -1,7 +1,9 @@
+import { Controller } from 'react-hook-form';
 import { Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Banknote } from 'lucide-react';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Field, FormAlert, Input, Select } from '@/components/ui/field';
 import { SaveBar } from '@/components/ui/save-bar';
 import { ErrorState, LoadingState } from '@/components/ui/states';
@@ -138,7 +140,23 @@ export function DayAndCashSection() {
             description="Cash recorded before this day is left out, so the count is not added twice. Blank counts everything on record."
             error={errors.openingCashDate?.message}
           >
-            {(controlProps) => <Input {...controlProps} type="date" {...form.register('openingCashDate')} />}
+            {(controlProps) => (
+              <Controller
+                control={form.control}
+                name="openingCashDate"
+                render={({ field }) => (
+                  <DatePicker
+                    {...controlProps}
+                    ref={field.ref}
+                    name={field.name}
+                    value={field.value ?? ''}
+                    onChange={field.onChange}
+                    onBlur={field.onBlur}
+                    clearable
+                  />
+                )}
+              />
+            )}
           </Field>
 
           <p className="text-caption text-ink-muted">

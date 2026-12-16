@@ -65,3 +65,12 @@ export function closedNotice(booking: Pick<BookingSummary, 'state'>): { title: s
 export function editedByBooker(booking: Pick<BookingSummary, 'state' | 'bookerEditedAt'>): boolean {
   return booking.state === 'PENDING' && booking.bookerEditedAt !== null;
 }
+
+/** The coloured edge each state gives a card, so a list of them can be told apart at a glance. */
+export const STATUS_EDGE = {
+  info: 'border-l-info-solid',
+  success: 'border-l-success-solid',
+  warning: 'border-l-warning-solid',
+  danger: 'border-l-danger-solid',
+  neutral: 'border-l-line',
+} as const;

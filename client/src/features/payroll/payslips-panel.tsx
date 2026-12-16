@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Card, CardHeader } from '@/components/ui/card';
 import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
-import { Input } from '@/components/ui/field';
+import { MonthPicker } from '@/components/ui/month-picker';
 import { ListToolbar } from '@/components/ui/list-toolbar';
 import { FilterSelect } from '@/components/ui/toolbar';
 import { formatDate, formatMoney } from '@/lib/format';
@@ -89,12 +89,12 @@ export function PayslipsPanel() {
           <label htmlFor="payslip-month" className="text-sm font-medium">
             Month
           </label>
-          <Input
+          <MonthPicker
             id="payslip-month"
-            type="month"
-            className="h-9 w-44 text-sm"
+            wrapperClassName="w-44"
+            className="h-9 text-sm"
             value={filters.month}
-            onChange={(event) => setFilter('month', event.target.value)}
+            onChange={(next) => setFilter('month', next)}
           />
         </div>
         <FilterSelect label="Filter by status" value={filters.status} onChange={(event) => setFilter('status', event.target.value as PayslipsQuery['status'])}>

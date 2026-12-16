@@ -258,12 +258,12 @@ export function ExpensesPage() {
             <FilterDate
               label="From date"
               value={filters.dateFrom}
-              onChange={(event) => setFilter('dateFrom', event.target.value)}
+              onChange={(value) => setFilter('dateFrom', value)}
             />
             <FilterDate
               label="To date"
               value={filters.dateTo}
-              onChange={(event) => setFilter('dateTo', event.target.value)}
+              onChange={(value) => setFilter('dateTo', value)}
             />
             <Button
               size="sm"

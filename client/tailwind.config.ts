@@ -254,6 +254,7 @@ export default {
       keyframes: {
         'fade-in': { from: { opacity: '0' }, to: { opacity: '1' } },
         'scale-in': { from: { opacity: '0', transform: 'scale(.98)' }, to: { opacity: '1', transform: 'scale(1)' } },
+        'slide-up': { from: { opacity: '0', transform: 'translateY(1.5rem)' }, to: { opacity: '1', transform: 'translateY(0)' } },
         'slide-in-left': { from: { transform: 'translateX(-100%)' }, to: { transform: 'translateX(0)' } },
         // The startup splash: a slow breathing ring behind the brand mark, and
         // an indeterminate bar sweeping the track. Both collapse to a static
@@ -272,6 +273,7 @@ export default {
       animation: {
         'fade-in': 'fade-in .14s ease-out',
         'scale-in': 'scale-in .14s cubic-bezier(.2,.8,.3,1)',
+        'slide-up': 'slide-up .2s cubic-bezier(.2,.8,.3,1)',
         'slide-in-left': 'slide-in-left .18s cubic-bezier(.2,.8,.3,1)',
         'workspace-pulse': 'workspace-pulse 1.8s ease-in-out infinite',
         'workspace-bar': 'workspace-bar 1.3s ease-in-out infinite',

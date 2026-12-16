@@ -3,7 +3,7 @@ import { FileText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Dialog } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/field';
+import { DatePicker } from '@/components/ui/date-picker';
 import { SummaryRow } from '@/components/ui/layout';
 import { cn } from '@/lib/cn';
 import { fromIsoDate } from '@/lib/date-ranges';
@@ -39,15 +39,17 @@ export function DayBar({ day, today, onChange }: { day: Day; today: string; onCh
       <Chip label="Today" pressed={day === today} onClick={() => onChange(today)} />
       <Chip label="Yesterday" pressed={day === yesterday} onClick={() => onChange(yesterday)} />
       <Chip label="All days" pressed={day === ALL_DAYS} onClick={() => onChange(ALL_DAYS)} />
-      <Input
-        type="date"
+      <DatePicker
         aria-label="Pick a day"
-        className="h-9 w-auto min-w-0 flex-1 sm:flex-none"
+        // A floor on its width: beside the three chips a phone would squeeze the date
+        // to "16-1…", so it takes a line of its own instead.
+        wrapperClassName="min-w-[10.5rem] flex-1 sm:w-44 sm:flex-none"
+        className="h-9"
         max={today}
         value={day === ALL_DAYS ? '' : day}
-        onChange={(event) => {
+        onChange={(next) => {
           // Cleared: nothing to show a day for, so the choice stands as it was.
-          if (event.target.value) onChange(event.target.value);
+          if (next) onChange(next);
         }}
       />
     </div>
