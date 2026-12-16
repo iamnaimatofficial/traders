@@ -770,6 +770,35 @@ anything outside answers 404 rather than 403 so the endpoints do not become a
 directory of the whole customer book. `roles/route-scope.ts` is the single place
 that rule is expressed; every module that applies it calls the same function.
 
+### A booker changes their own waiting order; the office wins a clash
+
+A booking is only an order until the office approves it, so the booker who took
+it may still change it (`PATCH /api/bookings/:id`, which needs `orders.book` for
+their own order or `bookings.review` for any): the customer, the lines, the
+discount, the note and the cash received. They cannot change who is credited with
+the sale — that is the office's, and answers 403 — and the customer rules of taking
+an order still apply (a booker on rounds stays on them). Changing an order does not
+extend its three days.
+
+`OrderBooking.cashReceived` is what the booker took from the shop. It is a note,
+not a payment: nothing is posted until the order is approved, and `writeInvoice`
+only ever sees the `paidAmount` the approver sends. The office's screens start
+"Amount paid" at it, and the quick Confirm in the list sends it as `paidAmount`.
+A booker cannot record more than the order comes to.
+
+Two people can reach the same order at once, and the office wins:
+
+- **Office first.** Once the order is approved, rejected or expired, the booker's
+  change and delete both answer 409, in words that name the sale and say to
+  contact the admin. The app shows that in a dialog the booker has to read.
+- **Booker first.** `bookerEditedAt` is set when the booker saves and cleared when
+  the office saves. An approval or save made from the version the office had open
+  then answers 409 "the order booker edited this order", and the lists mark the
+  order "Edited by booker" until the office has saved it.
+
+Both rest on `expectedUpdatedAt` and the row lock the other order changes already
+take, so the answer never depends on who clicked first by a hair.
+
 ### The invoice snapshots its booker; the challan reads the current one
 
 `Invoice.orderBookerId` is written once when the sale is posted and never

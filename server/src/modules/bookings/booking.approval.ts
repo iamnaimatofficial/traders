@@ -36,6 +36,7 @@ export async function approveBooking(
         status: true,
         expiresAt: true,
         updatedAt: true,
+        bookerEditedAt: true,
         customerId: true,
         creditedBookerId: true,
         creditedBooker: { select: { name: true } },

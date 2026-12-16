@@ -117,6 +117,48 @@ describe('booking an order', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: /view order/i })).toBeDisabled());
   });
 
+  it('sends the cash received with the order and shows what is left to pay', async () => {
+    const user = open({ 'POST /api/bookings': dataResponse({ id: 'bk1', number: 'BK-000001' }, 201) });
+    await screen.findByRole('button', { name: /basmati rice/i });
+    await chooseCustomer(user);
+    await addCartons(user, '2');
+    await user.click(screen.getByRole('button', { name: /view order/i }));
+    const dialog = screen.getByRole('dialog', { name: 'Order' });
+
+    await user.type(within(dialog).getByRole('textbox', { name: 'Cash received' }), '500');
+    expect(within(dialog).getByText('Left to pay').parentElement).toHaveTextContent('1,900.00');
+    await user.click(within(dialog).getByRole('button', { name: 'Send order' }));
+
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]?.body).toMatchObject({ cashReceived: '500' });
+  });
+
+  it('sends 0 cash when none was taken', async () => {
+    const user = open({ 'POST /api/bookings': dataResponse({ id: 'bk1', number: 'BK-000001' }, 201) });
+    await screen.findByRole('button', { name: /basmati rice/i });
+    await chooseCustomer(user);
+    await addCartons(user, '1');
+    await send(user);
+
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]?.body).toMatchObject({ cashReceived: '0' });
+  });
+
+  it('will not send cash above what the order comes to', async () => {
+    const user = open({ 'POST /api/bookings': dataResponse({ id: 'bk1', number: 'BK-000001' }, 201) });
+    await screen.findByRole('button', { name: /basmati rice/i });
+    await chooseCustomer(user);
+    await addCartons(user, '1');
+    await user.click(screen.getByRole('button', { name: /view order/i }));
+    const dialog = screen.getByRole('dialog', { name: 'Order' });
+
+    await user.type(within(dialog).getByRole('textbox', { name: 'Cash received' }), '5000');
+    await user.click(within(dialog).getByRole('button', { name: 'Send order' }));
+
+    expect(await within(dialog).findByText('Cash received is more than the order total.')).toBeInTheDocument();
+    expect(sent()).toHaveLength(0);
+  });
+
   it('offers no way to type a price', async () => {
     const user = open();
     await user.click(await screen.findByRole('button', { name: /basmati rice/i }));

@@ -35,9 +35,10 @@ bookingsRouter.get(
   validate({ params: idParamSchema }),
   asyncHandler(controller.detail),
 );
+// A booker changes their own waiting order; the office changes any. The service tells them apart.
 bookingsRouter.patch(
   '/:id',
-  requirePermission(REVIEW),
+  requirePermission(BOOK, REVIEW),
   validate({ params: idParamSchema, body: updateBookingSchema }),
   asyncHandler(controller.update),
 );

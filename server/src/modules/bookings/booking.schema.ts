@@ -40,6 +40,8 @@ export const createBookingSchema = z
     newCustomer: newCustomerSchema.optional(),
     items: itemsSchema,
     discount: moneyField('Discount').default('0'),
+    /** Cash the booker took at the shop. A note for the office; it is checked against the total when priced. */
+    cashReceived: moneyField('Cash received').default('0'),
     notes: optionalText(1000, 'Notes'),
     /** When the order was taken, which for an order taken offline is not when it arrives. */
     bookedAt: z.coerce.date().optional(),
@@ -56,14 +58,21 @@ export const updateBookingSchema = z
   .object({
     expectedUpdatedAt: seenVersion,
     customerId: z.string().guid('Choose a valid customer.').optional(),
+    /** The shop the booker described, changed or put in place of a customer on file. */
+    newCustomer: newCustomerSchema.optional(),
     items: itemsSchema.optional(),
     discount: moneyField('Discount').optional(),
+    cashReceived: moneyField('Cash received').optional(),
     notes: optionalText(1000, 'Notes'),
     /** `null` credits no booker, for when the one who took the order can no longer be credited. */
     bookerId: z.string().guid('Choose a valid order booker.').nullable().optional(),
   })
   .refine(({ expectedUpdatedAt: _, ...changes }) => Object.values(changes).some((entry) => entry !== undefined), {
     message: 'Nothing to change.',
+  })
+  .refine((value) => !(value.customerId && value.newCustomer), {
+    path: ['customerId'],
+    message: 'Choose a customer, or enter the new customer’s details, not both.',
   });
 
 export const approveBookingSchema = z

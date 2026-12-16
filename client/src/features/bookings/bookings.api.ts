@@ -33,6 +33,8 @@ export interface BookingSummary {
   itemDiscount: string;
   discount: string;
   total: string;
+  /** Cash the booker took at the shop: a note for the office, not a payment yet. */
+  cashReceived: string;
   notes: string | null;
   bookedAt: string;
   receivedAt: string;
@@ -45,6 +47,8 @@ export interface BookingSummary {
   invoiceId: string | null;
   invoiceNumber: string | null;
   invoiceStatus: InvoiceStatus | null;
+  /** When the booker last changed the order; null once the office has saved it since. */
+  bookerEditedAt: string | null;
   itemCount: number;
 }
 
@@ -97,6 +101,8 @@ export interface CreateBookingPayload {
   newCustomer?: NewCustomerPayload;
   items: BookingItemPayload[];
   discount: string;
+  /** Cash taken at the shop; left out by an order saved before this existed. */
+  cashReceived?: string;
   notes: string | null;
   /** When the order was taken, which offline is not when it arrives. */
   bookedAt?: string;
@@ -105,8 +111,11 @@ export interface CreateBookingPayload {
 export interface UpdateBookingPayload {
   expectedUpdatedAt?: string;
   customerId?: string;
+  /** The shop the booker described, changed or put in place of a customer on file. */
+  newCustomer?: NewCustomerPayload;
   items?: BookingItemPayload[];
   discount?: string;
+  cashReceived?: string;
   notes?: string | null;
   bookerId?: string | null;
 }

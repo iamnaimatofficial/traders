@@ -1378,6 +1378,9 @@ model OrderBooking {
   discount     Decimal @default(0) @db.Decimal(14, 2)
   total        Decimal @db.Decimal(14, 2)
   notes        String?
+  /// Cash the booker took from the shop when the order was taken. A note for the
+  /// office: nothing is posted until the order is approved into a sale.
+  cashReceived Decimal @default(0) @db.Decimal(14, 2)
 
   bookedAt     DateTime  @db.Timestamptz(3)
   receivedAt   DateTime  @default(now()) @db.Timestamptz(3)
@@ -1386,6 +1389,9 @@ model OrderBooking {
   closedById   String?   @db.Uuid
   rejectReason String?
   invoiceId    String?   @unique @db.Uuid
+  /// Set when the booker last changed the order, and cleared when the office saves
+  /// it: it is what lets the office be told "the order booker edited this order".
+  bookerEditedAt DateTime? @db.Timestamptz(3)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

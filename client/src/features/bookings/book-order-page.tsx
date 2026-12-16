@@ -1,35 +1,23 @@
-import { useMemo, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useIsMutating, useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button } from '@/components/ui/button';
-import { Card } from '@/components/ui/card';
-import type { ComboboxOption } from '@/components/ui/combobox';
-import { Dialog } from '@/components/ui/dialog';
-import { ErrorState, LoadingState } from '@/components/ui/states';
 import { Tabs } from '@/components/ui/tabs';
 import { ApiError } from '@/lib/api';
-import { formatMoney, formatQuantity } from '@/lib/format';
 import { toast } from '@/lib/toast';
-import { useMediaQuery } from '@/lib/use-media-query';
 import { useSession } from '@/features/auth/session';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
-import { activeCustomerOptionsQueryKey, fetchActiveCustomerOptions } from '@/features/invoices/customer-options';
 import { connectionState, markReachable, markUnreachable } from '@/features/offline/connectivity';
 import { SEND_TIMEOUT_MS, isConnectionFailure, queueBooking } from '@/features/offline/outbox';
 import { withOfflineCopy } from '@/features/offline/snapshots';
-import { activeRecoveryAreasQueryKey, fetchActiveRecoveryAreas } from '@/features/recovery/recovery.api';
-import { activeProductOptionsQueryKey, fetchActiveProductOptions } from '@/features/stock/product-options';
-import type { ProductOption } from '@/features/stock/product-options';
 import { createBooking } from './bookings.api';
 import type { BookingDetail, CreateBookingPayload } from './bookings.api';
-import { addToCart, cartProblem, cartTotals, customerNameOf, emptyDraft, toBookingPayload } from './cart';
-import type { CartLine, OrderDraft } from './cart';
+import { cartProblem, cartTotals, customerNameOf, emptyDraft, toBookingPayload } from './cart';
+import type { OrderDraft } from './cart';
+import { EditOrder } from './edit-order';
 import { MyBookings } from './my-bookings';
-import { OrderCart, OrderFooter } from './order-cart';
-import { OrderCustomer } from './order-customer';
-import { ProductBrowser } from './product-browser';
-import { UnitSheet } from './unit-sheet';
+import { OrderFooter } from './order-cart';
+import { OrderWorkspace } from './order-workspace';
+import { WORKS_OFFLINE, useOrderLookups } from './use-order-lookups';
 
 /**
  * Where an order booker takes an order, standing in the shop.
@@ -39,12 +27,6 @@ import { UnitSheet } from './unit-sheet';
  */
 
 type PageTab = 'new' | 'mine';
-
-/**
- * The page's lists come through the device copies, so they are asked for with no
- * connection too: held back until online, a copy would never be reached.
- */
-const WORKS_OFFLINE = { networkMode: 'always', refetchOnReconnect: true } as const;
 
 const draftKey = (userId: string) => `naimat.booking.draft.${userId}`;
 
@@ -59,7 +41,10 @@ const fresh = (): SavedDraft => ({ draft: emptyDraft(), requestId: crypto.random
 function readDraft(userId: string): SavedDraft {
   try {
     const stored = JSON.parse(localStorage.getItem(draftKey(userId)) ?? 'null') as SavedDraft | null;
-    if (stored && Array.isArray(stored.draft?.lines) && typeof stored.requestId === 'string') return stored;
+    // A draft kept before cash received existed has no such field.
+    if (stored && Array.isArray(stored.draft?.lines) && typeof stored.requestId === 'string') {
+      return { ...stored, draft: { ...emptyDraft(), ...stored.draft } };
+    }
   } catch {
     // Unreadable or blocked storage: start an empty order.
   }
@@ -88,6 +73,17 @@ export function BookOrderPage() {
   });
   const currency = business.data?.currency ?? 'PKR';
 
+  // Changing an order sent earlier is a till of its own, opened from My bookings.
+  const editing = params.get('edit');
+  if (editing) {
+    return (
+      <div data-fill-screen className="flex min-h-0 flex-1 flex-col">
+        <h1 className="sr-only">Change order</h1>
+        <EditOrder key={editing} id={editing} currency={currency} onClose={() => setParams({ tab: 'mine' }, { replace: true })} />
+      </div>
+    );
+  }
+
   // Taking an order works like a till: the window holds still and the lists
   // scroll. The bookings already sent are an ordinary page.
   const till = tab === 'new';
@@ -108,7 +104,7 @@ export function BookOrderPage() {
         listClassName={till ? 'mb-2.5' : 'mb-4'}
         panelClassName={till ? 'flex min-h-0 flex-1 flex-col' : undefined}
       >
-        {tab === 'mine' ? <MyBookings currency={currency} /> : <NewOrder currency={currency} />}
+        {tab === 'mine' ? <MyBookings currency={currency} onEdit={(id) => setParams({ edit: id })} /> : <NewOrder currency={currency} />}
       </Tabs>
     </div>
   );
@@ -120,10 +116,8 @@ function NewOrder({ currency }: { currency: string }) {
   const userName = user?.name ?? '';
   const queryClient = useQueryClient();
   const [, setParams] = useSearchParams();
-  const wide = useMediaQuery('(min-width: 1024px)');
 
   const [saved, setSaved] = useState<SavedDraft>(() => readDraft(userId));
-  const [picked, setPicked] = useState<ProductOption | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const { draft } = saved;
@@ -138,51 +132,7 @@ function NewOrder({ currency }: { currency: string }) {
     });
   };
 
-  const products = useQuery({
-    queryKey: activeProductOptionsQueryKey,
-    queryFn: ({ signal }) => withOfflineCopy('products', () => fetchActiveProductOptions(signal)),
-    ...WORKS_OFFLINE,
-  });
-  const customers = useQuery({
-    queryKey: activeCustomerOptionsQueryKey,
-    queryFn: ({ signal }) => withOfflineCopy('customers', () => fetchActiveCustomerOptions(signal)),
-    ...WORKS_OFFLINE,
-  });
-  const areas = useQuery({
-    queryKey: activeRecoveryAreasQueryKey,
-    queryFn: ({ signal }) => withOfflineCopy('areas', () => fetchActiveRecoveryAreas(signal)),
-    ...WORKS_OFFLINE,
-    staleTime: 5 * 60_000,
-  });
-
-  // A booker with rounds opens shops only on them; one with none, anywhere.
-  const ownAreas = useMemo(
-    () => (areas.data ?? []).filter((area) => area.bookers.some((booker) => booker.id === userId)),
-    [areas.data, userId],
-  );
-  const areaChoices = ownAreas.length > 0 ? ownAreas : (areas.data ?? []);
-  const needsArea = ownAreas.length > 0;
-
-  const customerOptions = useMemo<ComboboxOption[]>(
-    () =>
-      (customers.data ?? []).map((customer) => ({
-        value: customer.id,
-        label: customer.name,
-        description: [customer.phone, customer.address].filter(Boolean).join(' · ') || undefined,
-      })),
-    [customers.data],
-  );
-
-  const inOrder = useMemo(() => {
-    const byProduct = new Map<string, string>();
-    for (const line of draft.lines) {
-      const text = `${formatQuantity(line.quantity)} ${line.unitName}`;
-      const before = byProduct.get(line.productId);
-      byProduct.set(line.productId, before ? `${before}, ${text}` : text);
-    }
-    return byProduct;
-  }, [draft.lines]);
-
+  const lookups = useOrderLookups(userId);
   const totals = cartTotals(draft);
 
   // Asked of the query client, not of this component: looking at My bookings
@@ -244,7 +194,7 @@ function NewOrder({ currency }: { currency: string }) {
   });
 
   const submit = () => {
-    const problem = cartProblem(draft, needsArea);
+    const problem = cartProblem(draft, lookups.needsArea);
     if (problem) {
       setError(problem);
       return;
@@ -253,109 +203,28 @@ function NewOrder({ currency }: { currency: string }) {
     send.mutate(toBookingPayload(draft, saved.requestId, new Date().toISOString()));
   };
 
-  const unreachable = (failure: unknown) => failure instanceof ApiError && failure.status === 0;
-  if ((!products.data && unreachable(products.error)) || (!customers.data && unreachable(customers.error))) {
-    return (
-      <ErrorState
-        title="Not available offline yet"
-        message="This phone has no saved copy of the products and customers. Open Book order once while connected and it will keep one."
-      />
-    );
-  }
-  if (products.isPending || customers.isPending) return <LoadingState label="Loading products…" />;
-  if ((products.isError && !products.data) || (customers.isError && !customers.data)) {
-    return (
-      <ErrorState
-        message={(products.error ?? customers.error)?.message ?? 'The order page could not be loaded.'}
-        onRetry={() => {
-          void products.refetch();
-          void customers.refetch();
-        }}
-      />
-    );
-  }
-
-  // Nothing may change while the order is on its way: a line added then would be
-  // in neither the order sent nor the one left behind.
-  const held = (content: ReactNode) => (
-    <fieldset disabled={sending} className="contents">
-      {content}
-    </fieldset>
-  );
-
-  const cart = held(<OrderCart draft={draft} currency={currency} onChange={update} />);
-  const footer = (
-    <OrderFooter
-      draft={draft}
-      currency={currency}
-      onChange={update}
-      error={error}
-      sending={sending}
-      onSend={submit}
-      onClear={() => update(emptyDraft())}
-    />
-  );
-  const count = `${draft.lines.length} ${draft.lines.length === 1 ? 'item' : 'items'}`;
-
-  const customer = held(
-    <OrderCustomer draft={draft} options={customerOptions} areas={areaChoices} needsArea={needsArea} onChange={update} />,
-  );
-  const browser = held(
-    <ProductBrowser products={products.data ?? []} currency={currency} onPick={setPicked} inOrder={inOrder} />,
-  );
+  if (lookups.blocked) return lookups.blocked;
 
   return (
-    <>
-      {wide ? (
-        <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_minmax(0,22rem)] grid-rows-[minmax(0,1fr)] gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,25rem)]">
-          <div className="flex min-h-0 min-w-0 flex-col gap-2.5">
-            {customer}
-            {browser}
-          </div>
-          <Card className="flex min-h-0 flex-col overflow-hidden">
-            <div className="flex shrink-0 items-baseline justify-between gap-2 border-b border-line px-4 py-2.5">
-              <h2 className="text-h3">Order</h2>
-              <span className="text-caption text-ink-muted">{count}</span>
-            </div>
-            <div data-scroll className="slim-scroll relative min-h-0 flex-1 overflow-y-auto px-4">
-              {cart}
-            </div>
-            <div className="shrink-0 border-t border-line bg-surface px-4 py-3">{footer}</div>
-          </Card>
-        </div>
-      ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-2.5">
-          {customer}
-          {browser}
-          {/* Reaches the edges of the screen, and stays under the thumb. */}
-          <div className="sticky bottom-0 z-20 -mx-4 -mb-3 shrink-0 border-t border-line bg-surface px-4 py-2.5 md:-mx-8 md:px-8">
-            <Button className="w-full justify-between" disabled={draft.lines.length === 0} onClick={() => setCartOpen(true)}>
-              <span>
-                {count}, {formatMoney(totals.total, currency)}
-              </span>
-              <span>View order</span>
-            </Button>
-          </div>
-          <Dialog open={cartOpen} onClose={() => setCartOpen(false)} title="Order" footer={footer}>
-            <div data-scroll className="px-5 py-1">
-              {cart}
-            </div>
-          </Dialog>
-        </div>
-      )}
-
-      {picked && (
-        <UnitSheet
-          key={picked.id}
-          product={picked}
+    <OrderWorkspace
+      currency={currency}
+      draft={draft}
+      onChange={update}
+      lookups={lookups}
+      sending={sending}
+      cartOpen={cartOpen}
+      onCartOpenChange={setCartOpen}
+      footer={
+        <OrderFooter
+          draft={draft}
           currency={currency}
-          onClose={() => setPicked(null)}
-          onAdd={(line: CartLine) => {
-            update({ lines: addToCart(draft.lines, line) });
-            setPicked(null);
-          }}
+          onChange={update}
+          error={error}
+          sending={sending}
+          onSend={submit}
+          onClear={() => update(emptyDraft())}
         />
-      )}
-    </>
+      }
+    />
   );
 }

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { Minus, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
@@ -105,23 +106,40 @@ export function OrderCart({ draft, currency, onChange }: OrderProps) {
 /**
  * What the order comes to and the button that sends it. It sits outside the part
  * that scrolls, so it is on screen however long the order gets.
+ *
+ * An order being changed is the same footer with its own button, no Clear, and
+ * `canSend` off until something is different.
  */
 export function OrderFooter({
   draft,
   currency,
   onChange,
   error,
+  notice,
   sending,
   onSend,
   onClear,
-}: OrderProps & { error: string | null; sending: boolean; onSend: () => void; onClear: () => void }) {
+  sendLabel = 'Send order',
+  canSend = true,
+}: OrderProps & {
+  error: string | null;
+  /** Something to read before sending, above any error. */
+  notice?: ReactNode;
+  sending: boolean;
+  onSend: () => void;
+  onClear?: () => void;
+  sendLabel?: string;
+  canSend?: boolean;
+}) {
   const [clearing, setClearing] = useState(false);
   const totals = cartTotals(draft);
   const off = Number(totals.itemDiscount) + Number(totals.discount);
+  const cash = Number(draft.cashReceived) || 0;
   const empty = draft.lines.length === 0;
 
   return (
     <div data-order-footer className="grid grid-cols-1 gap-2">
+      {notice}
       {error && <Callout tone="danger">{error}</Callout>}
       {!empty && (
         <>
@@ -136,16 +154,34 @@ export function OrderFooter({
               onChange={(event) => onChange({ discount: event.target.value.replace(/[^\d.]/g, '') })}
             />
           </label>
+          <label className="flex items-center justify-between gap-3 text-body-sm text-ink-muted">
+            Cash received
+            <Input
+              inputMode="decimal"
+              placeholder="0"
+              className="h-10 w-28 text-right sm:h-9"
+              disabled={sending}
+              value={draft.cashReceived}
+              onChange={(event) => onChange({ cashReceived: event.target.value.replace(/[^\d.]/g, '') })}
+            />
+          </label>
           {off > 0 && (
             <p className="tabular text-right text-caption text-ink-muted">
               Subtotal {formatMoney(totals.subtotal, currency)}, discount - {formatMoney(off, currency)}
             </p>
           )}
           <SummaryRow strong className="text-h3" label="Total" value={formatMoney(totals.total, currency)} />
+          {cash > 0 && (
+            <SummaryRow
+              className="text-body-sm"
+              label="Left to pay"
+              value={formatMoney(Math.max(Number(totals.total) - cash, 0), currency)}
+            />
+          )}
         </>
       )}
       <div className="flex gap-2">
-        {!empty && (
+        {!empty && onClear && (
           // Two taps: a thumb that slips here would otherwise throw the whole order away.
           <Button
             variant="danger-soft"
@@ -159,8 +195,8 @@ export function OrderFooter({
             {clearing ? 'Clear all?' : 'Clear'}
           </Button>
         )}
-        <Button className="flex-1" onClick={onSend} loading={sending} disabled={empty}>
-          Send order
+        <Button className="flex-1" onClick={onSend} loading={sending} disabled={empty || !canSend}>
+          {sendLabel}
         </Button>
       </div>
     </div>

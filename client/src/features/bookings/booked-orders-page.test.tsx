@@ -29,6 +29,7 @@ const order = (number: string, extra: Partial<BookingSummary> = {}): BookingSumm
   itemDiscount: '0',
   discount: '0',
   total: '1000',
+  cashReceived: '0',
   notes: null,
   bookedAt: UPDATED_AT,
   receivedAt: UPDATED_AT,
@@ -40,6 +41,7 @@ const order = (number: string, extra: Partial<BookingSummary> = {}): BookingSumm
   invoiceId: null,
   invoiceNumber: null,
   invoiceStatus: null,
+  bookerEditedAt: null,
   itemCount: 2,
   ...extra,
 });
@@ -164,6 +166,82 @@ describe('the office’s list of booked orders', () => {
     expect(dialog).toHaveTextContent('Noor Store is a new customer');
     expect(within(dialog).queryByRole('button', { name: 'Confirm sale' })).not.toBeInTheDocument();
     expect(within(dialog).getByRole('link', { name: 'Open order' })).toHaveAttribute('href', '/bookings/BK-2');
+  });
+
+  it('shows the cash the booker took, and marks an order the booker changed', async () => {
+    open([order('BK-1', { cashReceived: '400', bookerEditedAt: UPDATED_AT }), order('BK-3')]);
+    await screen.findAllByText('Ali Traders');
+
+    const changed = screen.getByText('BK-1', { exact: false }).closest('li') as HTMLElement;
+    expect(within(changed).getByText('Edited by booker')).toBeInTheDocument();
+    expect(changed).toHaveTextContent('Cash received');
+    expect(changed).toHaveTextContent('400.00');
+    const untouched = screen.getByText('BK-3', { exact: false }).closest('li') as HTMLElement;
+    expect(within(untouched).queryByText('Edited by booker')).not.toBeInTheDocument();
+    expect(untouched).not.toHaveTextContent('Cash received');
+  });
+
+  it('shows the same in the table on a wide screen', async () => {
+    wideScreen();
+    open([order('BK-1', { cashReceived: '400', bookerEditedAt: UPDATED_AT })]);
+    await screen.findByText('Ali Traders');
+
+    const table = screen.getByRole('table');
+    expect(within(table).getByRole('columnheader', { name: 'Cash received' })).toBeInTheDocument();
+    expect(within(table).getByText('Edited by booker')).toBeInTheDocument();
+    expect(table).toHaveTextContent('400.00');
+  });
+
+  it('confirms with the cash the booker took recorded as paid, and says so first', async () => {
+    const user = open([order('BK-1', { cashReceived: '400' })], {
+      'POST /api/bookings/BK-1/approve': dataResponse({ booking: order('BK-1'), invoiceId: 'i1', invoiceNumber: 'INV-1' }),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Confirm BK-1' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Confirm BK-1' });
+    expect(dialog).toHaveTextContent(/order booker took/i);
+    expect(dialog).toHaveTextContent('400.00');
+    expect(dialog).toHaveTextContent('600.00');
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm sale' }));
+
+    await waitFor(() => expect(called('POST /api/bookings/BK-1/approve')).toHaveLength(1));
+    expect(called('POST /api/bookings/BK-1/approve')[0]?.body).toEqual({
+      mode: 'confirm',
+      paidAmount: '400',
+      expectedUpdatedAt: UPDATED_AT,
+    });
+  });
+
+  it('sends cash above the total to the order itself instead of confirming it', async () => {
+    const user = open([order('BK-1', { cashReceived: '1200' })]);
+    await user.click(await screen.findByRole('button', { name: 'Confirm BK-1' }));
+
+    const dialog = screen.getByRole('dialog', { name: 'Confirm BK-1' });
+    expect(dialog).toHaveTextContent(/more than the order total/i);
+    expect(within(dialog).getByRole('button', { name: 'Confirm sale' })).toBeDisabled();
+  });
+
+  // The office wins a clash, and is told what changed instead of confirming blind.
+  it('shows the order as the booker changed it after refusing to confirm the old one', async () => {
+    let reads = 0;
+    const user = open([order('BK-1')], {
+      'GET /api/bookings': () =>
+        reads++ === 0
+          ? page([order('BK-1')])
+          : page([order('BK-1', { total: '1500', updatedAt: '2026-12-14T06:00:00.000Z', bookerEditedAt: '2026-12-14T06:00:00.000Z' })]),
+      'POST /api/bookings/BK-1/approve': errorResponse(
+        409,
+        'CONFLICT',
+        'The order booker edited this order after you opened it. Reload the order to see the changes, then check it again.',
+      ),
+    });
+    await user.click(await screen.findByRole('button', { name: 'Confirm BK-1' }));
+    const dialog = screen.getByRole('dialog', { name: 'Confirm BK-1' });
+    await user.click(within(dialog).getByRole('button', { name: 'Confirm sale' }));
+
+    expect(await within(dialog).findByText(/the order booker edited this order/i)).toBeInTheDocument();
+    // What the dialog shows is now the booker's version, not the one the office opened.
+    await waitFor(() => expect(dialog).toHaveTextContent('1,500.00'));
   });
 
   it('deletes an order only after a second yes', async () => {

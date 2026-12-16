@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { addToCart, cartProblem, cartTotals, emptyDraft, toBookingPayload } from './cart';
+import { addToCart, cartProblem, cartTotals, changesOfBooking, draftOfBooking, emptyDraft, toBookingPayload } from './cart';
 import type { CartLine } from './cart';
+import type { BookingDetail } from './bookings.api';
 
 const line = (overrides: Partial<CartLine> = {}): CartLine => ({
   productId: 'p1',
@@ -78,5 +79,119 @@ describe('the order being taken', () => {
     );
     expect(fresh.customerId).toBeUndefined();
     expect(fresh.newCustomer).toEqual({ name: 'Bismillah Store', phone: null, address: null, areaId: 'a1' });
+  });
+});
+
+describe('cash received', () => {
+  const ready = () => ({ ...emptyDraft(), customerId: 'c1', lines: [line()], cashReceived: '300' });
+
+  it('takes cash up to what the order comes to', () => {
+    expect(cartProblem(ready(), false)).toBeNull();
+    expect(cartProblem({ ...ready(), cashReceived: '' }, false)).toBeNull();
+    expect(cartProblem({ ...ready(), cashReceived: '300.5' }, false)).toBe('Cash received is more than the order total.');
+    // What counts is the total after the discount.
+    expect(cartProblem({ ...ready(), discount: '100', cashReceived: '250' }, false)).toBe(
+      'Cash received is more than the order total.',
+    );
+    expect(cartProblem({ ...ready(), cashReceived: 'abc' }, false)).toBe('Cash received must be an amount of 0 or more.');
+  });
+
+  it('sends the cash, or 0 when none was taken', () => {
+    expect(toBookingPayload(ready(), 'r1', '2026-12-14T05:00:00Z').cashReceived).toBe('300');
+    expect(toBookingPayload({ ...ready(), cashReceived: '  ' }, 'r1', '2026-12-14T05:00:00Z').cashReceived).toBe('0');
+  });
+});
+
+describe('changing an order that was sent', () => {
+  const booking = (overrides: Partial<BookingDetail> = {}): BookingDetail =>
+    ({
+      id: 'bk1',
+      number: 'BK-000001',
+      state: 'PENDING',
+      customerId: 'c1',
+      customerName: 'Ali General Store',
+      newCustomer: null,
+      subtotal: '300',
+      itemDiscount: '0',
+      discount: '0',
+      total: '300',
+      cashReceived: '100',
+      notes: 'Deliver Monday',
+      updatedAt: '2026-12-15T05:00:00.000Z',
+      items: [
+        {
+          productId: 'p1',
+          productName: 'Basmati Rice 5kg',
+          unitId: 'pcs',
+          unitName: 'pcs',
+          conversion: '1',
+          quantity: '2',
+          unitPrice: '150',
+          discountType: 'AMOUNT',
+          discountValue: '0',
+          discount: '0',
+          lineTotal: '300',
+          listPrice: '150',
+          inStock: '10',
+          productActive: true,
+          unitActive: true,
+          imagePath: null,
+        },
+      ],
+      ...overrides,
+    }) as BookingDetail;
+
+  it('opens as the order was taken, price and all', () => {
+    const draft = draftOfBooking(booking());
+
+    expect(draft).toMatchObject({
+      customerId: 'c1',
+      customerName: 'Ali General Store',
+      newCustomer: null,
+      discount: '',
+      cashReceived: '100',
+      notes: 'Deliver Monday',
+    });
+    expect(draft.lines).toEqual([line()]);
+  });
+
+  it('opens a new shop’s details for changing', () => {
+    const draft = draftOfBooking(
+      booking({
+        customerId: null,
+        customerName: 'Bismillah Store',
+        newCustomer: { name: 'Bismillah Store', phone: null, address: null, areaId: 'a1', areaName: 'North' },
+      }),
+    );
+
+    expect(draft.customerId).toBe('');
+    expect(draft.newCustomer).toEqual({ name: 'Bismillah Store', phone: '', address: '', areaId: 'a1' });
+  });
+
+  it('sends nothing when nothing was changed', () => {
+    expect(changesOfBooking(booking(), draftOfBooking(booking()))).toEqual({});
+  });
+
+  it('sends only what was changed', () => {
+    const draft = { ...draftOfBooking(booking()), cashReceived: '150', notes: '  ' };
+    draft.lines = [{ ...line(), quantity: '3' }];
+
+    expect(changesOfBooking(booking(), draft)).toEqual({
+      items: [{ productId: 'p1', unitId: 'pcs', quantity: '3', unitPrice: '150', discountType: 'AMOUNT', discountValue: '0' }],
+      cashReceived: '150',
+      notes: null,
+    });
+  });
+
+  it('sends the customer when it is another, or the new shop’s details when they differ', () => {
+    const other = changesOfBooking(booking(), { ...draftOfBooking(booking()), customerId: 'c2', customerName: 'Noor Store' });
+    expect(other).toEqual({ customerId: 'c2' });
+
+    const fresh = changesOfBooking(booking(), {
+      ...draftOfBooking(booking()),
+      customerId: '',
+      newCustomer: { name: ' Noor Store ', phone: '', address: '', areaId: 'a1' },
+    });
+    expect(fresh).toEqual({ newCustomer: { name: 'Noor Store', phone: null, address: null, areaId: 'a1' } });
   });
 });

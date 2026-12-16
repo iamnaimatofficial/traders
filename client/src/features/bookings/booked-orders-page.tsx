@@ -14,7 +14,7 @@ import { PERMISSIONS } from '@/features/auth/permissions';
 import { useSession } from '@/features/auth/session';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { ConfirmSaleDialog, DeleteOrderDialog, RowActions } from './booked-order-actions';
-import { bookingStatusOf, timeLeft } from './booking-status';
+import { bookingStatusOf, editedByBooker, timeLeft } from './booking-status';
 import { bookingsQueryKey, fetchBookings } from './bookings.api';
 import type { BookingSummary, BookingsQuery } from './bookings.api';
 
@@ -90,12 +90,25 @@ export function BookedOrdersPage() {
       align: 'right',
       render: (row) => <span className="tabular whitespace-nowrap">{formatMoney(row.total, currency)}</span>,
     },
+    {
+      key: 'cash',
+      header: 'Cash received',
+      align: 'right',
+      render: (row) =>
+        Number(row.cashReceived) > 0 ? (
+          <span className="tabular whitespace-nowrap">{formatMoney(row.cashReceived, currency)}</span>
+        ) : (
+          <span className="text-ink-muted">—</span>
+        ),
+    },
     { key: 'state', header: 'Status', render: (row) => <OrderState row={row} /> },
     { key: 'actions', header: 'Actions', align: 'right', render: (row) => actions(row, 'justify-end') },
   ];
 
   const rows = bookings.data?.data;
   const meta = bookings.data?.meta;
+  // The order as the list now has it: one the booker changed while the office had the dialog open is shown as changed.
+  const askedRow = asking ? (rows?.find((row) => row.id === asking.row.id) ?? asking.row) : null;
 
   return (
     <>
@@ -159,12 +172,24 @@ export function BookedOrdersPage() {
                         {row.number} · {row.bookerName} · {formatDateTime(row.bookedAt)}
                       </p>
                     </div>
-                    <Badge tone={bookingStatusOf(row).tone}>{bookingStatusOf(row).label}</Badge>
+                    <div className="shrink-0">
+                      <Badge tone={bookingStatusOf(row).tone}>{bookingStatusOf(row).label}</Badge>
+                    </div>
                   </div>
+                  {editedByBooker(row) && (
+                    <div className="flex">
+                      <Badge tone="warning">Edited by booker</Badge>
+                    </div>
+                  )}
                   <p className="flex items-baseline justify-between gap-2">
                     <span className="tabular text-h2">{formatMoney(row.total, currency)}</span>
                     {row.state === 'PENDING' && <span className="text-caption text-ink-muted">{timeLeft(row.expiresAt)}</span>}
                   </p>
+                  {Number(row.cashReceived) > 0 && (
+                    <p className="tabular text-body-sm text-ink-muted">
+                      Cash received <span className="font-semibold text-success">{formatMoney(row.cashReceived, currency)}</span>
+                    </p>
+                  )}
                   {actions(row, '[&>*]:flex-1')}
                 </Card>
               </li>
@@ -186,16 +211,16 @@ export function BookedOrdersPage() {
         </>
       )}
 
-      {asking?.to === 'confirm' && (
+      {asking?.to === 'confirm' && askedRow && (
         <ConfirmSaleDialog
-          row={asking.row}
+          row={askedRow}
           currency={currency}
           slipAfterSale={business.data?.slipAfterSale === true && business.data.slipPaper !== 'OFF'}
           onClose={() => setAsking(null)}
         />
       )}
-      {asking?.to === 'delete' && (
-        <DeleteOrderDialog row={asking.row} currency={currency} onClose={() => setAsking(null)} />
+      {asking?.to === 'delete' && askedRow && (
+        <DeleteOrderDialog row={askedRow} currency={currency} onClose={() => setAsking(null)} />
       )}
     </>
   );
@@ -206,6 +231,7 @@ function OrderState({ row }: { row: BookingSummary }) {
   return (
     <div className="grid grid-cols-1 justify-items-start gap-1">
       <Badge tone={state.tone}>{state.label}</Badge>
+      {editedByBooker(row) && <Badge tone="warning">Edited by booker</Badge>}
       {row.state === 'PENDING' && <span className="text-caption text-ink-muted">{timeLeft(row.expiresAt)}</span>}
     </div>
   );
