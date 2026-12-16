@@ -233,8 +233,13 @@ describe('booking an order', () => {
   // A send can take many seconds on a weak signal. Anything added in that time
   // was in neither the order sent nor the one left behind.
   it('cannot be changed while it is being sent, even after looking at My bookings', async () => {
+    // Answered when the test says so: two tab clicks can outlast any delay on a slow machine.
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
     const user = open({
-      'POST /api/bookings': { status: 201, body: { data: { id: 'bk1', number: 'BK-000001' } }, delay: 400 },
+      'POST /api/bookings': { status: 201, body: { data: { id: 'bk1', number: 'BK-000001' } }, until: held },
       'GET /api/bookings': page([]),
     });
     await screen.findByRole('button', { name: /basmati rice/i });
@@ -247,6 +252,7 @@ describe('booking an order', () => {
     expect(screen.getByRole('button', { name: /basmati rice/i })).toBeDisabled();
 
     // Once it has gone, the form in front of the booker is the empty one.
+    answer();
     await waitFor(() => expect(screen.getByRole('button', { name: /basmati rice/i })).toBeEnabled());
     expect(screen.getByRole('button', { name: /view order/i })).toHaveTextContent('0 items');
     expect(sent()).toHaveLength(1);

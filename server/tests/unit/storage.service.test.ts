@@ -1,4 +1,4 @@
-import { readFile, rm, stat } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { env } from '../../src/config/env.js';
@@ -118,10 +118,17 @@ describe('deleteFile', () => {
   });
 
   it('refuses to delete outside its bucket', async () => {
-    await expect(deleteFile('business', '../../../.env')).resolves.toBeUndefined();
+    // The file it must not reach is made here, one level above the bucket. It was
+    // once the repository's own `.env`, which exists on a developer's machine and
+    // nowhere else, so this test failed on every fresh checkout, CI included.
+    const outside = path.join(env.UPLOAD_ROOT, 'outside-the-bucket.txt');
+    await mkdir(env.UPLOAD_ROOT, { recursive: true });
+    await writeFile(outside, 'must survive');
+
     // The traversal is caught inside the service and logged, so the caller sees
-    // no error — but the file outside the bucket must still exist.
-    await expect(stat(path.resolve(env.paths.repositoryRoot, '.env'))).resolves.toBeDefined();
+    // no error — but the file outside the bucket must still be there, untouched.
+    await expect(deleteFile('business', '../outside-the-bucket.txt')).resolves.toBeUndefined();
+    await expect(readFile(outside, 'utf8')).resolves.toBe('must survive');
   });
 });
 

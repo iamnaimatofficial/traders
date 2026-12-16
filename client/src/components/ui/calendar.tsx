@@ -20,7 +20,10 @@ export function Calendar({ className, classNames, showOutsideDays = true, ...pro
   return (
     <DayPicker
       showOutsideDays={showOutsideDays}
-      className={cn('p-3', className)}
+      // `relative`: the month arrows are placed against this box, not against whatever
+      // positioned ancestor is nearest — in a popover with a preset list beside the
+      // calendar, that put the previous-month arrow on top of the presets.
+      className={cn('relative p-3', className)}
       classNames={{
         months: 'flex flex-col gap-4 sm:flex-row',
         month: 'grid gap-3',

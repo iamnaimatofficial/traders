@@ -4,6 +4,7 @@ import { HandCoins } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { Dialog } from '@/components/ui/dialog';
+import { DatePicker } from '@/components/ui/date-picker';
 import { Field, FormAlert, Input } from '@/components/ui/field';
 import { formatMoney } from '@/lib/format';
 import { PaymentMethodSelect } from '@/features/payment-methods/payment-method-select';
@@ -106,7 +107,7 @@ export function PayDialog({
 
           <Field label="Paid on" required>
             {(controlProps) => (
-              <Input {...controlProps} type="date" max={todayLocal()} value={paidOn} onChange={(event) => event.target.value && setPaidOn(event.target.value)} />
+              <DatePicker {...controlProps} max={todayLocal()} value={paidOn} onChange={(next) => next && setPaidOn(next)} />
             )}
           </Field>
 

@@ -22,6 +22,14 @@ export interface StubResponse {
    * never reproduce that, so a route can be told to be slow.
    */
   delay?: number;
+  /**
+   * Holds the answer until this settles.
+   *
+   * For asserting what a screen does while a request is still on its way. A `delay`
+   * cannot do that: it races the test's own clicks, and on a slow CI machine the
+   * answer arrives first and the test fails.
+   */
+  until?: Promise<unknown>;
 }
 
 export type RouteMap = Record<string, StubResponse | (() => StubResponse)>;
@@ -65,8 +73,9 @@ export function stubFetch(routes: RouteMap): FetchStub {
       throw new Error(`Unexpected request: ${key}. Declared routes: ${Object.keys(routes).join(', ') || '(none)'}`);
     }
 
-    const { status = 200, body, headers = {}, delay } = typeof route === 'function' ? route() : route;
+    const { status = 200, body, headers = {}, delay, until } = typeof route === 'function' ? route() : route;
     if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    if (until) await until;
 
     return {
       ok: status >= 200 && status < 300,

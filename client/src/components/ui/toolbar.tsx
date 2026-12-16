@@ -1,7 +1,9 @@
 import { forwardRef, useId } from 'react';
-import type { InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from 'react';
+import type { ReactNode, SelectHTMLAttributes } from 'react';
 import { Search } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { DatePicker } from './date-picker';
+import type { DatePickerProps } from './date-picker';
 import { Input, Select } from './field';
 
 /**
@@ -43,20 +45,27 @@ export const FilterSelect = forwardRef<HTMLSelectElement, FilterSelectProps>(fun
   );
 });
 
-export interface FilterDateProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'aria-label' | 'type'> {
+export interface FilterDateProps extends Omit<DatePickerProps, 'aria-label'> {
   label: string;
 }
 
+/**
+ * A date filter: a typed field with a calendar. It reports a date once it is
+ * finished (Enter, or leaving the field), and can be cleared from the calendar, as
+ * a filter is narrowing something that has no date until it is given one.
+ */
 export const FilterDate = forwardRef<HTMLInputElement, FilterDateProps>(function FilterDate(
-  { label, className, ...props },
+  { label, className, wrapperClassName, ...props },
   ref,
 ) {
   return (
-    <Input
+    <DatePicker
       ref={ref}
-      type="date"
       aria-label={label}
-      className={cn('h-10 w-auto text-body-sm sm:h-9', className)}
+      clearable
+      wrapperClassName={cn('w-40', wrapperClassName)}
+      // `h-10` below `sm` keeps the touch target at 40px on a phone.
+      className={cn('h-10 text-body-sm sm:h-9', className)}
       {...props}
     />
   );

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { formatDateInput } from '@/lib/date-input';
 import { renderWithProviders } from '@/test/render';
 import { administrator } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
@@ -501,7 +502,7 @@ describe('ReportsPage detail', () => {
     renderPage(BASE, '/reports?report=sales-daily');
     await screen.findByRole('table');
 
-    await userEvent.type(screen.getByLabelText('From'), '2026-06-01');
+    await userEvent.type(screen.getByLabelText('From'), '01-06-2026{Enter}');
 
     await waitFor(() => {
       const requested = stub!.calls.filter((call) => call.key === 'GET /api/reports/sales-daily');
@@ -517,8 +518,8 @@ describe('ReportsPage detail', () => {
 
     const today = new Date();
     const iso = `${today.getFullYear()}-${`${today.getMonth() + 1}`.padStart(2, '0')}-${`${today.getDate()}`.padStart(2, '0')}`;
-    await waitFor(() => expect(screen.getByLabelText('From')).toHaveValue(iso));
-    expect(screen.getByLabelText('To')).toHaveValue(iso);
+    await waitFor(() => expect(screen.getByLabelText('From')).toHaveValue(formatDateInput(iso)));
+    expect(screen.getByLabelText('To')).toHaveValue(formatDateInput(iso));
     expect(screen.getByRole('button', { name: 'Today' })).toHaveAttribute('aria-pressed', 'true');
   });
 
@@ -526,8 +527,8 @@ describe('ReportsPage detail', () => {
     renderPage(BASE, '/reports?report=sales-daily');
     await screen.findByRole('table');
 
-    await userEvent.type(screen.getByLabelText('From'), '2026-06-01');
-    await waitFor(() => expect(screen.getByLabelText('From')).toHaveValue('2026-06-01'));
+    await userEvent.type(screen.getByLabelText('From'), '01-06-2026{Enter}');
+    await waitFor(() => expect(screen.getByLabelText('From')).toHaveValue('01-06-2026'));
 
     // Stock takes no dates, so the period is simply not offered there…
     await userEvent.click(screen.getByRole('link', { name: /all reports/i }));
@@ -542,7 +543,7 @@ describe('ReportsPage detail', () => {
     await userEvent.click(screen.getByRole('link', { name: /all reports/i }));
     await open('Gross profit');
 
-    await waitFor(() => expect(screen.getByLabelText('From')).toHaveValue('2026-06-01'));
+    await waitFor(() => expect(screen.getByLabelText('From')).toHaveValue('01-06-2026'));
     expect(screen.getByLabelText('Search')).toHaveValue('');
   });
 

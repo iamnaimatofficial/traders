@@ -478,6 +478,24 @@ describe('order booker route assignment', () => {
     };
     const posted = () => stub?.calls.find((call) => call.key === 'POST /api/users')?.body as Record<string, unknown>;
 
+    it('asks for a joining date when the box is emptied, instead of sending it blank', async () => {
+      // The server cannot read an empty date, so it would answer with a field error
+      // after the round trip; the form says so first, in the person's words.
+      await openAdd();
+      await userEvent.type(screen.getByLabelText(/^phone number$/i), '03001234567');
+      await userEvent.type(screen.getByLabelText(/^salary$/i), '45000');
+      const joined = screen.getByLabelText(/joining date/i, { selector: 'input' });
+      await userEvent.clear(joined);
+      await userEvent.tab();
+      await userEvent.click(screen.getByRole('button', { name: /create user/i }));
+
+      expect(await screen.findByText('Choose the joining date.')).toBeInTheDocument();
+      expect(stub?.calls.some((call) => call.key === 'POST /api/users')).toBe(false);
+      // A date that is left blank has no business being cleared with a button either.
+      await userEvent.click(screen.getByRole('button', { name: /open calendar/i }));
+      expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
+    });
+
     it('requires a phone number but not an email', async () => {
       // Between the two identifiers one has to be guaranteed, or the person
       // created here would have no way to sign in.

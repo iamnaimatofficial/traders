@@ -28,11 +28,16 @@ export function dayBefore(today: string): string {
   return toIsoDate(new Date(date.getFullYear(), date.getMonth(), date.getDate() - 1));
 }
 
-/** The figures for one day; not asked for while every day is showing. */
-export function useDaySummary(day: Day) {
+/**
+ * The figures for one day; not asked for while every day is showing.
+ * `everyone` adds up every booker's orders, which only the office may see.
+ */
+export function useDaySummary(day: Day, options: { whose?: 'mine' | 'everyone'; refetchInterval?: number } = {}) {
+  const { whose = 'mine', refetchInterval } = options;
   return useQuery({
-    queryKey: bookingSummaryQueryKey(day),
-    queryFn: ({ signal }) => fetchBookingDaySummary(day, signal),
+    queryKey: bookingSummaryQueryKey(day, whose),
+    queryFn: ({ signal }) => fetchBookingDaySummary(day, signal, whose),
     enabled: day !== ALL_DAYS,
+    refetchInterval,
   });
 }

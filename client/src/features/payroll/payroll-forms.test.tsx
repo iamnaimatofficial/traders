@@ -250,8 +250,11 @@ describe('PayslipsPanel — the record', () => {
     await userEvent.selectOptions(screen.getByRole('combobox', { name: /filter by status/i }), 'PAID');
     await waitFor(() => expect(stub?.calls.some((call) => call.url.includes('status=PAID'))).toBe(true));
 
-    await userEvent.type(screen.getByLabelText('Month'), '2026-09');
-    await waitFor(() => expect(stub?.calls.some((call) => call.url.includes('month=2026-09'))).toBe(true));
+    // A month is chosen from the calendar, not typed: it names the month in words.
+    await userEvent.click(screen.getByLabelText('Month'));
+    await userEvent.click(within(screen.getByRole('dialog', { name: /choose a month/i })).getByRole('button', { name: 'September' }));
+    const year = new Date().getFullYear();
+    await waitFor(() => expect(stub?.calls.some((call) => call.url.includes(`month=${year}-09`))).toBe(true));
   });
 
   it('says when there are none, and when a filter matches none', async () => {

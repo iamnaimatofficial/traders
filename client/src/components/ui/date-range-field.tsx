@@ -1,24 +1,25 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import type { DateRange } from 'react-day-picker';
 import { CalendarDays, X } from 'lucide-react';
 import { Calendar } from './calendar';
-import { Input } from './field';
+import { DateTextField } from './date-picker';
+import { PickerPopover } from './picker-popover';
 import { useMediaQuery } from '@/lib/use-media-query';
 import { fromIsoDate, rangePresets, toIsoDate } from '@/lib/date-ranges';
 import { cn } from '@/lib/cn';
 
 /**
- * A from/to date range: two typed inputs plus a calendar for picking.
+ * A from/to date range: two typed fields plus a calendar for picking.
  *
- * Both halves are deliberate. The typed `<input type="date">` pair is what a
- * counter uses — it takes a keyboard entry straight, refuses a partial date, and
- * raises the numeric keypad on a phone — and it is what makes the range
- * addressable by name (`From`, `To`) rather than only by pointing. The calendar
- * is for the far more common case of choosing a range by eye, where counting
- * backwards to work out last month's closing date is busywork.
+ * Both halves are deliberate. The typed pair is what a counter uses — a date goes
+ * straight in from the keyboard, an impossible one is refused, and the range is
+ * addressable by name (`From`, `To`) rather than only by pointing. The calendar is
+ * for the far more common case of choosing a range by eye, where counting
+ * backwards to work out last month's closing date is busywork: it has the named
+ * periods a shop asks for (this month, last month, …) and two months side by side.
  *
- * The browser's own calendar button is hidden (`::-webkit-calendar-picker-indicator`
- * in globals.css) so there is one picker rather than two side by side.
+ * The two fields carry no calendar button of their own — one calendar serves both
+ * ends of the range, opened from the single button beside them.
  */
 
 export interface DateRangeFieldProps {
@@ -51,54 +52,36 @@ export function DateRangeField({
 
   const selected: DateRange | undefined = from || to ? { from: fromIsoDate(from), to: fromIsoDate(to) } : undefined;
   const hasRange = Boolean(from || to);
-
-  // Dismiss on an outside pointer press or Escape. Escape returns focus to the
-  // trigger; a click elsewhere deliberately does not, so focus follows where the
-  // user actually pressed.
-  useEffect(() => {
-    if (!open) return;
-
-    const onPointerDown = (event: PointerEvent) => {
-      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
-      setOpen(false);
-      triggerRef.current?.focus();
-    };
-
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [open]);
-
   const today = new Date();
 
   const apply = (range: DateRange | undefined) => {
     onChange({ from: toIsoDate(range?.from), to: toIsoDate(range?.to) });
   };
 
+  // Escape goes back to the button that opened the calendar; a press elsewhere
+  // leaves focus where the user actually pressed.
+  const close = (reason: 'escape' | 'outside' | 'picked' = 'picked') => {
+    setOpen(false);
+    if (reason !== 'outside') triggerRef.current?.focus();
+  };
+
   // `min`/`max` are not set from the opposite end of the range: they would stop
   // a user widening a range by editing the earlier field first, which is the
   // natural order to type one in.
-  const inputs = (
-    <>
+  return (
+    <div ref={rootRef} className={cn('relative flex flex-wrap items-end gap-2', className)}>
       <div className="grid grid-cols-1 gap-1">
         {showLabels && (
           <label htmlFor={fromId} className="text-caption font-medium text-ink-muted">
             {fromLabel}
           </label>
         )}
-        <Input
+        <DateTextField
           id={fromId}
-          type="date"
           aria-label={showLabels ? undefined : fromLabel}
           value={from}
-          onChange={(event) => onChange({ from: event.target.value, to })}
-          className="date-input h-10 w-40 text-body-sm sm:h-9"
+          onChange={(next) => onChange({ from: next, to })}
+          className="h-10 w-32 text-body-sm sm:h-9"
         />
       </div>
       <div className="grid grid-cols-1 gap-1">
@@ -107,21 +90,14 @@ export function DateRangeField({
             {toLabel}
           </label>
         )}
-        <Input
+        <DateTextField
           id={toId}
-          type="date"
           aria-label={showLabels ? undefined : toLabel}
           value={to}
-          onChange={(event) => onChange({ from, to: event.target.value })}
-          className="date-input h-10 w-40 text-body-sm sm:h-9"
+          onChange={(next) => onChange({ from, to: next })}
+          className="h-10 w-32 text-body-sm sm:h-9"
         />
       </div>
-    </>
-  );
-
-  return (
-    <div ref={rootRef} className={cn('relative flex flex-wrap items-end gap-2', className)}>
-      {inputs}
 
       <button
         ref={triggerRef}
@@ -154,42 +130,40 @@ export function DateRangeField({
       )}
 
       {open && (
-        <div
-          role="dialog"
-          aria-label="Date range"
-          className="absolute left-0 top-full z-dropdown mt-2 flex flex-col overflow-hidden rounded-lg border border-line bg-surface shadow-lg sm:flex-row"
-        >
-          <ul className="flex shrink-0 flex-wrap gap-1 border-line p-2 sm:w-40 sm:flex-col sm:border-r">
-            {rangePresets(today).map((preset) => (
-              <li key={preset.label}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    apply({ from: preset.from, to: preset.to });
-                    setOpen(false);
-                    triggerRef.current?.focus();
-                  }}
-                  className="w-full rounded-md px-3 py-1.5 text-left text-body-sm text-ink transition-colors hover:bg-surface-sunken"
-                >
-                  {preset.label}
-                </button>
-              </li>
-            ))}
-          </ul>
+        <PickerPopover anchorRef={rootRef} label="Date range" onClose={close} className="overflow-hidden">
+          <div className="flex max-h-[80dvh] flex-col overflow-y-auto sm:max-h-none sm:flex-row sm:overflow-visible">
+            <ul className="flex shrink-0 flex-wrap gap-1 border-line p-2 sm:w-40 sm:flex-col sm:border-r">
+              {rangePresets(today).map((preset) => (
+                <li key={preset.label}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      apply({ from: preset.from, to: preset.to });
+                      close('picked');
+                    }}
+                    className="w-full rounded-md px-3 py-1.5 text-left text-body-sm text-ink transition-colors hover:bg-surface-sunken"
+                  >
+                    {preset.label}
+                  </button>
+                </li>
+              ))}
+            </ul>
 
-          {/* Two months where there is room: a range that crosses a month
-              boundary is the common case, and one month forces a navigation
-              step mid-selection. The count is a render decision, not a style,
-              so it cannot be expressed in CSS. */}
-          <Calendar
-            mode="range"
-            numberOfMonths={wide ? 2 : 1}
-            defaultMonth={selected?.from ?? today}
-            selected={selected}
-            onSelect={apply}
-            autoFocus
-          />
-        </div>
+            {/* Two months where there is room: a range that crosses a month
+                boundary is the common case, and one month forces a navigation
+                step mid-selection. The count is a render decision, not a style,
+                so it cannot be expressed in CSS. */}
+            <Calendar
+              mode="range"
+              numberOfMonths={wide ? 2 : 1}
+              defaultMonth={selected?.from ?? today}
+              selected={selected}
+              onSelect={apply}
+              weekStartsOn={1}
+              autoFocus
+            />
+          </div>
+        </PickerPopover>
       )}
     </div>
   );

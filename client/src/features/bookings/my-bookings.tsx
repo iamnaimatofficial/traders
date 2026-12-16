@@ -19,7 +19,7 @@ import { BookingViewDialog } from './booking-view-dialog';
 import { ALL_DAYS, shopToday, useDaySummary } from './day-range';
 import type { Day } from './day-range';
 import { DayBar, DayFigures, DaySummaryDialog, Figure } from './day-summary';
-import { bookingStatusOf, closedNotice, isWaiting, timeLeft } from './booking-status';
+import { STATUS_EDGE, bookingStatusOf, closedNotice, isWaiting, timeLeft } from './booking-status';
 import { bookingQueryKey, bookingsQueryKey, deleteBooking, fetchBooking, fetchBookings } from './bookings.api';
 import type { BookingSummary } from './bookings.api';
 import { OrderClosedDialog } from './order-closed-dialog';
@@ -281,15 +281,6 @@ function DeleteRow({
   );
 }
 
-/** The coloured edge each state gives a card, so a list of them can be told apart at a glance. */
-const EDGE = {
-  info: 'border-l-info-solid',
-  success: 'border-l-success-solid',
-  warning: 'border-l-warning-solid',
-  danger: 'border-l-danger-solid',
-  neutral: 'border-l-line',
-} as const;
-
 function BookingCard({
   booking,
   currency,
@@ -313,7 +304,7 @@ function BookingCard({
 
   return (
     <li className="grid grid-cols-1">
-      <Card className={cn('grid grid-cols-1 content-between gap-3 border-l-4 p-4', EDGE[status.tone])}>
+      <Card className={cn('grid grid-cols-1 content-between gap-3 border-l-4 p-4', STATUS_EDGE[status.tone])}>
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="truncate font-semibold text-ink">{booking.customerName}</p>

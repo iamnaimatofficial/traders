@@ -305,8 +305,8 @@ describe('Day, stock and cash', () => {
     expect(await screen.findByLabelText(/low stock threshold/i)).toHaveValue(5);
     expect(screen.getByLabelText(/time zone/i)).toHaveValue('Asia/Karachi');
     expect(screen.getByLabelText(/opening cash balance/i)).toHaveValue('12500.00');
-    // The column is a date, so only the day reaches the input.
-    expect(screen.getByLabelText(/counted on/i)).toHaveValue('2026-09-01');
+    // The column is a date, so only the day reaches the input, written day first.
+    expect(screen.getByLabelText(/counted on/i)).toHaveValue('01-09-2026');
   });
 
   it('sends a change to the opening cash as a decimal string', async () => {
