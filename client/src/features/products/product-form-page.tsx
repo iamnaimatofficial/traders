@@ -273,12 +273,13 @@ function ProductForm({ product, onDone }: { product: Product | null; onDone: (sa
     form.setValue('baseUnitId', values.baseUnitId);
     values.units.forEach((unit, index) => form.setValue(`units.${index}.unitId`, unit.unitId));
   }, [units.data, categories.data, form]);
-  // A new product defaults to pieces once the units arrive, so the common case
-  // needs no choice; anything already chosen is left alone.
+  // A new product defaults to pieces (pkt where pcs has been merged into it) once the
+  // units arrive, so the common case needs no choice; anything already chosen is left alone.
   useEffect(() => {
     if (product || unitOptions.length === 0) return;
     if (form.getValues('baseUnitId') !== '') return;
-    const pieces = unitOptions.find((unit) => unit.name.toLowerCase() === 'pcs') ?? unitOptions[0];
+    const named = (name: string) => unitOptions.find((unit) => unit.name.toLowerCase() === name);
+    const pieces = named('pcs') ?? named('pkt') ?? unitOptions[0];
     if (pieces) form.setValue('baseUnitId', pieces.id);
   }, [product, unitOptions, form]);
 

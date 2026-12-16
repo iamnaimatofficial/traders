@@ -100,6 +100,15 @@ describe('ProductFormPage — adding', () => {
     expect(screen.getByLabelText(/minimum stock/i)).toBeInTheDocument();
   });
 
+  // "pcs" merged into "pkt" (`npm run units:migrate`) is switched off, so it is not listed.
+  it('starts a new product on pkt when there is no pcs, not on the first unit listed', async () => {
+    const pkt = { ...ctn, id: '99999999-9999-4999-8999-999999999999', name: 'pkt' };
+    stub = stubFetch({ ...BASE, 'GET /api/units': page([bag, ctn, pkt]) });
+    renderAdd();
+
+    await waitFor(() => expect(screen.getByLabelText(/^base unit$/i)).toHaveValue(pkt.id));
+  });
+
   it('creates a product with prices as strings and blank optional fields as null', async () => {
     stub = stubFetch({ ...BASE, 'POST /api/products': dataResponse(rice) });
     renderAdd();

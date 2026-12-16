@@ -956,3 +956,28 @@ expense date and the joining date are required, so emptying them shows "Date is
 required." and "Choose the joining date." before anything is sent — the server cannot
 read a blank date and would otherwise answer with a field error after the round trip.
 Pass `clearable` only where an empty date is a real value.
+
+## Merging two units into one
+
+For two names that mean the same thing, such as `pcs` and `pkt`. From `server/`,
+after `npm run build`, and after a database backup (`./deploy/backup-database.sh`
+on the server), because there is no undo:
+
+```bash
+npm run units:migrate:dry -- pcs pkt   # lists what would change, writes nothing
+npm run units:migrate -- pcs pkt       # does it, in one transaction
+```
+
+Any two units work, old one first. It moves what products are counted and sold in,
+rewrites the unit name on saved invoice lines, stock movements and booked orders (so
+a reprinted invoice shows the new name), and switches the old unit off. No quantity
+or price is recalculated. An apply also writes `unit-migration-<time>.json`, naming
+every line it rewrote.
+
+- **Conflicts.** A product where the two names are different amounts (a `pkt` of 12
+  `pcs`) stops the whole run. Fix it under Products, or add `--skip-conflicts` to move
+  everything else and leave that product and its history alone.
+- **Phones.** Send any orders still saved on a booker's phone first: an order saved
+  before the merge names the old unit and is refused.
+- **Running it again** finds nothing to do.
+- **New products** default to `pcs`, or to `pkt` once `pcs` is off.

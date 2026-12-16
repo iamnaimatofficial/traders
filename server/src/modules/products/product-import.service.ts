@@ -11,6 +11,7 @@ import { HEADING_OF, SAMPLE_SKU_PREFIX } from './product-import.columns.js';
 import type { ImportColumnKey } from './product-import.columns.js';
 import { readImportFile } from './product-import.read.js';
 import type { ImportRow } from './product-import.read.js';
+import { preferredBaseUnit } from '../units/unit.service.js';
 
 /**
  * Product import.
@@ -204,10 +205,7 @@ async function loadCatalog(): Promise<Catalog> {
     prisma.unit.findMany({ select: { id: true, name: true, active: true } }),
   ]);
   const unitMap = new Map(units.map((unit) => [key(unit.name), unit]));
-  const defaultUnit =
-    (unitMap.get('pcs')?.active ? unitMap.get('pcs') : undefined) ??
-    units.filter((unit) => unit.active).sort((a, b) => a.name.localeCompare(b.name))[0] ??
-    null;
+  const defaultUnit = preferredBaseUnit(units) ?? null;
   return {
     categories: new Map(categories.map((category) => [key(category.name), category])),
     units: unitMap,
@@ -260,7 +258,7 @@ function resolveUnit(
       return null;
     }
     if (!catalog.defaultUnit) {
-      report.issue('unit', 'Unit is blank and there is no "pcs" unit to use instead. Add units under Settings → Units.');
+      report.issue('unit', 'Unit is blank and there is no unit to use instead. Add units under Settings → Units.');
       return null;
     }
     return { id: catalog.defaultUnit.id, name: catalog.defaultUnit.name };

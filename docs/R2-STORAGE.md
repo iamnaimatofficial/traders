@@ -138,8 +138,14 @@ Bucket → Settings → CORS policy → add, with your web app's own address:
 ```
 
 Without it the pictures still **show** — the app retries a refused request the
-plain way — but they are not kept for offline use. `npm run storage:check` tells
-you which case you are in.
+plain way — but they are not kept for offline use, and the browser console reports
+each refusal. `npm run storage:check` tells you which case you are in.
+
+The app asks for the CORS copy of a picture at its address plus `?cors=1` (the
+bucket ignores the query). A browser that showed pictures before the rule existed
+keeps those answers, without the CORS header, for a year; a separate address means
+it never reuses them, and nothing has to be cleared by hand. Each device downloads
+each picture once more.
 
 ## 2. Configuration
 

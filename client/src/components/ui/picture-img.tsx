@@ -1,10 +1,6 @@
 import { useState } from 'react';
 import type { ImgHTMLAttributes } from 'react';
-
-/** A picture kept on another site (the media domain), rather than one of the API's own files. */
-function isRemotePicture(src: string): boolean {
-  return typeof src === 'string' && /^https?:\/\//i.test(src);
-}
+import { corsAddress, isRemotePicture } from '@/lib/picture-address';
 
 /**
  * An `<img>` for a stored picture or logo.
@@ -29,7 +25,7 @@ export function PictureImg({ src, onError, ...rest }: ImgHTMLAttributes<HTMLImag
       // a picture whose `crossorigin` attribute is changed in place.
       key={withCors ? 'cors' : 'plain'}
       {...rest}
-      src={src}
+      src={withCors ? corsAddress(src) : src}
       crossOrigin={withCors ? 'anonymous' : undefined}
       onError={(event) => {
         if (withCors) setPlain(src);
