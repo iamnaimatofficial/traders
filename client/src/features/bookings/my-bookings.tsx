@@ -7,6 +7,7 @@ import { Badge, Card } from '@/components/ui/card';
 import { EmptyState, ErrorState, LoadingState } from '@/components/ui/states';
 import { ApiError } from '@/lib/api';
 import { cn } from '@/lib/cn';
+import { toIsoDate } from '@/lib/date-ranges';
 import { formatDateTime, formatMoney } from '@/lib/format';
 import { toast } from '@/lib/toast';
 import { PERMISSIONS } from '@/features/auth/permissions';
@@ -15,6 +16,9 @@ import { discardSale, retrySale } from '@/features/offline/outbox';
 import { requestSync, useOutbox } from '@/features/offline/outbox-ui-state';
 import type { OutboxSale } from '@/features/offline/outbox-store';
 import { BookingViewDialog } from './booking-view-dialog';
+import { ALL_DAYS, shopToday, useDaySummary } from './day-range';
+import type { Day } from './day-range';
+import { DayBar, DayFigures, DaySummaryDialog, Figure } from './day-summary';
 import { bookingStatusOf, closedNotice, isWaiting, timeLeft } from './booking-status';
 import { bookingQueryKey, bookingsQueryKey, deleteBooking, fetchBooking, fetchBookings } from './bookings.api';
 import type { BookingSummary } from './bookings.api';
@@ -27,21 +31,53 @@ import { OrderClosedDialog } from './order-closed-dialog';
  * An order can be looked at whatever became of it, changed while the office has
  * not dealt with it, and deleted unless it has become a sale.
  */
-export function MyBookings({ currency, onEdit }: { currency: string; onEdit: (id: string) => void }) {
+export function MyBookings({
+  currency,
+  timeZone,
+  onEdit,
+}: {
+  currency: string;
+  /** The shop's, which decides where a day begins and ends. */
+  timeZone?: string;
+  onEdit: (id: string) => void;
+}) {
   const { user } = useSession();
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
+  // The day of orders on show. It opens on today, and stays on "today" as the shop's
+  // settings arrive or midnight passes, until a booker picks some other day.
+  const today = shopToday(timeZone);
+  const [picked, setPicked] = useState<Day | null>(null);
+  const day = picked ?? today;
+  const [summaryOpen, setSummaryOpen] = useState(false);
   const [viewing, setViewing] = useState<BookingSummary | null>(null);
   // An order the office dealt with while the booker was about to delete it.
   const [closed, setClosed] = useState<BookingSummary | null>(null);
-  const query = { status: 'all' as const, whose: 'mine' as const, page, pageSize: 25 };
+  const query = {
+    status: 'all' as const,
+    whose: 'mine' as const,
+    ...(day === ALL_DAYS ? {} : { date: day }),
+    page,
+    pageSize: 25,
+  };
   const bookings = useQuery({
     queryKey: bookingsQueryKey(query),
     queryFn: ({ signal }) => fetchBookings(query, signal),
   });
+  const summary = useDaySummary(day);
+  // Orders still on this phone belong to the day they were taken, like the rest.
   const saved = useOutbox().filter(
-    (entry) => entry.kind === 'booking' && entry.userId === user?.id && entry.status !== 'synced',
+    (entry) =>
+      entry.kind === 'booking' &&
+      entry.userId === user?.id &&
+      entry.status !== 'synced' &&
+      (day === ALL_DAYS || toIsoDate(new Date(entry.createdAt)) === day),
   );
+  const chooseDay = (next: Day) => {
+    setPicked(next === today ? null : next);
+    setPage(1);
+    setSummaryOpen(false);
+  };
 
   const remove = useMutation({
     mutationFn: (booking: BookingSummary) => deleteBooking(booking.id),
@@ -76,6 +112,19 @@ export function MyBookings({ currency, onEdit }: { currency: string; onEdit: (id
 
   return (
     <div className="grid grid-cols-1 gap-3">
+      <DayBar day={day} today={today} onChange={chooseDay} />
+      {day !== ALL_DAYS && (
+        <DayFigures
+          summary={summary}
+          currency={currency}
+          onGenerate={() => {
+            // Read again, so the summary is the day as it stands now.
+            void summary.refetch();
+            setSummaryOpen(true);
+          }}
+        />
+      )}
+
       {saved.map((entry) => (
         <SavedCard key={entry.clientRequestId} entry={entry} currency={currency} />
       ))}
@@ -89,7 +138,11 @@ export function MyBookings({ currency, onEdit }: { currency: string; onEdit: (id
         />
       )}
       {bookings.data && rows.length === 0 && saved.length === 0 && (
-        <EmptyState description="Orders you send appear here, with what the office did with them." />
+        <EmptyState
+          description={
+            day === ALL_DAYS ? 'Orders you send appear here, with what the office did with them.' : 'No orders on this day.'
+          }
+        />
       )}
 
       {rows.length > 0 && (
@@ -134,6 +187,15 @@ export function MyBookings({ currency, onEdit }: { currency: string; onEdit: (id
         />
       )}
       {closed && <OrderClosedDialog booking={closed} onClose={() => setClosed(null)} />}
+      {summaryOpen && summary.data && (
+        <DaySummaryDialog
+          summary={summary.data}
+          today={today}
+          currency={currency}
+          savedOnPhone={summary.data.date === today ? saved.length : 0}
+          onClose={() => setSummaryOpen(false)}
+        />
+      )}
     </div>
   );
 }
@@ -227,17 +289,6 @@ const EDGE = {
   danger: 'border-l-danger-solid',
   neutral: 'border-l-line',
 } as const;
-
-function Figure({ label, value, tone }: { label: string; value: string; tone?: 'success' }) {
-  return (
-    <span className="grid min-w-0 grid-cols-1 gap-0.5">
-      <span className="text-caption text-ink-muted">{label}</span>
-      <span className={cn('tabular truncate text-body-sm font-semibold', tone === 'success' ? 'text-success' : 'text-ink')}>
-        {value}
-      </span>
-    </span>
-  );
-}
 
 function BookingCard({
   booking,

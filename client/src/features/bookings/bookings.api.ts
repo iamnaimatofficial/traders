@@ -138,16 +138,38 @@ export interface BookingsQuery {
   status: 'waiting' | 'all';
   /** `mine` limits a reviewer who also books to their own orders. */
   whose?: 'mine' | 'everyone';
+  /** Only the orders taken on this day of the shop, as `YYYY-MM-DD`. Left out, every day. */
+  date?: string;
   page: number;
   pageSize: number;
 }
 
 export const bookingsQueryKey = (query?: Partial<BookingsQuery>) => ['bookings', 'list', query ?? {}] as const;
 export const bookingQueryKey = (id: string) => ['bookings', 'detail', id] as const;
+export const bookingSummaryQueryKey = (date: string) => ['bookings', 'summary', date] as const;
 export const pendingBookingsQueryKey = ['bookings', 'pending-count'] as const;
 
 export const fetchBookings = (query: BookingsQuery, signal?: AbortSignal): Promise<Paginated<BookingSummary>> =>
   apiList<BookingSummary>('/bookings', { signal, query: { ...query } });
+
+/** A booker's day, added up by the server. Orders turned down or run out are left out of every figure. */
+export interface BookingDaySummary {
+  date: string;
+  orders: number;
+  waiting: number;
+  confirmed: number;
+  notCounted: number;
+  total: string;
+  cashReceived: string;
+  leftToPay: string;
+  /** What was sold in each kind of unit, largest first. A bag and a carton are never added together. */
+  units: { unitName: string; quantity: string }[];
+  customers: { name: string; orders: number; total: string; cashReceived: string }[];
+  products: { productName: string; unitName: string; quantity: string; amount: string }[];
+}
+
+export const fetchBookingDaySummary = (date: string, signal?: AbortSignal) =>
+  apiRequest<BookingDaySummary>('/bookings/summary', { signal, query: { whose: 'mine', date } });
 
 export const fetchBooking = (id: string, signal?: AbortSignal) =>
   apiRequest<BookingDetail>(`/bookings/${id}`, { signal });

@@ -3,6 +3,7 @@ import type { InvoiceStatus, LineDiscountType } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
 import { conflict, forbidden, notFound, unprocessable } from '../../utils/app-error.js';
+import { localDateBounds, localDateKey } from '../../utils/date-range.js';
 import { decimalToString } from '../../utils/numeric.js';
 import { paginationMeta } from '../../utils/http.js';
 import type { PaginationMeta } from '../../utils/http.js';
@@ -13,7 +14,7 @@ import { routeScopeFor } from '../roles/route-scope.js';
 import { offerPicture } from '../storage/r2-usage.js';
 import { BOOKING_LIFE_MS, CLOSED_BOOKING_KEEP_MS, bookingState } from './booking.lifecycle.js';
 import type { BookingState } from './booking.lifecycle.js';
-import type { CreateBookingInput, ListBookingsQuery, UpdateBookingInput } from './booking.schema.js';
+import type { BookingSummaryQuery, CreateBookingInput, ListBookingsQuery, UpdateBookingInput } from './booking.schema.js';
 
 /**
  * Order bookings.
@@ -536,10 +537,11 @@ export async function listBookings(
   // jobs, so the list tidies up as it is read.
   await purgeOldBookings();
 
+  const day = query.date ? await shopDay(query.date) : null;
   const where: Prisma.OrderBookingWhereInput = {
-    // A booker never sees anybody else's, whatever the request asks for.
-    ...(reviews(actor) && query.whose === 'everyone' ? {} : { bookerId: actor.id }),
+    ...whoseWhere(actor, query.whose),
     ...(query.status === 'waiting' ? waitingWhere() : {}),
+    ...(day ? { bookedAt: { gte: day.start, lt: day.end } } : {}),
   };
 
   const [rows, total] = await prisma.$transaction([
@@ -555,6 +557,161 @@ export async function listBookings(
   ]);
 
   return { rows: rows.map(toSummary), meta: paginationMeta(total, query.page, query.pageSize) };
+}
+
+/**
+ * A booker never sees anybody else's orders, whatever the request asks for; the
+ * office sees everyone's unless it asks for its own.
+ */
+function whoseWhere(actor: Actor, whose: 'mine' | 'everyone'): Prisma.OrderBookingWhereInput {
+  return reviews(actor) && whose === 'everyone' ? {} : { bookerId: actor.id };
+}
+
+/**
+ * A day of the shop's calendar as the instants that bound it. "The 14th" starts
+ * hours before UTC midnight in Karachi, so a day taken from the server's own
+ * clock would put a late order on the wrong one.
+ */
+async function shopDay(date: string | undefined): Promise<{ date: string; start: Date; end: Date }> {
+  const business = await prisma.business.findFirst({ select: { timezone: true }, orderBy: { createdAt: 'asc' } });
+  const timeZone = business?.timezone ?? 'Asia/Karachi';
+  const key = date ?? localDateKey(new Date(), timeZone);
+  const { start, end } = localDateBounds(key, key, timeZone);
+  if (!start || !end) throw unprocessable('Choose a real date.', { fieldErrors: { date: ['Choose a real date.'] } });
+  return { date: key, start, end };
+}
+
+export interface BookingDaySummary {
+  /** The shop's day this is for, as `YYYY-MM-DD`. */
+  date: string;
+  /** Orders that count: still waiting, or already a sale. */
+  orders: number;
+  waiting: number;
+  confirmed: number;
+  /** Turned down by the office or run out. Not in any figure here. */
+  notCounted: number;
+  /** What the counted orders come to. */
+  total: string;
+  /** What the booker took on them. */
+  cashReceived: string;
+  /** What is left to pay on them, never below nothing on any one. */
+  leftToPay: string;
+  /**
+   * What was sold, counted in each kind of unit, largest first. Cartons and pieces
+   * are different things to count, so they are never added into one number: a
+   * booker who sold 3 cartons and 5 pieces sold "3 carton" and "5 pcs".
+   */
+  units: { unitName: string; quantity: string }[];
+  customers: { name: string; orders: number; total: string; cashReceived: string }[];
+  products: { productName: string; unitName: string; quantity: string; amount: string }[];
+}
+
+/**
+ * A day of orders, added up for the booker who took them.
+ *
+ * An order the office turned down, or one that ran out before anybody dealt with
+ * it, was never a sale, so it is left out of every figure and only counted aside:
+ * cash and units reported for orders that fell through would not be the day the
+ * booker had.
+ */
+export async function bookingDaySummary(query: BookingSummaryQuery, actor: Actor): Promise<BookingDaySummary> {
+  const day = await shopDay(query.date);
+  const rows = await prisma.orderBooking.findMany({
+    where: { ...whoseWhere(actor, query.whose), bookedAt: { gte: day.start, lt: day.end } },
+    select: {
+      status: true,
+      expiresAt: true,
+      total: true,
+      cashReceived: true,
+      customerId: true,
+      newCustomerName: true,
+      customer: { select: { name: true } },
+      items: { select: { productId: true, productName: true, unitId: true, unitName: true, quantity: true, lineTotal: true } },
+    },
+  });
+
+  const zero = new Prisma.Decimal(0);
+  let waiting = 0;
+  let confirmed = 0;
+  let notCounted = 0;
+  let total = zero;
+  let cashReceived = zero;
+  let leftToPay = zero;
+  // By the unit's name, as it was when the order was taken: two products sold by the carton are cartons.
+  const units = new Map<string, Prisma.Decimal>();
+  const customers = new Map<string, { name: string; orders: number; total: Prisma.Decimal; cashReceived: Prisma.Decimal }>();
+  const products = new Map<string, { productName: string; unitName: string; quantity: Prisma.Decimal; amount: Prisma.Decimal }>();
+
+  for (const row of rows) {
+    const state = bookingState(row);
+    if (state !== 'PENDING' && state !== 'APPROVED') {
+      notCounted += 1;
+      continue;
+    }
+    if (state === 'APPROVED') confirmed += 1;
+    else waiting += 1;
+
+    total = total.plus(row.total);
+    cashReceived = cashReceived.plus(row.cashReceived);
+    leftToPay = leftToPay.plus(Prisma.Decimal.max(row.total.minus(row.cashReceived), zero));
+
+    // A shop not yet registered is told apart by its name, so one booked twice is one line.
+    const name = row.customer?.name ?? row.newCustomerName ?? '';
+    const customerKey = row.customerId ?? `new:${name.toLowerCase()}`;
+    const customer = customers.get(customerKey) ?? { name, orders: 0, total: zero, cashReceived: zero };
+    customers.set(customerKey, {
+      name,
+      orders: customer.orders + 1,
+      total: customer.total.plus(row.total),
+      cashReceived: customer.cashReceived.plus(row.cashReceived),
+    });
+
+    for (const item of row.items) {
+      units.set(item.unitName, (units.get(item.unitName) ?? zero).plus(item.quantity));
+      const key = `${item.productId}:${item.unitId}`;
+      const product = products.get(key) ?? {
+        productName: item.productName,
+        unitName: item.unitName,
+        quantity: zero,
+        amount: zero,
+      };
+      products.set(key, {
+        ...product,
+        quantity: product.quantity.plus(item.quantity),
+        amount: product.amount.plus(item.lineTotal),
+      });
+    }
+  }
+
+  return {
+    date: day.date,
+    orders: waiting + confirmed,
+    waiting,
+    confirmed,
+    notCounted,
+    total: decimalToString(total),
+    cashReceived: decimalToString(cashReceived),
+    leftToPay: decimalToString(leftToPay),
+    units: [...units.entries()]
+      .sort(([nameA, quantityA], [nameB, quantityB]) => quantityB.comparedTo(quantityA) || nameA.localeCompare(nameB))
+      .map(([unitName, quantity]) => ({ unitName, quantity: decimalToString(quantity) })),
+    customers: [...customers.values()]
+      .sort((a, b) => b.total.comparedTo(a.total) || a.name.localeCompare(b.name))
+      .map((row) => ({
+        name: row.name,
+        orders: row.orders,
+        total: decimalToString(row.total),
+        cashReceived: decimalToString(row.cashReceived),
+      })),
+    products: [...products.values()]
+      .sort((a, b) => a.productName.localeCompare(b.productName) || a.unitName.localeCompare(b.unitName))
+      .map((row) => ({
+        productName: row.productName,
+        unitName: row.unitName,
+        quantity: decimalToString(row.quantity),
+        amount: decimalToString(row.amount),
+      })),
+  };
 }
 
 export function countWaitingBookings(): Promise<number> {

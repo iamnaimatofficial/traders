@@ -104,7 +104,7 @@ export function BookOrderPage() {
         listClassName={till ? 'mb-2.5' : 'mb-4'}
         panelClassName={till ? 'flex min-h-0 flex-1 flex-col' : undefined}
       >
-        {tab === 'mine' ? <MyBookings currency={currency} onEdit={(id) => setParams({ edit: id })} /> : <NewOrder currency={currency} />}
+        {tab === 'mine' ? <MyBookings currency={currency} timeZone={business.data?.timezone} onEdit={(id) => setParams({ edit: id })} /> : <NewOrder currency={currency} />}
       </Tabs>
     </div>
   );

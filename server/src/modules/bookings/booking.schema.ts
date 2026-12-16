@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { invoiceItemSchema } from '../invoices/invoice.schema.js';
 import { moneyField } from '../../utils/numeric.js';
-import { nameField, optionalText, pageSizeField } from '../../utils/query.js';
+import { localDateField, nameField, optionalText, pageSizeField } from '../../utils/query.js';
 import { whenMissing } from '../../utils/zod-messages.js';
 
 /**
@@ -97,15 +97,30 @@ export const rejectBookingSchema = z.object({
     .max(300, 'Reason must be 300 characters or fewer.'),
 });
 
+/** A day of the shop's calendar, as `YYYY-MM-DD`: one that exists, not just one that is shaped like a date. */
+const shopDayField = localDateField.refine((value) => {
+  const parsed = new Date(`${value}T00:00:00.000Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(value);
+}, 'Choose a real date.');
+
 export const listBookingsQuerySchema = z.object({
   status: z.enum(['waiting', 'all']).default('all'),
   /** `mine` for the order page: a reviewer who also books sees only their own there. */
   whose: z.enum(['mine', 'everyone']).default('everyone'),
+  /** Only the orders taken on this day of the shop. Left out, every day. */
+  date: shopDayField.optional(),
   page: z.coerce.number().int().positive().default(1),
   pageSize: pageSizeField(100),
+});
+
+/** One day's figures. The day is the shop's; left out it is today. */
+export const bookingSummaryQuerySchema = z.object({
+  whose: z.enum(['mine', 'everyone']).default('mine'),
+  date: shopDayField.optional(),
 });
 
 export type CreateBookingInput = z.infer<typeof createBookingSchema>;
 export type UpdateBookingInput = z.infer<typeof updateBookingSchema>;
 export type ApproveBookingInput = z.infer<typeof approveBookingSchema>;
 export type ListBookingsQuery = z.infer<typeof listBookingsQuerySchema>;
+export type BookingSummaryQuery = z.infer<typeof bookingSummaryQuerySchema>;

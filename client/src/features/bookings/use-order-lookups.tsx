@@ -9,6 +9,7 @@ import { withOfflineCopy } from '@/features/offline/snapshots';
 import { activeRecoveryAreasQueryKey, fetchActiveRecoveryAreas } from '@/features/recovery/recovery.api';
 import { activeProductOptionsQueryKey, fetchActiveProductOptions } from '@/features/stock/product-options';
 import type { ProductOption } from '@/features/stock/product-options';
+import type { AreaChoice } from './starting-area';
 
 /**
  * The lists an order is built from, taking an order and changing one alike: the
@@ -24,7 +25,7 @@ export const WORKS_OFFLINE = { networkMode: 'always', refetchOnReconnect: true }
 export interface OrderLookups {
   products: ProductOption[];
   customerOptions: ComboboxOption[];
-  areaChoices: { id: string; name: string }[];
+  areaChoices: AreaChoice[];
   /** A booker with rounds opens shops only on them. */
   needsArea: boolean;
   /** What to show in place of the order while the lists are not ready; null when they are. */
