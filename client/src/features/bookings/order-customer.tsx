@@ -7,6 +7,8 @@ import type { ComboboxOption } from '@/components/ui/combobox';
 import { Dialog } from '@/components/ui/dialog';
 import { Field, Input, Select, Textarea } from '@/components/ui/field';
 import type { NewCustomerDraft, OrderDraft } from './cart';
+import { startingArea } from './starting-area';
+import type { AreaChoice } from './starting-area';
 
 /**
  * Who the order is for, in one row. A new shop's details are typed in a sheet of
@@ -21,7 +23,7 @@ export function OrderCustomer({
 }: {
   draft: OrderDraft;
   options: ComboboxOption[];
-  areas: { id: string; name: string }[];
+  areas: AreaChoice[];
   needsArea: boolean;
   onChange: (patch: Partial<OrderDraft>) => void;
 }) {
@@ -29,8 +31,8 @@ export function OrderCustomer({
   const { newCustomer } = draft;
 
   const start = (name: string) => {
-    // A booker with a single round needs no asking.
-    const areaId = needsArea && areas.length === 1 ? (areas[0]?.id ?? '') : '';
+    // The round they walk today, or the only one they have; theirs to change.
+    const areaId = startingArea(areas, needsArea);
     onChange({ customerId: '', customerName: '', newCustomer: { name, phone: '', address: '', areaId } });
     setEditing(true);
   };

@@ -55,6 +55,7 @@ const booking = (overrides: Partial<BookingDetail> = {}): BookingDetail => ({
   itemDiscount: '0',
   discount: '0',
   total: '1000',
+  cashReceived: '0',
   notes: null,
   bookedAt: '2026-12-14T05:00:00.000Z',
   receivedAt: '2026-12-14T05:00:00.000Z',
@@ -66,6 +67,7 @@ const booking = (overrides: Partial<BookingDetail> = {}): BookingDetail => ({
   invoiceId: null,
   invoiceNumber: null,
   invoiceStatus: null,
+  bookerEditedAt: null,
   itemCount: 1,
   items: [line],
   ...overrides,
@@ -169,6 +171,40 @@ describe('checking a booked order', () => {
     expect(screen.getByRole('textbox', { name: 'Quantity' })).toHaveValue('9');
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled();
     expect(writes()).toHaveLength(0);
+  });
+
+  it('starts the amount paid at the cash the order booker took, which the office can change', async () => {
+    const user = open(booking({ cashReceived: '400' }));
+    const paid = await screen.findByRole('textbox', { name: 'Amount paid' });
+
+    expect(paid).toHaveValue('400');
+    expect(screen.getByText(/the order booker took/i)).toHaveTextContent('400.00');
+    await user.clear(paid);
+    await user.type(paid, '300');
+    await user.click(screen.getByRole('button', { name: 'Confirm sale' }));
+
+    expect(await screen.findByText('The invoice')).toBeInTheDocument();
+    expect(writes()[0]?.body).toMatchObject({ mode: 'confirm', paidAmount: '300' });
+  });
+
+  it('leaves the amount paid empty when the booker took no cash', async () => {
+    open(booking());
+
+    expect(await screen.findByRole('textbox', { name: 'Amount paid' })).toHaveValue('');
+    expect(screen.queryByText(/the order booker took/i)).not.toBeInTheDocument();
+  });
+
+  it('says the order booker edited the order when it changed while the office had it open', async () => {
+    const user = open(booking());
+    await screen.findByRole('textbox', { name: 'Quantity' });
+    user.queryClient.setQueryData(
+      bookingQueryKey('bk1'),
+      booking({ updatedAt: '2026-12-14T06:00:00.000Z', bookerEditedAt: '2026-12-14T06:00:00.000Z' }),
+    );
+
+    expect(await screen.findByText(/the order booker edited this order/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Load their changes' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm sale' })).toBeDisabled();
   });
 
   it('takes no payment with a draft', async () => {

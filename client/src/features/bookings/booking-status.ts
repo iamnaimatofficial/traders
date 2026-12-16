@@ -31,3 +31,37 @@ export function timeLeft(expiresAt: string, now: number = Date.now()): string {
   const spare = rest === 0 ? '' : ` ${rest} ${rest === 1 ? 'hour' : 'hours'}`;
   return `${days} ${days === 1 ? 'day' : 'days'}${spare} left`;
 }
+
+/**
+ * What a booker is told about an order that can no longer be changed, or null
+ * while it still can. The office decides first, so for an order that has become
+ * a sale the booker is pointed to the admin rather than offered a way round it.
+ */
+export function closedNotice(booking: Pick<BookingSummary, 'state'>): { title: string; message: string } | null {
+  switch (booking.state) {
+    case 'APPROVED':
+      return {
+        title: 'This order is now a sale',
+        message:
+          'This order has been added to a sale, so it can no longer be changed or deleted. If there is any issue, contact the admin.',
+      };
+    case 'EXPIRED':
+      return {
+        title: 'This order has expired',
+        message:
+          'It was not confirmed in time, so it can no longer be changed. Take the order again if the customer still wants it.',
+      };
+    case 'REJECTED':
+      return {
+        title: 'This order was not accepted',
+        message: 'The office did not accept this order, so it can no longer be changed. You can delete it from your list.',
+      };
+    default:
+      return null;
+  }
+}
+
+/** The booker changed this order after sending it, and the office has not saved it since. */
+export function editedByBooker(booking: Pick<BookingSummary, 'state' | 'bookerEditedAt'>): boolean {
+  return booking.state === 'PENDING' && booking.bookerEditedAt !== null;
+}

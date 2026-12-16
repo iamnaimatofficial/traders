@@ -92,12 +92,16 @@ export function ConfirmSaleDialog({
     queryFn: ({ signal }) => fetchCustomerCredit(customerId ?? '', signal),
     enabled: customerId !== null,
   });
+  const cash = Number(row.cashReceived);
+  const cashTooMuch = cash > Number(row.total);
   const overLimit =
     credit.data?.creditLimit != null &&
-    Number(credit.data.currentBalance) + Number(row.total) > Number(credit.data.creditLimit);
+    Number(credit.data.currentBalance) + Math.max(Number(row.total) - cash, 0) > Number(credit.data.creditLimit);
 
   const approve = useMutation({
-    mutationFn: () => approveBooking(row.id, { mode: 'confirm', paidAmount: '0', expectedUpdatedAt: row.updatedAt }),
+    // What the order booker took is recorded as paid; the rest goes on the customer's balance.
+    mutationFn: () =>
+      approveBooking(row.id, { mode: 'confirm', paidAmount: cash > 0 ? row.cashReceived : '0', expectedUpdatedAt: row.updatedAt }),
     onSuccess: (result) => {
       const sale = `/sales-invoices/${result.invoiceId}`;
       toast({
@@ -130,7 +134,7 @@ export function ConfirmSaleDialog({
               Open order
             </Link>
           ) : (
-            <Button variant="success" loading={approve.isPending} onClick={() => approve.mutate()}>
+            <Button variant="success" loading={approve.isPending} disabled={cashTooMuch} onClick={() => approve.mutate()}>
               Confirm sale
             </Button>
           )}
@@ -148,7 +152,11 @@ export function ConfirmSaleDialog({
           </p>
         ) : (
           <p className="text-body-sm text-ink-muted">
-            The whole amount goes on their balance. To take money now or change something,{' '}
+            {cashTooMuch
+              ? `The order booker took ${formatMoney(row.cashReceived, currency)}, which is more than the order total. To settle it, `
+              : cash > 0
+                ? `The order booker took ${formatMoney(row.cashReceived, currency)} in cash. That is recorded as paid, and the other ${formatMoney(Number(row.total) - cash, currency)} goes on their balance. To change this or anything else, `
+                : 'The whole amount goes on their balance. To take money now or change something, '}
             <Link to={open} className="font-semibold text-brand underline">
               open the order
             </Link>{' '}

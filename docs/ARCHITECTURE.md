@@ -770,6 +770,86 @@ anything outside answers 404 rather than 403 so the endpoints do not become a
 directory of the whole customer book. `roles/route-scope.ts` is the single place
 that rule is expressed; every module that applies it calls the same function.
 
+### A booker changes their own waiting order; the office wins a clash
+
+A booking is only an order until the office approves it, so the booker who took
+it may still change it (`PATCH /api/bookings/:id`, which needs `orders.book` for
+their own order or `bookings.review` for any): the customer, the lines, the
+discount, the note and the cash received. They cannot change who is credited with
+the sale — that is the office's, and answers 403 — and the customer rules of taking
+an order still apply (a booker on rounds stays on them). Changing an order does not
+extend its three days.
+
+`OrderBooking.cashReceived` is what the booker took from the shop. It is a note,
+not a payment: nothing is posted until the order is approved, and `writeInvoice`
+only ever sees the `paidAmount` the approver sends. The office's screens start
+"Amount paid" at it, and the quick Confirm in the list sends it as `paidAmount`.
+A booker cannot record more than the order comes to.
+
+Two people can reach the same order at once, and the office wins:
+
+- **Office first.** Once the order is approved, rejected or expired, the booker's
+  change and delete both answer 409, in words that name the sale and say to
+  contact the admin. The app shows that in a dialog the booker has to read.
+- **Booker first.** `bookerEditedAt` is set when the booker saves and cleared when
+  the office saves. An approval or save made from the version the office had open
+  then answers 409 "the order booker edited this order", and the lists mark the
+  order "Edited by booker" until the office has saved it.
+
+Both rest on `expectedUpdatedAt` and the row lock the other order changes already
+take, so the answer never depends on who clicked first by a hair.
+
+
+### A booker's day: filter, figures and summary
+
+A booker thinks in days, so My bookings opens on **today** and shows one day of
+orders at a time: Today, Yesterday, a date from the calendar, or All days.
+
+- **Whose day.** A day is the shop's, in the business time zone, not the phone's. The
+  office, the reports and `GET /api/bookings` all cut a day there, so a booker on a
+  phone set to another zone still sees the orders the office counts for today. The
+  client reads the zone from the business settings; until they arrive it uses the
+  phone's own and corrects itself.
+- **`GET /api/bookings?date=YYYY-MM-DD`** lists only the orders booked on that day
+  (`bookedAt` in `[start of day, start of next day)`).
+- **`GET /api/bookings/summary?whose=mine|everyone&date=`** adds the day up on the
+  server: orders (waiting and confirmed), total, cash received, left to pay, units,
+  and a by-customer and by-product breakdown. Same permission as the list
+  (`orders.book` or `bookings.review`); `whose=mine` is the default, and a booker is
+  only ever shown their own.
+- **What counts.** Waiting and confirmed orders. Rejected and expired ones are in no
+  figure; they are reported only as `notCounted`, so the booker is not told they sold
+  more than they did. *Units* is counted **per kind of unit**, as a list, largest
+  first (`[{ unitName: 'pcs', quantity: '40' }, { unitName: 'kg', quantity: '12.5' }]`),
+  because a carton, a kilo and a piece are not the same thing and one added-up number
+  would mean nothing. Two products sold by the carton are both cartons; the unit is
+  the name the order was taken in, and equal quantities are listed by name so the
+  order never changes between reads.
+  Orders still saved on the phone are not on the server, so they are named in the
+  dialog but not added in.
+- **Client.** The strip at the top shows Orders, Cash received, Units and Total.
+  *Generate summary* reads the day again and opens the full breakdown. A failed or
+  offline summary only hides the figures; the orders stay on screen.
+
+### A new customer starts on today's round
+
+A booker walks a different round each day. When they add a customer from the order
+screen, the round field starts on the one whose route day is today's weekday
+(`startingArea`), and is theirs to change.
+
+It is chosen only when exactly **one** of their rounds falls on the day. With two
+rounds on the day, none, or no rounds of their own, nothing is chosen for them: a
+wrong guess saved quietly is worse than one more tap. A booker with a single round is
+not asked at all, as before.
+
+### Recovery challan for a booker with several rounds
+
+`routeScopeFor` confines a booker to their own rounds, and the challan also accepts
+the rounds they name. Both restrictions are now combined with `AND` in
+`selectAreas`. They were once two `id` keys in one object, so the second silently
+replaced the first and a booker who named one round got all of theirs back, failing
+the "every named round exists" check with a 404.
+
 ### The invoice snapshots its booker; the challan reads the current one
 
 `Invoice.orderBookerId` is written once when the sale is posted and never

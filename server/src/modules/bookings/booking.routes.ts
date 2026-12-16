@@ -7,6 +7,7 @@ import { PERMISSIONS } from '../roles/permissions.js';
 import * as controller from './booking.controller.js';
 import {
   approveBookingSchema,
+  bookingSummaryQuerySchema,
   createBookingSchema,
   listBookingsQuerySchema,
   rejectBookingSchema,
@@ -27,7 +28,13 @@ bookingsRouter.get(
   asyncHandler(controller.list),
 );
 bookingsRouter.post('/', requirePermission(BOOK), validate({ body: createBookingSchema }), asyncHandler(controller.create));
-// Declared before `/:id` so the literal path is not captured by the parameter.
+// Declared before `/:id` so the literal paths are not captured by the parameter.
+bookingsRouter.get(
+  '/summary',
+  requirePermission(BOOK, REVIEW),
+  validate({ query: bookingSummaryQuerySchema }),
+  asyncHandler(controller.daySummary),
+);
 bookingsRouter.get('/pending-count', requirePermission(REVIEW), asyncHandler(controller.pendingCount));
 bookingsRouter.get(
   '/:id',
@@ -35,9 +42,10 @@ bookingsRouter.get(
   validate({ params: idParamSchema }),
   asyncHandler(controller.detail),
 );
+// A booker changes their own waiting order; the office changes any. The service tells them apart.
 bookingsRouter.patch(
   '/:id',
-  requirePermission(REVIEW),
+  requirePermission(BOOK, REVIEW),
   validate({ params: idParamSchema, body: updateBookingSchema }),
   asyncHandler(controller.update),
 );

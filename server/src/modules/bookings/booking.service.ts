@@ -2,7 +2,8 @@ import { BookingStatus, Prisma } from '@prisma/client';
 import type { InvoiceStatus, LineDiscountType } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
-import { conflict, notFound, unprocessable } from '../../utils/app-error.js';
+import { conflict, forbidden, notFound, unprocessable } from '../../utils/app-error.js';
+import { localDateBounds, localDateKey } from '../../utils/date-range.js';
 import { decimalToString } from '../../utils/numeric.js';
 import { paginationMeta } from '../../utils/http.js';
 import type { PaginationMeta } from '../../utils/http.js';
@@ -13,7 +14,7 @@ import { routeScopeFor } from '../roles/route-scope.js';
 import { offerPicture } from '../storage/r2-usage.js';
 import { BOOKING_LIFE_MS, CLOSED_BOOKING_KEEP_MS, bookingState } from './booking.lifecycle.js';
 import type { BookingState } from './booking.lifecycle.js';
-import type { CreateBookingInput, ListBookingsQuery, UpdateBookingInput } from './booking.schema.js';
+import type { BookingSummaryQuery, CreateBookingInput, ListBookingsQuery, UpdateBookingInput } from './booking.schema.js';
 
 /**
  * Order bookings.
@@ -47,6 +48,7 @@ const summarySelect = {
   itemDiscount: true,
   discount: true,
   total: true,
+  cashReceived: true,
   notes: true,
   bookedAt: true,
   receivedAt: true,
@@ -55,6 +57,7 @@ const summarySelect = {
   updatedAt: true,
   rejectReason: true,
   invoiceId: true,
+  bookerEditedAt: true,
   booker: { select: { name: true } },
   creditedBooker: { select: { name: true } },
   closedBy: { select: { name: true } },
@@ -121,6 +124,8 @@ export interface BookingSummary {
   itemDiscount: string;
   discount: string;
   total: string;
+  /** Cash the booker took at the shop: a note for the office, not a payment yet. */
+  cashReceived: string;
   notes: string | null;
   bookedAt: Date;
   receivedAt: Date;
@@ -132,6 +137,8 @@ export interface BookingSummary {
   invoiceId: string | null;
   invoiceNumber: string | null;
   invoiceStatus: InvoiceStatus | null;
+  /** When the booker last changed the order; null once the office has saved it since. */
+  bookerEditedAt: Date | null;
   itemCount: number;
 }
 
@@ -188,6 +195,7 @@ function toSummary(row: SummaryRow): BookingSummary {
     itemDiscount: decimalToString(row.itemDiscount),
     discount: decimalToString(row.discount),
     total: decimalToString(row.total),
+    cashReceived: decimalToString(row.cashReceived),
     notes: row.notes,
     bookedAt: row.bookedAt,
     receivedAt: row.receivedAt,
@@ -199,6 +207,7 @@ function toSummary(row: SummaryRow): BookingSummary {
     invoiceId: row.invoiceId,
     invoiceNumber: row.invoice?.invoiceNumber ?? null,
     invoiceStatus: row.invoice?.status ?? null,
+    bookerEditedAt: row.bookerEditedAt,
     itemCount: row._count.items,
   };
 }
@@ -255,18 +264,59 @@ export async function lockBooking(tx: Tx, id: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM "OrderBooking" WHERE id = ${id}::uuid FOR UPDATE`;
 }
 
+/** Who is asking: the office reads a refusal differently from the booker whose order it is. */
+export type Viewer = 'office' | 'booker';
+
+const ADDED_TO_A_SALE = 'This order has already been added to a sale';
+const CONTACT_ADMIN = 'If there is any issue, contact the admin.';
+
 /** Refuses any change to a booking that is no longer waiting. */
-export function assertWaiting(booking: { status: BookingStatus; expiresAt: Date }): void {
+export function assertWaiting(booking: { status: BookingStatus; expiresAt: Date }, viewer: Viewer = 'office'): void {
   const state = bookingState(booking);
   if (state === 'PENDING') return;
+  if (viewer === 'booker') {
+    if (state === 'APPROVED') throw conflict(`${ADDED_TO_A_SALE}, so it can no longer be changed. ${CONTACT_ADMIN}`);
+    if (state === 'EXPIRED') {
+      throw conflict('This order has expired, so it can no longer be changed. Take the order again if the customer still wants it.');
+    }
+    throw conflict('This order was rejected by the office, so it can no longer be changed.');
+  }
   if (state === 'EXPIRED') throw conflict('This order has expired. Ask the order booker to send it again.');
   throw conflict(`This order was already ${state === 'APPROVED' ? 'approved' : 'rejected'}.`);
 }
 
-/** Refuses to write over, or approve, a version of the order the sender has not seen. */
-export function assertUnchanged(booking: { updatedAt: Date }, expected: string | undefined): void {
-  if (expected !== undefined && booking.updatedAt.getTime() !== Date.parse(expected)) {
-    throw conflict('Someone else changed this order. Load their changes and check it again.');
+/**
+ * Refuses to write over, or approve, a version of the order the sender has not seen.
+ *
+ * The last save was the booker's while `bookerEditedAt` is set (the office clears
+ * it when it saves), so the refusal can say who changed the order.
+ */
+export function assertUnchanged(
+  booking: { updatedAt: Date; bookerEditedAt: Date | null },
+  expected: string | undefined,
+  viewer: Viewer = 'office',
+): void {
+  if (expected === undefined || booking.updatedAt.getTime() === Date.parse(expected)) return;
+  const bookerChangedIt = booking.bookerEditedAt !== null;
+  if (viewer === 'booker') {
+    throw conflict(
+      bookerChangedIt
+        ? 'This order was changed from another screen. Open it again to see the latest, then make your change.'
+        : 'The office changed this order after you opened it. Open it again to see the latest, then make your change.',
+    );
+  }
+  throw conflict(
+    bookerChangedIt
+      ? 'The order booker edited this order after you opened it. Reload the order to see the changes, then check it again.'
+      : 'Someone else changed this order. Load their changes and check it again.',
+  );
+}
+
+/** Cash taken at the shop cannot be more than the order comes to. */
+function assertCashWithinTotal(cash: Prisma.Decimal.Value, total: Prisma.Decimal.Value): void {
+  if (new Prisma.Decimal(cash).greaterThan(new Prisma.Decimal(total))) {
+    const message = 'Cash received cannot be more than the order total.';
+    throw unprocessable(message, { fieldErrors: { cashReceived: [message] } });
   }
 }
 
@@ -361,9 +411,15 @@ async function assertCustomerExists(tx: Tx, customerId: string): Promise<{ areaI
   return customer;
 }
 
-/** A booker on a route books only for that route, for an existing customer and a new one alike. */
-async function assertBookableCustomer(tx: Tx, input: CreateBookingInput, actor: Actor): Promise<void> {
-  const scope = await routeScopeFor(actor);
+/**
+ * A booker on a route books only for that route, for an existing customer and a
+ * new one alike. `scope` is the routes they are confined to, or null for none.
+ */
+async function assertBookableCustomer(
+  tx: Tx,
+  input: Pick<CreateBookingInput, 'customerId' | 'newCustomer'>,
+  scope: string[] | null,
+): Promise<void> {
   const areaId = input.customerId
     ? (await assertCustomerExists(tx, input.customerId)).areaId
     : (input.newCustomer?.areaId ?? null);
@@ -405,8 +461,9 @@ export async function createBooking(input: CreateBookingInput, actor: Actor): Pr
 
   try {
     const id = await prisma.$transaction(async (tx) => {
-      await assertBookableCustomer(tx, input, actor);
+      await assertBookableCustomer(tx, input, await routeScopeFor(actor));
       const priced = await priceBooking(tx, input.items, input.discount);
+      assertCashWithinTotal(input.cashReceived, priced.money.total);
 
       const business = await tx.business.findFirst({ select: { id: true }, orderBy: { createdAt: 'asc' } });
       if (!business) throw conflict('Business settings have not been initialised. Complete first-run setup.');
@@ -429,6 +486,7 @@ export async function createBooking(input: CreateBookingInput, actor: Actor): Pr
           newCustomerAddress: input.newCustomer?.address ?? null,
           newCustomerAreaId: input.newCustomer?.areaId ?? null,
           notes: input.notes ?? null,
+          cashReceived: input.cashReceived,
           // A device clock can be wrong; an order was not taken in the future.
           bookedAt: input.bookedAt && input.bookedAt < now ? input.bookedAt : now,
           receivedAt: now,
@@ -479,10 +537,11 @@ export async function listBookings(
   // jobs, so the list tidies up as it is read.
   await purgeOldBookings();
 
+  const day = query.date ? await shopDay(query.date) : null;
   const where: Prisma.OrderBookingWhereInput = {
-    // A booker never sees anybody else's, whatever the request asks for.
-    ...(reviews(actor) && query.whose === 'everyone' ? {} : { bookerId: actor.id }),
+    ...whoseWhere(actor, query.whose),
     ...(query.status === 'waiting' ? waitingWhere() : {}),
+    ...(day ? { bookedAt: { gte: day.start, lt: day.end } } : {}),
   };
 
   const [rows, total] = await prisma.$transaction([
@@ -500,20 +559,194 @@ export async function listBookings(
   return { rows: rows.map(toSummary), meta: paginationMeta(total, query.page, query.pageSize) };
 }
 
+/**
+ * A booker never sees anybody else's orders, whatever the request asks for; the
+ * office sees everyone's unless it asks for its own.
+ */
+function whoseWhere(actor: Actor, whose: 'mine' | 'everyone'): Prisma.OrderBookingWhereInput {
+  return reviews(actor) && whose === 'everyone' ? {} : { bookerId: actor.id };
+}
+
+/**
+ * A day of the shop's calendar as the instants that bound it. "The 14th" starts
+ * hours before UTC midnight in Karachi, so a day taken from the server's own
+ * clock would put a late order on the wrong one.
+ */
+async function shopDay(date: string | undefined): Promise<{ date: string; start: Date; end: Date }> {
+  const business = await prisma.business.findFirst({ select: { timezone: true }, orderBy: { createdAt: 'asc' } });
+  const timeZone = business?.timezone ?? 'Asia/Karachi';
+  const key = date ?? localDateKey(new Date(), timeZone);
+  const { start, end } = localDateBounds(key, key, timeZone);
+  if (!start || !end) throw unprocessable('Choose a real date.', { fieldErrors: { date: ['Choose a real date.'] } });
+  return { date: key, start, end };
+}
+
+export interface BookingDaySummary {
+  /** The shop's day this is for, as `YYYY-MM-DD`. */
+  date: string;
+  /** Orders that count: still waiting, or already a sale. */
+  orders: number;
+  waiting: number;
+  confirmed: number;
+  /** Turned down by the office or run out. Not in any figure here. */
+  notCounted: number;
+  /** What the counted orders come to. */
+  total: string;
+  /** What the booker took on them. */
+  cashReceived: string;
+  /** What is left to pay on them, never below nothing on any one. */
+  leftToPay: string;
+  /**
+   * What was sold, counted in each kind of unit, largest first. Cartons and pieces
+   * are different things to count, so they are never added into one number: a
+   * booker who sold 3 cartons and 5 pieces sold "3 carton" and "5 pcs".
+   */
+  units: { unitName: string; quantity: string }[];
+  customers: { name: string; orders: number; total: string; cashReceived: string }[];
+  products: { productName: string; unitName: string; quantity: string; amount: string }[];
+}
+
+/**
+ * A day of orders, added up for the booker who took them.
+ *
+ * An order the office turned down, or one that ran out before anybody dealt with
+ * it, was never a sale, so it is left out of every figure and only counted aside:
+ * cash and units reported for orders that fell through would not be the day the
+ * booker had.
+ */
+export async function bookingDaySummary(query: BookingSummaryQuery, actor: Actor): Promise<BookingDaySummary> {
+  const day = await shopDay(query.date);
+  const rows = await prisma.orderBooking.findMany({
+    where: { ...whoseWhere(actor, query.whose), bookedAt: { gte: day.start, lt: day.end } },
+    select: {
+      status: true,
+      expiresAt: true,
+      total: true,
+      cashReceived: true,
+      customerId: true,
+      newCustomerName: true,
+      customer: { select: { name: true } },
+      items: { select: { productId: true, productName: true, unitId: true, unitName: true, quantity: true, lineTotal: true } },
+    },
+  });
+
+  const zero = new Prisma.Decimal(0);
+  let waiting = 0;
+  let confirmed = 0;
+  let notCounted = 0;
+  let total = zero;
+  let cashReceived = zero;
+  let leftToPay = zero;
+  // By the unit's name, as it was when the order was taken: two products sold by the carton are cartons.
+  const units = new Map<string, Prisma.Decimal>();
+  const customers = new Map<string, { name: string; orders: number; total: Prisma.Decimal; cashReceived: Prisma.Decimal }>();
+  const products = new Map<string, { productName: string; unitName: string; quantity: Prisma.Decimal; amount: Prisma.Decimal }>();
+
+  for (const row of rows) {
+    const state = bookingState(row);
+    if (state !== 'PENDING' && state !== 'APPROVED') {
+      notCounted += 1;
+      continue;
+    }
+    if (state === 'APPROVED') confirmed += 1;
+    else waiting += 1;
+
+    total = total.plus(row.total);
+    cashReceived = cashReceived.plus(row.cashReceived);
+    leftToPay = leftToPay.plus(Prisma.Decimal.max(row.total.minus(row.cashReceived), zero));
+
+    // A shop not yet registered is told apart by its name, so one booked twice is one line.
+    const name = row.customer?.name ?? row.newCustomerName ?? '';
+    const customerKey = row.customerId ?? `new:${name.toLowerCase()}`;
+    const customer = customers.get(customerKey) ?? { name, orders: 0, total: zero, cashReceived: zero };
+    customers.set(customerKey, {
+      name,
+      orders: customer.orders + 1,
+      total: customer.total.plus(row.total),
+      cashReceived: customer.cashReceived.plus(row.cashReceived),
+    });
+
+    for (const item of row.items) {
+      units.set(item.unitName, (units.get(item.unitName) ?? zero).plus(item.quantity));
+      const key = `${item.productId}:${item.unitId}`;
+      const product = products.get(key) ?? {
+        productName: item.productName,
+        unitName: item.unitName,
+        quantity: zero,
+        amount: zero,
+      };
+      products.set(key, {
+        ...product,
+        quantity: product.quantity.plus(item.quantity),
+        amount: product.amount.plus(item.lineTotal),
+      });
+    }
+  }
+
+  return {
+    date: day.date,
+    orders: waiting + confirmed,
+    waiting,
+    confirmed,
+    notCounted,
+    total: decimalToString(total),
+    cashReceived: decimalToString(cashReceived),
+    leftToPay: decimalToString(leftToPay),
+    units: [...units.entries()]
+      .sort(([nameA, quantityA], [nameB, quantityB]) => quantityB.comparedTo(quantityA) || nameA.localeCompare(nameB))
+      .map(([unitName, quantity]) => ({ unitName, quantity: decimalToString(quantity) })),
+    customers: [...customers.values()]
+      .sort((a, b) => b.total.comparedTo(a.total) || a.name.localeCompare(b.name))
+      .map((row) => ({
+        name: row.name,
+        orders: row.orders,
+        total: decimalToString(row.total),
+        cashReceived: decimalToString(row.cashReceived),
+      })),
+    products: [...products.values()]
+      .sort((a, b) => a.productName.localeCompare(b.productName) || a.unitName.localeCompare(b.unitName))
+      .map((row) => ({
+        productName: row.productName,
+        unitName: row.unitName,
+        quantity: decimalToString(row.quantity),
+        amount: decimalToString(row.amount),
+      })),
+  };
+}
+
 export function countWaitingBookings(): Promise<number> {
   return prisma.orderBooking.count({ where: waitingWhere() });
 }
 
+/**
+ * Changing a waiting order: the office any, a booker their own.
+ *
+ * The office wins a clash. An order the office has made a sale of, or let expire,
+ * is closed to the booker; one the booker changed while the office was looking
+ * at it is refused to the office, who is told to read it again. Either way the
+ * lock below decides who was first, and nothing is half written.
+ */
 export async function updateBooking(id: string, input: UpdateBookingInput, actor: Actor): Promise<BookingView> {
+  const office = reviews(actor);
+  // Who is credited with the sale is for the office to say.
+  if (!office && input.bookerId !== undefined) {
+    throw forbidden('Only the office can change who is credited with the sale.');
+  }
+  const viewer: Viewer = office ? 'office' : 'booker';
+
   await prisma.$transaction(async (tx) => {
     await lockBooking(tx, id);
     const booking = await tx.orderBooking.findUnique({
       where: { id },
       select: {
+        bookerId: true,
         status: true,
         expiresAt: true,
         updatedAt: true,
+        bookerEditedAt: true,
         discount: true,
+        total: true,
+        cashReceived: true,
         items: {
           orderBy: { position: 'asc' },
           select: {
@@ -527,11 +760,14 @@ export async function updateBooking(id: string, input: UpdateBookingInput, actor
         },
       },
     });
-    if (!booking) throw notFound('That order was not found.');
-    assertWaiting(booking);
-    assertUnchanged(booking, input.expectedUpdatedAt);
+    // "Not found" for somebody else's order too, as when reading one.
+    if (!booking || (!office && booking.bookerId !== actor.id)) throw notFound('That order was not found.');
+    assertWaiting(booking, viewer);
+    assertUnchanged(booking, input.expectedUpdatedAt, viewer);
 
-    if (input.customerId) await assertCustomerExists(tx, input.customerId);
+    if (input.customerId || input.newCustomer) {
+      await assertBookableCustomer(tx, input, office ? null : await routeScopeFor(actor));
+    }
     if (input.bookerId && !(await canBeCredited(input.bookerId, tx))) {
       throw unprocessable('That user cannot be credited as the order booker.', {
         fieldErrors: { bookerId: ['Choose an active user whose role can book orders.'] },
@@ -553,13 +789,30 @@ export async function updateBooking(id: string, input: UpdateBookingInput, actor
       repriced = await priceBooking(tx, items, input.discount ?? booking.discount.toString());
     }
 
+    // The office may take an order below the cash the booker took; a booker may not say so.
+    if (!office && (input.cashReceived !== undefined || repriced)) {
+      assertCashWithinTotal(input.cashReceived ?? booking.cashReceived, repriced?.money.total ?? booking.total);
+    }
+
     await tx.orderBooking.update({
       where: { id },
       data: {
         ...(input.customerId === undefined ? {} : { customerId: input.customerId }),
+        ...(input.newCustomer === undefined
+          ? {}
+          : {
+              customerId: null,
+              newCustomerName: input.newCustomer.name,
+              newCustomerPhone: input.newCustomer.phone ?? null,
+              newCustomerAddress: input.newCustomer.address ?? null,
+              newCustomerAreaId: input.newCustomer.areaId ?? null,
+            }),
         ...(input.bookerId === undefined ? {} : { creditedBookerId: input.bookerId }),
         ...(input.notes === undefined ? {} : { notes: input.notes }),
+        ...(input.cashReceived === undefined ? {} : { cashReceived: input.cashReceived }),
         ...(repriced ? { ...repriced.money, items: { deleteMany: {}, create: repriced.rows } } : {}),
+        // The booker's own change is marked for the office; the office saving it clears the mark.
+        bookerEditedAt: booking.bookerId === actor.id ? new Date() : null,
       },
     });
     logger.info({ bookingId: id, by: actor.id }, 'Order booking changed');
@@ -581,7 +834,11 @@ export async function deleteBooking(id: string, actor: Actor): Promise<void> {
     });
     if (!booking || (booking.bookerId !== actor.id && !reviews(actor))) throw notFound('That order was not found.');
     if (booking.status === BookingStatus.APPROVED) {
-      throw conflict('This order is already a sale, so it cannot be deleted.');
+      throw conflict(
+        reviews(actor)
+          ? 'This order is already a sale, so it cannot be deleted.'
+          : `${ADDED_TO_A_SALE}, so it cannot be deleted. ${CONTACT_ADMIN}`,
+      );
     }
     await tx.orderBooking.delete({ where: { id } });
     logger.info({ bookingId: id, by: actor.id }, 'Order booking deleted');

@@ -36,7 +36,12 @@ const rice = {
   imagePath: null,
 };
 
-const area = (id: string, name: string) => ({ id, name, bookers: [{ id: 'b1', name: 'Bilal' }] });
+const area = (id: string, name: string, routeDay?: string) => ({
+  id,
+  name,
+  routeDay,
+  bookers: [{ id: 'b1', name: 'Bilal' }],
+});
 
 const routes = (extra: RouteMap = {}): RouteMap => ({
   'GET /api/business': dataResponse({ id: 'b', currency: 'PKR' }),
@@ -115,6 +120,48 @@ describe('booking an order', () => {
     expect(sent()[0]?.body).not.toHaveProperty('paidAmount');
     // A sent order leaves an empty one behind.
     await waitFor(() => expect(screen.getByRole('button', { name: /view order/i })).toBeDisabled());
+  });
+
+  it('sends the cash received with the order and shows what is left to pay', async () => {
+    const user = open({ 'POST /api/bookings': dataResponse({ id: 'bk1', number: 'BK-000001' }, 201) });
+    await screen.findByRole('button', { name: /basmati rice/i });
+    await chooseCustomer(user);
+    await addCartons(user, '2');
+    await user.click(screen.getByRole('button', { name: /view order/i }));
+    const dialog = screen.getByRole('dialog', { name: 'Order' });
+
+    await user.type(within(dialog).getByRole('textbox', { name: 'Cash received' }), '500');
+    expect(within(dialog).getByText('Left to pay').parentElement).toHaveTextContent('1,900.00');
+    await user.click(within(dialog).getByRole('button', { name: 'Send order' }));
+
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]?.body).toMatchObject({ cashReceived: '500' });
+  });
+
+  it('sends 0 cash when none was taken', async () => {
+    const user = open({ 'POST /api/bookings': dataResponse({ id: 'bk1', number: 'BK-000001' }, 201) });
+    await screen.findByRole('button', { name: /basmati rice/i });
+    await chooseCustomer(user);
+    await addCartons(user, '1');
+    await send(user);
+
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]?.body).toMatchObject({ cashReceived: '0' });
+  });
+
+  it('will not send cash above what the order comes to', async () => {
+    const user = open({ 'POST /api/bookings': dataResponse({ id: 'bk1', number: 'BK-000001' }, 201) });
+    await screen.findByRole('button', { name: /basmati rice/i });
+    await chooseCustomer(user);
+    await addCartons(user, '1');
+    await user.click(screen.getByRole('button', { name: /view order/i }));
+    const dialog = screen.getByRole('dialog', { name: 'Order' });
+
+    await user.type(within(dialog).getByRole('textbox', { name: 'Cash received' }), '5000');
+    await user.click(within(dialog).getByRole('button', { name: 'Send order' }));
+
+    expect(await within(dialog).findByText('Cash received is more than the order total.')).toBeInTheDocument();
+    expect(sent()).toHaveLength(0);
   });
 
   it('offers no way to type a price', async () => {
@@ -276,5 +323,77 @@ describe('booking an order', () => {
 
     await user.click(within(dialog).getByRole('button', { name: 'Clear all?' }));
     expect(within(dialog).queryByText('Basmati Rice 5kg')).not.toBeInTheDocument();
+  });
+});
+
+// A booker walks a different round each day, so a shop opened on the round is
+// most likely on the one they are walking. A starting point, never a decision.
+describe('the round a new customer starts on', () => {
+  const MONDAY = new Date(2026, 11, 14, 10, 0, 0);
+  const TUESDAY = new Date(2026, 11, 15, 10, 0, 0);
+  const WEDNESDAY = new Date(2026, 11, 16, 10, 0, 0);
+
+  const week = {
+    'GET /api/recovery-areas': page([area('a1', 'North', 'MONDAY'), area('a2', 'South', 'TUESDAY'), area('a3', 'East', 'FRIDAY')]),
+  };
+
+  afterEach(() => vi.useRealTimers());
+
+  const startNewCustomer = async (today: Date, extra: RouteMap = week) => {
+    // Only the clock: the page's own timers must keep running.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(today);
+    const user = open(extra);
+    await screen.findByRole('button', { name: /basmati rice/i });
+    await user.click(screen.getByRole('button', { name: '+ New customer' }));
+    const sheet = screen.getByRole('dialog', { name: 'New customer' });
+    return { user, sheet, area: within(sheet).getByLabelText(/^area/i) };
+  };
+
+  it('is the round walked today', async () => {
+    const { area: field } = await startNewCustomer(MONDAY);
+    expect(field).toHaveValue('a1');
+  });
+
+  it('is another round on another day', async () => {
+    const { area: field } = await startNewCustomer(TUESDAY);
+    expect(field).toHaveValue('a2');
+  });
+
+  it('is left to be chosen on a day with no round', async () => {
+    const { area: field } = await startNewCustomer(WEDNESDAY);
+    expect(field).toHaveValue('');
+  });
+
+  it('is left to be chosen when two rounds are walked on the day', async () => {
+    const { area: field } = await startNewCustomer(MONDAY, {
+      'GET /api/recovery-areas': page([area('a1', 'North', 'MONDAY'), area('a4', 'West', 'MONDAY'), area('a2', 'South', 'TUESDAY')]),
+    });
+    expect(field).toHaveValue('');
+  });
+
+  it('can be changed, and the choice is what is sent', async () => {
+    const { user, sheet, area: field } = await startNewCustomer(MONDAY, {
+      ...week,
+      'POST /api/bookings': dataResponse({ id: 'bk1', number: 'BK-000001' }, 201),
+    });
+    expect(field).toHaveValue('a1');
+
+    await user.type(within(sheet).getByLabelText(/shop or customer name/i), 'Noor Store');
+    await user.selectOptions(field, 'a3');
+    await user.click(within(sheet).getByRole('button', { name: 'Done' }));
+    await addCartons(user, '1');
+    await send(user);
+
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0]?.body).toMatchObject({ newCustomer: { name: 'Noor Store', areaId: 'a3' } });
+  });
+
+  it('is not guessed for a booker whose rounds are not on the list', async () => {
+    // Somebody with no rounds of their own can open a shop anywhere, so there is no "their" day.
+    const { area: field } = await startNewCustomer(MONDAY, {
+      'GET /api/recovery-areas': page([{ id: 'a1', name: 'North', routeDay: 'MONDAY', bookers: [] }]),
+    });
+    expect(field).toHaveValue('');
   });
 });

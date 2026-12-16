@@ -7,6 +7,7 @@ import { approveBooking } from './booking.approval.js';
 import * as service from './booking.service.js';
 import type {
   approveBookingSchema,
+  bookingSummaryQuerySchema,
   createBookingSchema,
   listBookingsQuerySchema,
   rejectBookingSchema,
@@ -30,6 +31,11 @@ export async function list(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof listBookingsQuerySchema }>(req);
   const { rows, meta } = await service.listBookings(query, actorOf(req));
   ok(res, rows, meta);
+}
+
+export async function daySummary(req: Request, res: Response): Promise<void> {
+  const { query } = validated<{ query: typeof bookingSummaryQuerySchema }>(req);
+  ok(res, await service.bookingDaySummary(query, actorOf(req)));
 }
 
 export async function pendingCount(_req: Request, res: Response): Promise<void> {

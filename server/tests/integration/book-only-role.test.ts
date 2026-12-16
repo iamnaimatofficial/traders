@@ -159,7 +159,9 @@ suite('a role that only books orders', () => {
 
       const response = await remove(order.id).expect(409);
 
-      expect(response.body.error.message).toMatch(/already a sale/i);
+      // The booker is told it is a sale now, and who to turn to if that is a problem.
+      expect(response.body.error.message).toMatch(/added to a sale/i);
+      expect(response.body.error.message).toMatch(/contact the admin/i);
       expect(await prisma.orderBooking.count()).toBe(1);
       expect(await prisma.invoice.count()).toBe(1);
     });

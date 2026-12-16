@@ -91,6 +91,10 @@ export function BookingReviewPage() {
   );
 }
 
+/** The cash an order booker took, as the amount paid to start from; empty when none was taken. */
+const cashOf = (booking: Pick<BookingDetail, 'cashReceived'>): string =>
+  Number(booking.cashReceived) > 0 ? booking.cashReceived : '';
+
 function ReviewEditor({
   booking,
   currency,
@@ -106,7 +110,8 @@ function ReviewEditor({
   const [form, setForm] = useState<ReviewForm>(() => reviewFormOf(booking));
   // The version of the order the form was filled from.
   const [version, setVersion] = useState(booking.updatedAt);
-  const [paid, setPaid] = useState('');
+  // What the order booker took at the shop, ready to be confirmed or changed.
+  const [paid, setPaid] = useState(() => cashOf(booking));
   const [method, setMethod] = useState('');
   const [bankAccountId, setBankAccountId] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -123,6 +128,7 @@ function ReviewEditor({
     setError(null);
     setForm(reviewFormOf(saved));
     setVersion(saved.updatedAt);
+    setPaid(cashOf(saved));
   };
   // Somebody else has saved since: these figures are no longer the order's.
   const stale = booking.updatedAt > version;
@@ -318,6 +324,12 @@ function ReviewEditor({
                 />
               )}
             </Field>
+            {Number(booking.cashReceived) > 0 && (
+              <p className="text-caption text-ink-muted">
+                The order booker took {formatMoney(booking.cashReceived, currency)} in cash. It is recorded as paid when you
+                confirm the sale.
+              </p>
+            )}
             <Field label="Payment method">
               {(control) => <PaymentMethodSelect {...control} value={method} onChange={setMethod} />}
             </Field>
@@ -366,7 +378,8 @@ function ReviewEditor({
 
             {stale && (
               <Callout tone="warning">
-                Someone else changed this order while you had it open.{' '}
+                {booking.bookerEditedAt ? 'The order booker edited this order' : 'Someone else changed this order'} while you had
+                it open.{' '}
                 <button type="button" className="font-semibold underline" onClick={() => takeSaved(booking)}>
                   Load their changes
                 </button>
