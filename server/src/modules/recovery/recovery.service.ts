@@ -225,8 +225,14 @@ async function selectAreas(query: RecoveryChallanQuery, actor: Actor) {
       // Inactive rounds are configuration that has been retired. Their customers
       // keep their balances and still appear on whichever round they move to.
       active: true,
-      ...(query.areaIds ? { id: { in: query.areaIds } } : {}),
-      ...(scope ? { id: { in: scope } } : {}),
+      // Both narrow, so both must hold. As two `id` keys of one object the second
+      // would replace the first, and a booker naming one of their several rounds
+      // got all of them back — which the existence check below then called
+      // "not found".
+      AND: [
+        ...(query.areaIds ? [{ id: { in: query.areaIds } }] : []),
+        ...(scope ? [{ id: { in: scope } }] : []),
+      ],
     },
     select: {
       id: true,

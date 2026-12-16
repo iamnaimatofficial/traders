@@ -230,7 +230,12 @@ suite('order bookings', () => {
 
       await approve(mine.id, { mode: 'confirm' }, bookerCookies).expect(403);
       await request(app).get('/api/bookings/pending-count').set('Cookie', bookerCookies).expect(403);
-      await request(app).patch(`/api/bookings/${mine.id}`).set('Cookie', bookerCookies).send({ notes: 'x' }).expect(403);
+      // Changing who is credited with the sale is the office's, never the booker's.
+      await request(app)
+        .patch(`/api/bookings/${mine.id}`)
+        .set('Cookie', bookerCookies)
+        .send({ bookerId: null })
+        .expect(403);
     });
 
     it('lets a booker delete a waiting order but not a sale', async () => {
@@ -441,6 +446,193 @@ suite('order bookings', () => {
       expect(removed).toBe(2);
       expect((await prisma.orderBooking.findMany()).map((row) => row.id)).toEqual([fresh.id]);
       expect(await prisma.invoice.count()).toBe(1);
+    });
+  });
+
+  // ---- cash received -----------------------------------------------------
+
+  describe('cash received', () => {
+    it('keeps the cash the booker took with the order, and posts nothing', async () => {
+      const data = await booked({ cashReceived: '100' });
+
+      expect(data.cashReceived).toBe('100');
+      expect((await booked()).cashReceived).toBe('0');
+      expect(await prisma.invoice.count()).toBe(0);
+      expect(await prisma.payment.count()).toBe(0);
+    });
+
+    it('takes cash up to the order total and no more', async () => {
+      await book({ cashReceived: '300' }).expect(201);
+      const over = await book({ cashReceived: '300.01' }).expect(422);
+
+      expect(over.body.error.details.fieldErrors.cashReceived).toBeDefined();
+      await book({ cashReceived: '-5' }).expect(422);
+      await book({ cashReceived: 'lots' }).expect(422);
+    });
+
+    it('is only a note until the office approves: the sale takes what the office enters', async () => {
+      const data = await booked({ cashReceived: '100' });
+
+      const response = await approve(data.id, { mode: 'confirm' }).expect(200);
+
+      const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: response.body.data.invoiceId } });
+      expect(invoice.paidAmount.toString()).toBe('0');
+    });
+  });
+
+  // ---- the booker changing their own order -------------------------------
+
+  describe('the booker changing an order', () => {
+    const edit = (id: string, body: Record<string, unknown>, cookies = bookerCookies) =>
+      request(app).patch(`/api/bookings/${id}`).set('Cookie', cookies).send(body);
+
+    it('lets a booker change the lines, discount, note and cash of a waiting order', async () => {
+      const data = await booked();
+
+      const response = await edit(data.id, {
+        items: [line({ quantity: '3' })],
+        discount: '10',
+        notes: 'Deliver after Asr',
+        cashReceived: '100',
+        expectedUpdatedAt: data.updatedAt,
+      }).expect(200);
+
+      expect(response.body.data).toMatchObject({
+        state: 'PENDING',
+        total: '440',
+        discount: '10',
+        notes: 'Deliver after Asr',
+        cashReceived: '100',
+      });
+      expect(response.body.data.items).toHaveLength(1);
+      expect(response.body.data.bookerEditedAt).not.toBeNull();
+      // Changing an order does not buy it more time.
+      expect(response.body.data.expiresAt).toBe(data.expiresAt);
+      expect(await stockOfRice()).toBe('100');
+      expect(await prisma.invoice.count()).toBe(0);
+    });
+
+    it('changes the customer, and keeps a booker to their own routes', async () => {
+      const data = await booked();
+      const outside = await prisma.customer.create({
+        data: { code: customerCodeFixture(), name: 'Cantt Traders', typeId, areaId: otherAreaId },
+      });
+      const onRoute = await prisma.customer.create({
+        data: { code: customerCodeFixture(), name: 'Noor Store', typeId, areaId },
+      });
+
+      await edit(data.id, { customerId: outside.id }).expect(422);
+      const moved = await edit(data.id, { customerId: onRoute.id }).expect(200);
+
+      expect(moved.body.data).toMatchObject({ customerId: onRoute.id, customerName: 'Noor Store' });
+    });
+
+    it('changes a new customer’s details, or swaps them for one on file', async () => {
+      const data = await booked({ customerId: undefined, newCustomer: { name: 'Bismillah Store', areaId } });
+
+      const renamed = await edit(data.id, {
+        newCustomer: { name: 'Bismillah General Store', phone: '0300 1234567', areaId },
+      }).expect(200);
+      expect(renamed.body.data.newCustomer).toMatchObject({ name: 'Bismillah General Store', phone: '0300 1234567' });
+      await edit(data.id, { newCustomer: { name: 'Far Away', areaId: otherAreaId } }).expect(422);
+
+      const swapped = await edit(data.id, { customerId }).expect(200);
+      expect(swapped.body.data).toMatchObject({ customerId, newCustomer: null });
+    });
+
+    it('will not take cash above the new total', async () => {
+      const data = await booked({ cashReceived: '250' });
+
+      const response = await edit(data.id, { items: [line({ quantity: '1' })] }).expect(422);
+
+      expect(response.body.error.details.fieldErrors.cashReceived).toBeDefined();
+      await edit(data.id, { items: [line({ quantity: '1' })], cashReceived: '100' }).expect(200);
+    });
+
+    it('keeps each booker to their own order, and the office’s own choices to the office', async () => {
+      const mine = await booked();
+      const other = await anotherBooker();
+
+      await edit(mine.id, { notes: 'x' }, other.cookies).expect(404);
+      // Who is credited with the sale is the office's to say.
+      await edit(mine.id, { bookerId: null }).expect(403);
+      await request(app).patch(`/api/bookings/${mine.id}`).send({ notes: 'x' }).expect(401);
+    });
+
+    it('still lets the office change who is credited', async () => {
+      const data = await booked();
+
+      const response = await edit(data.id, { bookerId: null }, adminCookies).expect(200);
+
+      expect(response.body.data.creditedBookerId).toBeNull();
+    });
+
+    it('marks an order the booker changed, until the office saves it', async () => {
+      const data = await booked();
+      expect((await view(data.id)).bookerEditedAt).toBeNull();
+
+      const edited = (await edit(data.id, { notes: 'Call before coming' }).expect(200)).body.data;
+      expect((await view(data.id)).bookerEditedAt).not.toBeNull();
+      const listed = await request(app).get('/api/bookings?status=waiting').set('Cookie', staffCookies).expect(200);
+      expect(listed.body.data[0].bookerEditedAt).not.toBeNull();
+
+      await edit(data.id, { notes: 'Office note', expectedUpdatedAt: edited.updatedAt }, staffCookies).expect(200);
+      expect((await view(data.id)).bookerEditedAt).toBeNull();
+    });
+
+    it('lets the office win: an order already a sale cannot be changed or deleted by the booker', async () => {
+      const data = await booked();
+      await approve(data.id, { mode: 'confirm' }).expect(200);
+
+      const changed = await edit(data.id, { notes: 'too late', expectedUpdatedAt: data.updatedAt }).expect(409);
+      const removed = await request(app).delete(`/api/bookings/${data.id}`).set('Cookie', bookerCookies).expect(409);
+
+      expect(changed.body.error.message).toMatch(/added to a sale/i);
+      expect(changed.body.error.message).toMatch(/contact the admin/i);
+      expect(removed.body.error.message).toMatch(/added to a sale/i);
+      expect(removed.body.error.message).toMatch(/contact the admin/i);
+      expect((await view(data.id)).notes).toBeNull();
+      expect(await prisma.orderBooking.count()).toBe(1);
+    });
+
+    it('does not let a booker change an order that has expired or been rejected', async () => {
+      const old = await booked();
+      await age(old.id, 4);
+      const refused = await booked();
+      await request(app)
+        .post(`/api/bookings/${refused.id}/reject`)
+        .set('Cookie', adminCookies)
+        .send({ reason: 'Shop closed' })
+        .expect(200);
+
+      await edit(old.id, { notes: 'x' }).expect(409);
+      await edit(refused.id, { notes: 'x' }).expect(409);
+    });
+
+    it('tells the office the order booker changed an order it was about to approve', async () => {
+      const data = await booked();
+      await edit(data.id, { items: [line({ quantity: '4' })], expectedUpdatedAt: data.updatedAt }).expect(200);
+
+      // The office is still looking at the version before the change.
+      const approved = await approve(data.id, { mode: 'confirm', expectedUpdatedAt: data.updatedAt }).expect(409);
+      const saved = await edit(data.id, { notes: 'x', expectedUpdatedAt: data.updatedAt }, staffCookies).expect(409);
+
+      expect(approved.body.error.message).toMatch(/order booker (has )?edited this order/i);
+      expect(saved.body.error.message).toMatch(/order booker (has )?edited this order/i);
+      expect(await prisma.invoice.count()).toBe(0);
+
+      const fresh = await view(data.id);
+      await approve(data.id, { mode: 'confirm', expectedUpdatedAt: fresh.updatedAt }).expect(200);
+    });
+
+    it('tells the booker the office changed an order they were editing', async () => {
+      const data = await booked();
+      await edit(data.id, { discount: '5', expectedUpdatedAt: data.updatedAt }, staffCookies).expect(200);
+
+      const response = await edit(data.id, { notes: 'late', expectedUpdatedAt: data.updatedAt }).expect(409);
+
+      expect(response.body.error.message).toMatch(/office changed this order/i);
+      expect((await view(data.id)).notes).toBeNull();
     });
   });
 
