@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import { prisma } from '../../config/prisma.js';
 import { IMPORT_COLUMNS, IMPORT_MAX_FILE_BYTES, IMPORT_MAX_ROWS, SAMPLE_SKU_PREFIX } from './product-import.columns.js';
 import type { ImportColumn, ImportColumnKey } from './product-import.columns.js';
+import { preferredBaseUnit } from '../units/unit.service.js';
 
 /**
  * What the importer tells the person before they choose a file: the columns it
@@ -55,7 +56,8 @@ type SampleRow = Partial<Record<ImportColumnKey, string | number>>;
 
 function sampleRows(names: { categories: string[]; units: string[] }): SampleRow[] {
   const category = names.categories[0] ?? 'Grains';
-  const base = names.units.find((unit) => unit.toLowerCase() === 'pcs') ?? names.units[0] ?? 'pcs';
+  // The names given are the units switched on.
+  const base = preferredBaseUnit(names.units.map((name) => ({ name, active: true })))?.name ?? 'pcs';
   const pack = names.units.find((unit) => unit !== base) ?? 'ctn';
   return [
     {

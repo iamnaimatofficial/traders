@@ -14,7 +14,7 @@ import { IMAGE_TYPES, discardStored, releaseStored, storeFile } from '../storage
 import type { StoredFile } from '../storage/storage.service.js';
 import { offerPicture } from '../storage/r2-usage.js';
 import { businessLowStockThreshold } from '../stock/stock.service.js';
-import { findUnitByName } from '../units/unit.service.js';
+import { findUnitByName, preferredBaseUnit } from '../units/unit.service.js';
 import type {
   CreateProductInput,
   ListProductsQuery,
@@ -140,7 +140,7 @@ function toView(row: ProductRow): ProductView {
  * Which unit the product is counted in.
  *
  * By id when the form sent one, by name for older clients and the seed, and
- * `pcs` when neither was given. A product keeps an inactive base unit it
+ * the usual default (`preferredBaseUnit`) when neither was given. A product keeps an inactive base unit it
  * already has; it just cannot be newly assigned one.
  */
 async function resolveBaseUnit(input: { baseUnitId?: string; unit?: string }, currentId?: string): Promise<string> {
@@ -166,10 +166,10 @@ async function resolveBaseUnit(input: { baseUnitId?: string; unit?: string }, cu
 
   if (currentId) return currentId;
 
-  const fallback =
-    (await findUnitByName('pcs')) ??
-    (await prisma.unit.findFirst({ where: { active: true }, orderBy: { name: 'asc' }, select: { id: true, name: true, active: true } }));
-  if (!fallback || !fallback.active) {
+  const fallback = preferredBaseUnit(
+    await prisma.unit.findMany({ where: { active: true }, select: { id: true, name: true, active: true } }),
+  );
+  if (!fallback) {
     throw unprocessable('No units are defined. Add one under Settings → Units first.', {
       fieldErrors: { baseUnitId: ['Choose a unit.'] },
     });

@@ -45,8 +45,17 @@ describe('keepPictures', () => {
 
     expect(fake.cache.add.mock.calls.map(([path]) => path)).toEqual([
       '/uploads/products/new.png',
-      'https://media.example.test/products/p1/0db79337cbab.webp',
+      'https://media.example.test/products/p1/0db79337cbab.webp?cors=1',
     ]);
+  });
+
+  it('keeps a media-domain picture under the address the page asks for it at, so it is not fetched twice', async () => {
+    const fake = fakeCaches(['https://media.example.test/products/p1/0db79337cbab.webp?cors=1']);
+    vi.stubGlobal('caches', fake.caches);
+
+    await keepPictures(['https://media.example.test/products/p1/0db79337cbab.webp']);
+
+    expect(fake.cache.add).not.toHaveBeenCalled();
   });
 
   it('looks pictures up ignoring Vary, which a CORS response from the media domain carries', async () => {

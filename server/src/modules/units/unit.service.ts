@@ -61,6 +61,19 @@ function toView(row: UnitRow): UnitView {
   return { ...rest, productCount: _count.baseOfProducts + _count.productUnits };
 }
 
+/**
+ * What a new product is counted in when nobody says: the first of these that is
+ * switched on. Two of them, because a business that has merged "pcs" into "pkt"
+ * (`npm run units:migrate`) has "pcs" off.
+ */
+const DEFAULT_BASE_UNIT_NAMES = ['pcs', 'pkt'];
+
+export function preferredBaseUnit<T extends { name: string; active: boolean }>(units: readonly T[]): T | undefined {
+  const usable = units.filter((unit) => unit.active).sort((a, b) => a.name.localeCompare(b.name));
+  const preferred = DEFAULT_BASE_UNIT_NAMES.flatMap((name) => usable.filter((unit) => unit.name.toLowerCase() === name));
+  return preferred[0] ?? usable[0];
+}
+
 /** Creates any of the standard units that do not yet exist. Idempotent. */
 export async function ensureDefaultUnits(client: Client = prisma): Promise<number> {
   const { count } = await client.unit.createMany({

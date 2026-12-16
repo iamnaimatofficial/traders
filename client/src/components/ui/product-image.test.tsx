@@ -8,19 +8,24 @@ import { ImageWithFallback, ProductImage } from './product-image';
  * with CORS, so the service worker can read it and keep a copy for offline use —
  * but a bucket that has not been given its CORS rule must not blank every picture
  * in the shop, so a refused request is retried the plain way before giving up.
+ *
+ * The CORS request has an address of its own. A browser that saved a picture before
+ * the bucket had its rule holds an answer without the CORS header, for a year, and
+ * would go on refusing it at the plain address.
  */
 
 const REMOTE = 'https://media.example.test/products/p1/0db79337cbab.webp';
 const LOCAL = '/uploads/products/rice.png';
+const REMOTE_CORS = `${REMOTE}?cors=1`;
 
 const imageOf = (container: HTMLElement) => container.querySelector('img');
 
 describe('ProductImage', () => {
-  it('asks for a picture on the media domain with CORS', () => {
+  it('asks for a picture on the media domain with CORS, at the address kept for that', () => {
     const { container } = render(<ProductImage src={REMOTE} alt="Rice" />);
 
     expect(imageOf(container)?.getAttribute('crossorigin')).toBe('anonymous');
-    expect(imageOf(container)?.getAttribute('src')).toBe(REMOTE);
+    expect(imageOf(container)?.getAttribute('src')).toBe(REMOTE_CORS);
   });
 
   it("leaves the API's own pictures exactly as they were", () => {
@@ -68,7 +73,7 @@ describe('ProductImage', () => {
     const next = 'https://media.example.test/products/p1/aaaaaaaaaaaa.webp';
     rerender(<ProductImage src={next} alt="Rice" />);
 
-    expect(imageOf(container)?.getAttribute('src')).toBe(next);
+    expect(imageOf(container)?.getAttribute('src')).toBe(`${next}?cors=1`);
     expect(imageOf(container)?.getAttribute('crossorigin')).toBe('anonymous');
   });
 });

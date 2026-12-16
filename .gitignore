@@ -33,3 +33,6 @@ Thumbs.db
 .idea/
 .vscode/*
 !.vscode/extensions.json
+
+# Records written by `npm run units:migrate`.
+unit-migration-*.json
