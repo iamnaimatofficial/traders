@@ -608,6 +608,93 @@
       0 30px 56px -28px hsl(var(--shadow-color) / 0.7);
   }
 
+  /* The sign-in screen's navy panel: the sidebar's tokens in both themes, with
+     faint ledger rules that fade out toward the corners. The rules are the
+     panel's own ::before, so the lockup and the slip, which are positioned,
+     paint above them. */
+  .auth-brand {
+    background: linear-gradient(160deg, hsl(var(--sidebar-surface-top)), hsl(var(--sidebar-surface-bottom)));
+  }
+
+  .auth-brand::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: repeating-linear-gradient(0deg, transparent 0 39px, hsl(var(--sidebar-line) / 0.6) 39px 40px);
+    -webkit-mask-image: radial-gradient(100% 100% at 80% 40%, #000 20%, transparent 85%);
+    mask-image: radial-gradient(100% 100% at 80% 40%, #000 20%, transparent 85%);
+  }
+
+  @media (min-width: 1024px) {
+    .auth-brand::before {
+      background: repeating-linear-gradient(0deg, transparent 0 47px, hsl(var(--sidebar-line) / 0.6) 47px 48px);
+      -webkit-mask-image: radial-gradient(120% 95% at 35% 55%, #000 25%, transparent 80%);
+      mask-image: radial-gradient(120% 95% at 35% 55%, #000 25%, transparent 80%);
+    }
+  }
+
+  /* Paper is paper in both themes: white, with its own ink. The sales slip on
+     the sign-in screen reads these, not the theme's tokens. */
+  .auth-paper {
+    --paper: 0 0% 100%;
+    --paper-ink: 229 31% 11%;
+    --paper-muted: 226 15% 42%;
+    --paper-bar: 224 25% 90%;
+    --paper-rule: 224 20% 82%;
+    --paper-ok: 163 94% 24%;
+    --paper-ok-surface: 152 52% 94%;
+  }
+
+  /* The slip's torn edge: a row of small triangles hanging off its bottom. */
+  .auth-slip::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -8px;
+    height: 8px;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='8' viewBox='0 0 16 8'%3E%3Cpath d='M0 0h16L8 8z' fill='white'/%3E%3C/svg%3E") repeat-x;
+  }
+
+  .auth-barcode {
+    background: repeating-linear-gradient(
+      90deg,
+      hsl(var(--paper-ink)) 0 2px,
+      transparent 2px 4px,
+      hsl(var(--paper-ink)) 4px 5px,
+      transparent 5px 8px,
+      hsl(var(--paper-ink)) 8px 11px,
+      transparent 11px 13px,
+      hsl(var(--paper-ink)) 13px 14px,
+      transparent 14px 17px
+    );
+  }
+
+  /* The slip and its second sheet are sized for a tall screen. On a short one
+     (a laptop's 650px of page) they shrink rather than run into the lockup,
+     and on a very short one they step aside. */
+  .auth-art {
+    scale: 1.12;
+  }
+
+  @media (max-height: 760px) {
+    .auth-art {
+      scale: 0.96;
+    }
+  }
+
+  @media (max-height: 680px) {
+    .auth-art {
+      scale: 0.8;
+    }
+  }
+
+  @media (max-height: 620px) {
+    .auth-art {
+      display: none;
+    }
+  }
+
   /* Today's figures: sized against their own cell, like .kpi-value, a step larger. */
   .today-value {
     font-size: clamp(1.375rem, 10cqw, 1.875rem);

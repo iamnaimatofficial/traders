@@ -1,22 +1,39 @@
 import type { ReactNode } from 'react';
-import { Store } from 'lucide-react';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
-import { APP_NAME, APP_TAGLINE } from '@/lib/brand';
+import { APP_NAME, APP_SHORT_NAME, APP_TAGLINE } from '@/lib/brand';
+import { BrandMark } from './brand-mark';
+import { MiniSlip, SalesSlip } from './sales-slip';
+
+/**
+ * Below `lg` the theme control sits on the navy header, so it takes the
+ * sidebar's colours there. From `lg` it sits on the form's own surface and
+ * keeps its usual look. The toggle owns its colours, so the override reaches
+ * its buttons from outside rather than adding a prop for one screen.
+ */
+const TOGGLE_ON_NAVY = [
+  'max-lg:border-sidebar-line max-lg:bg-sidebar-surface/50',
+  'max-lg:[&_button]:text-sidebar-ink-muted',
+  'max-lg:[&_button:hover]:bg-sidebar-line/60 max-lg:[&_button:hover]:text-sidebar-ink',
+  'max-lg:[&_button[aria-checked=true]]:bg-sidebar-line max-lg:[&_button[aria-checked=true]]:text-sidebar-ink',
+  'max-lg:[&_button[aria-checked=true]]:shadow-none',
+].join(' ');
 
 /**
  * Shell shared by the sign-in and first-run setup screens.
  *
- * One plain column: the shop's name, the form, and nothing else. Whoever lands
- * here has come to sign in, so there is no slogan or feature list to read past,
- * and the form sits where the eye lands at every screen size — the same layout
- * on a phone as on the counter's monitor, so there is one thing to learn.
+ * Two halves from `lg` up. The left is the sidebar's navy: the shop's mark and
+ * name, and a sales slip carrying that name, so the screen says "this is where
+ * you bill" before a word is read. The right is only the form. On a phone the
+ * left half becomes a header, the slip peeks out from under it, and the form
+ * rides up over it on a rounded sheet: one set of fields at every size.
  *
- * The shop's name and tagline come from the build's environment (`lib/brand.ts`):
- * nobody is signed in here, so the Business name in Settings cannot be read.
+ * Nothing here is a slogan or a feature list. Whoever lands here has come to
+ * sign in, and the slip is a picture, hidden from assistive technology.
  *
- * The mark is the sidebar's emerald tile with navy ink, the pairing
- * `--accent-solid-ink` exists for, so it reads on the canvas in either theme.
- * The form sits on a raised panel, like every panel inside the app.
+ * The shop's name, short name and tagline come from the build's environment
+ * (`lib/brand.ts`): nobody is signed in here, so the Business name in Settings
+ * cannot be read. The navy panel uses the sidebar's tokens, never `--brand`,
+ * which turns emerald in dark.
  */
 export function AuthLayout({
   title,
@@ -30,33 +47,44 @@ export function AuthLayout({
   footer?: ReactNode;
 }) {
   return (
-    <main className="flex min-h-screen flex-col bg-canvas px-5 py-6 sm:px-8">
+    <main className="relative flex min-h-screen flex-col bg-surface lg:grid lg:grid-cols-2">
       {/* The one control outside the form: it changes the page the user is
           looking at, not the credentials they are entering. */}
-      <div className="flex justify-end">
-        <ThemeToggle />
+      <ThemeToggle
+        className={`absolute right-5 top-[2.125rem] z-30 lg:right-8 lg:top-7 ${TOGGLE_ON_NAVY}`}
+      />
+
+      <div className="auth-brand relative h-[15.75rem] shrink-0 overflow-hidden text-sidebar-ink lg:sticky lg:top-0 lg:h-screen">
+        <div className="relative flex items-center gap-3.5 px-[1.625rem] pr-28 pt-[2.125rem] lg:absolute lg:inset-x-14 lg:top-[3.25rem] lg:p-0">
+          <BrandMark mark={APP_SHORT_NAME} size="md" />
+          <span className="min-w-0">
+            <span className="line-clamp-2 block text-[1.0625rem] font-semibold leading-tight tracking-tight">
+              {APP_NAME}
+            </span>
+            <span className="mt-0.5 block text-caption text-sidebar-ink-muted">{APP_TAGLINE}</span>
+          </span>
+        </div>
+
+        <div className="absolute inset-x-0 bottom-0 top-28 hidden items-center justify-center lg:flex">
+          <SalesSlip name={APP_NAME} mark={APP_SHORT_NAME} />
+        </div>
+        <MiniSlip name={APP_NAME} mark={APP_SHORT_NAME} />
       </div>
 
-      <div className="flex flex-1 items-center justify-center py-10">
-        <div className="w-full max-w-md">
-          <div className="mb-6 flex items-center gap-3">
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-control bg-gradient-to-br from-sidebar-marker to-sidebar-brand text-accent-solid-ink shadow-[inset_0_1px_0_rgb(255_255_255/0.5),0_6px_14px_-4px_hsl(var(--sidebar-brand)/0.55)]">
-              <Store aria-hidden className="h-5 w-5" />
-            </span>
-            <span className="min-w-0">
-              <span className="block text-body font-semibold text-ink">{APP_NAME}</span>
-              <span className="block text-caption text-ink-muted">{APP_TAGLINE}</span>
-            </span>
-          </div>
-
-          <div className="rounded-panel border border-line bg-surface p-6 shadow-panel sm:p-8">
-            <h1 className="text-h1 text-balance">{title}</h1>
+      <div className="relative -mt-7 flex flex-1 flex-col rounded-t-[1.625rem] bg-surface px-[1.625rem] pb-6 pt-[1.875rem] lg:mt-0 lg:min-h-screen lg:rounded-none lg:border-l lg:border-line lg:px-8 lg:py-0">
+        <div className="flex-1 lg:grid lg:place-items-center lg:py-20">
+          <div className="w-full lg:max-w-[23.75rem]">
+            <h1 className="text-h1 text-balance lg:text-[1.875rem] lg:leading-[2.125rem]">{title}</h1>
             <p className="mt-2 text-body text-ink-muted">{subtitle}</p>
             {children}
           </div>
-
-          {footer && <div className="mt-6 text-caption text-ink-muted">{footer}</div>}
         </div>
+
+        {footer && (
+          <div className="mt-6 text-caption text-ink-muted lg:mx-auto lg:mt-0 lg:w-full lg:max-w-[23.75rem] lg:pb-9">
+            {footer}
+          </div>
+        )}
       </div>
     </main>
   );
