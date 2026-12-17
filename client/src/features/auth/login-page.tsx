@@ -100,7 +100,7 @@ export function LoginPage() {
               type="text"
               autoComplete="username"
               autoFocus
-              placeholder="03001234567 or you@naimattraders.com"
+              placeholder="03001234567 or you@example.com"
               {...form.register('identifier')}
             />
           )}

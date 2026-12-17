@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { createCanvas, loadImage } from '@napi-rs/canvas';
 import PDFDocument from 'pdfkit';
+import { APP_NAME } from '../../config/brand.js';
 import { toDecimal } from '../../utils/numeric.js';
 import { formatDate, formatMoney, formatQuantity } from './format.js';
 import type { InvoiceDocument, InvoiceDocumentLine } from './invoice-document.service.js';
@@ -551,7 +552,7 @@ export async function renderInvoiceSlip(document: InvoiceDocument, width: SlipWi
   const doc = new PDFDocument({
     autoFirstPage: false,
     margin: 0,
-    info: { Title: `Invoice ${document.invoiceNumber}`, Author: document.business.name, Creator: 'Naimat Traders' },
+    info: { Title: `Invoice ${document.invoiceNumber}`, Author: document.business.name, Creator: APP_NAME },
   });
   for (const [weight, bytes] of await loadSora()) doc.registerFont(face(weight), bytes);
 

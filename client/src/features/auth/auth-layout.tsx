@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Store } from 'lucide-react';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
+import { APP_NAME, APP_TAGLINE } from '@/lib/brand';
 
 /**
  * Shell shared by the sign-in and first-run setup screens.
@@ -10,7 +11,10 @@ import { ThemeToggle } from '@/components/ui/theme-toggle';
  * and the form sits where the eye lands at every screen size — the same layout
  * on a phone as on the counter's monitor, so there is one thing to learn.
  *
- * The mark is the sidebar's emerald "NT" tile with navy ink, the pairing
+ * The shop's name and tagline come from the build's environment (`lib/brand.ts`):
+ * nobody is signed in here, so the Business name in Settings cannot be read.
+ *
+ * The mark is the sidebar's emerald tile with navy ink, the pairing
  * `--accent-solid-ink` exists for, so it reads on the canvas in either theme.
  * The form sits on a raised panel, like every panel inside the app.
  */
@@ -40,8 +44,8 @@ export function AuthLayout({
               <Store aria-hidden className="h-5 w-5" />
             </span>
             <span className="min-w-0">
-              <span className="block text-body font-semibold text-ink">Naimat Traders</span>
-              <span className="block text-caption text-ink-muted">Store management</span>
+              <span className="block text-body font-semibold text-ink">{APP_NAME}</span>
+              <span className="block text-caption text-ink-muted">{APP_TAGLINE}</span>
             </span>
           </div>
 

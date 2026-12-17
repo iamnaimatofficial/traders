@@ -297,6 +297,28 @@ behind that prefix.
 In production the API additionally refuses to start unless `COOKIE_SECURE=true`,
 `APP_ORIGIN` uses HTTPS, and `JWT_SECRET` no longer contains placeholder text.
 
+### The shop's name
+
+One build can carry any shop's name. Every value is optional; unset, the app says
+"Naimat Traders" as it always has.
+
+| Variable | Where | What it sets |
+| --- | --- | --- |
+| `APP_NAME` | `server/.env` | The name a new install starts with, the device name WhatsApp lists, and the "creator" of exported PDFs and Excel files (2–60 characters) |
+| `VITE_APP_NAME` | `client/.env` | The browser tab, the sign-in and first-run screens, and the sidebar until the Business name has loaded (up to 60 characters) |
+| `VITE_APP_SHORT_NAME` | `client/.env` | The letters in the sidebar tile and start-up screen, up to 4; unset, the initials of the name |
+| `VITE_APP_TAGLINE` | `client/.env` | The line under the name on the sign-in screen and in the tab title |
+
+The API and the web app are built and deployed separately, so set the name in
+both files. With Docker, set `APP_NAME`, `APP_SHORT_NAME` and `APP_TAGLINE` once
+in `.env.docker`; Compose passes them to both containers. The `VITE_` values are
+compiled in, so changing one means rebuilding the web app.
+
+Once someone has signed in, the sidebar and every printed document use the
+Business name saved in Settings → Business. The environment names only cover
+what cannot ask the database. The favicon, app icons and logo are image files;
+replace those in `client/public` and `client/assets` for a different shop.
+
 ## Deployment
 
 Four supported paths. Pick one; they are alternatives, not layers.

@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import { APP_NAME } from '../../config/brand.js';
 import { prisma } from '../../config/prisma.js';
 import { IMPORT_COLUMNS, IMPORT_MAX_FILE_BYTES, IMPORT_MAX_ROWS, SAMPLE_SKU_PREFIX } from './product-import.columns.js';
 import type { ImportColumn, ImportColumnKey } from './product-import.columns.js';
@@ -113,7 +114,7 @@ export async function buildImportTemplate(format: 'xlsx' | 'csv'): Promise<Buffe
   }
 
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'Naimat Traders';
+  workbook.creator = APP_NAME;
 
   const sheet = workbook.addWorksheet('Products', { views: [{ state: 'frozen', ySplit: 1 }] });
   sheet.columns = IMPORT_COLUMNS.map((column) => ({

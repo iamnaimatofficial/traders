@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { APP_SHORT_NAME } from '@/lib/brand';
 
 /**
  * Full-viewport shell for the two moments before the app has anything else to
@@ -29,7 +30,7 @@ export function WorkspaceLoader({ label = 'Loading…' }: { label?: string }) {
       <div aria-hidden className="relative grid grid-cols-1 h-16 w-16 place-items-center">
         <span className="absolute inset-0 rounded-2xl bg-brand/15 animate-workspace-pulse" />
         <span className="relative grid grid-cols-1 h-14 w-14 place-items-center rounded-2xl bg-brand text-lg font-bold text-brand-ink shadow-lg">
-          NT
+          {APP_SHORT_NAME}
         </span>
       </div>
 

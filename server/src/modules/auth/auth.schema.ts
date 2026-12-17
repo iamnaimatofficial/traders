@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { APP_NAME } from '../../config/brand.js';
 import { formatCnic, isCnicShaped, normalisePhone, phoneDigitCount } from '../../utils/identity.js';
 import { whenMissing } from '../../utils/zod-messages.js';
 
@@ -110,7 +111,7 @@ export const setupSchema = z.object({
     .trim()
     .min(2, 'Business name must be at least 2 characters.')
     .max(150, 'Business name must be 150 characters or fewer.')
-    .default('Naimat Traders'),
+    .default(APP_NAME),
 });
 
 export const changePasswordSchema = z

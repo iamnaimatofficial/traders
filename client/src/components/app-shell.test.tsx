@@ -5,7 +5,8 @@ import { AppShell } from './app-shell';
 import { renderWithProviders } from '@/test/render';
 import { administrator } from '@/test/session';
 import { dataResponse, stubFetch } from '@/test/api-mock';
-import type { FetchStub } from '@/test/api-mock';
+import type { FetchStub, RouteMap } from '@/test/api-mock';
+import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
 import { resetConnection } from '@/features/offline/connectivity';
 import { configureOutbox } from '@/features/offline/outbox';
 import { createMemorySnapshots, createMemoryStore } from '@/features/offline/outbox-store';
@@ -27,8 +28,8 @@ afterEach(() => {
   stub = undefined;
 });
 
-const open = () => {
-  stub = stubFetch({ 'GET /api/auth/me': dataResponse(user) });
+const open = (routes: RouteMap = {}) => {
+  stub = stubFetch({ 'GET /api/auth/me': dataResponse(user), ...routes });
   return renderWithProviders(
     <Routes>
       <Route element={<AppShell />}>
@@ -78,5 +79,23 @@ describe('the sidebar', () => {
 
     const nav = screen.getByRole('navigation', { name: 'Primary' });
     expect(scrolled.mock.contexts).toContain(within(nav).getByRole('link', { name: 'Sales invoices' }));
+  });
+});
+
+describe('the shop name in the sidebar', () => {
+  it("is the Business name from Settings, with that name's initials in the tile", async () => {
+    open({ 'GET /api/business': dataResponse({ id: 'b1', name: 'Hassan Hardware', currency: 'PKR' }) });
+
+    expect((await screen.findAllByText('Hassan Hardware')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('HH').length).toBeGreaterThan(0);
+    expect(screen.queryByText(APP_NAME)).toBeNull();
+  });
+
+  it('is the name this build was made for until that is known', () => {
+    // Nothing declared for /api/business: the request fails, as it does for a user who may not read it.
+    open();
+
+    expect(screen.getAllByText(APP_NAME).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(APP_SHORT_NAME).length).toBeGreaterThan(0);
   });
 });

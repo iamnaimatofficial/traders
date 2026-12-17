@@ -1,5 +1,6 @@
 import { prisma } from '../src/config/prisma.js';
 import { env } from '../src/config/env.js';
+import { APP_NAME } from '../src/config/brand.js';
 import { hashPassword } from '../src/modules/auth/auth.service.js';
 import { passwordField } from '../src/modules/auth/auth.schema.js';
 import { administratorRoleId, ensureSystemRoles } from '../src/modules/roles/role.service.js';
@@ -50,7 +51,7 @@ function setting(name: string): string | undefined {
 
 const SEED_ADMIN_EMAIL = setting('SEED_ADMIN_EMAIL') ?? 'admin@naimat.local';
 const SEED_ADMIN_NAME = setting('SEED_ADMIN_NAME') ?? 'System Administrator';
-const SEED_BUSINESS_NAME = setting('SEED_BUSINESS_NAME') ?? 'Naimat Traders';
+const SEED_BUSINESS_NAME = setting('SEED_BUSINESS_NAME') ?? APP_NAME;
 
 /**
  * The development fallback, and the one password this script will never write

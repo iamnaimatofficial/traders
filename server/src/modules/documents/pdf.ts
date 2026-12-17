@@ -1,4 +1,5 @@
 import PDFDocument from 'pdfkit';
+import { APP_NAME } from '../../config/brand.js';
 
 /**
  * Shared PDF primitives.
@@ -52,7 +53,7 @@ export function createPdf(title: string, author: string, layout: 'portrait' | 'l
     layout,
     margin: PAGE.margin,
     bufferPages: true,
-    info: { Title: title, Author: author, Creator: 'Naimat Traders' },
+    info: { Title: title, Author: author, Creator: APP_NAME },
   });
 }
 
