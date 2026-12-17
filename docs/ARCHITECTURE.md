@@ -558,7 +558,8 @@ the request body — something no middleware can see before validation has run.
 
 `POST /api/payments/deposit` takes one batch of payments — a booker handing in a
 round's collections, a day's receipts keyed in one sitting — and records them as
-a unit. The page is **Payments → Deposit**; the design is in
+a unit. The page is **Payments → Deposit**; how to use it is in
+[`DEPOSIT.md`](./DEPOSIT.md) and the design is in
 [`superpowers/specs/2026-12-17-deposit-design.md`](./superpowers/specs/2026-12-17-deposit-design.md).
 
 - **Same records as a single payment.** Each row becomes a `Payment` and a

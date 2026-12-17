@@ -265,7 +265,9 @@ export function DepositPage() {
           event.preventDefault();
           if (event.target.closest('table')) focusAddBox();
         }}
-        className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] lg:items-start"
+        // The summary sits beside the rows only where there is room for both: the table needs
+        // about 36rem, and on a laptop the sidebar has already taken a quarter of the width.
+        className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,20rem)] xl:items-start"
       >
         <div className="grid grid-cols-1 gap-6">
           <Card>
@@ -362,23 +364,23 @@ export function DepositPage() {
                 </p>
               ) : (
                 <div className="overflow-x-auto rounded-md border border-line">
-                  <table className="w-full min-w-[44rem] border-collapse text-left text-body-sm">
+                  <table className="w-full min-w-[36rem] border-collapse text-left text-body-sm">
                     <caption className="sr-only">Customers in this deposit</caption>
                     <thead className="bg-surface-sunken text-caption uppercase tracking-wide text-ink-muted">
                       <tr>
                         <th scope="col" className="px-3 py-2 font-medium">
                           Customer
                         </th>
-                        <th scope="col" className="w-36 px-3 py-2 text-right font-medium">
+                        <th scope="col" className="w-28 px-3 py-2 text-right font-medium">
                           Owes now
                         </th>
-                        <th scope="col" className="w-36 px-3 py-2 font-medium">
+                        <th scope="col" className="w-32 px-3 py-2 font-medium">
                           Amount
                         </th>
-                        <th scope="col" className="w-44 px-3 py-2 font-medium">
+                        <th scope="col" className="w-36 px-3 py-2 font-medium">
                           Reference
                         </th>
-                        <th scope="col" className="w-12 px-3 py-2">
+                        <th scope="col" className="w-10 px-2 py-2">
                           <span className="sr-only">Remove</span>
                         </th>
                       </tr>
@@ -405,7 +407,7 @@ export function DepositPage() {
           </Card>
         </div>
 
-        <Card className="lg:sticky lg:top-24">
+        <Card className="xl:sticky xl:top-24">
           <CardHeader title="Deposit summary" description="Checked and totalled by the server when it is recorded." />
           <CardBody className="grid grid-cols-1 gap-3 text-body-sm">
             <div className="flex justify-between gap-4">
