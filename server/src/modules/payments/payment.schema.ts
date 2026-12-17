@@ -97,6 +97,63 @@ export const createPaymentSchema = z
     message: 'Only money from a customer is collected by an order booker.',
   });
 
+/** More rows than this are refused: one sitting's collection, not a whole book, and one transaction. */
+export const DEPOSIT_MAX_ROWS = 200;
+
+const depositRowSchema = z
+  .object({
+    customerId: z.string(whenMissing('Choose a customer.')).guid('Choose a valid customer.'),
+    amount: moneyField('Amount'),
+    /** Cheque number, transfer reference, receipt number — for this customer's money only. */
+    reference: optionalText(100, 'Reference'),
+  })
+  .refine((row) => Number(row.amount) > 0, {
+    path: ['amount'],
+    message: 'Amount must be greater than zero.',
+  });
+
+/**
+ * Money received from many customers in one sitting — a booker handing in what a round
+ * collected, a day's receipts entered together.
+ *
+ * Each row is an ordinary customer payment, and everything the rows have in common
+ * (the method, the bank account it went into, the booker who collected it) is said once
+ * here, under the same rules as for one payment. There is no date: like receiving one
+ * payment, a deposit is recorded as of now.
+ */
+export const createDepositSchema = z
+  .object({
+    /**
+     * One id per deposit being entered, made by the browser when the page opens. Sending the
+     * same deposit twice — a double click, a retry after a dropped connection — returns what
+     * the first send recorded rather than taking the money a second time.
+     */
+    batchId: z.string(whenMissing('A batch id is required.')).guid('That batch id is not valid.'),
+    paymentMethod: paymentMethodField,
+    paymentMethodId: z.string().guid('Choose a valid payment method.').optional(),
+    bankAccountId: z.string().guid('Choose an active bank account.').optional(),
+    receivedById: z.string().guid('Choose an active order booker.').optional(),
+    rows: z
+      .array(depositRowSchema)
+      .min(1, 'Add at least one customer.')
+      .max(DEPOSIT_MAX_ROWS, `A deposit may hold at most ${DEPOSIT_MAX_ROWS} customers.`),
+  })
+  // The method is shared, so a customer on two rows is one amount in two boxes: say so
+  // rather than record two payments the person probably meant as one.
+  .superRefine((value, context) => {
+    const seen = new Set<string>();
+    value.rows.forEach((row, index) => {
+      if (seen.has(row.customerId)) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['rows', index, 'customerId'],
+          message: 'This customer is already in this deposit. Add the two amounts together.',
+        });
+      }
+      seen.add(row.customerId);
+    });
+  });
+
 /**
  * The bookers a customer payment can be received by. With a customer, the answer also
  * suggests the one who works that customer's round.
@@ -133,6 +190,7 @@ export const listPaymentsQuerySchema = z.object({
 });
 
 export type CreatePaymentInput = z.infer<typeof createPaymentSchema>;
+export type CreateDepositInput = z.infer<typeof createDepositSchema>;
 /**
  * The totals band over the payment log.
  *

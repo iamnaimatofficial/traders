@@ -349,6 +349,13 @@ function OutstandingPanel({ partyType, currency }: { partyType: PartyType; curre
           }
           actions={
             <div className="flex flex-wrap items-center gap-2">
+              {/* Money in from many customers at once. A supplier is paid, one at a time. */}
+              {isCustomer && canPay && (
+                <ButtonLink to="/payments/deposit" size="sm" variant="secondary">
+                  <HandCoins aria-hidden className="h-4 w-4" />
+                  Deposit
+                </ButtonLink>
+              )}
               {/* Customers only: a supplier is owed money, not owing it. */}
               {isCustomer && whatsappAvailable && (
                 <Button size="sm" variant="secondary" onClick={() => setRemindOpen(true)}>

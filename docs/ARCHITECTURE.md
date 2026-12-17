@@ -546,13 +546,51 @@ whole book and deliberately ignores the balance filter and pagination.
 | --- | --- |
 | View balances and ledgers | `credits.view` |
 | List and open payments | `payments.view` |
-| Receive a customer payment | `payments.receive` |
+| Receive a customer payment, or many at once (Deposit) | `payments.receive` |
 | Pay a supplier | `payments.pay-supplier` |
 | Adjust a balance by hand | `credits.adjust` |
 
 The payment check lives in the controller rather than in route middleware,
 because which of the two payment permissions applies depends on `partyType` in
 the request body — something no middleware can see before validation has run.
+
+### Receiving many payments at once (Deposit)
+
+`POST /api/payments/deposit` takes one batch of payments — a booker handing in a
+round's collections, a day's receipts keyed in one sitting — and records them as
+a unit. The page is **Payments → Deposit**; the design is in
+[`superpowers/specs/2026-12-17-deposit-design.md`](./superpowers/specs/2026-12-17-deposit-design.md).
+
+- **Same records as a single payment.** Each row becomes a `Payment` and a
+  `CustomerTransaction` of the same shape `recordPayment` writes (type `PAYMENT`,
+  amount negated, `invoiceId` null, notes `Payment · <reference>`). Nothing that
+  reads payments — the ledger, the outstanding list, the bank-account activity, the
+  WhatsApp thank-you sweep — needs to know a deposit exists.
+- **All or nothing.** One transaction, with a refusal reporting *every* row that is
+  wrong (`rows.N.customerId`) rather than the first, so the person fixes the lot
+  and sends once. The writes are a few `createMany` statements, not a round trip
+  per row; at the 200-row limit that is the difference between well inside the
+  transaction timeout and not.
+- **Idempotent without a stored batch.** The client makes a `batchId` when the page
+  opens. Each row's `Payment.clientRequestId` is derived from `batchId` and its
+  position (`requestIdFor`), so the existing unique key does the work: a repeat of
+  the same batch finds its payments and answers `200` with `replayed: true`
+  instead of adding them again, and two sends racing each other lose on the unique
+  key and are answered as a replay. The replay's balances are *current* balances,
+  not the ones at the time.
+- **What the rows share is said once.** Payment method, bank account and the
+  order booker who collected are resolved by the same helpers the single payment
+  uses (`resolvePaymentMethod`, `resolveBankAccount`, `resolveReceiver`), once for
+  the batch, and applied to every row.
+- **No date, deliberately.** Like Receive, a deposit is recorded as of now, so no
+  time-zone handling is needed. Entering yesterday's receipts after the fact is a
+  separate feature if it is ever wanted.
+- **"Handed in" is a client-side check only.** The optional cash figure on the page
+  is compared with the rows' total to show "matches / short / over"; it is never
+  sent and never stops a save.
+- **One customer per deposit.** Two rows for the same customer are refused
+  (`This customer is already in this deposit. Add the two amounts together.`);
+  the page's search box stops offering a customer once they are on a row.
 
 ## Phase 7 notes — reports, invoice PDF, Excel export
 

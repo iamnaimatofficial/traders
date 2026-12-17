@@ -1512,3 +1512,33 @@ describe('PaymentsPage — recovery', () => {
     await waitFor(() => expect(stub?.calls.some((c) => c.key === resumeUrl)).toBe(true));
   });
 });
+
+describe('PaymentsPage — Deposit', () => {
+  it('offers Deposit beside the customer reminders, and it leads to the Deposit page', async () => {
+    stub = stubFetch({ ...BASE });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+
+    const link = await screen.findByRole('link', { name: /^deposit$/i });
+    expect(link).toHaveAttribute('href', '/payments/deposit');
+  });
+
+  it('leaves it out for someone who may not receive customer payments', async () => {
+    const viewer = staffUser({ permissions: [PERMISSIONS.CREDITS_VIEW, PERMISSIONS.PAYMENTS_VIEW] });
+    stub = stubFetch({ ...BASE, 'GET /api/auth/me': dataResponse(viewer) });
+    renderWithProviders(<PaymentsPage />, { user: viewer });
+
+    await screen.findByText('Ali Traders');
+    expect(screen.queryByRole('link', { name: /deposit/i })).not.toBeInTheDocument();
+  });
+
+  it('is for customers: a supplier is paid, not deposited', async () => {
+    stub = stubFetch({ ...BASE });
+    renderWithProviders(<PaymentsPage />, { user: admin });
+    await screen.findByRole('link', { name: /^deposit$/i });
+
+    await userEvent.click(screen.getByRole('tab', { name: /supplier credits/i }));
+    await screen.findByText('Metro Wholesale');
+
+    expect(screen.queryByRole('link', { name: /deposit/i })).not.toBeInTheDocument();
+  });
+});

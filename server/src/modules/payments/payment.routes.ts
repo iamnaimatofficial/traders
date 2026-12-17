@@ -5,6 +5,7 @@ import { validate } from '../../middleware/validate.js';
 import { asyncHandler } from '../../utils/http.js';
 import { idParamSchema } from '../../utils/query.js';
 import {
+  createDepositSchema,
   createPaymentSchema,
   listPaymentsQuerySchema,
   paymentExportQuerySchema,
@@ -44,6 +45,15 @@ paymentsRouter.get(
   requirePermission(PERMISSIONS.PAYMENTS_RECEIVE),
   validate({ query: paymentReceiversQuerySchema }),
   asyncHandler(controller.receivers),
+);
+
+// Many customers' payments at once. Only ever money in from customers, so the gate is the
+// same as for receiving one and can sit in the route.
+paymentsRouter.post(
+  '/deposit',
+  requirePermission(PERMISSIONS.PAYMENTS_RECEIVE),
+  validate({ body: createDepositSchema }),
+  asyncHandler(controller.deposit),
 );
 
 // The gate is inside the controller: receiving from a customer and paying a

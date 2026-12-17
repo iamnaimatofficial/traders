@@ -211,6 +211,50 @@ export interface RecordPaymentResult {
   replayed: boolean;
 }
 
+/** More customers than this are refused: one sitting's collection, and one transaction. */
+export const DEPOSIT_MAX_ROWS = 200;
+
+export interface DepositRowPayload {
+  customerId: string;
+  amount: string;
+  reference: string | null;
+}
+
+/** Money received from many customers at once. What the rows share is said once. */
+export interface DepositPayload {
+  /** Made when the page opens, so sending the same deposit twice records it once. */
+  batchId: string;
+  paymentMethod: string;
+  /** Omitted for cash, and when the shop has no account: the server then applies its own rule. */
+  bankAccountId?: string;
+  /** The order booker who collected the money. Omitted when nobody did: paid at the shop. */
+  receivedById?: string;
+  rows: DepositRowPayload[];
+}
+
+export interface DepositRowResult {
+  /** Position in the request, from 0. */
+  index: number;
+  paymentId: string;
+  customerId: string;
+  customerName: string;
+  amount: string;
+  reference: string | null;
+  balanceBefore: string;
+  /** Negative means the customer is now in credit. */
+  balanceAfter: string;
+  leavesAdvance: boolean;
+}
+
+export interface DepositResult {
+  batchId: string;
+  /** True when this deposit had already been recorded and nothing was written now. */
+  replayed: boolean;
+  count: number;
+  total: string;
+  rows: DepositRowResult[];
+}
+
 export interface AdjustmentPayload {
   direction: 'increase' | 'decrease';
   amount: string;
@@ -254,7 +298,10 @@ export const fetchPaymentStats = (scope: PaymentScope, signal?: AbortSignal) =>
 export const recordPayment = (payload: RecordPaymentPayload) =>
   apiRequest<RecordPaymentResult>('/payments', { method: 'POST', body: payload });
 
-export const paymentReceiversQueryKey = (customerId: string) => ['payments', 'receivers', customerId] as const;
+export const createDeposit = (payload: DepositPayload) =>
+  apiRequest<DepositResult>('/payments/deposit', { method: 'POST', body: payload });
+
+export const paymentReceiversQueryKey =(customerId: string) => ['payments', 'receivers', customerId] as const;
 
 /** Who a customer's payment can be received by, and the booker of their round to start on. */
 export const fetchPaymentReceivers = (customerId: string, signal?: AbortSignal) =>
