@@ -262,7 +262,7 @@ async function postPayment(input: CreatePaymentInput, actorId: string): Promise<
  * The booker named as having collected the money, once confirmed to be one. Naming someone
  * who is not is an error the person recording it sees, never a name quietly dropped.
  */
-async function resolveReceiver(tx: Prisma.TransactionClient, receivedById: string | undefined): Promise<string | null> {
+export async function resolveReceiver(tx: Prisma.TransactionClient, receivedById: string | undefined): Promise<string | null> {
   if (!receivedById) return null;
   const booker = await tx.user.findFirst({ where: { id: receivedById, ...ORDER_BOOKER }, select: { id: true } });
   if (booker) return booker.id;

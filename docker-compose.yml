@@ -60,6 +60,8 @@ services:
       # environment module, which refuses to load without them.
       JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET — at least 32 characters}
       APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN, e.g. https://shop.example.com}
+      # The shop's name: the seeds use it for a new install's Business name.
+      APP_NAME: ${APP_NAME:-}
       # Optional, and only read by the seeds. Passed through from the env file
       # so an administrator's password can be set there rather than typed on a
       # `docker compose run` line, where it would be kept in shell history.
@@ -87,6 +89,10 @@ services:
       # app refuses to start in production if it is not https.
       APP_ORIGIN: ${APP_ORIGIN:?set APP_ORIGIN, e.g. https://shop.example.com}
       SESSION_TTL: ${SESSION_TTL:-8h}
+      # The shop's name, for what only the API writes: exported files, the device
+      # name WhatsApp lists, and the name a new install starts with. Blank means
+      # the default. The web app gets the same value as a build argument below.
+      APP_NAME: ${APP_NAME:-}
       # Required in production — the app refuses to start without it, because a
       # session cookie that is not Secure travels in clear text.
       COOKIE_SECURE: "true"
@@ -127,6 +133,11 @@ services:
       args:
         # Baked into the bundle at build time. Same origin, so a path, not a URL.
         VITE_API_BASE_URL: /api
+        # The shop's name, compiled in like the line above: changing these means
+        # rebuilding (`up -d --build`), not restarting.
+        VITE_APP_NAME: ${APP_NAME:-}
+        VITE_APP_SHORT_NAME: ${APP_SHORT_NAME:-}
+        VITE_APP_TAGLINE: ${APP_TAGLINE:-}
     restart: unless-stopped
     environment:
       APP_DOMAIN: ${APP_DOMAIN:?set APP_DOMAIN, e.g. shop.example.com}

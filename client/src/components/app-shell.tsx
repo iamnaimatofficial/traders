@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import { ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, Search, X } from 'lucide-react';
 import { cn } from '@/lib/cn';
+import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
+import { initialsOf } from '@/lib/brand-config';
 import { initials } from '@/lib/format';
+import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { useRecoveryAttention } from '@/features/recovery/recovery-attention';
 import { usePendingBookings } from '@/features/bookings/use-pending-bookings';
 import { PERMISSIONS } from '@/features/auth/permissions';
@@ -114,6 +118,16 @@ export function AppShell() {
       .forEach((link) => link.scrollIntoView({ block: 'nearest' }));
   }, [location.pathname, drawerOpen, collapsed, user]);
 
+  // The shop's own name, as set in Settings → Business. Until it has loaded, or
+  // if this user may not read it, the name this build was made for stands in.
+  const business = useQuery({
+    queryKey: businessQueryKey,
+    queryFn: ({ signal }) => fetchBusiness(signal),
+    enabled: Boolean(user),
+  });
+  const shopName = business.data?.name || APP_NAME;
+  const shopMark = business.data?.name ? initialsOf(business.data.name) : APP_SHORT_NAME;
+
   if (!user) return null;
 
   const handleSignOut = async () => {
@@ -158,10 +172,12 @@ export function AppShell() {
           {/* Navy ink, not white: the tile is emerald in both themes, where white
               measures 2.5:1. `--accent-solid-ink` exists for exactly this pairing. */}
           <span className="grid grid-cols-1 h-8 w-8 shrink-0 place-items-center rounded-lg bg-sidebar-brand text-caption font-extrabold text-accent-solid-ink">
-            NT
+            {shopMark}
           </span>
           <span className={cn('min-w-0', collapsed && 'lg:hidden')}>
-            <span className="block truncate text-body font-semibold tracking-tight text-sidebar-ink">Naimat Traders</span>
+            <span className="line-clamp-2 text-body font-semibold leading-tight tracking-tight text-sidebar-ink" title={shopName}>
+              {shopName}
+            </span>
           </span>
         </NavLink>
         <button
@@ -327,7 +343,7 @@ export function AppShell() {
 
           {/* `min-w-0 truncate` so the title yields space to the controls on a
               narrow phone rather than pushing them off the edge. */}
-          <span className="min-w-0 truncate text-body font-semibold tracking-tight sm:hidden">Naimat Traders</span>
+          <span className="min-w-0 truncate text-body font-semibold tracking-tight sm:hidden">{shopName}</span>
 
           <div className="ml-auto flex shrink-0 items-center gap-2">
             <OutboxButton />

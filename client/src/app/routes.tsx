@@ -28,6 +28,7 @@ import { InvoicesPage } from '@/features/invoices/invoices-page';
 import { InvoiceFormPage } from '@/features/invoices/invoice-form-page';
 import { InvoiceDetailPage } from '@/features/invoices/invoice-detail-page';
 import { PaymentsPage } from '@/features/payments/payments-page';
+import { DepositPage } from '@/features/payments/deposit-page';
 import { LedgerPage } from '@/features/payments/ledger-page';
 import { BankAccountsPage } from '@/features/bank-accounts/bank-accounts-page';
 import { ReportsPage } from '@/features/reports/reports-page';
@@ -129,6 +130,9 @@ export function AppRoutes() {
             <Route path="/sales-invoices/new" element={<InvoiceFormPage />} />
           </Route>
 
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.PAYMENTS_RECEIVE]} />}>
+            <Route path="/payments/deposit" element={<DepositPage />} />
+          </Route>
           <Route element={<RequirePermission anyOf={[PERMISSIONS.PAYMENTS_VIEW]} />}>
             <Route path="/payments" element={<PaymentsPage />} />
             <Route path="/bank-accounts" element={<BankAccountsPage />} />

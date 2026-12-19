@@ -6,10 +6,12 @@ import { CONTENT_TYPES, created, ok, paginationMeta, sendDocument } from '../../
 import { forbidden, unauthenticated } from '../../utils/app-error.js';
 import { PERMISSIONS } from '../roles/permissions.js';
 import * as service from './payment.service.js';
+import { recordDeposit } from './payment-deposit.service.js';
 import { loadBusiness } from '../documents/invoice-document.service.js';
 import { renderReportExcel } from '../documents/report-excel.js';
 import { renderReportPdf } from '../documents/report-pdf.js';
 import type {
+  createDepositSchema,
   createPaymentSchema,
   listPaymentsQuerySchema,
   paymentExportQuerySchema,
@@ -60,6 +62,24 @@ export async function receivers(req: Request, res: Response): Promise<void> {
 export async function detail(req: Request, res: Response): Promise<void> {
   const { params } = validated<{ params: typeof idParamSchema }>(req);
   ok(res, await service.getPayment(params.id));
+}
+
+/**
+ * Many customers' payments in one sitting. Always money coming in from customers, so unlike
+ * `create` the permission is known before the body is read and the route middleware carries it.
+ */
+export async function deposit(req: Request, res: Response): Promise<void> {
+  if (!req.user) throw unauthenticated();
+  const { body } = validated<{ body: typeof createDepositSchema }>(req);
+
+  const result = await recordDeposit(body, req.user.id);
+
+  // A repeat created nothing new, so it answers 200 rather than 201.
+  if (result.replayed) {
+    ok(res, result);
+    return;
+  }
+  created(res, result);
 }
 
 export async function create(req: Request, res: Response): Promise<void> {

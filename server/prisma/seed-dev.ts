@@ -1,6 +1,7 @@
 import { PaymentPartyType, RouteDay, StockMovementType } from '@prisma/client';
 import { prisma } from '../src/config/prisma.js';
 import { env } from '../src/config/env.js';
+import { APP_NAME } from '../src/config/brand.js';
 import { hashPassword } from '../src/modules/auth/auth.service.js';
 import { createCustomer } from '../src/modules/customers/customer.service.js';
 import { createSupplier } from '../src/modules/suppliers/supplier.service.js';
@@ -114,7 +115,7 @@ async function main(): Promise<void> {
 
   await prisma.business.create({
     data: {
-      name: 'Naimat Traders',
+      name: APP_NAME,
       address: '12 Market Road, Lahore',
       // Two lines, so the demo letterhead shows the list rather than a single
       // number — which is what the invoice actually prints now.

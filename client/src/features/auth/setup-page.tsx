@@ -7,6 +7,7 @@ import { ArrowRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Field, FormAlert, Input } from '@/components/ui/field';
 import { LoadingState } from '@/components/ui/states';
+import { APP_NAME } from '@/lib/brand';
 import { useServerErrors } from '@/lib/use-server-errors';
 import { AuthLayout } from './auth-layout';
 import { fetchSetupStatus, login, sessionQueryKey, setup } from './auth.api';
@@ -35,7 +36,7 @@ export function SetupPage() {
 
   const form = useForm<SetupFormValues>({
     resolver: zodResolver(setupFormSchema),
-    defaultValues: { name: '', businessName: 'Naimat Traders', email: '', password: '' },
+    defaultValues: { name: '', businessName: APP_NAME, email: '', password: '' },
   });
 
   const applyServerErrors = useServerErrors<SetupFormValues>(form.setError, FIELDS);
@@ -94,7 +95,7 @@ export function SetupPage() {
 
         <Field label="Email address" required error={form.formState.errors.email?.message}>
           {(controlProps) => (
-            <Input {...controlProps} type="email" autoComplete="username" placeholder="you@naimattraders.com" {...form.register('email')} />
+            <Input {...controlProps} type="email" autoComplete="username" placeholder="you@example.com" {...form.register('email')} />
           )}
         </Field>
 

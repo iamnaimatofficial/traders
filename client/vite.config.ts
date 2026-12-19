@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import { serviceWorkerPlugin } from './sw/service-worker-plugin';
+import { resolveBrand } from './src/lib/brand-config';
 
 const clientRoot = path.dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = path.resolve(clientRoot, '..');
@@ -33,6 +34,15 @@ export default defineConfig(({ mode }) => {
   const env = { ...loadEnv(mode, repositoryRoot, ''), ...loadEnv(mode, clientRoot, '') };
 
   /**
+   * The shop's name for the page title. Read from `client/.env` and the real
+   * environment only — the same places `import.meta.env` reads from — so the tab
+   * and the screens cannot name different shops.
+   */
+  const brand = resolveBrand(loadEnv(mode, clientRoot, 'VITE_'));
+  const escapeHtml = (value: string) =>
+    value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+
+  /**
    * Ports come from `.env` so a collision with another project on the machine
    * is fixed in one place. `strictPort` is deliberate: silently sliding to the
    * next free port would leave the API's CORS origin pointing at the wrong one.
@@ -47,6 +57,13 @@ export default defineConfig(({ mode }) => {
     envPrefix: 'VITE_',
     plugins: [
       react(),
+      // Puts the shop's name into index.html (title, description, no-script
+      // notice), so the page says the same thing the screens do.
+      {
+        name: 'brand-text',
+        transformIndexHtml: (html: string) =>
+          html.replaceAll('%APP_NAME%', escapeHtml(brand.name)).replaceAll('%APP_TAGLINE%', escapeHtml(brand.tagline)),
+      },
       // Writes sw.js, which lets the installed app open with no connection.
       serviceWorkerPlugin({
         template: path.resolve(clientRoot, 'sw/service-worker.js'),

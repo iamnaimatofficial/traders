@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { changePasswordSchema, loginSchema, setupSchema } from '../../src/modules/auth/auth.schema.js';
 import { createUserSchema, listUsersQuerySchema, updateUserSchema } from '../../src/modules/users/users.schema.js';
 import { updateBusinessSchema } from '../../src/modules/business/business.schema.js';
+import { APP_NAME } from '../../src/config/brand.js';
 
 describe('auth schemas', () => {
   it('trims the sign-in identifier', () => {
@@ -31,7 +32,7 @@ describe('auth schemas', () => {
 
   it('defaults the business name during setup', () => {
     const parsed = setupSchema.parse({ name: 'Admin', email: 'a@b.co', password: 'LongEnough1' });
-    expect(parsed.businessName).toBe('Naimat Traders');
+    expect(parsed.businessName).toBe(APP_NAME);
   });
 
   it('requires the new password to differ from the current one', () => {

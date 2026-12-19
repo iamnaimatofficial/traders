@@ -38,6 +38,21 @@ const envSchema = z.object({
     .regex(durationPattern, 'SESSION_TTL must look like 30m, 8h or 7d')
     .default('8h'),
   APP_ORIGIN: z.string().url('APP_ORIGIN must be an absolute URL'),
+  /**
+   * The shop this installation is for. Read through `config/brand.ts` by the few
+   * places that cannot ask Settings → Business: the name a new install starts
+   * with, the device name WhatsApp lists, and the "creator" of exported files.
+   * Blank counts as unset.
+   */
+  APP_NAME: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z
+      .string()
+      .trim()
+      .min(2, 'APP_NAME must be at least 2 characters')
+      .max(60, 'APP_NAME must be 60 characters or fewer')
+      .default('Naimat Traders'),
+  ),
   COOKIE_SECURE: z
     .enum(['true', 'false'])
     .default('false')

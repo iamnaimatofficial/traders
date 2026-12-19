@@ -53,6 +53,12 @@ export interface FieldProps {
   description?: string;
   required?: boolean;
   /**
+   * Draws the asterisk beside a required field's label. On by default. A form
+   * where every field is required, like sign-in, can turn it off: a mark on
+   * every line says nothing. The control is told it is required either way.
+   */
+  requiredMark?: boolean;
+  /**
    * Hides the label visually while keeping it as the control's accessible name.
    * For controls whose meaning is already carried by a column header — the
    * per-line inputs on the sale screen — where a repeated visible label is noise
@@ -146,6 +152,7 @@ export function Field({
   error,
   description,
   required,
+  requiredMark = true,
   labelHidden,
   span,
   layout = 'stack',
@@ -166,7 +173,7 @@ export function Field({
       <label htmlFor={id} className="text-sm font-medium text-foreground">
         {label}
       </label>
-      {required && (
+      {required && requiredMark && (
         <span className="text-sm text-destructive" aria-hidden>
           *
         </span>

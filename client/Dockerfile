@@ -23,6 +23,16 @@ COPY . .
 # The default is correct for the topology above: same origin, path `/api`.
 ARG VITE_API_BASE_URL=/api
 ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+
+# The shop's name, short name and tagline, compiled in the same way. Blank means
+# the built-in default ("Naimat Traders"); docker-compose.yml passes them from
+# APP_NAME, APP_SHORT_NAME and APP_TAGLINE in .env.docker.
+ARG VITE_APP_NAME=
+ARG VITE_APP_SHORT_NAME=
+ARG VITE_APP_TAGLINE=
+ENV VITE_APP_NAME=$VITE_APP_NAME \
+    VITE_APP_SHORT_NAME=$VITE_APP_SHORT_NAME \
+    VITE_APP_TAGLINE=$VITE_APP_TAGLINE
 RUN npm run build
 
 # --- Serve ---------------------------------------------------------------------

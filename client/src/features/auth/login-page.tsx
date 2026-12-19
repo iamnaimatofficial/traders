@@ -90,7 +90,14 @@ export function LoginPage() {
           mutation.mutate(values);
         })}
       >
-        <Field label="Phone number or email address" required error={form.formState.errors.identifier?.message}>
+        {/* Both fields are required, so neither is marked: the asterisk is for a
+            form where some are not. The controls still say so to a screen reader. */}
+        <Field
+          label="Phone number or email address"
+          required
+          requiredMark={false}
+          error={form.formState.errors.identifier?.message}
+        >
           {(controlProps) => (
             <Input
               {...controlProps}
@@ -100,13 +107,13 @@ export function LoginPage() {
               type="text"
               autoComplete="username"
               autoFocus
-              placeholder="03001234567 or you@naimattraders.com"
+              placeholder="03001234567 or you@example.com"
               {...form.register('identifier')}
             />
           )}
         </Field>
 
-        <Field label="Password" required error={form.formState.errors.password?.message}>
+        <Field label="Password" required requiredMark={false} error={form.formState.errors.password?.message}>
           {(controlProps) => (
             <PasswordInput
               {...controlProps}

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type * as BaileysModule from '@whiskeysockets/baileys';
 import type { ConnectionState } from '@whiskeysockets/baileys';
 import QRCode from 'qrcode';
+import { APP_NAME } from '../../config/brand.js';
 import { env } from '../../config/env.js';
 import { logger as appLogger } from '../../config/logger.js';
 import type { Logger } from '../../config/logger.js';
@@ -115,7 +116,7 @@ const VERSION_TIMEOUT_MS = 5_000;
 const TEMP_SWEEP_EVERY_MS = 30 * 60_000;
 
 /** What the library calls this device in the phone's "Linked devices" list. */
-const DEVICE_NAME: [string, string, string] = ['Naimat Traders', 'Chrome', '1.0.0'];
+const DEVICE_NAME: [string, string, string] = [APP_NAME, 'Chrome', '1.0.0'];
 
 function statusCodeOf(error: unknown): number | undefined {
   return (error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;

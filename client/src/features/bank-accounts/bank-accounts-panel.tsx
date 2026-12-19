@@ -11,6 +11,7 @@ import { DataTable } from '@/components/ui/data-table';
 import type { Column } from '@/components/ui/data-table';
 import { FormDialog } from '@/components/ui/form-dialog';
 import { toast } from '@/lib/toast';
+import { APP_NAME } from '@/lib/brand';
 import { useServerErrors } from '@/lib/use-server-errors';
 import { fetchPaymentMethods, paymentMethodsQueryKey } from '@/features/payment-methods/payment-methods.api';
 import type { PaymentMethodsQuery } from '@/features/payment-methods/payment-methods.api';
@@ -491,7 +492,7 @@ function BankAccountFormDialog({
         span="full"
       >
         {(controlProps) => (
-          <Input {...controlProps} autoComplete="off" placeholder="Naimat Traders" {...form.register('accountTitle')} />
+          <Input {...controlProps} autoComplete="off" placeholder={APP_NAME} {...form.register('accountTitle')} />
         )}
       </Field>
 
