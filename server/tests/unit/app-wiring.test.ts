@@ -31,7 +31,7 @@ describe('application wiring', () => {
 
     it('mounts every Phase 1 router under the /api prefix', async () => {
       // Reaching the auth check rather than a 404 proves the router is mounted.
-      for (const path of ['/api/users', '/api/business']) {
+      for (const path of ['/api/users', '/api/business', '/api/gps/my-location']) {
         const response = await request(app).get(path);
         expect(response.status, `${path} should be mounted`).toBe(401);
       }

@@ -185,6 +185,12 @@ model User {
   bookingsTaken        OrderBooking[]        @relation("BookingBooker")
   bookingsCredited     OrderBooking[]        @relation("BookingCreditedBooker")
   bookingsClosed       OrderBooking[]        @relation("BookingClosedBy")
+  trackingSessions     TrackingSession[]
+  visits               CustomerVisit[]
+  orderLocations       OrderLocation[]
+  locationsCaptured    CustomerLocation[]
+  oldLocationsCaptured CustomerLocationHistory[] @relation("OldLocationCapturedBy")
+  oldLocationsReplaced CustomerLocationHistory[] @relation("OldLocationReplacedBy")
 
   @@index([active, roleId])
 }
@@ -397,6 +403,9 @@ model Customer {
   whatsappMessages WhatsAppMessage[]
   recoveryCache  CustomerRecoveryCache?
   bookings       OrderBooking[]
+  location       CustomerLocation?
+  oldLocations   CustomerLocationHistory[]
+  visits         CustomerVisit[]
 
   @@index([name])
   @@index([typeId, active])
@@ -1444,4 +1453,183 @@ model StorageUsage {
   /// Class B: reads (GetObject, HeadObject).
   classB    Int      @default(0)
   updatedAt DateTime @updatedAt
+}
+
+// --- Field app: GPS ------------------------------------------------------------
+//
+// Written only by the `gps` module, for the order bookers' Android app. Nothing
+// else in the system reads these tables. Positions are floating point: they are
+// measurements, not money.
+
+enum TrackingEndReason {
+  /// The person tapped End day.
+  USER
+  /// Left open, and closed when the next day started.
+  REPLACED
+}
+
+enum LocationSource {
+  GPS
+  /// A pin placed on the map by hand.
+  MAP
+}
+
+/// Where somebody was, against the customer's saved location, when they checked in.
+enum VisitPlace {
+  AT_SHOP
+  AWAY
+  NO_SAVED_LOCATION
+  NO_POSITION
+  /// The customer had left the booker's route by the time the visit arrived.
+  NOT_ON_ROUTE
+}
+
+enum NoOrderReason {
+  ENOUGH_STOCK
+  OWNER_ABSENT
+  SHOP_CLOSED
+  PAYMENT_ISSUE
+  PRICE_TOO_HIGH
+  OTHER
+}
+
+/// One working day of location tracking, from Start day to End day.
+///
+/// A person has at most one open day. That rule is a partial unique index,
+/// `TrackingSession_one_open`, added by hand in the migration because Prisma has
+/// no syntax for one.
+model TrackingSession {
+  id             String             @id @default(uuid()) @db.Uuid
+  userId         String             @db.Uuid
+  /// Made by the phone, so a start sent twice is one day.
+  clientId       String             @unique @db.Uuid
+  startedAt      DateTime           @db.Timestamptz(3)
+  endedAt        DateTime?          @db.Timestamptz(3)
+  endReason      TrackingEndReason?
+  /// Set only when the day's points are deleted. Until then it is measured from them.
+  distanceMetres Int?
+  deviceModel    String?
+  appVersion     String?
+  createdAt      DateTime           @default(now()) @db.Timestamptz(3)
+
+  user   User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  points LocationPoint[]
+  visits CustomerVisit[]
+
+  @@index([userId, startedAt])
+}
+
+model LocationPoint {
+  /// The phone's own event ID, so a point sent twice is stored once.
+  id         String   @id @db.Uuid
+  sessionId  String   @db.Uuid
+  latitude   Float
+  longitude  Float
+  /// Metres.
+  accuracy   Float
+  /// Metres a second.
+  speed      Float?
+  heading    Float?
+  altitude   Float?
+  battery    Int?
+  /// Android says another app supplied this position.
+  mocked     Boolean  @default(false)
+  recordedAt DateTime @db.Timestamptz(3)
+  receivedAt DateTime @default(now()) @db.Timestamptz(3)
+
+  session TrackingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, recordedAt])
+}
+
+/// Where a customer's shop is. One row a customer; what it replaced is in the history.
+model CustomerLocation {
+  customerId     String         @id @db.Uuid
+  latitude       Float
+  longitude      Float
+  /// Null when the pin was placed by hand.
+  accuracy       Float?
+  source         LocationSource
+  /// Also the version: a replacement names the one it saw.
+  capturedAt     DateTime       @db.Timestamptz(3)
+  capturedById   String         @db.Uuid
+  /// Last time somebody checked in here and the phone agreed.
+  lastVerifiedAt DateTime       @db.Timestamptz(3)
+
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  capturedBy User     @relation(fields: [capturedById], references: [id], onDelete: Restrict)
+
+  @@index([capturedById])
+}
+
+model CustomerLocationHistory {
+  id           String         @id @default(uuid()) @db.Uuid
+  customerId   String         @db.Uuid
+  latitude     Float
+  longitude    Float
+  accuracy     Float?
+  source       LocationSource
+  capturedAt   DateTime       @db.Timestamptz(3)
+  capturedById String         @db.Uuid
+  replacedAt   DateTime       @default(now()) @db.Timestamptz(3)
+  replacedById String         @db.Uuid
+
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  capturedBy User     @relation("OldLocationCapturedBy", fields: [capturedById], references: [id], onDelete: Restrict)
+  replacedBy User     @relation("OldLocationReplacedBy", fields: [replacedById], references: [id], onDelete: Restrict)
+
+  @@index([customerId, replacedAt])
+}
+
+/// A call on a customer. Only a person checking in makes one: passing by never does.
+model CustomerVisit {
+  id         String  @id @default(uuid()) @db.Uuid
+  /// Made by the phone, so a check-in sent twice is one visit.
+  clientId   String  @unique @db.Uuid
+  userId     String  @db.Uuid
+  customerId String  @db.Uuid
+  sessionId  String? @db.Uuid
+
+  checkInAt        DateTime   @db.Timestamptz(3)
+  checkInLatitude  Float?
+  checkInLongitude Float?
+  checkInAccuracy  Float?
+  place            VisitPlace
+  /// From the saved location at check-in.
+  distanceMetres   Int?
+
+  checkOutAt        DateTime? @db.Timestamptz(3)
+  checkOutLatitude  Float?
+  checkOutLongitude Float?
+  checkOutAccuracy  Float?
+
+  noOrderReason   NoOrderReason?
+  noOrderNote     String?
+  /// The `clientRequestId` of each order taken. Not a relation: an order may still
+  /// be waiting on the phone, and closed bookings are deleted after 30 days.
+  orderRequestIds String[]       @db.Uuid
+  createdAt       DateTime       @default(now()) @db.Timestamptz(3)
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Restrict)
+  customer Customer         @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  session  TrackingSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, checkInAt])
+  @@index([customerId, checkInAt])
+}
+
+/// Where an order was taken, beside the booking rather than on it so that booking
+/// an order is unchanged. Outlives the booking, which is deleted 30 days after it closes.
+model OrderLocation {
+  clientRequestId String   @id @db.Uuid
+  userId          String   @db.Uuid
+  latitude        Float
+  longitude       Float
+  accuracy        Float
+  recordedAt      DateTime @db.Timestamptz(3)
+  createdAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([userId, recordedAt])
 }
