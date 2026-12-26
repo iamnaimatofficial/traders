@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 // The client project has no Node types, and `?raw` hands back the same bytes (as lib/theme.test.ts does).
 import template from '../../../sw/service-worker.js?raw';
+import { neededOffline } from '@/lib/offline-files';
 
 /**
  * The service worker, run for real in a sandbox with a stand-in for the browser's
@@ -159,5 +160,12 @@ describe('the service worker and pictures', () => {
     const result = await worker.handled(request);
 
     expect(result.intercepted).toBe(false);
+  });
+});
+
+describe('the files kept for working offline', () => {
+  it('leaves out the map, which is large, needs the internet anyway and is opened by few', () => {
+    const built = ['index.html', 'assets/index-B1.js', 'assets/map-canvas-BI.js', 'assets/map-canvas-Bp.css', 'assets/maplibre-gl-worker-CW.js', 'assets/index-B1.js.map', 'sw.js'];
+    expect(built.filter(neededOffline)).toEqual(['index.html', 'assets/index-B1.js']);
   });
 });

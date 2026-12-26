@@ -19,7 +19,20 @@ import {
 /** The order bookers' Android app. See docs/FIELD-APP-API.md. */
 export const gpsRouter: Router = Router();
 
-gpsRouter.use(authenticate, requirePermission(PERMISSIONS.ORDERS_BOOK));
+gpsRouter.use(authenticate);
+
+// The office looking at the bookers.
+const LOCATE = requirePermission(PERMISSIONS.STAFF_LOCATE);
+gpsRouter.get('/staff', LOCATE, asyncHandler(controller.staffBoard));
+gpsRouter.get(
+  '/staff/:id/day',
+  LOCATE,
+  validate({ params: idParamSchema, query: historyQuerySchema }),
+  asyncHandler(controller.staffDay),
+);
+
+// Everything below is a booker's own.
+gpsRouter.use(requirePermission(PERMISSIONS.ORDERS_BOOK));
 
 gpsRouter.post('/session/start', validate({ body: startSessionSchema }), asyncHandler(controller.startSession));
 gpsRouter.post('/session/end', validate({ body: endSessionSchema }), asyncHandler(controller.endSession));

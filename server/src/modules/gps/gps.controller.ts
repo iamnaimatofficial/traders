@@ -15,12 +15,22 @@ import type {
   startSessionSchema,
 } from './gps.schema.js';
 import * as locations from './location.service.js';
+import * as staff from './staff.service.js';
 import * as tracking from './tracking.service.js';
 import * as visits from './visit.service.js';
 
 function actorOf(req: Request): Actor {
   if (!req.user) throw unauthenticated();
   return req.user;
+}
+
+export async function staffBoard(_req: Request, res: Response): Promise<void> {
+  ok(res, await staff.staffBoard());
+}
+
+export async function staffDay(req: Request, res: Response): Promise<void> {
+  const { params, query } = validated<{ params: typeof idParamSchema; query: typeof historyQuerySchema }>(req);
+  ok(res, await staff.staffDay(params.id, query.date));
 }
 
 export async function startSession(req: Request, res: Response): Promise<void> {

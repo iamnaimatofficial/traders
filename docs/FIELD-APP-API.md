@@ -8,7 +8,7 @@ Taking orders is **not** here. The app books orders through `POST /api/bookings`
 ## Rules for every endpoint
 
 - Address: `/api/gps/...`. Success is `{ data }`; failure is `{ error: { code, message, details? } }`.
-- Needs a signed-in user whose role holds `orders.book`. Otherwise 401 or 403.
+- Needs a signed-in user whose role holds `orders.book`. Otherwise 401 or 403. The two under "The office" need `staff.locate` instead.
 - The user is always the signed-in one. A user ID in the request is ignored.
 - Another person's day, visit or order answers 404. So does saving a location for a customer off the booker's route.
 - Times are full ISO dates with a zone. A time in the future is recorded as now, except on a route point, which is refused for the moment.
@@ -138,6 +138,31 @@ waiting on the phone. A second check-out changes nothing. 404 if the visit is no
 Send it after the order itself was accepted. The first position stands; `saved` is false for a repeat.
 404 if the order is not known, 422 for an impossible position or one vaguer than 100 m.
 
+The app sends it for every order taken while location is allowed, also when the person has not started their day.
+
+## The office
+
+For the web POS's staff map. Both need `staff.locate`, which only an Administrator has until it is given to another role.
+
+### `GET /staff`
+
+→ `{ date, serverTime, totals: { working, orders, total, cashReceived, visits }, staff: [...] }`, for the shop's today.
+
+Each person: `{ userId, name, state, startedAt, endedAt, last, orders, total, cashReceived, visits, visiting }`.
+- `state` is `NOT_STARTED`, `WORKING`, `SILENT` (a day is open, but no position for over 10 minutes) or `ENDED`.
+- `last` is the latest position of that working day, with `battery` and `mocked` (Android said another app supplied it), or null.
+- `visiting` is `{ customerName, since }` while they are checked in somewhere.
+- Orders the office rejected or that expired are not counted, as on the order list.
+- Active order bookers are always listed. Anybody else is listed on a day they worked or took an order.
+
+### `GET /staff/:id/day?date=YYYY-MM-DD`
+
+→ `{ userId, name, date, distanceMetres, sessions, points, visits, orders }`. Visits and orders have a `position`, or null.
+
+- For today, `sessions` also holds a day that began last night and is still going on.
+- `orders` holds every order of the day with its `state`, also rejected and expired ones. The POS deletes a closed order after 30 days.
+- A date that does not exist answers 422.
+
 ## What is kept
 
 The detailed points of a day are deleted 90 days after it, when somebody starts a new one; its distance is stored first. There is no background job for it, because
@@ -145,11 +170,12 @@ the server may run without a permanent process. Days, distances, visits and loca
 
 ## Putting it live
 
-One migration, `20261225000000_field_gps`: six new tables, nothing existing changed. Apply it before the new server code
+Two migrations: `20261225000000_field_gps` adds six new tables and changes nothing existing, and `20261226000000_staff_locate`
+gives the Administrator role `staff.locate`. Apply them before the new server code
 (`docs/DEPLOYMENT.md`, or section 4 of `docs/VERCEL-BACKEND.md`), after a backup.
 
 ## Copying this to ZarCloud
 
-ZarCloud was forked before this existed. It needs the `gps` folder, the models at the end of `schema.prisma` with their
+ZarCloud was forked before this existed. It needs the `gps` folder, the `staff.locate` permission, the models at the end of `schema.prisma` with their
 back-relations on `User` and `Customer`, a migration, the two lines in `app.ts`, and the tests. Every table there also
 needs the shop's own key, as its other tables have.

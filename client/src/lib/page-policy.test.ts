@@ -66,3 +66,15 @@ describe('the page policy in vercel.json', () => {
     }
   });
 });
+
+describe('the staff map in the page policy', () => {
+  const policy = (JSON.parse(vercelConfig).headers as { headers: { key: string; value: string }[] }[])
+    .flatMap((rule) => rule.headers)
+    .find((header) => header.key === 'Content-Security-Policy')?.value;
+  const sources = (name: string) => policy?.split(';').map((part) => part.trim().split(/\s+/)).find(([directive]) => directive === name);
+
+  it('lets the map be read from its one address, and its worker from the site itself', () => {
+    expect(sources('connect-src')).toContain('https://tiles.openfreemap.org');
+    expect(sources('worker-src')).toEqual(['worker-src', "'self'"]);
+  });
+});

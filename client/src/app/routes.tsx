@@ -16,6 +16,7 @@ import { CustomersPage } from '@/features/customers/customers-page';
 import { BookOrderPage } from '@/features/bookings/book-order-page';
 import { BookedOrdersPage } from '@/features/bookings/booked-orders-page';
 import { BookingReviewPage } from '@/features/bookings/booking-review-page';
+import { StaffMapPage } from '@/features/staff-map/staff-map-page';
 import { ProductsPage } from '@/features/products/products-page';
 import { ProductDetailPage } from '@/features/products/product-detail-page';
 import { ProductFormPage } from '@/features/products/product-form-page';
@@ -80,6 +81,10 @@ export function AppRoutes() {
           <Route element={<RequirePermission anyOf={[PERMISSIONS.BOOKINGS_REVIEW]} />}>
             <Route path="/bookings" element={<BookedOrdersPage />} />
             <Route path="/bookings/:id" element={<BookingReviewPage />} />
+          </Route>
+          {/* Location is private: its own permission, held only by an administrator until granted. */}
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.STAFF_LOCATE]} />}>
+            <Route path="/staff-map" element={<StaffMapPage />} />
           </Route>
           <Route
             element={
