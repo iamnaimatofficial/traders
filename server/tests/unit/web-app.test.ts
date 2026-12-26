@@ -179,15 +179,16 @@ describe('the page policy when pictures live on a media domain', () => {
     const csp = contentSecurityPolicy(html);
 
     expect(csp).toContain("img-src 'self' data: blob:;");
-    expect(csp).toContain("connect-src 'self';");
-    expect(csp).not.toContain('https:');
+    expect(csp).toContain("connect-src 'self' https://tiles.openfreemap.org; worker-src 'self';");
+    // The staff map's streets are the one address outside the shop's own.
+    expect(csp.match(/https:[^ ;]+/g)).toEqual(['https://tiles.openfreemap.org']);
   });
 
   it('lets the page show pictures from the media domain, and the service worker keep them for offline use', () => {
     const csp = contentSecurityPolicy(html, MEDIA);
 
     expect(csp).toContain(`img-src 'self' data: blob: ${MEDIA};`);
-    expect(csp).toContain(`connect-src 'self' ${MEDIA};`);
+    expect(csp).toContain(`connect-src 'self' ${MEDIA} https://tiles.openfreemap.org;`);
   });
 
   it('opens nothing else', () => {

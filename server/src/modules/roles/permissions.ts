@@ -59,6 +59,9 @@ export const PERMISSIONS = {
   /** Cost prices, stock value at cost and profit. Without it the server leaves them out. */
   COSTS_VIEW: 'costs.view',
 
+  /** Where the order bookers are during their working day. */
+  STAFF_LOCATE: 'staff.locate',
+
   // --- Payroll ------------------------------------------------------------
   /** Read pay, deductions and payslips for the whole staff. */
   PAYROLL_VIEW: 'payroll.view',
@@ -159,6 +162,11 @@ export const PERMISSION_CATALOGUE: PermissionGroup[] = [
         key: PERMISSIONS.COSTS_VIEW,
         label: 'See cost prices and profit',
         description: 'Cost prices, stock value at cost, what deliveries cost, supplier statements and profit. Without it these are hidden.',
+      },
+      {
+        key: PERMISSIONS.STAFF_LOCATE,
+        label: 'See staff on the map',
+        description: 'Where each order booker is during their working day, the way they went, and the shops they called at. Location is private: grant this only to whoever manages the round.',
       },
     ],
   },

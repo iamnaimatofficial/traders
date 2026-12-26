@@ -17,6 +17,9 @@ const API_PATHS = /^\/(api|uploads)(\/|$)/;
 
 const ONE_YEAR_MS = 365 * 24 * 60 * 60 * 1000;
 
+/** Where the staff map's pictures of streets come from. */
+const MAP_ORIGIN = 'https://tiles.openfreemap.org';
+
 const PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=()';
 
 /**
@@ -54,7 +57,8 @@ export function contentSecurityPolicy(html: string, mediaOrigin?: string): strin
     "style-src 'self' 'unsafe-inline'",
     `img-src 'self' data: blob:${media}`,
     "font-src 'self'",
-    `connect-src 'self'${media}`,
+    `connect-src 'self'${media} ${MAP_ORIGIN}`,
+    "worker-src 'self'",
     "frame-src 'self' blob:",
     "object-src 'none'",
     "base-uri 'self'",

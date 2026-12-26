@@ -1,8 +1,8 @@
 import type { Prisma, TrackingEndReason } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
-import { conflict, notFound } from '../../utils/app-error.js';
-import { localDateBounds } from '../../utils/date-range.js';
+import { conflict, notFound, unprocessable } from '../../utils/app-error.js';
+import { localDateBounds, localDateKey } from '../../utils/date-range.js';
 import type { Actor } from '../bookings/booking.service.js';
 import { getBusinessTimezone } from '../business/business.service.js';
 import { isDuplicate } from './duplicate.js';
@@ -257,25 +257,28 @@ export async function myLocation(actor: Actor): Promise<TracePoint | null> {
   return day?.points[0] ?? null;
 }
 
-export interface DayHistory {
-  date: string;
+/** A calendar day in the shop's time zone, as the instants that bound it. */
+export async function dayBounds(date: string): Promise<{ start: Date; end: Date }> {
+  const timeZone = await getBusinessTimezone();
+  const { start, end } = localDateBounds(date, date, timeZone);
+  // Without this, 31 February would quietly mean 3 March.
+  if (!start || !end || localDateKey(start, timeZone) !== date) throw unprocessable('Choose a real date.', { fieldErrors: { date: ['Choose a real date.'] } });
+  return { start, end };
+}
+
+export interface DayRoute {
   distanceMetres: number;
   sessions: (SessionView & Trace)[];
   points: TracePoint[];
-  visits: VisitView[];
 }
 
-/** One calendar day in the shop's time zone. A working day belongs to the date it started on. */
-export async function myHistory(date: string, actor: Actor): Promise<DayHistory> {
-  const { start, end } = localDateBounds(date, date, await getBusinessTimezone());
-  const [rows, visits] = await Promise.all([
-    prisma.trackingSession.findMany({
-      where: { userId: actor.id, startedAt: { gte: start, lt: end } },
-      orderBy: { startedAt: 'asc' },
-      select: { ...sessionSelect, distanceMetres: true, points: { select: traceSelect, orderBy: { recordedAt: 'asc' } } },
-    }),
-    listVisits(actor, start, end),
-  ]);
+/** The working days somebody started in a span of time, and the way they went. */
+export async function routeOf(userId: string, start: Date, end: Date): Promise<DayRoute> {
+  const rows = await prisma.trackingSession.findMany({
+    where: { userId, startedAt: { gte: start, lt: end } },
+    orderBy: { startedAt: 'asc' },
+    select: { ...sessionSelect, distanceMetres: true, points: { select: traceSelect, orderBy: { recordedAt: 'asc' } } },
+  });
 
   const sessions = rows.map(({ points, ...session }) => {
     const trace = traceRoute(points, session);
@@ -284,10 +287,20 @@ export async function myHistory(date: string, actor: Actor): Promise<DayHistory>
   });
 
   return {
-    date,
     distanceMetres: sessions.reduce((sum, session) => sum + session.distanceMetres, 0),
     sessions,
     points: rows.flatMap(({ points }) => points),
-    visits,
   };
+}
+
+export interface DayHistory extends DayRoute {
+  date: string;
+  visits: VisitView[];
+}
+
+/** One calendar day of the actor's own. A working day belongs to the date it started on. */
+export async function myHistory(date: string, actor: Actor): Promise<DayHistory> {
+  const { start, end } = await dayBounds(date);
+  const [route, visits] = await Promise.all([routeOf(actor.id, start, end), listVisits(actor, start, end)]);
+  return { date, ...route, visits };
 }

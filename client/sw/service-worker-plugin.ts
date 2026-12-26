@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Plugin } from 'vite';
+import { neededOffline } from '../src/lib/offline-files';
 
 /**
  * Writes `sw.js` at the end of a production build.
@@ -36,7 +37,7 @@ export function serviceWorkerPlugin({ template, publicDir }: { template: string;
     // After Vite's own HTML plugin, so index.html is in the bundle with its final content.
     enforce: 'post',
     generateBundle(_options, bundle) {
-      const built = Object.keys(bundle).filter((file) => !file.endsWith('.map') && file !== 'sw.js');
+      const built = Object.keys(bundle).filter(neededOffline);
       const files = [...new Set([...built, ...listPublic(publicDir)])].map((file) => `/${file}`).sort();
 
       const hash = createHash('sha256');

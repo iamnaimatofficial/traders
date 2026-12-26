@@ -80,6 +80,19 @@ export function sessionLimit(session: { startedAt: Date; endedAt: Date | null })
   return new Date(session.endedAt ? Math.min(session.endedAt.getTime(), longest) : longest);
 }
 
+export type StaffState = 'NOT_STARTED' | 'WORKING' | 'SILENT' | 'ENDED';
+
+/** What the office is told about somebody: whether they are at work, and whether their phone is heard from. */
+export function staffState(
+  day: { startedAt: Date; endedAt: Date | null } | null,
+  lastAt: Date | null,
+  now: Date,
+): StaffState {
+  if (!day) return 'NOT_STARTED';
+  if (day.endedAt || sessionLimit(day) <= now) return 'ENDED';
+  return now.getTime() - (lastAt ?? day.startedAt).getTime() > GPS.GAP_MS ? 'SILENT' : 'WORKING';
+}
+
 /** Why a point is not kept, or null when it is. */
 export function judgePoint(
   point: TracePoint,

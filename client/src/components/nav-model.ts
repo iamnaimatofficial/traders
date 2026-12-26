@@ -6,6 +6,7 @@ import {
   ClipboardList,
   Landmark,
   LayoutDashboard,
+  MapPinned,
   Package,
   Banknote,
   Receipt,
@@ -103,6 +104,14 @@ export const NAV_GROUPS: NavGroup[] = [
         available: true,
         badge: 'pendingBookings',
         keywords: ['order', 'booking', 'approve', 'confirm'],
+      },
+      {
+        to: '/staff-map',
+        label: 'Staff map',
+        icon: MapPinned,
+        anyOf: [PERMISSIONS.STAFF_LOCATE],
+        available: true,
+        keywords: ['gps', 'location', 'tracking', 'booker', 'where', 'route', 'visit'],
       },
       {
         to: '/sales-invoices',

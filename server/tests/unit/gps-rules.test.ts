@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkPlace, judgePoint, metresBetween, traceRoute, validPosition } from '../../src/modules/gps/gps.rules.js';
+import { checkPlace, judgePoint, metresBetween, staffState, traceRoute, validPosition } from '../../src/modules/gps/gps.rules.js';
 import type { TracePoint } from '../../src/modules/gps/gps.rules.js';
 
 /** The rules a recorded position has to pass, and how a day's distance is added up. */
@@ -140,5 +140,26 @@ describe('checkPlace', () => {
   it('says when there is nothing to compare', () => {
     expect(checkPlace({ ...saved, accuracy: 5 }, null)).toEqual({ place: 'NO_SAVED_LOCATION', distanceMetres: null });
     expect(checkPlace(null, saved)).toEqual({ place: 'NO_POSITION', distanceMetres: null });
+  });
+});
+
+describe('staffState', () => {
+  const minutes = (count: number) => new Date(T0.getTime() + count * 60_000);
+  const open = { startedAt: T0, endedAt: null };
+
+  it('says whether somebody is working, and whether their phone is heard from', () => {
+    expect(staffState(null, null, T0)).toBe('NOT_STARTED');
+    expect(staffState(open, minutes(50), minutes(60))).toBe('WORKING');
+    expect(staffState(open, minutes(49), minutes(60))).toBe('SILENT');
+    expect(staffState({ startedAt: T0, endedAt: minutes(60) }, minutes(59), minutes(60))).toBe('ENDED');
+  });
+
+  it('gives a day that has just started time for its first position', () => {
+    expect(staffState(open, null, minutes(5))).toBe('WORKING');
+    expect(staffState(open, null, minutes(11))).toBe('SILENT');
+  });
+
+  it('counts a forgotten day as over after 16 hours', () => {
+    expect(staffState(open, minutes(16 * HOUR_MIN), minutes(16 * HOUR_MIN))).toBe('ENDED');
   });
 });
