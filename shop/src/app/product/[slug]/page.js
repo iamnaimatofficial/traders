@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Banknote, ChevronRight, Truck } from 'lucide-react';
-import { getProduct, getProducts } from '@/data/catalogue';
+import { getProduct, getProducts, getShop } from '@/data/catalogue';
 import { applyFilters } from '@/lib/filters';
 import { formatRupees } from '@/lib/money';
 import { orPlaceholder } from '@/lib/paths';
@@ -22,6 +22,7 @@ export const generateStaticParams = async () => orPlaceholder(await getProducts(
 const describe = ({ name, units }) => `${name}. ${units.map((unit) => `${unit.name} ${formatRupees(unit.price)}`).join(', ')}. Live stock and cash on delivery.`;
 
 export async function generateMetadata({ params }) {
+  if ((await getShop()).away) return {};
   const product = await findProduct(params);
   return pageMetadata({ title: product.name, description: describe(product), path: `/product/${product.slug}` });
 }

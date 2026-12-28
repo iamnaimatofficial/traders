@@ -16,6 +16,7 @@
 # next.js
 /.next/
 /.next-pos/
+/.next-pos-away/
 /out/
 
 # production

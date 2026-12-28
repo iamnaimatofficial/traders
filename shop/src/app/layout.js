@@ -3,6 +3,7 @@ import { getShop } from '@/data/catalogue';
 import { publicSettings, settings } from '@/lib/settings';
 import { rootMetadata } from '@/lib/seo';
 import { KeepTabsTogether } from '@/stores/hydrated';
+import { ShopAway } from '@/components/shop-away';
 import { ShopProvider } from '@/components/shop-provider';
 import { OfflineNotice } from '@/components/layout/notices';
 import { SiteFooter } from '@/components/layout/site-footer';
@@ -18,7 +19,7 @@ export const viewport = { themeColor: '#131624', viewportFit: 'cover' };
 const NOTICE = settings.pos ? 'This shop is not open yet. Please do not order.' : 'Test shop. Orders are not sent.';
 
 export default async function RootLayout({ children, panel }) {
-  const { products, minimumOrder } = await getShop();
+  const { products, minimumOrder, away } = await getShop();
   return (
     <html lang="en" className={inter.variable}>
       <body>
@@ -29,11 +30,17 @@ export default async function RootLayout({ children, panel }) {
           <div className="flex min-h-dvh flex-col">
             {!settings.live && <aside aria-label="Notice" className="bg-navy px-4 py-1.5 text-center text-[13px] leading-5 text-on-navy">{NOTICE}</aside>}
             <OfflineNotice />
-            <SiteHeader />
-            {children}
-            <SiteFooter />
+            {away ? (
+              <ShopAway />
+            ) : (
+              <>
+                <SiteHeader />
+                {children}
+                <SiteFooter />
+              </>
+            )}
           </div>
-          {panel}
+          {!away && panel}
           <KeepTabsTogether />
         </ShopProvider>
       </body>

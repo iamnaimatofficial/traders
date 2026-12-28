@@ -1,5 +1,5 @@
 import { notFound } from 'next/navigation';
-import { getCategories, getProducts } from '@/data/catalogue';
+import { getCategories, getProducts, getShop } from '@/data/catalogue';
 import { orPlaceholder } from '@/lib/paths';
 import { breadcrumbJsonLd, pageMetadata } from '@/lib/seo';
 import { JsonLd } from '@/components/json-ld';
@@ -14,6 +14,7 @@ const findCategory = async (params) => {
 export const generateStaticParams = async () => orPlaceholder(await getCategories());
 
 export async function generateMetadata({ params }) {
+  if ((await getShop()).away) return {};
   const { slug, name } = await findCategory(params);
   return pageMetadata({ title: name, description: `${name}, with live prices and stock. Order online and pay cash on delivery.`, path: `/category/${slug}` });
 }

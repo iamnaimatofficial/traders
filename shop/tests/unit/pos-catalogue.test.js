@@ -127,6 +127,43 @@ describe('while the POS is away', () => {
     const { getShop } = await pos(away);
     await expect(getShop()).rejects.toThrow('The POS did not answer.');
   });
+
+  describe('while the shop is being built', () => {
+    const building = () => {
+      vi.stubEnv('NEXT_PHASE', 'phase-production-build');
+      return vi.spyOn(console, 'warn').mockImplementation(() => {});
+    };
+    afterEach(() => vi.restoreAllMocks());
+    const refuse = (status, message) => async () => Response.json({ error: { message } }, { status });
+
+    test('the build goes on, with a shop that says it is away', async () => {
+      building();
+      const { getCategories, getProducts, getShop } = await pos(away);
+      expect(await getShop()).toEqual({ products: [], categories: [], minimumOrder: 0, away: true });
+      expect(await getProducts()).toEqual([]);
+      expect(await getCategories()).toEqual([]);
+    });
+
+    test.each([
+      [404, 'The requested endpoint does not exist.', 'SHOP_API_KEY'],
+      [401, 'The online shop’s key is not right.', 'POS_KEY'],
+    ])('a %i in the build log says what to put right', async (status, message, setting) => {
+      const warned = building();
+      const { getShop } = await pos(refuse(status, message));
+      expect((await getShop()).away).toBe(true);
+      const said = warned.mock.calls.flat().join(' ');
+      expect(said).toContain(message);
+      expect(said).toContain(setting);
+      expect(said).not.toContain('k'.repeat(32));
+    });
+
+    test('a POS that answers is shown as always', async () => {
+      building();
+      const { getShop } = await pos(async () => Response.json({ data: posAnswer }));
+      expect((await getShop()).away).toBeUndefined();
+      expect((await getShop()).products).toHaveLength(3);
+    });
+  });
 });
 
 describe('settings', () => {

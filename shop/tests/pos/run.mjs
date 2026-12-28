@@ -18,6 +18,8 @@ const serverRoot = path.resolve(shopRoot, '../server');
 const POS = 4012;
 const DOOR = 4011; // The shop goes through here, so a test can shut it.
 const SHOP = 3101;
+const AWAY_DOOR = 4013; // A second shop, built while its door is shut.
+const AWAY_SHOP = 3102;
 const KEY = 'browser-test-key-0123456789-abcdefghijk';
 const OWNER = { email: 'owner@shop.test', password: 'CorrectHorse1!' };
 
@@ -52,13 +54,13 @@ async function emptyDatabase() {
   execSync('npx prisma migrate deploy', { cwd: serverRoot, env: { ...process.env, DATABASE_URL }, stdio: 'ignore' });
 }
 
-/** "up", "down" (nobody answers), or "lose": the next order arrives, but its answer never comes back. */
-let door = 'up';
-const between = createServer((from, to) => {
+/** "up", "down" (nobody answers), "off" (the POS has no online shop), or "lose": the next order arrives, but its answer never comes back. */
+const makeDoor = (door) => createServer((from, to) => {
   if (from.url === '/__door') {
     from.on('data', (mode) => (door = String(mode))).on('end', () => to.end());
     return;
   }
+  if (door === 'off') return void to.writeHead(404, { 'content-type': 'application/json' }).end('{"error":{"code":"NOT_FOUND","message":"The requested endpoint does not exist."}}');
   if (door === 'down') return void from.socket.destroy();
   const lose = door === 'lose' && from.url === '/api/shop/orders';
   if (lose) door = 'up';
@@ -70,6 +72,9 @@ const between = createServer((from, to) => {
     }).on('error', () => from.socket.destroy()),
   );
 });
+
+const between = makeDoor('up');
+const betweenAway = makeDoor('off');
 
 async function fill() {
   const ask = async (method, url, body, cookie) => {
@@ -118,7 +123,7 @@ async function fill() {
   const picture = new FormData();
   picture.append('image', new Blob([readFileSync(path.join(shopRoot, 'public/icon-192.png'))], { type: 'image/png' }), 'nimko.png');
   await ask('POST', `/products/${products.steady.id}/image`, picture, cookies);
-  return { products, customer: customer.id, cookies, pos: `http://127.0.0.1:${POS}`, door: `http://127.0.0.1:${DOOR}/__door` };
+  return { products, customer: customer.id, cookies, pos: `http://127.0.0.1:${POS}`, door: `http://127.0.0.1:${DOOR}/__door`, awayDoor: `http://127.0.0.1:${AWAY_DOOR}/__door`, awayShop: `http://localhost:${AWAY_SHOP}` };
 }
 
 const options = process.argv.slice(2);
@@ -133,14 +138,19 @@ try {
   start('pos', ['--import', 'tsx', 'src/server.ts'], serverRoot, posEnv);
   await answers(`http://127.0.0.1:${POS}/api/health`);
   await new Promise((done) => between.listen(DOOR, '127.0.0.1', done));
+  await new Promise((done) => betweenAway.listen(AWAY_DOOR, '127.0.0.1', done));
   const filled = await fill();
 
   const shopEnv = { SHOP_LIVE: 'false', SHOP_URL: `http://localhost:${SHOP}`, POS_URL: `http://127.0.0.1:${DOOR}`, POS_KEY: KEY, PICTURES_URL: '', SHOP_PHONE: '03001234567', SHOP_BUILD_DIR: '.next-pos', NEXT_TELEMETRY_DISABLED: '1' };
   const next = path.join(shopRoot, 'node_modules/next/dist/bin/next');
-  const built = start('build', [next, 'build'], shopRoot, shopEnv);
-  if (await new Promise((done) => built.on('exit', done))) throw new Error(`The shop did not build.\n${readFileSync(path.join(work, 'build.log'), 'utf8').slice(-3000)}`);
-  start('shop', [next, 'start', '-p', String(SHOP)], shopRoot, shopEnv);
-  await answers(`http://localhost:${SHOP}/`);
+  const awayEnv = { ...shopEnv, SHOP_URL: `http://localhost:${AWAY_SHOP}`, POS_URL: `http://127.0.0.1:${AWAY_DOOR}`, SHOP_BUILD_DIR: '.next-pos-away' };
+  const open = async (name, port, env) => {
+    const built = start(`${name}-build`, [next, 'build'], shopRoot, env);
+    if (await new Promise((done) => built.on('exit', done))) throw new Error(`The shop did not build.\n${readFileSync(path.join(work, `${name}-build.log`), 'utf8').slice(-3000)}`);
+    start(name, [next, 'start', '-p', String(port)], shopRoot, env);
+    await answers(`http://localhost:${port}/`);
+  };
+  await Promise.all([open('shop', SHOP, shopEnv), open('away', AWAY_SHOP, awayEnv)]);
 
   const tests = spawn(process.execPath, [path.join(shopRoot, 'node_modules/@playwright/test/cli.js'), 'test', '-c', 'tests/pos', ...options.filter((option) => option !== '--keep')], {
     cwd: shopRoot,
@@ -153,8 +163,10 @@ try {
     await new Promise((done) => process.once('SIGINT', done));
   }
 } finally {
-  between.closeAllConnections();
-  between.close();
+  for (const each of [between, betweenAway]) {
+    each.closeAllConnections();
+    each.close();
+  }
   for (const child of running) child.kill();
   if (!failed) rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
 }

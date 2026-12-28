@@ -8,6 +8,7 @@ const eslintConfig = defineConfig([
     // Default ignores of eslint-config-next:
     ".next/**",
     ".next-pos/**",
+    ".next-pos-away/**",
     "out/**",
     "build/**",
     "next-env.d.ts",
