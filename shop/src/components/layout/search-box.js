@@ -3,6 +3,7 @@
 import { Suspense, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Search } from 'lucide-react';
+import { changeFilters } from '@/lib/address';
 import { readFilters, writeFilters } from '@/lib/filters';
 import { cn } from '@/lib/utils';
 
@@ -39,23 +40,18 @@ function LiveSearch({ className }) {
   const [typed, setTyped] = useState(null);
   const value = typed ?? (listing ? filters.q : '');
 
-  const show = (q) => {
-    const query = writeFilters({ ...filters, q });
-    window.history.replaceState(null, '', query ? `${LIST}?${query}` : LIST);
-  };
-
   return (
     <Field
       className={className}
       value={value}
       onChange={(event) => {
         setTyped(event.target.value);
-        if (listing) show(event.target.value);
+        if (listing) changeFilters({ q: event.target.value });
       }}
       onBlur={() => listing && setTyped(null)}
       onSubmit={(event) => {
         event.preventDefault();
-        if (listing) show(value);
+        if (listing) changeFilters({ q: value });
         else router.push(value.trim() ? `${LIST}?${writeFilters({ q: value.trim(), stock: null, price: [], sort: 'popular' })}` : LIST);
         setTyped(null);
         event.currentTarget.querySelector('input').blur();

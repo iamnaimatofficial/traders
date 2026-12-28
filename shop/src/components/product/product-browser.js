@@ -4,7 +4,8 @@ import { Suspense, useId, useLayoutEffect, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Search, SlidersHorizontal } from 'lucide-react';
-import { NO_FILTERS, applyFilters, countFilters, packetPrices, readFilters, writeFilters } from '@/lib/filters';
+import { changeFilters } from '@/lib/address';
+import { NO_FILTERS, applyFilters, countFilters, packetPrices, readFilters } from '@/lib/filters';
 import { count } from '@/lib/words';
 import { cn } from '@/lib/utils';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -25,13 +26,13 @@ function Tick({ checked, onChange, children }) {
   );
 }
 
-function Filters({ filters, change, prices, heading: Heading = 'h2' }) {
-  const toggle = (price, on) => change({ price: on ? [...filters.price, price].toSorted((a, b) => a - b) : filters.price.filter((each) => each !== price) });
+function Filters({ filters, prices, heading: Heading = 'h2' }) {
+  const toggle = (price, on) => changeFilters((now) => ({ price: on ? [...new Set([...now.price, price])].toSorted((a, b) => a - b) : now.price.filter((each) => each !== price) }));
   return (
     <>
       <div>
         <Heading className="pb-1 text-base leading-5.5 font-bold">Availability</Heading>
-        <Tick checked={filters.stock === 'in'} onChange={(on) => change({ stock: on ? 'in' : null })}>
+        <Tick checked={filters.stock === 'in'} onChange={(on) => changeFilters({ stock: on ? 'in' : null })}>
           In stock only
         </Tick>
       </div>
@@ -57,12 +58,6 @@ function View({ products, categories, current, title, filters }) {
 
   // Next.js keeps a page it leaves. The filters must not be open when the customer comes back.
   useLayoutEffect(() => () => setChoosing(false), []);
-
-  // Only the address changes, so the list answers at once without asking the server.
-  const change = (part) => {
-    const query = writeFilters({ ...filters, ...part });
-    window.history.replaceState(null, '', query ? `?${query}` : window.location.pathname);
-  };
 
   return (
     <>
@@ -94,7 +89,7 @@ function View({ products, categories, current, title, filters }) {
               </Link>
             ))}
           </div>
-          <Filters filters={filters} change={change} prices={prices} />
+          <Filters filters={filters} prices={prices} />
         </aside>
         <main id="main" className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 lg:pb-4.5">
@@ -114,14 +109,14 @@ function View({ products, categories, current, title, filters }) {
                 <SheetContent side="bottom" className="rounded-t-[20px] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
                   <SheetTitle className="pb-4">Filters</SheetTitle>
                   <div className="flex flex-col gap-4">
-                    <Filters filters={filters} change={change} prices={prices} heading="h3" />
+                    <Filters filters={filters} prices={prices} heading="h3" />
                   </div>
                   <SheetClose render={<Button className="mt-5 w-full" />}>Show {count(shown.length, 'product')}</SheetClose>
                 </SheetContent>
               </Sheet>
               <label className="flex flex-1 items-center gap-2.5 text-[15px] text-quiet max-sm:justify-end">
                 <span className="max-lg:sr-only">Sort by</span>
-                <NativeSelect value={filters.sort} onChange={(event) => change({ sort: event.target.value })}>
+                <NativeSelect value={filters.sort} onChange={(event) => changeFilters({ sort: event.target.value })}>
                   {Object.entries(SORT_NAMES).map(([value, name]) => (
                     <NativeSelectOption key={value} value={value}>
                       {name}

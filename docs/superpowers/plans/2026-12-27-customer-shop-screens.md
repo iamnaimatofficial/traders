@@ -162,7 +162,7 @@ expect(applyFilters(products, { stock: 'in' })).toHaveLength(13);
 
 ### Result, 27 December 2026
 
-- 98 unit tests and 82 browser tests (phone and computer). Lighthouse, phone setting, live settings: home 96 speed, product page 99; accessibility, best practices and SEO 100 on both.
+- 100 unit tests and 82 browser tests (phone and computer). Lighthouse, phone setting, live settings: home 96 speed, product page 99; accessibility, best practices and SEO 100 on both.
 - One independent review: 15 findings, all fixed.
 - Changed from the plan: "Order again" adds to the cart instead of replacing it; native select and radio buttons; an unknown product answers 200 with `noindex` on its first visit; `SHOP_LIVE=true` refuses orders until the POS is connected; the build stops when it is live without a real `SHOP_URL`.
 

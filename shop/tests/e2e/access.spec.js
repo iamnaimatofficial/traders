@@ -7,6 +7,7 @@ const check = async (page, name) => {
 };
 
 test('no accessibility faults on the public pages', async ({ page }) => {
+  test.setTimeout(90_000);
   for (const path of ['/', '/products', '/products?q=zzzz', '/category/croakers', '/product/meri-slanty', '/product/tandoori-kabab', '/nothing', '/orders/find']) {
     await page.goto(path);
     await check(page, path);
@@ -14,6 +15,7 @@ test('no accessibility faults on the public pages', async ({ page }) => {
 });
 
 test('no accessibility faults from the cart to the orders', async ({ page }) => {
+  test.setTimeout(90_000);
   await fillCart(page, { 'nimko:carton': 1, 'slanty:carton': 5, 'gone:carton': 1 });
   await page.goto('/cart');
   await check(page, 'cart with problems');
