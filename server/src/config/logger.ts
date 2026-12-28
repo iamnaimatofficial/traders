@@ -1,6 +1,23 @@
 import { pino } from 'pino';
 import { env } from './env.js';
 
+/** What never reaches the log, whoever writes the line. */
+export const LOG_REDACTION = {
+  paths: [
+    'req.headers.cookie',
+    'req.headers.authorization',
+    'req.headers["x-shop-key"]',
+    'res.headers["set-cookie"]',
+    'password',
+    'passwordHash',
+    '*.password',
+    '*.passwordHash',
+    'token',
+    '*.token',
+  ],
+  censor: '[redacted]',
+};
+
 /**
  * Application logger.
  *
@@ -11,20 +28,7 @@ import { env } from './env.js';
 export const logger = pino({
   level: env.isTest ? 'silent' : env.LOG_LEVEL,
   base: { service: 'naimat-api' },
-  redact: {
-    paths: [
-      'req.headers.cookie',
-      'req.headers.authorization',
-      'res.headers["set-cookie"]',
-      'password',
-      'passwordHash',
-      '*.password',
-      '*.passwordHash',
-      'token',
-      '*.token',
-    ],
-    censor: '[redacted]',
-  },
+  redact: LOG_REDACTION,
   ...(env.isProduction
     ? {}
     : {

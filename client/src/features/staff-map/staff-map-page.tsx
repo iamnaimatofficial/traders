@@ -1,5 +1,4 @@
-import { Component, Suspense, lazy, useMemo, useState } from 'react';
-import type { ReactNode } from 'react';
+import { Suspense, lazy, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronUp } from 'lucide-react';
@@ -12,28 +11,15 @@ import { initials } from '@/lib/format';
 import { useTheme } from '@/lib/theme';
 import { useMediaQuery } from '@/lib/use-media-query';
 import type { MapPin } from './map-canvas';
+import { MapGuard } from './map-guard';
 import { StaffDayView } from './staff-day-view';
 import { StaffFigures } from './staff-figures';
 import { StaffList } from './staff-list';
 import { fetchStaffBoard, fetchStaffDay, staffBoardQueryKey, staffDayQueryKey } from './staff-map.api';
-import type { StaffBoard, StaffDay } from './staff-map.api';
-import { STATE_TONE, routeLines, stateText } from './staff-words';
+import type { StaffBoard } from './staff-map.api';
+import { STATE_TONE, pinsOfDay, routeLines, stateText } from './staff-words';
 
 const MapCanvas = lazy(() => import('./map-canvas'));
-
-/** The map's files are fetched only here. When they cannot be, the list must stay. */
-class MapGuard extends Component<{ onFail: () => void; children: ReactNode }, { failed: boolean }> {
-  override state = { failed: false };
-  static getDerivedStateFromError() {
-    return { failed: true };
-  }
-  override componentDidCatch() {
-    this.props.onFail();
-  }
-  override render() {
-    return this.state.failed ? null : this.props.children;
-  }
-}
 
 const REFRESH_MS = 30_000;
 const NO_LINES: [number, number][][] = [];
@@ -56,17 +42,6 @@ function pinsOf(board: StaffBoard, timeZone: string | undefined, onPick: (userId
       ? [{ id: userId, latitude: last.latitude, longitude: last.longitude, label: initials(name), title, tone: STATE_TONE[state], large: true, onPick: () => onPick(userId) }]
       : [];
   });
-}
-
-function pinsOfDay(day: StaffDay): MapPin[] {
-  return [
-    ...day.visits.flatMap(({ id, customer, position }, index) =>
-      position ? [{ id, ...position, label: String(index + 1), title: customer.name, tone: 'violet' as const }] : [],
-    ),
-    ...day.orders.flatMap(({ id, number, customerName, position }) =>
-      position ? [{ id, ...position, label: 'O', title: `${number}, ${customerName}`, tone: 'info' as const, beside: true }] : [],
-    ),
-  ];
 }
 
 /**

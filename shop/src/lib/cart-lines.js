@@ -1,6 +1,5 @@
-import { maxQuantity } from './stock';
-
-export const MAX_ITEMS = 9999;
+import { add, multiply } from './money';
+import { MAX_ITEMS, maxQuantity } from './stock';
 
 export const lineKey = (productId, unitId) => `${productId}:${unitId}`;
 
@@ -19,9 +18,9 @@ export function roomFor(items, product, unitId) {
   for (const [key, quantity] of Object.entries(items)) {
     const unit = product.units.find((each) => key === lineKey(product.id, each.id));
     if (!unit) continue;
-    const packets = Math.min(quantity, maxQuantity(product, unit.id, used)) * unit.size;
-    used += packets;
-    if (unit.id !== unitId) elsewhere += packets;
+    const amount = Math.min(quantity, maxQuantity(product, unit.id, used)) * unit.size;
+    used += amount;
+    if (unit.id !== unitId) elsewhere += amount;
   }
   return Math.min(MAX_ITEMS, maxQuantity(product, unitId, elsewhere));
 }
@@ -30,8 +29,11 @@ export function roomFor(items, product, unitId) {
 export const stillSold = (lines, products) =>
   Object.fromEntries(lines.filter(({ key }) => products.some((product) => product.units.some((unit) => key === lineKey(product.id, unit.id)))).map(({ key, quantity }) => [key, quantity]));
 
-/** Puts today's prices and stock beside what the customer saved. A cart never holds a price of its own. */
-export function buildCart(items, products) {
+/**
+ * Puts today's prices and stock beside what the customer saved. A cart never holds a price of its own.
+ * `found` is what the POS said about this very cart: it knows of changes the page has not seen yet.
+ */
+export function buildCart(items, products, minimumOrder = 0, found = []) {
   const byId = new Map(products.map((product) => [product.id, product]));
   const taken = new Map();
   const lines = [];
@@ -41,17 +43,23 @@ export function buildCart(items, products) {
     const [productId, unitId] = key.split(':');
     const product = byId.get(productId);
     const unit = product?.units.find((each) => each.id === unitId);
-    if (!unit) {
+    const known = found.find((problem) => problem.key === key);
+    if (!unit || known?.kind === 'gone') {
       problems.push({ key, kind: 'gone' });
       continue;
     }
     const used = taken.get(productId) ?? 0;
-    const left = maxQuantity(product, unitId, used);
-    const problem = quantity > left ? { key, kind: 'less', left } : null;
+    // Without a number, all that is known is that it is fewer than this.
+    const most = known ? (known.left ?? quantity - 1) : Infinity;
+    const left = Math.min(most, maxQuantity(product, unitId, used));
+    const problem = quantity > left ? { kind: 'less', key, left: known?.left === null ? null : left } : null;
     if (problem) problems.push(problem);
     taken.set(productId, used + Math.min(quantity, left) * unit.size);
-    lines.push({ key, product, unit, quantity, sum: unit.price * quantity, room: roomFor(items, product, unitId), problem });
+    lines.push({ key, product, unit, quantity, sum: multiply(unit.price, quantity), room: Math.min(most, roomFor(items, product, unitId)), problem });
   }
 
-  return { lines, total: lines.reduce((sum, line) => sum + line.sum, 0), count: Object.keys(items).length, problems };
+  const total = add(lines.map((line) => line.sum));
+  // Said last: what an item that changed does to the total comes first.
+  if (lines.length > 0 && problems.length === 0 && total < minimumOrder) problems.push({ kind: 'minimum', minimum: minimumOrder, missing: add([minimumOrder, -total]) });
+  return { lines, total, count: Object.keys(items).length, problems };
 }

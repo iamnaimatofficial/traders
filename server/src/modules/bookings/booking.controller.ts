@@ -5,11 +5,13 @@ import { created, noContent, ok } from '../../utils/http.js';
 import type { idParamSchema } from '../../utils/query.js';
 import { approveBooking } from './booking.approval.js';
 import * as service from './booking.service.js';
+import { setOrderStep } from './booking.steps.js';
 import type {
   approveBookingSchema,
   bookingSummaryQuerySchema,
   createBookingSchema,
   listBookingsQuerySchema,
+  orderStepSchema,
   rejectBookingSchema,
   updateBookingSchema,
 } from './booking.schema.js';
@@ -66,4 +68,9 @@ export async function approve(req: Request, res: Response): Promise<void> {
 export async function reject(req: Request, res: Response): Promise<void> {
   const { params, body } = validated<{ params: typeof idParamSchema; body: typeof rejectBookingSchema }>(req);
   ok(res, await service.rejectBooking(params.id, body.reason, actorOf(req)));
+}
+
+export async function setStep(req: Request, res: Response): Promise<void> {
+  const { params, body } = validated<{ params: typeof idParamSchema; body: typeof orderStepSchema }>(req);
+  ok(res, await setOrderStep(params.id, body.step, actorOf(req)));
 }

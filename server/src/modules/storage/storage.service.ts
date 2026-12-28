@@ -29,7 +29,7 @@ import { r2Store } from './r2-store.js';
  */
 
 /** Logical buckets. Each maps to a subdirectory under the upload root. */
-export type StorageBucket = 'business' | 'products' | 'invoices';
+export type StorageBucket = 'business' | 'products' | 'invoices' | 'users';
 
 export interface StoredFile {
   /** Where a browser fetches it: an API path such as `/uploads/business/<uuid>.png`, or an R2 public URL. */
@@ -102,6 +102,7 @@ export const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 function profileFor(bucket: StorageBucket): ImageProfile {
   if (bucket === 'business') return 'logo';
   if (bucket === 'products') return 'product';
+  if (bucket === 'users') return 'avatar';
   throw new Error(`The ${bucket} bucket does not hold pictures.`);
 }
 
@@ -352,7 +353,7 @@ export async function ensureStorageReady(): Promise<void> {
     logger.info('Uploads go to Cloudflare R2; existing local files are still served from UPLOAD_DIR.');
   }
 
-  const buckets: StorageBucket[] = ['business', 'products', 'invoices'];
+  const buckets: StorageBucket[] = ['business', 'products', 'invoices', 'users'];
   await Promise.all(buckets.map((bucket) => mkdir(bucketDirectory(bucket), { recursive: true })));
 }
 

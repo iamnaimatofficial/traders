@@ -14,7 +14,7 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
-import { EmptyCart } from '@/components/cart/cart-view';
+import { EmptyCart, TooSmall } from '@/components/cart/cart-view';
 import { OrderLines } from '@/components/orders/order-lines';
 import { useCartLines } from '@/components/shop-provider';
 import { Slip, Total } from '@/components/slip';
@@ -69,6 +69,11 @@ const Notice = ({ children, ...props }) => (
 
 const NO_ANSWER = {};
 
+// Longer than the shop itself waits for the POS. After this it is the connection that hangs.
+const PATIENCE = 25_000;
+
+const focusOnce = (element) => element?.focus();
+
 function Form({ cart }) {
   const router = useRouter();
   const form = useRef(null);
@@ -76,10 +81,17 @@ function Form({ cart }) {
   const shown = useRef(null);
   const items = useCart((state) => state.items);
   const requestId = useCart((state) => state.requestId);
+  const note = useCart((state) => state.note);
   const { details, add, remember } = useOrders.getState();
   const [fields, setFields] = useState(() => ({ how: 'deliver', name: '', phone: '', address: '', notes: '', ...details }));
   const [agreed, setAgreed] = useState(null);
+  const [hangs, setHangs] = useState(false);
   const set = (name) => (event) => setFields((now) => ({ ...now, [name]: event.target.value }));
+
+  const typed = (data) => {
+    const [how, name, phone, address, notes] = ['how', 'name', 'phone', 'address', 'notes'].map((field) => data.get(field) ?? '');
+    return { how, name, phone, address: address || details?.address || '', notes };
+  };
 
   const [latest, send, sending] = useActionState(async (_previous, data) => {
     const about = data.get('requestId');
@@ -90,17 +102,18 @@ function Form({ cart }) {
       return { failed: true, about };
     }
     if (result.order) {
-      const { how, name, phone, address } = result.order;
+      // The notes were about this order only.
+      remember({ ...typed(data), notes: '' });
       add(result.order);
-      remember({ how, name, phone, address: address || details?.address || '' });
       router.replace(`/orders/${result.order.number}/placed`);
     }
     if (result.problems) {
+      // The cart comes first now. Nothing should have to be typed again afterwards.
+      remember(typed(data));
       const price = result.problems.find((problem) => problem.kind === 'price');
       startTransition(() => {
         if (price) setAgreed({ about, total: price.total });
-        // Brings today's prices and stock, so the cart and the summary show what the server saw.
-        router.refresh();
+        note(about, result.problems);
       });
     }
     return { ...result, about };
@@ -113,6 +126,16 @@ function Form({ cart }) {
   const busy = sending || Boolean(answer.order);
   const total = agreed?.about === requestId ? agreed.total : cart.total;
   const pay = PAY[fields.how];
+
+  // On its own clock: while an answer is awaited, React holds back everything that depends on it.
+  useEffect(() => {
+    if (!sending) return;
+    const timer = setTimeout(setHangs, PATIENCE, true);
+    return () => {
+      clearTimeout(timer);
+      setHangs(false);
+    };
+  }, [sending]);
 
   // Takes the customer to the first thing to put right, once for each answer.
   useEffect(() => {
@@ -141,14 +164,30 @@ function Form({ cart }) {
   return (
     <form ref={form} noValidate onSubmit={submit} className="flex flex-1 flex-col lg:grid lg:grid-cols-[1fr_25rem] lg:items-start lg:gap-7">
       <div className="flex flex-1 flex-col gap-3.5 pb-4 lg:gap-4 lg:pb-0">
-        {answer.failed && (
-          <Notice ref={notice}>
-            <strong>We could not confirm your order.</strong> Check your internet connection and press Place order again. It will not be sent twice.
+        {hangs && (
+          <Notice ref={focusOnce}>
+            <strong>We could not confirm your order.</strong> Your connection is not answering.{' '}
+            <button
+              type="button"
+              onClick={() => {
+                remember(typed(new FormData(form.current)));
+                window.location.reload();
+              }}
+              className="font-bold underline underline-offset-3"
+            >
+              Open this page again
+            </button>{' '}
+            and press Place order. The same cart is never ordered twice, so do not change it first.
           </Notice>
         )}
-        {answer.closed && (
+        {answer.failed && !sending && (
           <Notice ref={notice}>
-            <strong>This shop cannot take orders yet.</strong> Your cart is kept on this device.
+            <strong>We could not confirm your order.</strong> Check your internet connection and press Place order again. The same cart is never ordered twice, so do not change it first.
+          </Notice>
+        )}
+        {answer.wait && (
+          <Notice ref={notice}>
+            <strong>Too many orders from this connection.</strong> Wait a while and try again, or call the shop.
           </Notice>
         )}
         {errors.items && <Notice ref={notice}>{errors.items}</Notice>}
@@ -214,7 +253,7 @@ function Form({ cart }) {
         <aside aria-label="Order summary" className="pb-4 max-lg:hidden">
           <Slip className="px-5 pt-5 pb-3.5">
             <h2 className="pb-1.5 text-[19px] leading-6.5 font-bold tracking-[-0.015em]">Order summary</h2>
-            <OrderLines lines={cart.lines.map(({ key, product, unit, quantity, sum }) => ({ key, name: product.name, image: product.image, tint: product.tint, unitName: unit.id, price: unit.price, quantity, sum }))} />
+            <OrderLines lines={cart.lines.map(({ key, product, unit, quantity, sum }) => ({ key, name: product.name, unitName: unit.word, price: unit.price, quantity, sum }))} />
             <Total amount={formatRupees(total)} />
             <p className="text-[15px] leading-5.5 text-quiet">{pay.text}</p>
           </Slip>
@@ -251,13 +290,20 @@ export function CheckoutForm() {
     );
   }
   if (cart.problems.length > 0) {
+    const small = cart.problems.find((problem) => problem.kind === 'minimum');
     return (
       <div className="flex max-w-140 flex-col items-start gap-4">
         <Notice>
-          <strong>Something in your cart has changed.</strong> Settle it in the cart, then come back to order.
+          {small ? (
+            <TooSmall problem={small} />
+          ) : (
+            <>
+              <strong>Something in your cart has changed.</strong> Settle it in the cart, then come back to order.
+            </>
+          )}
         </Notice>
-        <Link href="/cart" className={buttonVariants()}>
-          Look at your cart
+        <Link href={small ? '/products' : '/cart'} className={buttonVariants()}>
+          {small ? 'Add more products' : 'Look at your cart'}
         </Link>
       </div>
     );

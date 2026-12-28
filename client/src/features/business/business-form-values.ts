@@ -21,6 +21,8 @@ export const DAY_AND_CASH_FIELDS = [
   'openingCashDate',
 ] as const;
 
+export const ONLINE_SHOP_FIELDS = ['onlineMinimumOrder'] as const;
+
 export type DetailsValues = Pick<BusinessFormValues, (typeof DETAILS_FIELDS)[number]>;
 export type InvoicingValues = Pick<BusinessFormValues, (typeof INVOICING_FIELDS)[number]>;
 export type DayAndCashValues = Pick<BusinessFormValues, (typeof DAY_AND_CASH_FIELDS)[number]>;
@@ -43,6 +45,7 @@ export const EMPTY_BUSINESS_VALUES: BusinessFormValues = {
   slipPaper: 'OFF',
   slipAfterSale: false,
   barcodeScanner: false,
+  onlineMinimumOrder: '',
 };
 
 /** The saved record as the inputs edit it: nulls become blanks, and the date loses its time. */
@@ -66,6 +69,7 @@ export function toFormValues(settings: BusinessSettings): BusinessFormValues {
     slipPaper: settings.slipPaper,
     slipAfterSale: settings.slipAfterSale,
     barcodeScanner: settings.barcodeScanner,
+    onlineMinimumOrder: settings.onlineMinimumOrder,
   };
 }
 
@@ -100,6 +104,7 @@ export function toPayload(values: BusinessFormValues): BusinessSettingsPayload {
     // No printer, no slip to open: the switch is only kept on with a roll set.
     slipAfterSale: values.slipPaper !== 'OFF' && values.slipAfterSale,
     barcodeScanner: values.barcodeScanner,
+    onlineMinimumOrder: values.onlineMinimumOrder,
   };
 }
 

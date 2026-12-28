@@ -1,15 +1,24 @@
-import type { BookingSummary } from './bookings.api';
+import type { BookingSummary, OrderStep } from './bookings.api';
+
+/** A step in the words the customer reads too. */
+export function stepLabel(step: OrderStep, delivery: 'DELIVER' | 'COLLECT' = 'DELIVER'): string {
+  if (step === 'READY') return delivery === 'COLLECT' ? 'Ready to collect' : 'Ready for delivery';
+  if (step === 'DELIVERED') return delivery === 'COLLECT' ? 'Collected' : 'Delivered';
+  return step === 'PROCESSING' ? 'Processing' : 'Dispatched';
+}
 
 /** A booking's state in the words both the booker and the office read. */
-export function bookingStatusOf(booking: Pick<BookingSummary, 'state' | 'invoiceStatus'>): {
+export function bookingStatusOf(booking: Pick<BookingSummary, 'state' | 'invoiceStatus'> & Partial<Pick<BookingSummary, 'step' | 'online'>>): {
   label: string;
   tone: 'neutral' | 'success' | 'warning' | 'danger' | 'info';
 } {
   if (booking.state === 'PENDING') return { label: 'Waiting', tone: 'info' };
   if (booking.state === 'EXPIRED') return { label: 'Expired', tone: 'neutral' };
+  if (booking.state === 'REJECTED' && booking.online?.cancelledByCustomer) return { label: 'Cancelled by customer', tone: 'danger' };
   if (booking.state === 'REJECTED') return { label: 'Rejected', tone: 'danger' };
   if (booking.invoiceStatus === 'DRAFT') return { label: 'Draft', tone: 'warning' };
   if (booking.invoiceStatus === 'CANCELLED') return { label: 'Cancelled', tone: 'danger' };
+  if (booking.step) return { label: stepLabel(booking.step, booking.online?.delivery), tone: 'success' };
   return { label: 'Confirmed', tone: 'success' };
 }
 

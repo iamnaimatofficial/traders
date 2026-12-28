@@ -264,6 +264,8 @@ export interface Crumb {
  */
 export function crumbsFor(pathname: string): Crumb[] {
   if (pathname === '/') return [{ label: 'Dashboard' }];
+  // Reached from the person at the foot of the sidebar, not from its list.
+  if (pathname === '/profile' || pathname.startsWith('/profile/')) return [{ label: 'Profile' }];
 
   for (const group of NAV_GROUPS) {
     for (const item of group.items) {

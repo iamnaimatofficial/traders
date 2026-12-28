@@ -73,6 +73,23 @@ suite('pictures on R2', () => {
     vi.restoreAllMocks();
   });
 
+  it("keeps a person's own picture under their id, redrawn small, and removes it again", async () => {
+    const response = await request(app)
+      .post('/api/profile/picture')
+      .set('Cookie', staffCookies)
+      .attach('picture', await picture('#225588'), { filename: 'me.jpg', contentType: 'image/jpeg' });
+
+    expect(response.status).toBe(200);
+    const url = response.body.data.picturePath as string;
+    expect(url).toMatch(/^https:\/\/media\.example\.test\/users\/[0-9a-f-]+\/[0-9a-f]{12}\.webp$/);
+    const stored = fake.objects.get(keyOf(url));
+    expect(stored?.contentType).toBe('image/webp');
+    expect((await sharp(stored!.body).metadata()).width).toBe(512);
+
+    await request(app).delete('/api/profile/picture').set('Cookie', staffCookies).expect(200);
+    expect(fake.objects.has(keyOf(url))).toBe(false);
+  });
+
   const upload = (buffer: Buffer, contentType = 'image/jpeg', filename = 'rice.jpg') =>
     request(app)
       .post(`/api/products/${productId}/image`)

@@ -25,10 +25,16 @@ import { DayBar, Figure } from './day-summary';
 import { OfficeDayFigures } from './office-day-figures';
 import { usePendingBookings } from './use-pending-bookings';
 
-/** The orders the bookers have taken, for the office to check. */
+/** Who an order came from: the booker's name, or the online shop. */
+function TakenBy({ row }: { row: BookingSummary }) {
+  return row.source === 'ONLINE' ? <Badge tone="accent">Online</Badge> : <>{row.bookerName}</>;
+}
+
+/** The orders the bookers have taken and customers have placed online, for the office to check. */
 export function BookedOrdersPage() {
   const { can } = useSession();
   const [status, setStatus] = useState<BookingsQuery['status']>('waiting');
+  const [source, setSource] = useState<NonNullable<BookingsQuery['source']>>('all');
   const [page, setPage] = useState(1);
   const [asking, setAsking] = useState<{ to: 'confirm' | 'delete'; row: BookingSummary } | null>(null);
   // A table needs the room for its buttons; anything narrower gets a card each.
@@ -42,7 +48,7 @@ export function BookedOrdersPage() {
   const [picked, setPicked] = useState<Day | null>(null);
   const today = shopToday(business.data?.timezone);
   const day = picked ?? today;
-  const query: BookingsQuery = { status, page, pageSize: 25, ...(day === ALL_DAYS ? {} : { date: day }) };
+  const query: BookingsQuery = { status, source, page, pageSize: 25, ...(day === ALL_DAYS ? {} : { date: day }) };
   const bookings = useQuery({
     queryKey: bookingsQueryKey(query),
     queryFn: ({ signal }) => fetchBookings(query, signal),
@@ -61,8 +67,8 @@ export function BookedOrdersPage() {
           title: status === 'waiting' ? 'Nothing waiting' : 'No orders yet',
           description:
             status === 'waiting'
-              ? 'Orders the bookers send appear here until you confirm, save as draft or reject them.'
-              : 'Orders are kept here for 30 days after you deal with them.',
+              ? 'Orders from your bookers and from the online shop appear here until you confirm, save as draft or reject them.'
+              : 'Orders are kept here for 30 days after you deal with them, online ones for a year.',
         }
       : {
           title: status === 'waiting' ? 'Nothing waiting' : 'No orders',
@@ -103,7 +109,7 @@ export function BookedOrdersPage() {
         </div>
       ),
     },
-    { key: 'booker', header: 'Order booker', render: (row) => row.bookerName },
+    { key: 'booker', header: 'Taken by', render: (row) => <TakenBy row={row} /> },
     {
       key: 'total',
       header: 'Total',
@@ -130,7 +136,7 @@ export function BookedOrdersPage() {
   // A day filter must not hide work: an order nobody confirms runs out. Counted from the
   // day's figures, or from the list itself when it is showing only what waits.
   // A list still on screen from the day before says nothing about the day just picked.
-  const listed = status === 'waiting' && !bookings.isPlaceholderData ? meta?.total : undefined;
+  const listed = status === 'waiting' && source === 'all' && !bookings.isPlaceholderData ? meta?.total : undefined;
   const waitingShown = summary.data?.waiting ?? listed;
   const waitingElsewhere =
     day !== ALL_DAYS && waitingInAll !== undefined && waitingShown !== undefined ? Math.max(waitingInAll - waitingShown, 0) : 0;
@@ -141,21 +147,37 @@ export function BookedOrdersPage() {
     <>
       <PageHeading
         title="Booked orders"
-        description="Orders taken by the bookers. Nothing here is a sale until you confirm it."
+        description="From your order bookers and from customers online. Nothing here is a sale until you confirm it."
         actions={
-          <SegmentedControl<BookingsQuery['status']>
-            label="Which orders"
-            size="md"
-            value={status}
-            onChange={(next) => {
-              setStatus(next);
-              setPage(1);
-            }}
-            options={[
-              { value: 'waiting', label: 'Waiting' },
-              { value: 'all', label: 'All' },
-            ]}
-          />
+          <div className="flex flex-wrap gap-2">
+            <SegmentedControl<typeof source>
+              label="Who took them"
+              size="md"
+              value={source}
+              onChange={(next) => {
+                setSource(next);
+                setPage(1);
+              }}
+              options={[
+                { value: 'all', label: 'Everyone' },
+                { value: 'booker', label: 'Bookers' },
+                { value: 'online', label: 'Online' },
+              ]}
+            />
+            <SegmentedControl<BookingsQuery['status']>
+              label="Which orders"
+              size="md"
+              value={status}
+              onChange={(next) => {
+                setStatus(next);
+                setPage(1);
+              }}
+              options={[
+                { value: 'waiting', label: 'Waiting' },
+                { value: 'all', label: 'All' },
+              ]}
+            />
+          </div>
         }
       />
 
@@ -185,6 +207,7 @@ export function BookedOrdersPage() {
               variant="secondary"
               onClick={() => {
                 setStatus('waiting');
+                setSource('all');
                 setPicked(ALL_DAYS);
                 setPage(1);
               }}
@@ -233,9 +256,10 @@ export function BookedOrdersPage() {
                         <p className="flex items-center gap-2 font-semibold text-ink">
                           <span className="truncate">{row.customerName}</span>
                           {row.newCustomer && <Badge tone="warning">New</Badge>}
+                          {row.source === 'ONLINE' && <Badge tone="accent">Online</Badge>}
                         </p>
                         <p className="tabular text-caption text-ink-muted">
-                          {row.number} · {row.bookerName} · {formatDateTime(row.bookedAt)}
+                          {[row.number, row.bookerName, formatDateTime(row.bookedAt)].filter(Boolean).join(' · ')}
                         </p>
                       </div>
                       <div className="grid shrink-0 justify-items-end gap-1">

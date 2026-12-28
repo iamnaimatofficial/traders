@@ -43,6 +43,7 @@ const settings = {
   slipPaper: 'OFF',
   slipAfterSale: false,
   barcodeScanner: false,
+  onlineMinimumOrder: '1000',
   updatedAt: '2026-09-01T10:00:00.000Z',
 };
 

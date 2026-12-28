@@ -3,7 +3,9 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Pencil, Plus, UserRound } from 'lucide-react';
 import { Badge, Card, CardHeader } from '@/components/ui/card';
 import { FilterSelect } from '@/components/ui/toolbar';
+import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
+import { buttonVariants } from '@/components/ui/button-variants';
 
 import { DataTable } from '@/components/ui/data-table';
 import { InitialsAvatar } from '@/components/ui/initials-avatar';
@@ -135,17 +137,23 @@ export function UsersPanel() {
       srOnlyHeader: true,
       align: 'right',
       render: (row) => (
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={() => {
-            setEditing(row);
-            setDialogOpen(true);
-          }}
-        >
-          <Pencil aria-hidden className="h-3.5 w-3.5" />
-          Edit
-        </Button>
+        <div className="flex justify-end gap-1">
+          <Link to={`/profile/${row.id}`} className={buttonVariants({ size: 'sm', variant: 'ghost' })}>
+            <UserRound aria-hidden className="h-3.5 w-3.5" />
+            Profile
+          </Link>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => {
+              setEditing(row);
+              setDialogOpen(true);
+            }}
+          >
+            <Pencil aria-hidden className="h-3.5 w-3.5" />
+            Edit
+          </Button>
+        </div>
       ),
     },
   ];

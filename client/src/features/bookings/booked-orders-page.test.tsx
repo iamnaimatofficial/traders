@@ -17,6 +17,9 @@ const order = (number: string, extra: Partial<BookingSummary> = {}): BookingSumm
   id: number,
   number,
   state: 'PENDING',
+  source: 'BOOKER',
+  online: null,
+  step: null,
   bookerId: 'b1',
   bookerName: 'Bilal',
   creditedBookerId: 'b1',
@@ -98,6 +101,51 @@ const expectWaitingActions = () => {
   expect(screen.getByRole('button', { name: 'Confirm BK-1' })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Delete BK-1' })).toBeInTheDocument();
 };
+
+const online = (extra: Partial<BookingSummary> = {}) =>
+  order('BK-7', {
+    source: 'ONLINE',
+    bookerId: null,
+    bookerName: null,
+    creditedBookerId: null,
+    creditedBookerName: null,
+    online: { name: 'Madina Store', phone: '03001234567', address: null, delivery: 'DELIVER', cancelledByCustomer: false },
+    ...extra,
+  });
+
+describe('orders from the online shop, in the list', () => {
+  it.each([false, true])('are marked Online and cannot be deleted (table: %s)', async (table) => {
+    if (table) wideScreen();
+    open([online()]);
+    expect(await screen.findByText('Online', { selector: 'span' })).toBeInTheDocument();
+    if (table) expect(screen.getByRole('columnheader', { name: 'Taken by' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Confirm BK-7' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete BK-7' })).not.toBeInTheDocument();
+  });
+
+  it('can be listed on their own', async () => {
+    const user = open([online()]);
+    await screen.findByText('Ali Traders');
+    const filter = within(screen.getByRole('group', { name: 'Who took them' }));
+    expect(filter.getAllByRole('button').map((button) => button.textContent)).toEqual(['Everyone', 'Bookers', 'Online']);
+    await user.click(filter.getByRole('button', { name: 'Online' }));
+    await waitFor(() => expect(called('GET /api/bookings').at(-1)?.url).toContain('source=online'));
+    await user.click(filter.getByRole('button', { name: 'Bookers' }));
+    await waitFor(() => expect(called('GET /api/bookings').at(-1)?.url).toContain('source=booker'));
+  });
+
+  it('show how far they have got, and who cancelled', async () => {
+    const sold = { state: 'APPROVED', invoiceId: 'i', invoiceNumber: 'INV-1', invoiceStatus: 'POSTED' } as const;
+    open([
+      online({ ...sold, step: 'READY' }),
+      online({ ...sold, id: 'x', number: 'BK-8', step: 'DISPATCHED', invoiceStatus: 'CANCELLED' }),
+      online({ id: 'y', number: 'BK-10', state: 'REJECTED', online: { ...online().online!, cancelledByCustomer: true } }),
+    ]);
+    expect(await screen.findByText('Ready for delivery')).toBeInTheDocument();
+    expect(screen.queryByText('Dispatched')).not.toBeInTheDocument();
+    expect(screen.getByText('Cancelled by customer')).toBeInTheDocument();
+  });
+});
 
 describe('the office’s list of booked orders', () => {
   it('offers View, Confirm and Delete on a waiting order, on a phone', async () => {

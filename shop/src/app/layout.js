@@ -1,5 +1,5 @@
 import { Inter } from 'next/font/google';
-import { getProducts } from '@/data/catalogue';
+import { getShop } from '@/data/catalogue';
 import { publicSettings, settings } from '@/lib/settings';
 import { rootMetadata } from '@/lib/seo';
 import { KeepTabsTogether } from '@/stores/hydrated';
@@ -15,16 +15,19 @@ export const metadata = rootMetadata;
 
 export const viewport = { themeColor: '#131624', viewportFit: 'cover' };
 
+const NOTICE = settings.pos ? 'This shop is not open yet. Please do not order.' : 'Test shop. Orders are not sent.';
+
 export default async function RootLayout({ children, panel }) {
+  const { products, minimumOrder } = await getShop();
   return (
     <html lang="en" className={inter.variable}>
       <body>
-        <ShopProvider products={await getProducts()} settings={publicSettings}>
+        <ShopProvider products={products} minimumOrder={minimumOrder} settings={publicSettings}>
           <a href="#main" className="sr-only z-50 rounded-control bg-white px-4 py-3 font-semibold focus:not-sr-only focus:fixed focus:top-3 focus:left-3">
             Skip to the page
           </a>
           <div className="flex min-h-dvh flex-col">
-            {!settings.live && <aside aria-label="Notice" className="bg-navy px-4 py-1.5 text-center text-[13px] leading-5 text-on-navy">Test shop. Orders are not sent.</aside>}
+            {!settings.live && <aside aria-label="Notice" className="bg-navy px-4 py-1.5 text-center text-[13px] leading-5 text-on-navy">{NOTICE}</aside>}
             <OfflineNotice />
             <SiteHeader />
             {children}

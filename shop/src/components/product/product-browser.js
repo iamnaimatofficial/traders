@@ -1,17 +1,20 @@
 'use client';
 
-import { Suspense, useId, useLayoutEffect, useState } from 'react';
+import { Suspense, useId, useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { Search, SlidersHorizontal } from 'lucide-react';
 import { changeFilters } from '@/lib/address';
-import { NO_FILTERS, applyFilters, countFilters, packetPrices, readFilters } from '@/lib/filters';
-import { count } from '@/lib/words';
+import { NO_FILTERS, applyFilters, commonWord, countFilters, packetPrices, readFilters } from '@/lib/filters';
+import { formatRupees } from '@/lib/money';
+import { capital, count, plural } from '@/lib/words';
 import { cn } from '@/lib/utils';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { NativeSelect, NativeSelectOption } from '@/components/ui/native-select';
 import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from '@/components/ui/sheet';
+import { ComingSoon } from './coming-soon';
 import { ProductGrid } from './product-card';
 
 const SORT_NAMES = { popular: 'Most popular', name: 'Name', low: 'Price, low to high', high: 'Price, high to low' };
@@ -26,7 +29,7 @@ function Tick({ checked, onChange, children }) {
   );
 }
 
-function Filters({ filters, prices, heading: Heading = 'h2' }) {
+function Filters({ filters, prices, word, heading: Heading = 'h2' }) {
   const toggle = (price, on) => changeFilters((now) => ({ price: on ? [...new Set([...now.price, price])].toSorted((a, b) => a - b) : now.price.filter((each) => each !== price) }));
   return (
     <>
@@ -36,15 +39,44 @@ function Filters({ filters, prices, heading: Heading = 'h2' }) {
           In stock only
         </Tick>
       </div>
-      <div>
-        <Heading className="pb-1 text-base leading-5.5 font-bold">Packet price</Heading>
-        {prices.map((price) => (
-          <Tick key={price} checked={filters.price.includes(price)} onChange={(on) => toggle(price, on)}>
-            Rs {price} packets
-          </Tick>
-        ))}
-      </div>
+      {prices.length > 1 && (
+        <div>
+          <Heading className="pb-1 text-base leading-5.5 font-bold">{word ? `${capital(word)} price` : 'Price of one'}</Heading>
+          {prices.map((price) => (
+            <Tick key={price} checked={filters.price.includes(price)} onChange={(on) => toggle(price, on)}>
+              {[formatRupees(price), word && plural(word)].filter(Boolean).join(' ')}
+            </Tick>
+          ))}
+        </div>
+      )}
     </>
+  );
+}
+
+const PART = 40;
+
+/** Hundreds of cards at once would freeze a slow phone, so a long list comes in parts. */
+function InParts({ products }) {
+  const [most, setMost] = useState(PART);
+  const list = useRef(null);
+  const more = () => {
+    flushSync(() => setMost(most + PART));
+    list.current.querySelectorAll('article')[most]?.querySelector('a')?.focus({ preventScroll: true });
+  };
+  return (
+    <div ref={list} className="flex flex-col gap-6">
+      <ProductGrid products={products.slice(0, most)} eager={4} heading="h2" />
+      {products.length > most && (
+        <div className="flex flex-col items-center gap-2.5">
+          <p className="text-sm leading-5 text-quiet">
+            {most} of {count(products.length, 'product')}
+          </p>
+          <Button variant="outline" onClick={more}>
+            Show more products
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -54,7 +86,7 @@ function View({ products, categories, current, title, filters }) {
   const on = countFilters(filters);
   const links = [{ href: '/products', name: 'All products', count: null }, ...categories.map(({ slug, name, count: inside }) => ({ href: `/category/${slug}`, name, count: inside }))];
   const heading = filters.q.trim() ? `Results for “${filters.q.trim()}”` : title;
-  const prices = packetPrices(products);
+  const choices = { filters, prices: packetPrices(products), word: commonWord(products) };
 
   // Next.js keeps a page it leaves. The filters must not be open when the customer comes back.
   useLayoutEffect(() => () => setChoosing(false), []);
@@ -89,7 +121,7 @@ function View({ products, categories, current, title, filters }) {
               </Link>
             ))}
           </div>
-          <Filters filters={filters} prices={prices} />
+          <Filters {...choices} />
         </aside>
         <main id="main" className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 lg:pb-4.5">
@@ -109,7 +141,7 @@ function View({ products, categories, current, title, filters }) {
                 <SheetContent side="bottom" className="rounded-t-[20px] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
                   <SheetTitle className="pb-4">Filters</SheetTitle>
                   <div className="flex flex-col gap-4">
-                    <Filters filters={filters} prices={prices} heading="h3" />
+                    <Filters {...choices} heading="h3" />
                   </div>
                   <SheetClose render={<Button className="mt-5 w-full" />}>Show {count(shown.length, 'product')}</SheetClose>
                 </SheetContent>
@@ -127,7 +159,9 @@ function View({ products, categories, current, title, filters }) {
             </div>
           </div>
           {shown.length > 0 ? (
-            <ProductGrid products={shown} eager={4} heading="h2" />
+            <InParts key={JSON.stringify(filters)} products={shown} />
+          ) : products.length === 0 ? (
+            <ComingSoon />
           ) : (
             <div className="panel flex flex-col items-center gap-3.5 px-5 py-12 text-center lg:py-16">
               <Search aria-hidden="true" className="size-8 text-quiet" />

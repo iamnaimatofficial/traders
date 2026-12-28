@@ -1,8 +1,9 @@
 'use client';
 
-import { use } from 'react';
+import { use, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { Phone, ReceiptText, Repeat } from 'lucide-react';
+import { Phone, ReceiptText, Repeat, TriangleAlert } from 'lucide-react';
+import { readOrders } from '@/app/orders/actions';
 import { sampleOrders } from '@/data/sample-orders';
 import { useOrders } from '@/stores/orders';
 import { useHydrated } from '@/stores/hydrated';
@@ -15,11 +16,13 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Pictures } from '@/components/product/pictures';
 import { useShop } from '@/components/shop-provider';
-import { Slip, Total } from '@/components/slip';
+import { Slip } from '@/components/slip';
 import { CancelOrder } from './cancel-order';
 import { OrderAgain } from './last-order';
-import { OrderLines } from './order-lines';
+import { KeepFresh } from './keep-fresh';
+import { OrderLines, OrderTotal } from './order-lines';
 import { OrderSteps } from './order-steps';
+import { SaveLink } from './save-link';
 import { StatusPill } from './status-pill';
 
 const H2 = 'text-[19px] leading-6 font-bold tracking-[-0.016em] lg:text-base lg:leading-5.5';
@@ -65,15 +68,24 @@ function Detail({ order, className }) {
             <p className="pt-0.5 text-[15px] leading-5.5 text-quiet">
               {order.number}, {count(order.lines.length, 'item')}
             </p>
+            {order.reason && <p className="pt-1 text-[15px] leading-5.5 wrap-anywhere">Reason: {order.reason}</p>}
           </div>
           <div className="max-lg:hidden">{call}</div>
         </div>
         <OrderSteps steps={steps} />
       </div>
+      {order.changedByShop && (
+        <p className="flex gap-2.5 rounded-xl bg-amber-tint px-3.5 py-3 text-[15px] leading-5.25 text-amber">
+          <TriangleAlert aria-hidden="true" className="size-5 shrink-0" />
+          <span>
+            <strong>The shop changed this order.</strong> The items and the total below are the new ones.
+          </span>
+        </p>
+      )}
       <Slip className="lg:px-5 lg:pt-4">
         <h2 className="pt-2.5 text-[17px] leading-6 font-bold lg:pt-0 lg:text-[19px]">Items</h2>
         <OrderLines lines={order.lines} />
-        <Total amount={formatRupees(order.total)} />
+        <OrderTotal order={order} />
         <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 pt-2 text-[15px] leading-5.5 [&_dt]:text-quiet">
           <dt>{order.how === 'collect' ? 'Collect' : 'Deliver to'}</dt>
           <dd className="wrap-anywhere">{order.how === 'collect' ? 'From our shop' : order.address}</dd>
@@ -97,9 +109,39 @@ function Detail({ order, className }) {
         {order.status === 'pending' && <CancelOrder order={order} />}
         <div className="flex lg:hidden *:flex-1 empty:hidden">{call}</div>
       </div>
+      <SaveLink order={order} />
     </section>
   );
 }
+
+/** A saved link brings its secret after the #. It is used once, then taken out of the address bar. */
+function useSavedLink(number) {
+  const { connected } = useShop().settings;
+  const [state, setState] = useState('opening');
+  useEffect(() => {
+    const secret = window.location.hash.slice(1);
+    const open = async () => {
+      if (!connected || !number || !secret) return 'done';
+      const answer = await readOrders([{ number, secret }]).catch(() => ({ failed: true }));
+      if (answer.failed) return 'failed';
+      useOrders.getState().save(answer.orders.map((order) => ({ ...order, secret })));
+      window.history.replaceState(null, '', window.location.pathname);
+      return 'done';
+    };
+    open().then(setState);
+  }, [connected, number]);
+  return state;
+}
+
+const NotReached = () => (
+  <div role="alert" className="panel flex flex-col items-center gap-3.5 px-5 py-14 text-center">
+    <p className="max-w-90 text-base leading-6 text-quiet">
+      <strong className="block text-[19px] leading-7 text-ink">We could not reach the shop.</strong>
+      Check your internet connection and try again.
+    </p>
+    <Button onClick={() => window.location.reload()}>Try again</Button>
+  </div>
+);
 
 function NoOrders({ unknown }) {
   const { products, settings } = useShop();
@@ -114,7 +156,7 @@ function NoOrders({ unknown }) {
       <Link href={unknown ? '/orders/find' : '/products'} className={buttonVariants()}>
         {unknown ? 'Find an order' : 'See products'}
       </Link>
-      {!settings.live && (
+      {!settings.connected && (
         <Button variant="quiet" size="sm" onClick={() => add(...sampleOrders(products))}>
           Add sample orders
         </Button>
@@ -137,9 +179,12 @@ const Waiting = () => (
 export function OrdersView({ number = null }) {
   const ready = useHydrated();
   const orders = useOrders((state) => state.orders);
+  const link = useSavedLink(number);
 
   if (!ready) return <Waiting />;
   const chosen = number && orders.find((order) => order.number === number);
+  if (number && !chosen && link === 'opening') return <Waiting />;
+  if (number && !chosen && link === 'failed') return <NotReached />;
   if (!orders.length || (number && !chosen)) return <NoOrders unknown={Boolean(number)} />;
 
   const current = orders.filter((order) => !isFinished(order));
@@ -148,6 +193,7 @@ export function OrdersView({ number = null }) {
 
   return (
     <div className="lg:grid lg:grid-cols-[22rem_1fr] lg:items-start lg:gap-7">
+      <KeepFresh />
       <div className={cn('flex flex-col gap-3', number && 'max-lg:hidden')}>
         {[
           ['Current', current],

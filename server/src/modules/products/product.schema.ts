@@ -80,7 +80,12 @@ const productScopeShape = {
 };
 
 /** Pages up to PICKER_PAGE_SIZE: the sale screen's product picker reads the whole active list at once. */
-export const listProductsQuerySchema = listQuerySchemaWith({ ...productScopeShape, pageSize: pageSizeField(PICKER_PAGE_SIZE) });
+export const listProductsQuerySchema = listQuerySchemaWith({
+  ...productScopeShape,
+  /** In the online shop, or not. A word, as `inStock` is. */
+  online: z.enum(['true', 'false']).optional(),
+  pageSize: pageSizeField(PICKER_PAGE_SIZE),
+});
 
 /**
  * The totals band over the product list: every filter the list has, none of its
@@ -88,6 +93,9 @@ export const listProductsQuerySchema = listQuerySchemaWith({ ...productScopeShap
  * "120 products" has to mean the 120 rows.
  */
 export const productStatsQuerySchema = listQuerySchema.omit({ page: true, pageSize: true }).extend(productScopeShape);
+
+/** Whether the online shop shows it, and shows it first. Absent leaves it as it is; a new product is not online. */
+const onlineShape = { showOnline: z.boolean().optional(), featured: z.boolean().optional() };
 
 export const createProductSchema = z.object({
   name: nameField('Product name', { min: 2, max: 150 }),
@@ -111,6 +119,7 @@ export const createProductSchema = z.object({
 
   description: optionalText(1000, 'Description'),
   active: z.boolean().default(true),
+  ...onlineShape,
 });
 
 /**
@@ -143,8 +152,20 @@ export const updateProductSchema = z
     minimumStock: quantityField('Minimum stock').optional(),
     description: optionalText(1000, 'Description'),
     active: z.boolean().optional(),
+    ...onlineShape,
   })
   .refine(hasAnyChange, { message: 'No changes were supplied.' });
+
+/** Many products at once, from Settings: `all` is every product in use. */
+export const setProductsOnlineSchema = z
+  .object({
+    productIds: z.union([
+      z.literal('all'),
+      z.array(z.string().guid('That product is not valid.')).min(1, 'Choose at least one product.').max(500, 'Choose at most 500 products.'),
+    ]),
+    ...onlineShape,
+  })
+  .refine(({ showOnline, featured }) => showOnline !== undefined || featured !== undefined, { message: 'No changes were supplied.' });
 
 /**
  * The import's options, as a multipart form sends them: every field arrives as
@@ -173,3 +194,4 @@ export type ProductStatsQuery = z.infer<typeof productStatsQuerySchema>;
 export type ProductUnitInput = z.infer<typeof productUnitSchema>;
 export type CreateProductInput = z.infer<typeof createProductSchema>;
 export type UpdateProductInput = z.infer<typeof updateProductSchema>;
+export type SetProductsOnlineInput = z.infer<typeof setProductsOnlineSchema>;

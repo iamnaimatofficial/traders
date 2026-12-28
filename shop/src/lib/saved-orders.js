@@ -10,7 +10,7 @@ const isHow = (value) => value === 'deliver' || value === 'collect';
 const maybeText = (value) => value === undefined || typeof value === 'string';
 
 const isLine = (line) =>
-  isObject(line) && [line.key, line.name, line.unitName].every(isText) && /^(\/|https:\/\/)/.test(line.image) && [line.price, line.quantity, line.sum].every(isAmount);
+  isObject(line) && [line.key, line.name, line.unitName].every(isText) && [line.price, line.quantity, line.sum].every(isAmount);
 
 const isStep = (step) => isObject(step) && isStatus(step.status) && isDate(step.at);
 
@@ -21,7 +21,9 @@ const isOrder = (order) =>
   isHow(order.how) &&
   isDate(order.placedAt) &&
   isAmount(order.total) &&
-  [order.name, order.phone, order.address, order.notes].every(maybeText) &&
+  [order.name, order.phone, order.address, order.notes, order.secret].every(maybeText) &&
+  (order.reason == null || typeof order.reason === 'string') &&
+  (order.discount === undefined || isAmount(order.discount)) &&
   Array.isArray(order.history) &&
   order.history.every(isStep) &&
   Array.isArray(order.lines) &&
@@ -29,4 +31,4 @@ const isOrder = (order) =>
 
 export const cleanOrders = (saved) => (Array.isArray(saved) ? saved.filter(isOrder) : []);
 
-export const cleanDetails = (saved) => (isObject(saved) && isHow(saved.how) && [saved.name, saved.phone, saved.address].every((value) => typeof value === 'string') ? saved : null);
+export const cleanDetails = (saved) => (isObject(saved) && isHow(saved.how) && [saved.name, saved.phone, saved.address, saved.notes ?? ''].every((value) => typeof value === 'string') ? saved : null);

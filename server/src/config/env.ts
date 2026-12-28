@@ -131,6 +131,11 @@ const envSchema = z.object({
     (value) => (value === '' ? undefined : value),
     z.coerce.number().int().nonnegative().default(64),
   ),
+  /**
+   * The key the online shop's server sends with every request (modules/shop). Unset:
+   * there is no online shop, and its addresses answer 404.
+   */
+  SHOP_API_KEY: blankToUndefined(z.string().min(32, 'SHOP_API_KEY must be at least 32 characters')),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
   /** Requests per IP per 15 minutes across the whole API. */

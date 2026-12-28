@@ -38,16 +38,19 @@ const businessSelect = {
   slipPaper: true,
   slipAfterSale: true,
   barcodeScanner: true,
+  onlineMinimumOrder: true,
   updatedAt: true,
 } satisfies Prisma.BusinessSelect;
 
 type BusinessRow = Prisma.BusinessGetPayload<{ select: typeof businessSelect }>;
 
-export interface BusinessView extends Omit<BusinessRow, 'lowStockThreshold' | 'openingCashBalance'> {
+export interface BusinessView extends Omit<BusinessRow, 'lowStockThreshold' | 'openingCashBalance' | 'onlineMinimumOrder'> {
   /** Serialised as a string: JSON numbers cannot represent decimals exactly. */
   lowStockThreshold: string;
   /** Cash in the drawer when this system was adopted. */
   openingCashBalance: string;
+  /** The smallest order the online shop takes; 0 is no limit. */
+  onlineMinimumOrder: string;
   /**
    * Whether this deployment can keep an uploaded file.
    *
@@ -66,6 +69,7 @@ function toView(row: BusinessRow): BusinessView {
     logoPath: offerPicture(row.logoPath),
     lowStockThreshold: row.lowStockThreshold.toString(),
     openingCashBalance: decimalToString(row.openingCashBalance),
+    onlineMinimumOrder: decimalToString(row.onlineMinimumOrder),
     uploadsEnabled: uploadsEnabled(),
   };
 }
@@ -154,6 +158,7 @@ export async function updateBusiness(input: UpdateBusinessInput): Promise<Busine
         defaultCustomerTypeId: input.defaultCustomerTypeId ?? null,
         defaultPaymentMethod: input.defaultPaymentMethod,
         lowStockThreshold: new Prisma.Decimal(input.lowStockThreshold),
+        ...(input.onlineMinimumOrder === undefined ? {} : { onlineMinimumOrder: input.onlineMinimumOrder }),
         // Absent means unchanged, not zero: a client built before these fields
         // existed sends neither, and resetting a declared opening balance to 0
         // would silently move the cash figure.

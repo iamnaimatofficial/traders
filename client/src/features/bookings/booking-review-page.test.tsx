@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { renderWithProviders } from '@/test/render';
@@ -42,6 +42,9 @@ const booking = (overrides: Partial<BookingDetail> = {}): BookingDetail => ({
   id: 'bk1',
   number: 'BK-000001',
   state: 'PENDING',
+  source: 'BOOKER',
+  online: null,
+  step: null,
   bookerId: 'b1',
   bookerName: 'Bilal',
   creditedBookerId: 'b1',
@@ -69,6 +72,7 @@ const booking = (overrides: Partial<BookingDetail> = {}): BookingDetail => ({
   invoiceStatus: null,
   bookerEditedAt: null,
   itemCount: 1,
+  steps: [],
   items: [line],
   ...overrides,
 });
@@ -250,5 +254,94 @@ describe('checking a booked order', () => {
     open(booking({ state: 'EXPIRED' }));
     await screen.findByText(/nobody dealt with this order in time/i);
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Confirm sale' })).not.toBeInTheDocument());
+  });
+});
+
+const online = (overrides: Partial<BookingDetail> = {}) =>
+  booking({
+    source: 'ONLINE',
+    bookerId: null,
+    bookerName: null,
+    creditedBookerId: null,
+    creditedBookerName: null,
+    notes: 'Call before you come',
+    online: { name: 'Madina Store', phone: '+92 300 1234567', address: 'Shop 4, Main bazaar', delivery: 'DELIVER', cancelledByCustomer: false },
+    ...overrides,
+  });
+const sold = (overrides: Partial<BookingDetail> = {}) =>
+  online({ state: 'APPROVED', invoiceId: 'inv1', invoiceNumber: 'SI-1', invoiceStatus: 'POSTED', closedAt: '2026-12-14T06:00:00.000Z', closedByName: 'Sara', ...overrides });
+
+describe('checking an order from the online shop', () => {
+  it('says it was placed online, and shows what the customer typed even once they are matched', async () => {
+    open(online());
+    expect(await screen.findByText(/^Placed online on /)).toBeInTheDocument();
+    const typed = within(screen.getByRole('region', { name: 'Online order' }));
+    expect(typed.getByText('Madina Store')).toBeInTheDocument();
+    expect(typed.getByRole('link', { name: '+92 300 1234567' })).toHaveAttribute('href', 'tel:+923001234567');
+    expect(typed.getByText('Shop 4, Main bazaar')).toBeInTheDocument();
+    expect(typed.getByText('Deliver')).toBeInTheDocument();
+    expect(typed.getByText('Call before you come')).toBeInTheDocument();
+  });
+
+  it('knows a customer’s phone number however it was typed', async () => {
+    const user = open(
+      online({ customerId: null, newCustomer: { name: 'Madina Store', phone: '+92 300 1234567', address: null, areaId: null, areaName: null } }),
+    );
+    await user.click(await screen.findByRole('button', { name: 'Use this customer' }));
+    expect(screen.getByRole('button', { name: 'Confirm sale' })).toBeEnabled();
+  });
+
+  it('warns that the customer reads the notes, and says nothing of the kind for a booker’s order', async () => {
+    open(online());
+    expect(await screen.findByLabelText('Notes')).toHaveAccessibleDescription('The customer can read this.');
+    cleanup();
+    open(booking());
+    expect(await screen.findByLabelText('Notes')).not.toHaveAccessibleDescription();
+  });
+
+  it('warns that the customer reads the reason for a rejection', async () => {
+    const user = open(online());
+    await user.click(await screen.findByRole('button', { name: 'Reject order' }));
+    expect(within(screen.getByRole('dialog', { name: /reject order/i })).getByText('The customer will see this reason.')).toBeInTheDocument();
+  });
+
+  it('moves a confirmed order on, one press at a time, and back', async () => {
+    const processing = { step: 'PROCESSING' as const, at: '2026-12-14T07:00:00.000Z', byName: 'Sara' };
+    const user = open(sold(), { 'POST /api/bookings/bk1/step': dataResponse(sold({ step: 'PROCESSING', steps: [processing] })) });
+    const steps = within(await screen.findByRole('region', { name: 'Where the order is' }));
+    expect(steps.getAllByRole('listitem').map((item) => item.querySelector('[data-step]')?.textContent)).toEqual([
+      'Pending', 'Confirmed', 'Processing', 'Ready for delivery', 'Dispatched', 'Delivered',
+    ]);
+    await user.click(steps.getByRole('button', { name: 'Mark as Processing' }));
+    expect(writes()[0]?.body).toEqual({ step: 'PROCESSING' });
+    expect(await steps.findByText(/Sara/, { selector: '[data-by="PROCESSING"]' })).toBeInTheDocument();
+    await user.click(steps.getByRole('button', { name: 'Undo Processing' }));
+    await waitFor(() => expect(writes()[1]?.body).toEqual({ step: null }));
+  });
+
+  it('does not dispatch an order the customer collects', async () => {
+    open(sold({ online: { ...online().online!, delivery: 'COLLECT' } }));
+    await screen.findByRole('button', { name: 'Mark as Ready to collect' });
+    expect(screen.queryByRole('button', { name: 'Mark as Dispatched' })).not.toBeInTheDocument();
+  });
+
+  it('has no steps before it is a sale, once the sale is cancelled, or for a booker’s order', async () => {
+    for (const [record, text] of [
+      [sold({ invoiceStatus: 'DRAFT' }), 'The customer still sees Pending until you confirm the sale.'],
+      [sold({ invoiceStatus: 'CANCELLED' }), 'Cancelled'],
+      [sold({ source: 'BOOKER', online: null, bookerName: 'Bilal' }), 'Confirmed'],
+    ] as const) {
+      stub?.restore();
+      stub = stubFetch(routes(record));
+      const view = renderWithProviders(<Routes><Route path="/bookings/:id" element={<BookingReviewPage />} /></Routes>, { route: '/bookings/bk1', user: staffUser() });
+      await screen.findByText(text);
+      expect(screen.queryByRole('region', { name: 'Where the order is' })).not.toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it('says when the customer cancelled it themself', async () => {
+    open(online({ state: 'REJECTED', closedAt: '2026-12-14T06:00:00.000Z', online: { ...online().online!, cancelledByCustomer: true } }));
+    expect(await screen.findByText(/^Cancelled by the customer on /)).toBeInTheDocument();
   });
 });

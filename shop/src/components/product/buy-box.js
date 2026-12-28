@@ -6,23 +6,26 @@ import { Check } from 'lucide-react';
 import { useCart } from '@/stores/cart';
 import { useHydrated } from '@/stores/hydrated';
 import { lineKey, roomFor } from '@/lib/cart-lines';
-import { formatRupees } from '@/lib/money';
+import { formatRupees, multiply } from '@/lib/money';
 import { maxQuantity, sellingUnit } from '@/lib/stock';
+import { one } from '@/lib/words';
 import { cn } from '@/lib/utils';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Quantity } from '@/components/quantity';
 
 const wide = 'min-h-13 min-w-0 flex-1 flex-wrap justify-between gap-x-2 gap-y-0 px-4 lg:min-h-13.5 lg:px-5.5 max-[22.4rem]:basis-full';
 
-/** Carton or packet, how many, and the button. On a phone the last row stays at the bottom of the screen. */
+/** Which unit, how many, and the button. On a phone the last row stays at the bottom of the screen. */
 export function BuyBox({ product }) {
-  const [unitId, setUnitId] = useState(sellingUnit(product).id);
+  const [chosen, setChosen] = useState(null);
   const [picked, setPicked] = useState(null);
   const items = useCart((state) => state.items);
   const setQuantity = useCart((state) => state.setQuantity);
   const ready = useHydrated();
 
-  const unit = product.units.find((each) => each.id === unitId);
+  // The shop may take a unit away while this page is open.
+  const unit = product.units.find((each) => each.id === chosen) ?? sellingUnit(product);
+  const unitId = unit.id;
   const key = lineKey(product.id, unitId);
   const inCart = items[key] ?? 0;
   const room = roomFor(items, product, unitId);
@@ -32,9 +35,15 @@ export function BuyBox({ product }) {
 
   return (
     <>
-      <fieldset>
+      {product.units.length === 1 && (
+        <p className="text-[15px] leading-5">
+          <strong className="block text-[26px] leading-8 font-extrabold tracking-[-0.022em] lg:text-[32px] lg:leading-10">{formatRupees(unit.price)}</strong>
+          {unit.name}
+        </p>
+      )}
+      <fieldset hidden={product.units.length === 1}>
         <legend className="pb-2 text-[15px] leading-5 font-semibold max-lg:sr-only">Buy by</legend>
-        <div className="grid grid-cols-2 gap-2.5 lg:gap-3">
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-2.5 lg:gap-3">
           {product.units.map((each) => (
             <label
               key={each.id}
@@ -47,7 +56,7 @@ export function BuyBox({ product }) {
                 checked={each.id === unitId}
                 disabled={!soldOut && maxQuantity(product, each.id) === 0}
                 onChange={() => {
-                  setUnitId(each.id);
+                  setChosen(each.id);
                   setPicked(null);
                 }}
                 className="sr-only"
@@ -68,7 +77,7 @@ export function BuyBox({ product }) {
           </p>
         ) : ready && room === 0 ? (
           <p className="text-base leading-6 text-amber">
-            {otherUnit ? `Not enough left for another ${unit.id}. You can still buy by the ${otherUnit.id}. ` : 'All we have is already in your cart. '}
+            {otherUnit ? `Not enough left for another ${unit.word}. You can still buy ${one(otherUnit.word)}. ` : 'All we have is already in your cart. '}
             <Link href="/cart" className="font-semibold underline underline-offset-3">
               See your cart
             </Link>
@@ -82,7 +91,7 @@ export function BuyBox({ product }) {
                   <Check aria-hidden="true" />
                   See cart
                 </span>
-                <span>{formatRupees(unit.price * quantity)}</span>
+                <span>{formatRupees(multiply(unit.price, quantity))}</span>
               </Link>
             ) : (
               <Button
@@ -93,7 +102,7 @@ export function BuyBox({ product }) {
                 }}
               >
                 <span>{inCart > 0 ? 'Update cart' : 'Add to cart'}</span>
-                <span>{formatRupees(unit.price * quantity)}</span>
+                <span>{formatRupees(multiply(unit.price, quantity))}</span>
               </Button>
             )}
           </div>

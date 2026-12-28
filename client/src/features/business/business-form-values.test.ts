@@ -73,6 +73,7 @@ describe('toFormValues', () => {
       slipPaper: 'MM58',
       slipAfterSale: true,
       barcodeScanner: true,
+      onlineMinimumOrder: '1000',
       updatedAt: '2026-09-01T10:00:00.000Z',
     });
 
@@ -85,6 +86,7 @@ describe('toFormValues', () => {
       slipPaper: 'MM58',
       slipAfterSale: true,
       barcodeScanner: true,
+      onlineMinimumOrder: '1000',
     });
   });
 });

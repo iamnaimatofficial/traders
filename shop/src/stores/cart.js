@@ -6,6 +6,7 @@ import { savedOnDevice } from './saved';
 
 // Holds { 'nimko:carton': 3 } and nothing about prices: those always come from the products.
 // `requestId` belongs to this exact cart, so sending it twice is still one order.
+// `found` is what the POS said is wrong with it. That is about one cart at one moment, so it is not saved.
 
 const withItems = (items) => ({ items, requestId: Object.keys(items).length ? newId() : null });
 
@@ -14,6 +15,7 @@ export const useCart = create(
     (set) => ({
       items: {},
       requestId: null,
+      found: null,
 
       setQuantity: (key, quantity) =>
         set(({ items }) => {
@@ -29,6 +31,8 @@ export const useCart = create(
           for (const [key, quantity] of Object.entries(cleanItems(ordered))) next[key] = Math.max(next[key] ?? 0, quantity);
           return withItems(next);
         }),
+
+      note: (requestId, problems) => set({ found: { requestId, problems } }),
 
       clear: () => set(withItems({})),
     }),

@@ -130,6 +130,12 @@ describe('the service worker and pictures', () => {
     expect(result.intercepted).toBe(true);
   });
 
+  it("keeps a person's picture the same way", async () => {
+    const result = await worker.handled({ url: `${MEDIA}/users/u1/0db79337cbab.webp?cors=1`, mode: 'cors' });
+
+    expect(result.intercepted).toBe(true);
+  });
+
   it('answers with an empty failure, not a thrown error, when the picture cannot be fetched and is not kept', async () => {
     worker.network.online = false;
 

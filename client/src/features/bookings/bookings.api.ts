@@ -10,12 +10,18 @@ import type { InvoiceStatus, LineDiscountType } from '@/features/invoices/invoic
 
 export type BookingState = 'PENDING' | 'APPROVED' | 'REJECTED' | 'EXPIRED';
 
+/** How far a confirmed online order has got, in this order. */
+export type OrderStep = 'PROCESSING' | 'READY' | 'DISPATCHED' | 'DELIVERED';
+
 export interface BookingSummary {
   id: string;
   number: string;
   state: BookingState;
-  bookerId: string;
-  bookerName: string;
+  /** Taken by a booker, or placed by the customer in the online shop. */
+  source: 'BOOKER' | 'ONLINE';
+  /** Nobody took an online order. */
+  bookerId: string | null;
+  bookerName: string | null;
   creditedBookerId: string | null;
   creditedBookerName: string | null;
   /** Null while the customer is one the booker asked to have opened. */
@@ -28,6 +34,14 @@ export interface BookingSummary {
     address: string | null;
     areaId: string | null;
     areaName: string | null;
+  } | null;
+  /** What the customer typed in the online shop, kept beside the customer it is matched to. Null for a booker's order. */
+  online: {
+    name: string;
+    phone: string | null;
+    address: string | null;
+    delivery: 'DELIVER' | 'COLLECT';
+    cancelledByCustomer: boolean;
   } | null;
   subtotal: string;
   itemDiscount: string;
@@ -47,6 +61,8 @@ export interface BookingSummary {
   invoiceId: string | null;
   invoiceNumber: string | null;
   invoiceStatus: InvoiceStatus | null;
+  /** The last step an online order has reached; null while it is only confirmed. */
+  step: OrderStep | null;
   /** When the booker last changed the order; null once the office has saved it since. */
   bookerEditedAt: string | null;
   itemCount: number;
@@ -75,6 +91,7 @@ export interface BookingLine {
 
 export interface BookingDetail extends BookingSummary {
   creditedBookerCanBook: boolean;
+  steps: { step: OrderStep; at: string; byName: string | null }[];
   items: BookingLine[];
 }
 
@@ -138,6 +155,7 @@ export interface BookingsQuery {
   status: 'waiting' | 'all';
   /** `mine` limits a reviewer who also books to their own orders. */
   whose?: 'mine' | 'everyone';
+  source?: 'all' | 'booker' | 'online';
   /** Only the orders taken on this day of the shop, as `YYYY-MM-DD`. Left out, every day. */
   date?: string;
   page: number;
@@ -188,6 +206,10 @@ export const deleteBooking = (id: string) => apiRequest<void>(`/bookings/${id}`,
 
 export const approveBooking = (id: string, payload: ApproveBookingPayload) =>
   apiRequest<ApproveBookingResult>(`/bookings/${id}/approve`, { method: 'POST', body: payload });
+
+/** `null` goes back to Confirmed. */
+export const setOrderStep = (id: string, step: OrderStep | null) =>
+  apiRequest<BookingDetail>(`/bookings/${id}/step`, { method: 'POST', body: { step } });
 
 export const rejectBooking = (id: string, reason: string) =>
   apiRequest<BookingDetail>(`/bookings/${id}/reject`, { method: 'POST', body: { reason } });

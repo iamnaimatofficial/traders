@@ -33,6 +33,7 @@ export async function approveBooking(
       where: { id },
       select: {
         number: true,
+        source: true,
         status: true,
         expiresAt: true,
         updatedAt: true,

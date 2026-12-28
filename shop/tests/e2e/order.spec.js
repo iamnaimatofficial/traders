@@ -116,7 +116,7 @@ test('an order is found by its number and phone, not by the number alone', async
   await page.getByLabel('Order number').fill('test-000412');
   await page.getByLabel('Phone number').fill('03111111111');
   await page.getByRole('button', { name: 'Find the order' }).click();
-  await expect(page.getByText('No order matches.')).toBeVisible();
+  await expect(page.getByText('We could not find that order.')).toBeVisible();
   await page.getByLabel('Phone number').fill('+92 300 0000000');
   await page.getByRole('button', { name: 'Find the order' }).click();
   await expect(page).toHaveURL('/orders/TEST-000412');
