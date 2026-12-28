@@ -1,0 +1,39 @@
+import { Inter } from 'next/font/google';
+import { getProducts } from '@/data/catalogue';
+import { publicSettings, settings } from '@/lib/settings';
+import { rootMetadata } from '@/lib/seo';
+import { KeepTabsTogether } from '@/stores/hydrated';
+import { ShopProvider } from '@/components/shop-provider';
+import { OfflineNotice } from '@/components/layout/notices';
+import { SiteFooter } from '@/components/layout/site-footer';
+import { SiteHeader } from '@/components/layout/site-header';
+import './globals.css';
+
+const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
+
+export const metadata = rootMetadata;
+
+export const viewport = { themeColor: '#131624', viewportFit: 'cover' };
+
+export default async function RootLayout({ children, panel }) {
+  return (
+    <html lang="en" className={inter.variable}>
+      <body>
+        <ShopProvider products={await getProducts()} settings={publicSettings}>
+          <a href="#main" className="sr-only z-50 rounded-control bg-white px-4 py-3 font-semibold focus:not-sr-only focus:fixed focus:top-3 focus:left-3">
+            Skip to the page
+          </a>
+          <div className="flex min-h-dvh flex-col">
+            {!settings.live && <aside aria-label="Notice" className="bg-navy px-4 py-1.5 text-center text-[13px] leading-5 text-on-navy">Test shop. Orders are not sent.</aside>}
+            <OfflineNotice />
+            <SiteHeader />
+            {children}
+            <SiteFooter />
+          </div>
+          {panel}
+          <KeepTabsTogether />
+        </ShopProvider>
+      </body>
+    </html>
+  );
+}
