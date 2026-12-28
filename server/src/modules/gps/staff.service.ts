@@ -71,7 +71,8 @@ export async function staffBoard(): Promise<StaffBoard> {
       select: { id: true, userId: true, startedAt: true, endedAt: true },
     }),
     prisma.orderBooking.findMany({
-      where: { bookedAt: { gte: start, lt: end } },
+      // The staff's own orders: one from the online shop was taken by nobody.
+      where: { source: 'BOOKER', bookedAt: { gte: start, lt: end } },
       select: { bookerId: true, status: true, expiresAt: true, total: true, cashReceived: true },
     }),
     prisma.customerVisit.findMany({
@@ -90,7 +91,7 @@ export async function staffBoard(): Promise<StaffBoard> {
         // An administrator may book too, but is listed only on a day they did.
         { active: true, role: { slug: { not: ADMINISTRATOR_SLUG }, permissions: { some: { permission: PERMISSIONS.ORDERS_BOOK } } } },
         // So the figures below always add up to the totals.
-        { id: { in: [...sessions, ...visits].map(({ userId }) => userId).concat(taken.map(({ bookerId }) => bookerId)) } },
+        { id: { in: [...sessions, ...visits].map(({ userId }) => userId).concat(taken.flatMap(({ bookerId }) => bookerId ?? [])) } },
       ],
     },
     orderBy: { name: 'asc' },

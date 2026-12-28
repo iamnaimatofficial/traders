@@ -1,3 +1,4 @@
+import { OrderStep } from '@prisma/client';
 import { z } from 'zod';
 import { invoiceItemSchema } from '../invoices/invoice.schema.js';
 import { moneyField } from '../../utils/numeric.js';
@@ -97,6 +98,9 @@ export const rejectBookingSchema = z.object({
     .max(300, 'Reason must be 300 characters or fewer.'),
 });
 
+/** `null` is back to Confirmed. */
+export const orderStepSchema = z.object({ step: z.enum(OrderStep, { error: 'Choose a step.' }).nullable() });
+
 /** A day of the shop's calendar, as `YYYY-MM-DD`: one that exists, not just one that is shaped like a date. */
 const shopDayField = localDateField.refine((value) => {
   const parsed = new Date(`${value}T00:00:00.000Z`);
@@ -107,6 +111,8 @@ export const listBookingsQuerySchema = z.object({
   status: z.enum(['waiting', 'all']).default('all'),
   /** `mine` for the order page: a reviewer who also books sees only their own there. */
   whose: z.enum(['mine', 'everyone']).default('everyone'),
+  /** Where the order came from: taken by a booker, or placed by the customer in the online shop. */
+  source: z.enum(['all', 'booker', 'online']).default('all'),
   /** Only the orders taken on this day of the shop. Left out, every day. */
   date: shopDayField.optional(),
   page: z.coerce.number().int().positive().default(1),

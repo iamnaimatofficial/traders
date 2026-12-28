@@ -25,6 +25,7 @@ import { fetchUsers, usersQueryKey } from '@/features/users/users.api';
 import { bookingStatusOf, timeLeft } from './booking-status';
 import { approveBooking, bookingQueryKey, fetchBooking, rejectBooking, updateBooking } from './bookings.api';
 import type { ApproveBookingPayload, BookingDetail, UpdateBookingPayload } from './bookings.api';
+import { OnlineOrderDetails, OnlineOrderSteps } from './online-order-panel';
 import { ReviewCustomer } from './review-customer';
 import { changesOf, hasChanges, reviewFormOf, reviewProblem, reviewTotals, shortStock } from './review-form';
 import type { ReviewForm } from './review-form';
@@ -69,7 +70,7 @@ export function BookingReviewPage() {
     <>
       <PageHeading
         title={`Order ${data.number}`}
-        description={`Taken by ${data.bookerName} on ${formatDateTime(data.bookedAt)}.`}
+        description={`${data.source === 'ONLINE' ? 'Placed online' : `Taken by ${data.bookerName}`} on ${formatDateTime(data.bookedAt)}.`}
         actions={
           <div className="flex items-center gap-3">
             {data.state === 'PENDING' && <span className="text-body-sm text-ink-muted">{timeLeft(data.expiresAt)}</span>}
@@ -85,7 +86,13 @@ export function BookingReviewPage() {
           slipAfterSale={business.data?.slipAfterSale === true && business.data.slipPaper !== 'OFF'}
         />
       ) : (
-        <ClosedBooking booking={data} currency={currency} />
+        <div className="grid grid-cols-1 gap-4">
+          {data.source === 'ONLINE' && data.state === 'APPROVED' && data.invoiceStatus !== 'DRAFT' && data.invoiceStatus !== 'CANCELLED' && (
+            <OnlineOrderSteps booking={data} />
+          )}
+          <OnlineOrderDetails booking={data} />
+          <ClosedBooking booking={data} currency={currency} />
+        </div>
       )}
     </>
   );
@@ -370,7 +377,7 @@ function ReviewEditor({
                 Order booker: {form.bookerId ? (booking.creditedBookerName ?? booking.bookerName) : 'none'}
               </p>
             )}
-            <Field label="Notes">
+            <Field label="Notes" description={booking.source === 'ONLINE' ? 'The customer can read this.' : undefined}>
               {(control) => (
                 <Textarea {...control} rows={2} value={form.notes} onChange={(event) => update({ notes: event.target.value })} />
               )}
@@ -452,6 +459,7 @@ function ReviewEditor({
           </Card>
         }
       >
+        <OnlineOrderDetails booking={booking} />
         <ReviewCustomer
           booking={booking}
           customerId={form.customerId}
@@ -472,7 +480,7 @@ function ReviewEditor({
         open={rejecting}
         onClose={() => setRejecting(false)}
         title={`Reject order ${booking.number}`}
-        description="The order booker sees this reason."
+        description={booking.source === 'ONLINE' ? 'The customer will see this reason.' : 'The order booker sees this reason.'}
         footer={
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setRejecting(false)}>
@@ -508,6 +516,12 @@ function ClosedBooking({ booking, currency }: { booking: BookingDetail; currency
       <p className="font-semibold">{booking.customerName}</p>
       {booking.state === 'EXPIRED' && (
         <p className="text-body-sm text-ink-muted">Nobody dealt with this order in time, so it can no longer become a sale.</p>
+      )}
+      {booking.online?.cancelledByCustomer && booking.closedAt && (
+        <p className="text-body-sm text-ink-muted">Cancelled by the customer on {formatDateTime(booking.closedAt)}.</p>
+      )}
+      {booking.online && booking.invoiceStatus === 'DRAFT' && (
+        <p className="text-body-sm text-ink-muted">The customer still sees Pending until you confirm the sale.</p>
       )}
       {booking.closedByName && booking.closedAt && (
         <p className="text-body-sm text-ink-muted">

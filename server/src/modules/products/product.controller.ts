@@ -13,6 +13,7 @@ import type {
   importTemplateQuerySchema,
   listProductsQuerySchema,
   productStatsQuerySchema,
+  setProductsOnlineSchema,
   updateProductSchema,
 } from './product.schema.js';
 import type { idParamSchema } from '../../utils/query.js';
@@ -47,6 +48,10 @@ export async function create(req: Request, res: Response): Promise<void> {
 export async function update(req: Request, res: Response): Promise<void> {
   const { params, body } = validated<{ params: typeof idParamSchema; body: typeof updateProductSchema }>(req);
   ok(res, shown(req, await service.updateProduct(params.id, body)));
+}
+
+export async function setOnline(req: Request, res: Response): Promise<void> {
+  ok(res, await service.setProductsOnline(validated<{ body: typeof setProductsOnlineSchema }>(req).body));
 }
 
 export async function importSpec(_req: Request, res: Response): Promise<void> {

@@ -26,6 +26,10 @@ only ever sees the public address of a finished picture.
 | Stored as | WebP, longest side at most 1024 px | PNG, longest side at most 600 px |
 | Object name | `products/<product id>/<12-hex content hash>.webp` | `business/<business id>/logo-<12-hex content hash>.png` |
 
+A user's own profile picture is stored the same way, as `users/<user id>/<12-hex content hash>.webp`
+(at most 512 px). `storage:migrate` moves only product pictures and logos, so a profile picture added while
+`STORAGE_DRIVER=local` stays on the disk until its owner uploads it again.
+
 - **What is checked.** The file's own first bytes decide what it is, not the type
   the browser declared; anything that is not a PNG, JPEG or WebP is refused with
   `422`. Pictures over 40 million pixels are refused, so a small file that

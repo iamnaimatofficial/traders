@@ -88,7 +88,7 @@ async function cacheFirst(request) {
  * and for an image, so the worker never answers for some other site's file or an
  * opaque response it could not read.
  */
-const MEDIA_PICTURE = /^\/(products|business)\/[^/]+\/[^/]+$/;
+const MEDIA_PICTURE = /^\/(products|business|users)\/[^/]+\/[^/]+$/;
 
 function isMediaPicture(request, url) {
   return (

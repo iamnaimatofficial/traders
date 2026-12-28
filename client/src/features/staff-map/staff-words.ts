@@ -1,3 +1,4 @@
+import type { MapPin } from './map-canvas';
 import type { StaffDay, StaffMember, StaffState, StaffVisit } from './staff-map.api';
 
 /** How the staff map puts things: in words first, with the colour only repeating them. */
@@ -71,4 +72,16 @@ export function routeLines({ sessions, points }: Pick<StaffDay, 'sessions' | 'po
     lines.set(part, [...(lines.get(part) ?? []), [longitude, latitude]]);
   }
   return [...lines.values()].filter((line) => line.length > 1);
+}
+
+/** One person's day as pins: their shop visits, numbered in order, and the orders they took. */
+export function pinsOfDay(day: StaffDay): MapPin[] {
+  return [
+    ...day.visits.flatMap(({ id, customer, position }, index) =>
+      position ? [{ id, ...position, label: String(index + 1), title: customer.name, tone: 'violet' as const }] : [],
+    ),
+    ...day.orders.flatMap(({ id, number, customerName, position }) =>
+      position ? [{ id, ...position, label: 'O', title: `${number}, ${customerName}`, tone: 'info' as const, beside: true }] : [],
+    ),
+  ];
 }

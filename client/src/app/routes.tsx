@@ -8,6 +8,7 @@ import { RedirectIfAuthenticated, RequireAuth, RequirePermission } from '@/featu
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { LoginPage } from '@/features/auth/login-page';
 import { SetupPage } from '@/features/auth/setup-page';
+import { ProfilePage } from '@/features/profile/profile-page';
 import { DashboardPage } from '@/features/dashboard/dashboard-page';
 import { SettingsIndex } from '@/features/settings/settings-index';
 import { SettingsLayout } from '@/features/settings/settings-layout';
@@ -70,6 +71,10 @@ export function AppRoutes() {
               a user who reaches one by typing its URL is told plainly rather
               than shown a page that then fails every request it makes. */}
           <Route index element={<HomeScreen />} />
+
+          {/* Everybody has their own; the server decides who may open another's. */}
+          <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/profile/:id" element={<ProfilePage />} />
 
           {/* Order bookers read their own customers; the page hides adding and editing. */}
           <Route element={<RequirePermission anyOf={[PERMISSIONS.CUSTOMERS_MANAGE, PERMISSIONS.ORDERS_BOOK]} />}>

@@ -131,6 +131,11 @@ const envSchema = z.object({
     (value) => (value === '' ? undefined : value),
     z.coerce.number().int().nonnegative().default(64),
   ),
+  /**
+   * The key the online shop's server sends with every request (modules/shop). Unset:
+   * there is no online shop, and its addresses answer 404.
+   */
+  SHOP_API_KEY: blankToUndefined(z.string().min(32, 'SHOP_API_KEY must be at least 32 characters')),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(10),
   /** Requests per IP per 15 minutes across the whole API. */
@@ -328,6 +333,7 @@ export function assertProductionSafety(): void {
   if (!env.COOKIE_SECURE) problems.push('COOKIE_SECURE must be true in production (session cookies would be sent over plain HTTP).');
   if (env.APP_ORIGIN.startsWith('http://')) problems.push('APP_ORIGIN must use HTTPS in production.');
   if (/change|replace|example|secret-change/i.test(env.JWT_SECRET)) problems.push('JWT_SECRET still contains placeholder text.');
+  if (env.SHOP_API_KEY?.startsWith('test-')) problems.push('SHOP_API_KEY is the test key from .env.example, which anyone can read. Make a secret one.');
   if (env.STORAGE_DRIVER === 'r2' && env.R2 && !env.R2.publicUrl.startsWith('https://')) {
     problems.push('R2_PUBLIC_URL must use HTTPS in production (the pictures would be blocked or sent in clear text).');
   }

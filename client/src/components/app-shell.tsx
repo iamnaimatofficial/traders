@@ -6,11 +6,11 @@ import { ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Plus, Search
 import { cn } from '@/lib/cn';
 import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
 import { initialsOf } from '@/lib/brand-config';
-import { initials } from '@/lib/format';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { useRecoveryAttention } from '@/features/recovery/recovery-attention';
 import { usePendingBookings } from '@/features/bookings/use-pending-bookings';
 import { PERMISSIONS } from '@/features/auth/permissions';
+import { PersonAvatar } from '@/components/ui/person-avatar';
 import { ThemeToggle } from '@/components/ui/theme-toggle';
 import { useSession } from '@/features/auth/session';
 import { OfflineSync } from '@/features/offline/offline-sync';
@@ -254,22 +254,31 @@ export function AppShell() {
           collapsed && 'lg:flex-col lg:gap-1.5 lg:px-2',
         )}
       >
-        <span
-          title={collapsed ? user.name : undefined}
-          className="grid grid-cols-1 h-8 w-8 shrink-0 place-items-center rounded-full bg-sidebar-active text-caption font-bold text-sidebar-ink"
+        <Link
+          to="/profile"
+          aria-label={`Your profile: ${user.name}`}
+          title={collapsed ? user.name : 'Your profile'}
+          className={cn(
+            'flex min-w-0 flex-1 items-center gap-2.5 rounded-lg transition hover:bg-sidebar-hover',
+            collapsed && 'lg:flex-none',
+          )}
         >
-          {initials(user.name)}
-        </span>
-        <span className={cn('min-w-0 flex-1', collapsed && 'lg:hidden')}>
-          {/* `title` gives the truncated name an accessible full-value path. */}
-          <span className="block truncate text-body-sm font-medium text-sidebar-ink" title={user.name}>
-            {user.name}
+          <PersonAvatar
+            name={user.name}
+            picturePath={user.picturePath}
+            className="h-8 w-8 bg-sidebar-active text-caption text-sidebar-ink"
+          />
+          <span className={cn('min-w-0 flex-1', collapsed && 'lg:hidden')}>
+            {/* `title` gives the truncated name an accessible full-value path. */}
+            <span className="block truncate text-body-sm font-medium text-sidebar-ink" title={user.name}>
+              {user.name}
+            </span>
+            {/* Whatever the business called the role, not a name compiled in here. */}
+            <span className="block truncate text-caption text-sidebar-ink-subtle" title={user.role.name}>
+              {user.role.name}
+            </span>
           </span>
-          {/* Whatever the business called the role, not a name compiled in here. */}
-          <span className="block truncate text-caption text-sidebar-ink-subtle" title={user.role.name}>
-            {user.role.name}
-          </span>
-        </span>
+        </Link>
         <button
           type="button"
           onClick={() => void handleSignOut()}

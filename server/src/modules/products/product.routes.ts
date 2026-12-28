@@ -12,6 +12,7 @@ import {
   importTemplateQuerySchema,
   listProductsQuerySchema,
   productStatsQuerySchema,
+  setProductsOnlineSchema,
   updateProductSchema,
 } from './product.schema.js';
 import * as controller from './product.controller.js';
@@ -93,6 +94,13 @@ productsRouter.post(
   requirePermission(PERMISSIONS.PRODUCTS_MANAGE),
   validate({ body: createProductSchema }),
   asyncHandler(controller.create),
+);
+// Before `/:id`, for the same reason as the import.
+productsRouter.patch(
+  '/online',
+  requirePermission(PERMISSIONS.PRODUCTS_MANAGE),
+  validate({ body: setProductsOnlineSchema }),
+  asyncHandler(controller.setOnline),
 );
 productsRouter.patch(
   '/:id',

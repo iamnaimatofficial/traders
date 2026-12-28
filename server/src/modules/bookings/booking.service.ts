@@ -1,5 +1,5 @@
-import { BookingStatus, Prisma } from '@prisma/client';
-import type { InvoiceStatus, LineDiscountType } from '@prisma/client';
+import { BookingSource, BookingStatus, Prisma } from '@prisma/client';
+import type { DeliveryMethod, InvoiceStatus, LineDiscountType, OrderStep } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
 import { conflict, forbidden, notFound, unprocessable } from '../../utils/app-error.js';
@@ -12,7 +12,7 @@ import { ORDER_BOOKER } from '../roles/order-booker.js';
 import { PERMISSIONS } from '../roles/permissions.js';
 import { routeScopeFor } from '../roles/route-scope.js';
 import { offerPicture } from '../storage/r2-usage.js';
-import { BOOKING_LIFE_MS, CLOSED_BOOKING_KEEP_MS, bookingState } from './booking.lifecycle.js';
+import { BOOKING_LIFE_MS, CLOSED_BOOKING_KEEP_MS, ONLINE_ORDER_KEEP_MS, bookingState } from './booking.lifecycle.js';
 import type { BookingState } from './booking.lifecycle.js';
 import type { BookingSummaryQuery, CreateBookingInput, ListBookingsQuery, UpdateBookingInput } from './booking.schema.js';
 
@@ -36,6 +36,9 @@ type Tx = Prisma.TransactionClient;
 const summarySelect = {
   id: true,
   number: true,
+  source: true,
+  delivery: true,
+  cancelledByCustomer: true,
   status: true,
   bookerId: true,
   creditedBookerId: true,
@@ -64,6 +67,7 @@ const summarySelect = {
   customer: { select: { name: true, active: true } },
   newCustomerArea: { select: { name: true } },
   invoice: { select: { invoiceNumber: true, status: true } },
+  steps: { orderBy: { step: 'asc' }, select: { step: true, at: true, by: { select: { name: true } } } },
   _count: { select: { items: true } },
 } satisfies Prisma.OrderBookingSelect;
 
@@ -105,8 +109,10 @@ export interface BookingSummary {
   id: string;
   number: string;
   state: BookingState;
-  bookerId: string;
-  bookerName: string;
+  source: BookingSource;
+  /** Nobody took an online order. */
+  bookerId: string | null;
+  bookerName: string | null;
   creditedBookerId: string | null;
   creditedBookerName: string | null;
   /** Null while the customer is one the booker asked to have opened. */
@@ -119,6 +125,14 @@ export interface BookingSummary {
     address: string | null;
     areaId: string | null;
     areaName: string | null;
+  } | null;
+  /** What the customer typed in the online shop, kept beside the customer it is matched to. Null for a booker's order. */
+  online: {
+    name: string;
+    phone: string | null;
+    address: string | null;
+    delivery: DeliveryMethod;
+    cancelledByCustomer: boolean;
   } | null;
   subtotal: string;
   itemDiscount: string;
@@ -137,6 +151,8 @@ export interface BookingSummary {
   invoiceId: string | null;
   invoiceNumber: string | null;
   invoiceStatus: InvoiceStatus | null;
+  /** How far a confirmed online order has got; null while it is only confirmed. */
+  step: OrderStep | null;
   /** When the booker last changed the order; null once the office has saved it since. */
   bookerEditedAt: Date | null;
   itemCount: number;
@@ -166,6 +182,8 @@ export interface BookingLineView {
 export interface BookingView extends BookingSummary {
   /** Whether the booker to be credited can still be credited. True when none is. */
   creditedBookerCanBook: boolean;
+  /** Every step it has reached, in order. */
+  steps: { step: OrderStep; at: Date; byName: string | null }[];
   items: BookingLineView[];
 }
 
@@ -174,8 +192,9 @@ function toSummary(row: SummaryRow): BookingSummary {
     id: row.id,
     number: row.number,
     state: bookingState(row),
+    source: row.source,
     bookerId: row.bookerId,
-    bookerName: row.booker.name,
+    bookerName: row.booker?.name ?? null,
     creditedBookerId: row.creditedBookerId,
     creditedBookerName: row.creditedBooker?.name ?? null,
     customerId: row.customerId,
@@ -189,6 +208,16 @@ function toSummary(row: SummaryRow): BookingSummary {
             address: row.newCustomerAddress,
             areaId: row.newCustomerAreaId,
             areaName: row.newCustomerArea?.name ?? null,
+          }
+        : null,
+    online:
+      row.source === BookingSource.ONLINE
+        ? {
+            name: row.newCustomerName ?? '',
+            phone: row.newCustomerPhone,
+            address: row.newCustomerAddress,
+            delivery: row.delivery ?? 'DELIVER',
+            cancelledByCustomer: row.cancelledByCustomer,
           }
         : null,
     subtotal: decimalToString(row.subtotal),
@@ -207,6 +236,7 @@ function toSummary(row: SummaryRow): BookingSummary {
     invoiceId: row.invoiceId,
     invoiceNumber: row.invoice?.invoiceNumber ?? null,
     invoiceStatus: row.invoice?.status ?? null,
+    step: row.steps.at(-1)?.step ?? null,
     bookerEditedAt: row.bookerEditedAt,
     itemCount: row._count.items,
   };
@@ -245,6 +275,7 @@ async function toView(row: DetailRow): Promise<BookingView> {
   return {
     ...toSummary(row),
     creditedBookerCanBook: await canBeCredited(row.creditedBookerId),
+    steps: row.steps.map(({ step, at, by }) => ({ step, at, byName: by?.name ?? null })),
     items: row.items.map(toLineView),
   };
 }
@@ -271,7 +302,7 @@ const ADDED_TO_A_SALE = 'This order has already been added to a sale';
 const CONTACT_ADMIN = 'If there is any issue, contact the admin.';
 
 /** Refuses any change to a booking that is no longer waiting. */
-export function assertWaiting(booking: { status: BookingStatus; expiresAt: Date }, viewer: Viewer = 'office'): void {
+export function assertWaiting(booking: { source: BookingSource; status: BookingStatus; expiresAt: Date }, viewer: Viewer = 'office'): void {
   const state = bookingState(booking);
   if (state === 'PENDING') return;
   if (viewer === 'booker') {
@@ -281,7 +312,13 @@ export function assertWaiting(booking: { status: BookingStatus; expiresAt: Date 
     }
     throw conflict('This order was rejected by the office, so it can no longer be changed.');
   }
-  if (state === 'EXPIRED') throw conflict('This order has expired. Ask the order booker to send it again.');
+  if (state === 'EXPIRED') {
+    throw conflict(
+      booking.source === BookingSource.ONLINE
+        ? 'This order has expired. Ask the customer to order again.'
+        : 'This order has expired. Ask the order booker to send it again.',
+    );
+  }
   throw conflict(`This order was already ${state === 'APPROVED' ? 'approved' : 'rejected'}.`);
 }
 
@@ -377,7 +414,7 @@ async function resolveBookingLines(
 }
 
 /** The lines and money of a booking, worked out here and never taken from the device. */
-async function priceBooking(tx: Tx, items: CreateBookingInput['items'], discount: string) {
+export async function priceBooking(tx: Tx, items: CreateBookingInput['items'], discount: string) {
   const resolved = await resolveBookingLines(tx, items);
   const totals = calculateInvoiceTotals(items, discount, '0');
   return {
@@ -438,7 +475,17 @@ async function assertBookableCustomer(
   }
 }
 
-const formatBookingNumber = (sequence: number) => `BK-${String(sequence).padStart(6, '0')}`;
+/** The next order number. Counted in the same transaction, so two orders never share one. */
+export async function takeBookingNumber(tx: Tx): Promise<string> {
+  const business = await tx.business.findFirst({ select: { id: true }, orderBy: { createdAt: 'asc' } });
+  if (!business) throw conflict('Business settings have not been initialised. Complete first-run setup.');
+  const { nextBookingNumber } = await tx.business.update({
+    where: { id: business.id },
+    data: { nextBookingNumber: { increment: 1 } },
+    select: { nextBookingNumber: true },
+  });
+  return `BK-${String(nextBookingNumber - 1).padStart(6, '0')}`;
+}
 
 export interface CreateBookingResult {
   booking: BookingView;
@@ -465,18 +512,11 @@ export async function createBooking(input: CreateBookingInput, actor: Actor): Pr
       const priced = await priceBooking(tx, input.items, input.discount);
       assertCashWithinTotal(input.cashReceived, priced.money.total);
 
-      const business = await tx.business.findFirst({ select: { id: true }, orderBy: { createdAt: 'asc' } });
-      if (!business) throw conflict('Business settings have not been initialised. Complete first-run setup.');
-      const counter = await tx.business.update({
-        where: { id: business.id },
-        data: { nextBookingNumber: { increment: 1 } },
-        select: { nextBookingNumber: true },
-      });
-
+      const number = await takeBookingNumber(tx);
       const now = new Date();
       const booking = await tx.orderBooking.create({
         data: {
-          number: formatBookingNumber(counter.nextBookingNumber - 1),
+          number,
           clientRequestId: input.clientRequestId,
           bookerId: actor.id,
           creditedBookerId: actor.id,
@@ -515,14 +555,15 @@ export async function createBooking(input: CreateBookingInput, actor: Actor): Pr
 
 /** Deletes closed and expired bookings older than the keeping time. Invoices are not touched. */
 export async function purgeOldBookings(now: Date = new Date()): Promise<number> {
-  const before = new Date(now.getTime() - CLOSED_BOOKING_KEEP_MS);
+  const old = (source: BookingSource, keep: number): Prisma.OrderBookingWhereInput[] => {
+    const before = new Date(now.getTime() - keep);
+    return [
+      { source, status: { not: BookingStatus.PENDING }, closedAt: { lt: before } },
+      { source, status: BookingStatus.PENDING, expiresAt: { lt: before } },
+    ];
+  };
   const { count } = await prisma.orderBooking.deleteMany({
-    where: {
-      OR: [
-        { status: { not: BookingStatus.PENDING }, closedAt: { lt: before } },
-        { status: BookingStatus.PENDING, expiresAt: { lt: before } },
-      ],
-    },
+    where: { OR: [...old(BookingSource.BOOKER, CLOSED_BOOKING_KEEP_MS), ...old(BookingSource.ONLINE, ONLINE_ORDER_KEEP_MS)] },
   });
   return count;
 }
@@ -541,6 +582,7 @@ export async function listBookings(
   const where: Prisma.OrderBookingWhereInput = {
     ...whoseWhere(actor, query.whose),
     ...(query.status === 'waiting' ? waitingWhere() : {}),
+    ...(query.source === 'all' ? {} : { source: query.source === 'online' ? BookingSource.ONLINE : BookingSource.BOOKER }),
     ...(day ? { bookedAt: { gte: day.start, lt: day.end } } : {}),
   };
 
@@ -718,6 +760,22 @@ export function countWaitingBookings(): Promise<number> {
   return prisma.orderBooking.count({ where: waitingWhere() });
 }
 
+interface Contents {
+  discount: Prisma.Decimal;
+  items: { productId: string; unitId: string; quantity: Prisma.Decimal; unitPrice: Prisma.Decimal; discountValue: Prisma.Decimal; discountType: LineDiscountType }[];
+}
+
+function sameContents(a: Contents, b: Contents): boolean {
+  const written = ({ discount, items }: Contents) =>
+    JSON.stringify([
+      discount.toFixed(),
+      ...items
+        .map((item) => [item.productId, item.unitId, item.quantity.toFixed(), item.unitPrice.toFixed(), item.discountType, item.discountValue.toFixed()].join())
+        .sort(),
+    ]);
+  return written(a) === written(b);
+}
+
 /**
  * Changing a waiting order: the office any, a booker their own.
  *
@@ -739,6 +797,7 @@ export async function updateBooking(id: string, input: UpdateBookingInput, actor
     const booking = await tx.orderBooking.findUnique({
       where: { id },
       select: {
+        source: true,
         bookerId: true,
         status: true,
         expiresAt: true,
@@ -794,9 +853,16 @@ export async function updateBooking(id: string, input: UpdateBookingInput, actor
       assertCashWithinTotal(input.cashReceived ?? booking.cashReceived, repriced?.money.total ?? booking.total);
     }
 
+    // The customer sees an online order as it is now, so they are told when it is no longer what they sent.
+    const contentsChanged =
+      booking.source === BookingSource.ONLINE &&
+      repriced !== undefined &&
+      !sameContents(booking, { discount: repriced.money.discount, items: repriced.rows });
+
     await tx.orderBooking.update({
       where: { id },
       data: {
+        ...(contentsChanged ? { shopEditedAt: new Date() } : {}),
         ...(input.customerId === undefined ? {} : { customerId: input.customerId }),
         ...(input.newCustomer === undefined
           ? {}
@@ -830,9 +896,10 @@ export async function deleteBooking(id: string, actor: Actor): Promise<void> {
     await lockBooking(tx, id);
     const booking = await tx.orderBooking.findUnique({
       where: { id },
-      select: { bookerId: true, status: true },
+      select: { source: true, bookerId: true, status: true },
     });
     if (!booking || (booking.bookerId !== actor.id && !reviews(actor))) throw notFound('That order was not found.');
+    if (booking.source === BookingSource.ONLINE) throw conflict('Reject this order instead, so the customer can see it.');
     if (booking.status === BookingStatus.APPROVED) {
       throw conflict(
         reviews(actor)
@@ -848,7 +915,7 @@ export async function deleteBooking(id: string, actor: Actor): Promise<void> {
 export async function rejectBooking(id: string, reason: string, actor: Actor): Promise<BookingView> {
   await prisma.$transaction(async (tx) => {
     await lockBooking(tx, id);
-    const booking = await tx.orderBooking.findUnique({ where: { id }, select: { status: true, expiresAt: true } });
+    const booking = await tx.orderBooking.findUnique({ where: { id }, select: { source: true, status: true, expiresAt: true } });
     if (!booking) throw notFound('That order was not found.');
     assertWaiting(booking);
     await tx.orderBooking.update({

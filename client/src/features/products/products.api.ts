@@ -44,6 +44,9 @@ export interface Product {
   imagePath: string | null;
   description: string | null;
   active: boolean;
+  /** Shown in the online shop, and among its first products. */
+  showOnline: boolean;
+  featured: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -54,6 +57,8 @@ export interface ProductsQuery {
   categoryId: string;
   /** Leaves out what has nothing on the shelf. */
   inStock?: 'true';
+  /** In the online shop, or not. */
+  online?: 'true' | 'false';
   page: number;
   pageSize: number;
 }
@@ -73,6 +78,8 @@ export interface CreateProductPayload {
   minimumStock: string;
   description: string | null;
   active: boolean;
+  showOnline: boolean;
+  featured: boolean;
 }
 
 export type UpdateProductPayload = Partial<CreateProductPayload>;

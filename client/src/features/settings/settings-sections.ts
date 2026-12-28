@@ -10,6 +10,7 @@ import {
   Route,
   Ruler,
   ShieldCheck,
+  ShoppingBag,
   Store,
   Tag,
   UserRound,
@@ -101,6 +102,14 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         icon: Banknote,
         keywords: ['time zone', 'timezone', 'low stock', 'opening cash', 'cash', 'default'],
         allowed: holds(PERMISSIONS.BUSINESS_MANAGE),
+      },
+      {
+        slug: 'online-shop',
+        label: 'Online shop',
+        icon: ShoppingBag,
+        keywords: ['online', 'shop', 'website', 'minimum order', 'smallest order', 'featured'],
+        // Two parts, each shown to whoever may change it.
+        allowed: holds(PERMISSIONS.BUSINESS_MANAGE, PERMISSIONS.PRODUCTS_MANAGE),
       },
     ],
   },

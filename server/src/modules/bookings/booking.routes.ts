@@ -10,6 +10,7 @@ import {
   bookingSummaryQuerySchema,
   createBookingSchema,
   listBookingsQuerySchema,
+  orderStepSchema,
   rejectBookingSchema,
   updateBookingSchema,
 } from './booking.schema.js';
@@ -68,4 +69,10 @@ bookingsRouter.post(
   requirePermission(REVIEW),
   validate({ params: idParamSchema, body: rejectBookingSchema }),
   asyncHandler(controller.reject),
+);
+bookingsRouter.post(
+  '/:id/step',
+  requirePermission(REVIEW),
+  validate({ params: idParamSchema, body: orderStepSchema }),
+  asyncHandler(controller.setStep),
 );

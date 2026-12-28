@@ -12,7 +12,8 @@ import { CustomerFormDialog } from '@/features/customers/customer-form-dialog';
 import { activeCustomerOptionsQueryKey, fetchActiveCustomerOptions } from '@/features/invoices/customer-options';
 import type { BookingDetail } from './bookings.api';
 
-const digits = (phone: string | null) => (phone ?? '').replace(/\D/g, '');
+/** The last ten digits, which are the same in 0321…, 92321… and +92 321…. */
+const digits = (phone: string | null) => (phone ?? '').replace(/\D/g, '').slice(-10);
 
 /**
  * Who the order is for.
@@ -70,16 +71,19 @@ export function ReviewCustomer({
 
       {unregistered && asked && (
         <>
-          <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-body-sm">
-            <dt className="text-ink-muted">Name</dt>
-            <dd className="font-semibold">{asked.name}</dd>
-            <dt className="text-ink-muted">Phone</dt>
-            <dd>{asked.phone ?? '—'}</dd>
-            <dt className="text-ink-muted">Area</dt>
-            <dd>{asked.areaName ?? '—'}</dd>
-            <dt className="text-ink-muted">Address</dt>
-            <dd>{asked.address ?? '—'}</dd>
-          </dl>
+          {/* An online order says all this in its own card. */}
+          {!booking.online && (
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-body-sm">
+              <dt className="text-ink-muted">Name</dt>
+              <dd className="font-semibold">{asked.name}</dd>
+              <dt className="text-ink-muted">Phone</dt>
+              <dd>{asked.phone ?? '—'}</dd>
+              <dt className="text-ink-muted">Area</dt>
+              <dd>{asked.areaName ?? '—'}</dd>
+              <dt className="text-ink-muted">Address</dt>
+              <dd>{asked.address ?? '—'}</dd>
+            </dl>
+          )}
           {samePhone && (
             <Callout tone="warning">
               {samePhone.name} already has this phone number.{' '}
