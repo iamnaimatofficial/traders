@@ -19,6 +19,7 @@ export const settings = {
 const local = /^https?:\/\/(localhost|127\.|\[::1\])/.test(settings.url);
 if (settings.live && local) throw new Error('SHOP_LIVE is true, so SHOP_URL must be the address customers open, such as https://shop.example.com');
 if (settings.live && !settings.pos) throw new Error('SHOP_LIVE is true, so POS_URL and POS_KEY must be filled in: without the POS no order would reach the shop.');
+if (settings.live && pos.key.startsWith('test-')) throw new Error('SHOP_LIVE is true, but POS_KEY is the test key from .env.example, which anyone can read. Make a secret one, and set it as SHOP_API_KEY on the POS server too.');
 
 /** The part that is safe and useful in the browser. */
 export const publicSettings = { live: settings.live, phone: settings.phone, connected: Boolean(settings.pos) };

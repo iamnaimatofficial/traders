@@ -73,6 +73,8 @@ test('a long list comes in parts, and starts again when it is narrowed', async (
   await expect(page.getByRole('button', { name: 'Show more products' })).toHaveCount(0);
   // The customer goes on from the first new product, also with a keyboard.
   await expect(cards.nth(40).getByRole('link').first()).toBeFocused();
+  await page.getByLabel('Sort by').selectOption('name');
+  await expect(cards).toHaveCount(40);
   await page.goto('/products?q=soap%204');
   await expect(cards).toHaveCount(10);
   await expect(page.getByRole('button', { name: 'Show more products' })).toHaveCount(0);

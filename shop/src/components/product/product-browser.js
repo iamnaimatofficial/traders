@@ -56,8 +56,12 @@ function Filters({ filters, prices, word, heading: Heading = 'h2' }) {
 const PART = 40;
 
 /** Hundreds of cards at once would freeze a slow phone, so a long list comes in parts. */
-function InParts({ products }) {
-  const [most, setMost] = useState(PART);
+function InParts({ products, about }) {
+  const [{ most, of }, set] = useState({ most: PART, of: about });
+  const setMost = (now) => set({ most: now, of: about });
+  // Another list starts from the top. Not with a key: a list made anew makes React animate every picture,
+  // and what a customer taps while it prepares that is lost.
+  if (of !== about) setMost(PART);
   const list = useRef(null);
   const more = () => {
     flushSync(() => setMost(most + PART));
@@ -159,7 +163,7 @@ function View({ products, categories, current, title, filters }) {
             </div>
           </div>
           {shown.length > 0 ? (
-            <InParts key={JSON.stringify(filters)} products={shown} />
+            <InParts about={JSON.stringify(filters)} products={shown} />
           ) : products.length === 0 ? (
             <ComingSoon />
           ) : (

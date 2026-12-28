@@ -24,7 +24,7 @@ On the **POS server** (`server/.env.example`):
 
 | Setting | What it is |
 |---|---|
-| `SHOP_API_KEY` | A long random secret of 32 characters or more. Empty: the POS has no online shop at all. |
+| `SHOP_API_KEY` | The password between the website's server and the POS: a long random secret of 32 characters or more. Empty: the POS has no online shop at all. |
 
 On the **website** (`shop/.env.example`):
 
@@ -38,6 +38,10 @@ On the **website** (`shop/.env.example`):
 | `SHOP_LIVE` | `false` shows a test bar and keeps Google away. `true` opens the shop. |
 
 Build the website again after changing any of them.
+
+**Why there is a key:** the POS is on the internet, so anyone could send it requests. The key lets it answer only your own website. Customers never see it: it stays on the website's server.
+
+**Test key:** both example files hold the same test key, so a copy of each works on one computer. Anyone who can read the code knows it, so the live server and the live website refuse to start with it.
 
 The website must run behind a proxy that puts the visitor's address last in `X-Forwarded-For`; the POS counts tries by that address. nginx does this. **Check it on your host before going live:** if the last address belongs to the host itself, all customers together share 30 orders an hour.
 

@@ -62,6 +62,26 @@ test('filters and sorting change the list', async ({ page }) => {
   for (const card of await page.getByRole('article').all()) await expect(card).toContainText('Rs 960');
 });
 
+test('changing filters starts no animation, because taps are lost while one is prepared', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.animations = 0;
+    const start = Document.prototype.startViewTransition;
+    Document.prototype.startViewTransition = function (...args) {
+      window.animations += 1;
+      return start.apply(this, args);
+    };
+  });
+  await page.goto('/products?sort=name');
+  // Sorted, so the page is ready to be used.
+  await expect(page.getByRole('article').first()).toContainText('3 Idiots');
+  await page.getByLabel('Sort by').selectOption('high');
+  await expect(page).toHaveURL(/sort=high/);
+  await page.getByLabel('Sort by').selectOption('low');
+  await expect(page).toHaveURL(/sort=low/);
+  await expect(page.getByRole('article').first()).not.toContainText('3 Idiots');
+  expect(await page.evaluate(() => window.animations)).toBe(0);
+});
+
 test('the filter button works after coming back from a product', async ({ page }) => {
   test.skip(!isPhone(page));
   await page.goto('/products');
