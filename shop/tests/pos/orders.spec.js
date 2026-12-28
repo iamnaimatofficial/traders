@@ -87,8 +87,10 @@ test('many categories with long names', async ({ page }) => {
     expect((await name.boundingBox()).width).toBeGreaterThan(40);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   } else {
-    const { height } = await page.getByRole('navigation', { name: 'Categories' }).first().boundingBox();
-    expect(height).toBeLessThan(60);
+    // The menu is made anew as the page wakes up, and has no size at that moment.
+    const height = async () => (await page.getByRole('navigation', { name: 'Categories' }).first().boundingBox())?.height;
+    await expect.poll(height).toBeGreaterThan(40);
+    await expect.poll(height).toBeLessThan(60);
   }
 });
 

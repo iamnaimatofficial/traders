@@ -77,5 +77,6 @@ The order matters. The new server code reads columns the old database does not h
 | "Too many orders from this connection." | 30 orders in an hour from one address. |
 | "Too many tries." when finding an order | More than 20 tries in 15 minutes from one address, or 10 in an hour for one order. |
 | A product is missing | It is not ticked, not active, or none of its units has a price. |
+| "The shop is not available right now." | The POS has not given its products since the website was built. The page opens by itself within seconds of the POS answering; nothing has to be built again. |
 
-If the POS cannot be reached while the website is being built, the build stops instead of publishing an empty shop.
+If the POS does not answer while the website is being built, the build still finishes and every page says "The shop is not available right now." The build log says why, and which setting to put right. A POS that goes away later changes nothing: the last known products stay.

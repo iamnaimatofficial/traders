@@ -1,5 +1,6 @@
 import { cache } from 'react';
 import { cacheLife, cacheTag } from 'next/cache';
+import { PHASE_PRODUCTION_BUILD } from 'next/constants';
 import { settings } from '@/lib/settings';
 import { NO_PICTURE, toShop } from '@/lib/pos-products';
 import { askPos } from './pos';
@@ -10,6 +11,14 @@ import { sampleCategories, sampleProducts } from './samples';
 /** The last good answer, for when the POS is away and what was kept has run out. */
 let known = null;
 
+/** Shown until the POS answers. `away` makes every page say so, because an empty shop would look like one with nothing to sell. */
+const AWAY = { products: [], categories: [], minimumOrder: 0, away: true };
+
+const PUT_RIGHT = {
+  401: 'POS_KEY must be the same as SHOP_API_KEY on the POS server.',
+  404: 'Set SHOP_API_KEY on the POS server and publish that server again, and check POS_URL.',
+};
+
 async function readShop() {
   'use cache';
   cacheTag('products');
@@ -17,14 +26,20 @@ async function readShop() {
     cacheLife('max');
     return { products: sampleProducts, categories: sampleCategories, minimumOrder: 0 };
   }
-  // Asked again after 30 seconds. While the POS is away the last answer goes on being shown.
-  cacheLife({ stale: 300, revalidate: 30, expire: 86_400 });
   try {
     known = toShop(await askPos('catalogue'), { pos: settings.pos.url, pictures: settings.pos.pictures });
   } catch (error) {
-    if (!known) throw error;
+    if (!known) {
+      // Once the shop is open this must fail: then Next.js keeps the last good page instead of replacing it with "away".
+      if (process.env.NEXT_PHASE !== PHASE_PRODUCTION_BUILD) throw error;
+      console.warn('The POS did not give its products, so the shop is published as "not available" until it does.', error.status ?? error.name, error.message, PUT_RIGHT[error.status] ?? '');
+      cacheLife({ stale: 30, revalidate: 5, expire: 31_536_000 });
+      return AWAY;
+    }
     console.error('Showing the last known products:', error.status ?? error.name, error.message);
   }
+  // Asked again after 30 seconds. While the POS is away the last answer goes on being shown.
+  cacheLife({ stale: 300, revalidate: 30, expire: 86_400 });
   return known;
 }
 
