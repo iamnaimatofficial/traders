@@ -16,6 +16,8 @@ export interface AuthenticatedUser {
   phone: string | null;
   /** Null for staff who sign in by phone and have no email address. */
   email: string | null;
+  /** Their own picture. Absent for a user remembered from before there were pictures. */
+  picturePath?: string | null;
   role: SessionRole;
   /**
    * Everything this user may do, resolved from their role on the server.

@@ -50,6 +50,26 @@ enum BookingStatus {
   REJECTED
 }
 
+/// Who sent an order: a booker of ours, or a customer from the online shop.
+enum BookingSource {
+  BOOKER
+  ONLINE
+}
+
+enum DeliveryMethod {
+  DELIVER
+  COLLECT
+}
+
+/// What happens to an online order after it is confirmed. Waiting, confirmed and
+/// cancelled are not here: they are read from the booking and its sale.
+enum OrderStep {
+  PROCESSING
+  READY
+  DISPATCHED
+  DELIVERED
+}
+
 enum LineDiscountType {
   AMOUNT
   PERCENT
@@ -142,6 +162,11 @@ model User {
   /// sharing a CNIC is a data-entry error, not a valid state.
   cnic String? @unique
 
+  /// The person's own picture: its address, and its R2 key once it is in object
+  /// storage. Both null until they add one. See `Business.logoKey`.
+  imagePath String?
+  imageKey  String?
+
   /// When the person joined. Defaults to the moment the record was created,
   /// which is right for someone hired today and editable for a backfilled
   /// record of someone who joined years ago.
@@ -185,6 +210,7 @@ model User {
   bookingsTaken        OrderBooking[]        @relation("BookingBooker")
   bookingsCredited     OrderBooking[]        @relation("BookingCreditedBooker")
   bookingsClosed       OrderBooking[]        @relation("BookingClosedBy")
+  orderStepChanges     OrderStepChange[]
   trackingSessions     TrackingSession[]
   visits               CustomerVisit[]
   orderLocations       OrderLocation[]
@@ -332,6 +358,9 @@ model Business {
 
   nextBookingNumber Int @default(1)
 
+  /// The smallest order the online shop takes. 0 is no limit.
+  onlineMinimumOrder Decimal @default(1000) @db.Decimal(14, 2)
+
   /// Whether the invoice prints each line’s SKU beneath the product name.
   /// Shops that sell by name alone find it noise; shops picking from a
   /// warehouse need it. Off does not remove the SKU from the record.
@@ -463,6 +492,10 @@ model Product {
   imageKey          String?
   description       String?
   active            Boolean            @default(true)
+  /// Shown in the online shop. Off until somebody says so, so nothing goes online by accident.
+  showOnline        Boolean            @default(false)
+  /// Shown among the first products of the online shop.
+  featured          Boolean            @default(false)
   createdAt         DateTime           @default(now())
   updatedAt         DateTime           @updatedAt
   category          Category           @relation(fields: [categoryId], references: [id], onDelete: Restrict)
@@ -1316,8 +1349,8 @@ model Payslip {
   /// Fixed salary for the month; zero for someone paid by commission alone.
   baseSalary Decimal @db.Decimal(14, 2)
   /// Bonuses, commission and allowances.
-  additions  Decimal @db.Decimal(14, 2) @default(0)
-  deductions Decimal @db.Decimal(14, 2) @default(0)
+  additions  Decimal @default(0) @db.Decimal(14, 2)
+  deductions Decimal @default(0) @db.Decimal(14, 2)
   /// baseSalary + additions - deductions. Never negative.
   netSalary  Decimal @db.Decimal(14, 2)
 
@@ -1371,8 +1404,11 @@ model OrderBooking {
   clientRequestId String        @unique @db.Uuid
   status          BookingStatus @default(PENDING)
 
-  /// Who took it, and who the sale will be credited to (none, or somebody else).
-  bookerId         String  @db.Uuid
+  source BookingSource @default(BOOKER)
+
+  /// Who took it (nobody, for an online order), and who the sale will be credited
+  /// to (none, or somebody else).
+  bookerId         String? @db.Uuid
   creditedBookerId String? @db.Uuid
 
   customerId         String? @db.Uuid
@@ -1402,20 +1438,42 @@ model OrderBooking {
   /// it: it is what lets the office be told "the order booker edited this order".
   bookerEditedAt DateTime? @db.Timestamptz(3)
 
+  /// Only for an online order: how the customer wants it, whether they cancelled it
+  /// themselves, and when the office last changed what is in it.
+  delivery            DeliveryMethod?
+  cancelledByCustomer Boolean         @default(false)
+  shopEditedAt        DateTime?       @db.Timestamptz(3)
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  booker          User               @relation("BookingBooker", fields: [bookerId], references: [id], onDelete: Restrict)
+  booker          User?              @relation("BookingBooker", fields: [bookerId], references: [id], onDelete: Restrict)
   creditedBooker  User?              @relation("BookingCreditedBooker", fields: [creditedBookerId], references: [id], onDelete: SetNull)
   closedBy        User?              @relation("BookingClosedBy", fields: [closedById], references: [id], onDelete: SetNull)
   customer        Customer?          @relation(fields: [customerId], references: [id], onDelete: Restrict)
   newCustomerArea RecoveryArea?      @relation(fields: [newCustomerAreaId], references: [id], onDelete: SetNull)
   invoice         Invoice?           @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
   items           OrderBookingItem[]
+  steps           OrderStepChange[]
 
   @@index([status, expiresAt])
+  @@index([source, status])
   @@index([bookerId, receivedAt])
   @@index([closedAt])
+}
+
+/// A step an online order has reached. Going back to an earlier step deletes the later ones.
+model OrderStepChange {
+  id        String    @id @default(uuid()) @db.Uuid
+  bookingId String    @db.Uuid
+  step      OrderStep
+  at        DateTime  @default(now()) @db.Timestamptz(3)
+  byId      String?   @db.Uuid
+
+  booking OrderBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  by      User?        @relation(fields: [byId], references: [id], onDelete: SetNull)
+
+  @@unique([bookingId, step])
 }
 
 model OrderBookingItem {

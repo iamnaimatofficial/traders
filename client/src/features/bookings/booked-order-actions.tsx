@@ -48,7 +48,8 @@ export function RowActions({
           Confirm
         </Button>
       )}
-      {row.state !== 'APPROVED' && (
+      {/* An online order is rejected, so that its customer can see what happened to it. */}
+      {row.state !== 'APPROVED' && row.source !== 'ONLINE' && (
         <Button size="sm" variant="danger-soft" aria-label={`Delete ${row.number}`} onClick={onDelete}>
           <Trash2 aria-hidden className="h-4 w-4" />
           Delete

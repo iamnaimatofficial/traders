@@ -49,6 +49,8 @@ const rice = {
   imagePath: null,
   description: null,
   active: true,
+  showOnline: false,
+  featured: false,
   createdAt: '2026-08-01T09:00:00.000Z',
   updatedAt: '2026-08-01T09:00:00.000Z',
 };
@@ -136,6 +138,8 @@ describe('ProductFormPage — adding', () => {
         minimumStock: '0',
         description: null,
         active: true,
+        showOnline: false,
+        featured: false,
       });
     });
     // The payload carries no stock field at all.

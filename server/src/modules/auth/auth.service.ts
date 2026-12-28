@@ -5,6 +5,7 @@ import { ensureDefaultUnits } from '../units/unit.service.js';
 import { ensureDefaultExpenseCategories } from '../expenses/expense-category.service.js';
 import { ensureDefaultPaymentMethods } from '../payment-methods/payment-method.service.js';
 import { logger } from '../../config/logger.js';
+import { offerPicture } from '../storage/r2-usage.js';
 import { conflict, invalidSession, unauthenticated, unprocessable } from '../../utils/app-error.js';
 import { issueSessionToken, sessionTtlFor } from "./session.js";
 import { administratorRoleId, ensureSystemRoles } from "../roles/role.service.js";
@@ -34,6 +35,8 @@ export interface AuthenticatedUser {
   phone: string | null;
   /** Null for a user who signs in by phone and has no email address. */
   email: string | null;
+  /** Their own picture, null until they add one. */
+  picturePath: string | null;
   /** The role held, for display. Screens gate on `permissions`, never on this. */
   role: { id: string; slug: string; name: string };
   /**
@@ -50,6 +53,7 @@ const authenticatedUserSelect = {
   name: true,
   phone: true,
   email: true,
+  imagePath: true,
   role: { select: { id: true, slug: true, name: true, permissions: { select: { permission: true } } } },
 } as const;
 
@@ -58,6 +62,7 @@ function toAuthenticatedUser(user: {
   name: string;
   phone: string | null;
   email: string | null;
+  imagePath: string | null;
   role: { id: string; slug: string; name: string; permissions: { permission: string }[] };
 }): AuthenticatedUser {
   return {
@@ -65,6 +70,7 @@ function toAuthenticatedUser(user: {
     name: user.name,
     phone: user.phone,
     email: user.email,
+    picturePath: offerPicture(user.imagePath),
     role: { id: user.role.id, slug: user.role.slug, name: user.role.name },
     permissions: user.role.permissions.map((entry) => entry.permission).sort(),
   };

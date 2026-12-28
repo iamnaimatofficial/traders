@@ -116,6 +116,16 @@ describe('orders', () => {
     expect(by['TEST-2'].status).toBe('confirmed');
   });
 
+  test('an answer from the shop replaces what was saved, and keeps what only this device knows', async () => {
+    const { orders } = await open();
+    orders.getState().add(order('BK-1', 'a', { secret: 'open-me' }));
+    orders.getState().save([order('BK-1', undefined, { status: 'confirmed', total: 5 }), order('BK-2', undefined, { secret: 'other', placedAt: '2026-12-26T05:00:00.000Z' })]);
+    expect(orders.getState().orders).toMatchObject([
+      { number: 'BK-1', requestId: 'a', secret: 'open-me', status: 'confirmed', total: 5 },
+      { number: 'BK-2', requestId: 'found-BK-2', secret: 'other' },
+    ]);
+  });
+
   test('remembers the customer details', async () => {
     const { orders, storage } = await open();
     orders.getState().remember({ how: 'deliver', name: 'Bilal', phone: '03219876543', address: 'Iqbal Town' });

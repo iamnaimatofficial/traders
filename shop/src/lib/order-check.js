@@ -8,7 +8,7 @@ const mobile = z
   .transform((typed) => typed.replace(/[\s()-]/g, '').replace(/^(\+92|0092|92)(?=3)/, '0'))
   .pipe(z.string().regex(/^03\d{9}$/, 'Enter a mobile number like 0321 1234567.'));
 
-const details = z
+const typed = z
   .object({
     how: z.enum(['deliver', 'collect'], 'Choose delivery or collection.'),
     name: text(100, 'Keep the name under 100 letters.').min(1, 'Enter your name or shop name.'),
@@ -28,34 +28,35 @@ const firstErrors = (issues) => {
   return Object.fromEntries(ORDER.filter((field) => field in found).map((field) => [field, found[field]]));
 };
 
-/** Checks an order against today's products. Prices and stock come from `products`, never from the browser. */
-export function checkOrder(input, products) {
+/** What the customer typed: { errors }, or { items, details } ready to use. */
+export function checkDetails(input) {
   const items = cleanItems(input.items);
-  const parsed = details.safeParse(input);
+  const parsed = typed.safeParse(input);
   const errors = parsed.success ? {} : firstErrors(parsed.error.issues);
   if (parsed.success === false && !errors.address && input.how === 'deliver' && !String(input.address ?? '').trim()) errors.address = 'Enter the address for delivery.';
   if (!Object.keys(items).length) errors.items = 'Your cart is empty.';
   if (Object.keys(errors).length) return { errors };
 
-  const cart = buildCart(items, products);
+  const { address, ...rest } = parsed.data;
+  return { items, details: { ...rest, address: rest.how === 'deliver' ? address : '' } };
+}
+
+/** Checks an order against today's products. Prices and stock come from `products`, never from the browser. */
+export function checkOrder(input, products, minimumOrder = 0) {
+  const { errors, items, details } = checkDetails(input);
+  if (errors) return { errors };
+
+  const cart = buildCart(items, products, minimumOrder);
   if (cart.problems.length) return { problems: cart.problems };
   if (input.expectedTotal !== undefined && input.expectedTotal !== cart.total) return { problems: [{ kind: 'price', total: cart.total }] };
 
-  const { how, name, phone, address, notes } = parsed.data;
   return {
     order: {
-      how,
-      name,
-      phone,
-      address: how === 'deliver' ? address : '',
-      notes,
+      ...details,
       lines: cart.lines.map(({ key, product, unit, quantity, sum }) => ({
         key,
         name: product.name,
-        slug: product.slug,
-        image: product.image,
-        tint: product.tint,
-        unitName: unit.id,
+        unitName: unit.word,
         price: unit.price,
         quantity,
         sum,

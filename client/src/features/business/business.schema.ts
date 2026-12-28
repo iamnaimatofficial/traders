@@ -84,6 +84,7 @@ export const businessFormSchema = z.object({
   slipPaper: z.enum(['OFF', 'MM80', 'MM58']),
   slipAfterSale: z.boolean(),
   barcodeScanner: z.boolean(),
+  onlineMinimumOrder: moneyInput('Smallest order', { required: true }),
 });
 
 export type BusinessFormValues = z.infer<typeof businessFormSchema>;

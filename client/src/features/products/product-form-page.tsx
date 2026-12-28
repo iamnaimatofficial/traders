@@ -99,6 +99,8 @@ const productFormSchema = z.object({
   minimumStock: quantityInput('Minimum stock'),
   description: optionalTextInput('Description', 1000),
   active: z.boolean(),
+  showOnline: z.boolean(),
+  featured: z.boolean(),
 });
 
 /**
@@ -123,6 +125,8 @@ const FIELDS = [
   'minimumStock',
   'description',
   'active',
+  'showOnline',
+  'featured',
 ] as const;
 
 const IMAGE_MAX_BYTES = 3 * 1024 * 1024;
@@ -155,6 +159,8 @@ const emptyValues: ProductFormValues = {
   minimumStock: '',
   description: '',
   active: true,
+  showOnline: false,
+  featured: false,
 };
 
 function valuesOf(product: Product): ProductFormValues {
@@ -177,6 +183,8 @@ function valuesOf(product: Product): ProductFormValues {
     minimumStock: product.minimumStock,
     description: product.description ?? '',
     active: product.active,
+    showOnline: product.showOnline,
+    featured: product.featured,
   };
 }
 
@@ -306,6 +314,8 @@ function ProductForm({ product, onDone }: { product: Product | null; onDone: (sa
         minimumStock: values.minimumStock.trim() === '' ? '0' : values.minimumStock.trim(),
         description: blankToNull(values.description),
         active: values.active,
+        showOnline: values.showOnline,
+        featured: values.featured,
       };
 
       if (!product) return createProduct(payload);
@@ -638,6 +648,20 @@ function ProductForm({ product, onDone }: { product: Product | null; onDone: (sa
               <span className="text-xs font-normal text-muted-foreground">
                 Inactive products stay in history but cannot be added to new invoices.
               </span>
+            </label>
+
+            <label className="flex items-center gap-2.5 text-sm font-medium md:col-span-2">
+              <input type="checkbox" className="h-4 w-4 rounded border-input accent-primary" {...form.register('showOnline')} />
+              Show in the online shop
+              <span className="text-xs font-normal text-muted-foreground">
+                Customers see its picture, description, prices and whether it is in stock.
+              </span>
+            </label>
+
+            <label className="flex items-center gap-2.5 text-sm font-medium md:col-span-2">
+              <input type="checkbox" className="h-4 w-4 rounded border-input accent-primary" {...form.register('featured')} />
+              Featured
+              <span className="text-xs font-normal text-muted-foreground">Shown first in the online shop.</span>
             </label>
           </CardBody>
         </Card>

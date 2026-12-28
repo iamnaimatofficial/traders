@@ -11,6 +11,7 @@ import { refreshStorageUsage } from './middleware/storage-usage.js';
 import { webApp } from './middleware/web-app.js';
 import { healthRouter } from './modules/health/health.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
+import { profileRouter } from './modules/profile/profile.routes.js';
 import { usersRouter } from './modules/users/users.routes.js';
 import { rolesRouter } from './modules/roles/role.routes.js';
 import { businessRouter } from './modules/business/business.routes.js';
@@ -27,6 +28,7 @@ import { invoicesRouter } from './modules/invoices/invoice.routes.js';
 import { paymentsRouter } from './modules/payments/payment.routes.js';
 import { bookingsRouter } from './modules/bookings/booking.routes.js';
 import { gpsRouter } from './modules/gps/gps.routes.js';
+import { shopRouter } from './modules/shop/shop.routes.js';
 import { creditsRouter } from './modules/credits/credit.routes.js';
 import { dashboardRouter } from './modules/dashboard/dashboard.routes.js';
 import { reportsRouter } from './modules/reports/report.routes.js';
@@ -117,10 +119,14 @@ export function createApp({ webAppDir = env.WEB_APP_ROOT }: CreateAppOptions = {
   // Health is mounted before the limiter so an uptime monitor polling it can
   // never be counted against — or blocked by — the ceiling on real traffic.
   api.use('/health', healthRouter);
+  // So is the online shop: all its customers arrive from the shop server's one address,
+  // and it counts them by their own (modules/shop/shop-access.ts).
+  api.use('/shop', shopRouter);
   api.use(apiRateLimiter);
   api.use(refreshStorageUsage);
   api.use('/auth', authRouter);
   api.use('/users', usersRouter);
+  api.use('/profile', profileRouter);
   api.use('/roles', rolesRouter);
   api.use('/business', businessRouter);
   api.use('/customer-types', customerTypesRouter);

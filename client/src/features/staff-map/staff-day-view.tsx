@@ -108,7 +108,8 @@ export function StaffDayView({
   today: string;
   currency: string;
   timeZone: string | undefined;
-  onBack: () => void;
+  /** Left out where there is no list of people to go back to. */
+  onBack?: () => void;
   onStep: (days: 1 | -1) => void;
 }) {
   const day = query.data;
@@ -116,9 +117,11 @@ export function StaffDayView({
   return (
     <>
       <div className="sticky top-0 z-base flex items-center gap-2 border-b border-line bg-surface px-4 py-2.5">
-        <button type="button" aria-label="All staff" onClick={onBack} className={STEP}>
-          <ArrowLeft aria-hidden className="h-4 w-4" />
-        </button>
+        {onBack && (
+          <button type="button" aria-label="All staff" onClick={onBack} className={STEP}>
+            <ArrowLeft aria-hidden className="h-4 w-4" />
+          </button>
+        )}
         <div className="min-w-0 flex-1">
           <h2 className="truncate text-body font-semibold">{day?.name ?? name ?? 'Staff'}</h2>
           <p className="text-body-sm text-ink-muted">{isToday ? 'Today' : formatDateKey(date)}</p>

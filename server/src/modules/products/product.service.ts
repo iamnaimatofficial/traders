@@ -20,6 +20,7 @@ import type {
   ListProductsQuery,
   ProductStatsQuery,
   ProductUnitInput,
+  SetProductsOnlineInput,
   UpdateProductInput,
 } from './product.schema.js';
 
@@ -64,6 +65,8 @@ const productSelect = {
   imagePath: true,
   description: true,
   active: true,
+  showOnline: true,
+  featured: true,
   createdAt: true,
   updatedAt: true,
   category: { select: { id: true, name: true, active: true } },
@@ -108,6 +111,9 @@ export interface ProductView {
   imagePath: string | null;
   description: string | null;
   active: boolean;
+  /** Shown in the online shop, and among its first products. */
+  showOnline: boolean;
+  featured: boolean;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -316,6 +322,7 @@ export async function listProducts(query: ListProductsQuery): Promise<{ rows: Pr
     ...activeFilter(query.status),
     ...(query.categoryId === 'all' ? {} : { categoryId: query.categoryId }),
     ...(query.inStock === 'true' ? { currentStock: { gt: 0 } } : {}),
+    ...(query.online === undefined ? {} : { showOnline: query.online === 'true' }),
   };
 
   const [rows, total] = await prisma.$transaction([
@@ -447,6 +454,8 @@ export async function createProduct(input: CreateProductInput): Promise<ProductV
       minimumStock: toDecimal(input.minimumStock),
       description: input.description ?? null,
       active: input.active,
+      showOnline: input.showOnline,
+      featured: input.featured,
       units: { create: input.units.map(toUnitData) },
       // currentStock is deliberately omitted: it defaults to 0 and only the
       // stock service may change it.
@@ -547,6 +556,8 @@ export async function updateProduct(id: string, input: UpdateProductInput): Prom
         ...(input.minimumStock === undefined ? {} : { minimumStock: toDecimal(input.minimumStock) }),
         ...(input.description === undefined ? {} : { description: input.description }),
         ...(input.active === undefined ? {} : { active: input.active }),
+        showOnline: input.showOnline,
+        featured: input.featured,
       },
       select: productSelect,
     });
@@ -554,6 +565,16 @@ export async function updateProduct(id: string, input: UpdateProductInput): Prom
 
   logger.info({ productId: row.id }, 'Product updated');
   return toView(row);
+}
+
+/** Puts products in the online shop or takes them out, and marks the featured ones. */
+export async function setProductsOnline({ productIds, showOnline, featured }: SetProductsOnlineInput): Promise<{ changed: number }> {
+  const { count } = await prisma.product.updateMany({
+    where: productIds === 'all' ? { active: true } : { id: { in: productIds } },
+    data: { showOnline, featured },
+  });
+  logger.info({ products: productIds === 'all' ? 'all' : count, showOnline, featured }, 'Online products changed');
+  return { changed: count };
 }
 
 /**

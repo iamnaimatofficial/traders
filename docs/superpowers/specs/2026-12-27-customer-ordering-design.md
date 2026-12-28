@@ -1,7 +1,8 @@
 # Customer ordering website: audit and design proposal
 
-Status: design accepted by the owner on 27 December 2026 ("first build the UI"), screens first and the POS connection later. No code has been written.
+Status: design accepted by the owner on 27 December 2026 ("first build the UI"), screens first and the POS connection later. The screens are built on sample data; the connection is planned, not built.
 Plan for the screens: `docs/superpowers/plans/2026-12-27-customer-shop-screens.md`
+Plan for the connection: `docs/superpowers/plans/2026-12-27-online-orders-connection.md`
 Mockups: https://claude.ai/artifact/Gmp2e1xbQn65dNJj3zJ3eB
 
 ## Intent
@@ -103,8 +104,8 @@ All of these add to the database and leave existing orders as they are.
 
 Stock and price checks, including two customers after the last carton; double sending; order creation through to the invoice; status changes reaching the customer; one customer trying to open another's order; phone and computer sizes; slow and lost connections. On a throwaway database, never the one on port 5432.
 
-## Questions for the owner
+## Questions for the owner, answered 27 December 2026
 
-1. May anyone see prices, or only shops you have approved? The design assumes anyone.
-2. Should a customer be able to buy single packets, or cartons only? The design allows both, for each product as set in the POS.
-3. Is there a smallest order or a delivery charge? The design has neither.
+1. May anyone see prices, or only shops you have approved? **Anyone.**
+2. Should a customer be able to buy single packets, or cartons only? **Every unit is shown, each with its proper price.**
+3. Is there a smallest order or a delivery charge? **The smallest order is Rs 1,000, and the admin can change it in Settings.** No delivery charge was asked for.

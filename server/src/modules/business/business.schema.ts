@@ -138,6 +138,9 @@ export const updateBusinessSchema = z.object({
    */
   invoiceShowSku: z.boolean(whenWrongType('Choose whether to print SKUs.')).optional(),
 
+  /** The smallest order the online shop takes; 0 is no limit. Optional for the same reason as `invoiceShowSku`. */
+  onlineMinimumOrder: moneyField('Smallest order').optional(),
+
   /** Standing note printed beneath the items on every invoice. Blank prints none. */
   invoiceNote: optionalText(300, 'Invoice note'),
 

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const at = '2026-12-27T10:00:00.000Z';
-const line = { key: 'nimko:carton', name: 'Spicy Nimko', slug: 'spicy-nimko', image: '/products/nimko.svg', tint: '#fff', unitName: 'carton', price: 600, quantity: 1, sum: 600 };
+const line = { key: 'nimko:carton', name: 'Spicy Nimko', unitName: 'carton', price: 600, quantity: 1, sum: 600 };
 const order = { number: 'TEST-000001', requestId: 'a'.repeat(32), status: 'pending', how: 'deliver', name: 'Test', phone: '03000000000', address: 'Here', notes: '', placedAt: at, history: [{ status: 'pending', at }], lines: [line], total: 600 };
 const details = { how: 'collect', name: 'Test', phone: '03000000000', address: '' };
 
@@ -26,8 +26,6 @@ describe('orders saved on the device', () => {
 
   test.each([
     ['an empty line', { lines: [null] }],
-    ['a line without a picture', { lines: [{ ...line, image: undefined }] }],
-    ['a picture that cannot be opened', { lines: [{ ...line, image: 'nimko' }] }],
     ['a line without a price', { lines: [{ ...line, price: null }] }],
     ['an unknown status', { status: 'lost' }],
     ['no way to deliver', { how: 'x' }],
@@ -38,7 +36,7 @@ describe('orders saved on the device', () => {
     expect(orders.getState().orders).toEqual([order]);
   });
 
-  test.each([[{ how: 'x' }], [[]], ['text'], [{ ...details, name: 5 }]])('details that make no sense are forgotten: %j', async (saved) => {
+  test.each([[{ how: 'x' }], [[]], ['text'], [{ ...details, name: 5 }], [{ ...details, notes: {} }]])('details that make no sense are forgotten: %j', async (saved) => {
     const { orders } = await open({ saved });
     expect(orders.getState().details).toBeNull();
   });

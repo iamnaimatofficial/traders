@@ -3,7 +3,8 @@ import { persist } from 'zustand/middleware';
 import { cleanDetails, cleanOrders } from '@/lib/saved-orders';
 import { savedOnDevice } from './saved';
 
-// Orders placed on this device. Later the POS keeps them, and this holds only the secret that opens each one.
+// Orders placed on this device, as they were when last asked about, so they open without internet.
+// The POS keeps the real ones. `secret` is what opens an order there.
 
 const MOST = 50;
 
@@ -18,11 +19,20 @@ export const useOrders = create(
       add: (...added) =>
         set(({ orders }) => ({ orders: newestFirst([...orders, ...added.filter((order) => !orders.some((each) => each.requestId === order.requestId))]) })),
 
+      /** What the shop says about orders now. One found by its number and phone is new to this device. */
+      save: (fresh) =>
+        set(({ orders }) => {
+          const byNumber = new Map(orders.map((order) => [order.number, order]));
+          for (const { requestId: _, ...order } of fresh) byNumber.set(order.number, { requestId: `found-${order.number}`, ...byNumber.get(order.number), ...order });
+          return { orders: newestFirst([...byNumber.values()]) };
+        }),
+
+      /** On samples only: with a POS it is the shop that cancels. */
       cancel: (number) =>
         set(({ orders }) => ({
           orders: orders.map((order) =>
             order.number === number && order.status === 'pending'
-              ? { ...order, status: 'cancelled', history: [...order.history, { status: 'cancelled', at: new Date().toISOString() }] }
+              ? { ...order, status: 'cancelled', cancelledBy: 'customer', history: [...order.history, { status: 'cancelled', at: new Date().toISOString() }] }
               : order,
           ),
         })),

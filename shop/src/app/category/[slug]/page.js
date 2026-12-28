@@ -1,5 +1,6 @@
 import { notFound } from 'next/navigation';
 import { getCategories, getProducts } from '@/data/catalogue';
+import { orPlaceholder } from '@/lib/paths';
 import { breadcrumbJsonLd, pageMetadata } from '@/lib/seo';
 import { JsonLd } from '@/components/json-ld';
 import { BottomBar, PhoneShopHeader } from '@/components/layout/phone-bars';
@@ -10,11 +11,11 @@ const findCategory = async (params) => {
   return (await getCategories()).find((category) => category.slug === slug) ?? notFound();
 };
 
-export const generateStaticParams = async () => (await getCategories()).map(({ slug }) => ({ slug }));
+export const generateStaticParams = async () => orPlaceholder(await getCategories());
 
 export async function generateMetadata({ params }) {
   const { slug, name } = await findCategory(params);
-  return pageMetadata({ title: name, description: `${name} by the packet or the carton, with live stock and cash on delivery.`, path: `/category/${slug}` });
+  return pageMetadata({ title: name, description: `${name}, with live prices and stock. Order online and pay cash on delivery.`, path: `/category/${slug}` });
 }
 
 export default async function Category({ params }) {

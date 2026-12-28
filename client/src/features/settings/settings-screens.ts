@@ -6,6 +6,7 @@ import { InvoicingSection } from '@/features/business/invoicing-section';
 import { CategoriesPanel } from '@/features/categories/categories-panel';
 import { CustomerTypesPanel } from '@/features/customer-types/customer-types-panel';
 import { ExpenseCategoriesPanel } from '@/features/expenses/expense-categories-panel';
+import { OnlineShopSection } from '@/features/online-shop/online-shop-section';
 import { PaymentMethodsPanel } from '@/features/payment-methods/payment-methods-panel';
 import { RecoveryAreasPanel } from '@/features/recovery/recovery-areas-panel';
 import { RecoverySettingsPanel } from '@/features/recovery/recovery-settings-panel';
@@ -26,6 +27,7 @@ export const SECTION_SCREENS: Record<string, ComponentType> = {
   business: BusinessDetailsSection,
   invoicing: InvoicingSection,
   'day-and-cash': DayAndCashSection,
+  'online-shop': OnlineShopSection,
   categories: CategoriesPanel,
   'customer-types': CustomerTypesPanel,
   units: UnitsPanel,

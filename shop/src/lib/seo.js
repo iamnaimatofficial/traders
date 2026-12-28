@@ -28,12 +28,15 @@ export const privateMetadata = (title) => ({ title, robots: hidden });
 
 const SCHEMA_STOCK = { in: 'InStock', low: 'LimitedAvailability', out: 'OutOfStock' };
 
+// The POS may only answer on the shop's own computer. Next.js passes its pictures on, at an address anyone can open.
+const publicPicture = (image) => new URL(image.startsWith('/') ? image : `/_next/image?url=${encodeURIComponent(image)}&w=1200&q=75`, settings.url).href;
+
 export const productJsonLd = (product) => ({
   '@context': 'https://schema.org',
   '@type': 'Product',
   name: product.name,
   sku: product.sku,
-  image: new URL(product.image, settings.url).href,
+  image: publicPicture(product.image),
   category: product.category.name,
   offers: product.units.map((unit) => ({
     '@type': 'Offer',

@@ -26,13 +26,15 @@ export const statusName = ({ status, how }) => wording(status, how).name;
 
 export const isFinished = ({ status }) => status === 'delivered' || status === 'cancelled';
 
-export function orderProgress({ status, how, history }) {
+const CANCELLED_BY = { customer: 'You cancelled this order.', shop: 'The shop cancelled this order.' };
+
+export function orderProgress({ status, how, history, cancelledBy }) {
   const times = Object.fromEntries(history.map((entry) => [entry.status, entry.at]));
   const step = (id, state) => ({ id, state, name: wording(id, how).name, at: times[id] ?? null });
   const path = PATHS[how] ?? PATHS.deliver;
 
   if (status === 'cancelled') {
-    return { say: STEPS.cancelled.say, steps: [...path.filter((id) => id in times).map((id) => step(id, 'done')), step('cancelled', 'stopped')] };
+    return { say: CANCELLED_BY[cancelledBy] ?? STEPS.cancelled.say, steps: [...path.filter((id) => id in times).map((id) => step(id, 'done')), step('cancelled', 'stopped')] };
   }
   const reached = Math.max(0, path.indexOf(status));
   return {

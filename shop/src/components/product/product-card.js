@@ -1,5 +1,6 @@
 import { formatRupees } from '@/lib/money';
 import { sellingUnit } from '@/lib/stock';
+import { one } from '@/lib/words';
 import { cn } from '@/lib/utils';
 import { AddToCart } from './add-to-cart';
 import { IntentLink } from './intent-link';
@@ -9,7 +10,7 @@ import { StockLabel } from './stock-label';
 /** On a phone the button sits on the picture, within reach of a thumb; on a computer it is the last row. */
 export function ProductCard({ product, className, eager = false, heading: Heading = 'h3' }) {
   const unit = sellingUnit(product);
-  const carton = product.units.find((each) => each.size > 1);
+  const others = product.units.filter((each) => each !== unit);
   return (
     <article className={cn('group panel relative flex flex-col overflow-hidden', className)}>
       <div style={{ background: product.tint }} className="mx-px mt-px flex h-[158px] justify-center rounded-t-[15px] pt-2 lg:h-50 lg:items-center lg:pt-0">
@@ -28,12 +29,13 @@ export function ProductCard({ product, className, eager = false, heading: Headin
               {product.name}
             </IntentLink>
           </Heading>
-          <p className="pt-0.5 text-[13px] leading-4.5 text-quiet">{carton ? `${product.packSize}, ${carton.size} in a carton` : product.packSize}</p>
+          <p className="pt-0.5 text-[13px] leading-4.5 text-quiet">{unit.name}</p>
         </div>
         <div className="flex flex-col items-start gap-1 lg:gap-0.5">
           <p className="text-[13px] leading-5.5 text-quiet lg:text-sm">
-            <span className="text-[17px] font-extrabold tracking-[-0.016em] text-ink lg:text-[19px]">{formatRupees(unit.price)}</span> a {unit.id}
+            <span className="text-[17px] font-extrabold tracking-[-0.016em] text-ink lg:text-[19px]">{formatRupees(unit.price)}</span> {one(unit.word)}
           </p>
+          {others.length > 0 && <p className="text-[13px] leading-4.5 text-quiet">{others.map((each) => `${formatRupees(each.price)} ${one(each.word)}`).join(', ')}</p>}
           <StockLabel product={product} />
         </div>
         <div className="max-lg:absolute max-lg:inset-x-2 max-lg:top-[107px] max-lg:pointer-events-none max-lg:*:pointer-events-auto lg:relative">

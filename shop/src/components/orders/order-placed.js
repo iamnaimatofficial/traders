@@ -7,12 +7,13 @@ import { useCart } from '@/stores/cart';
 import { useHydrated } from '@/stores/hydrated';
 import { useOrders } from '@/stores/orders';
 import { formatWhen } from '@/lib/dates';
-import { formatRupees } from '@/lib/money';
 import { buttonVariants } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Slip, Total } from '@/components/slip';
-import { OrderLines } from './order-lines';
+import { Slip } from '@/components/slip';
+import { KeepFresh } from './keep-fresh';
+import { OrderLines, OrderTotal } from './order-lines';
 import { OrdersView } from './orders-view';
+import { SaveLink } from './save-link';
 import { StatusPill } from './status-pill';
 
 export function OrderPlaced({ params }) {
@@ -46,6 +47,7 @@ export function OrderPlaced({ params }) {
           </p>
           <StatusPill order={order} />
         </div>
+        <SaveLink order={order} />
         <div className="flex gap-3 max-lg:hidden">
           <Link href={`/orders/${order.number}`} className={buttonVariants({ size: 'lg' })}>
             Track order
@@ -55,10 +57,11 @@ export function OrderPlaced({ params }) {
           </Link>
         </div>
       </div>
+      <KeepFresh />
       <Slip className="lg:px-5 lg:pt-4.5">
         <h2 className="pt-2.5 text-[17px] leading-6 font-bold lg:pt-0 lg:text-[19px]">Order summary</h2>
         <OrderLines lines={order.lines} />
-        <Total amount={formatRupees(order.total)} />
+        <OrderTotal order={order} />
       </Slip>
       <div className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-2 gap-2.5 bg-white px-4 pt-3 pb-[max(1.125rem,env(safe-area-inset-bottom))] shadow-[0_-1px_0_var(--color-line)] lg:hidden">
         <Link href="/" className={buttonVariants({ variant: 'outline' })}>

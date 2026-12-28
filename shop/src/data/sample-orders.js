@@ -28,7 +28,7 @@ export function sampleOrders(products, now = Date.now()) {
       notes: '',
       placedAt: new Date(placed).toISOString(),
       history: path.map((step, index) => ({ status: step, at: new Date(placed + index * 2 * HOUR).toISOString() })),
-      lines: lines.map(({ key, product, unit, quantity, sum }) => ({ key, name: product.name, slug: product.slug, image: product.image, tint: product.tint, unitName: unit.id, price: unit.price, quantity, sum })),
+      lines: lines.map(({ key, product, unit, quantity, sum }) => ({ key, name: product.name, unitName: unit.word, price: unit.price, quantity, sum })),
       total,
     };
   });

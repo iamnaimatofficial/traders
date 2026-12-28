@@ -55,6 +55,8 @@ export interface BusinessSettings {
   slipAfterSale: boolean;
   /** Whether New sale shows the scan box for a barcode scanner. */
   barcodeScanner: boolean;
+  /** The smallest order the online shop takes, as a decimal string; 0 is no limit. */
+  onlineMinimumOrder: string;
   updatedAt: string;
 }
 
@@ -79,6 +81,7 @@ export interface BusinessSettingsPayload {
   slipPaper: SlipPaper;
   slipAfterSale: boolean;
   barcodeScanner: boolean;
+  onlineMinimumOrder: string;
 }
 
 export const businessQueryKey = ['business'] as const;

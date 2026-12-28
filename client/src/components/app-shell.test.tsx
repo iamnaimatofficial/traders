@@ -82,6 +82,14 @@ describe('the sidebar', () => {
   });
 });
 
+describe('the person at the foot of the sidebar', () => {
+  it('opens their own profile', () => {
+    open();
+
+    expect(screen.getAllByRole('link', { name: /your profile/i })[0]).toHaveAttribute('href', '/profile');
+  });
+});
+
 describe('the shop name in the sidebar', () => {
   it("is the Business name from Settings, with that name's initials in the tile", async () => {
     open({ 'GET /api/business': dataResponse({ id: 'b1', name: 'Hassan Hardware', currency: 'PKR' }) });
