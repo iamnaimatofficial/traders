@@ -35,7 +35,7 @@ export function BusinessDetailsSection() {
           icon={Store}
           tint="emerald"
           title="Business details"
-          description="Printed at the top of every invoice and document."
+          description="Printed at the top of every invoice and document, and shown on your online shop."
           meta={<Badge>Customers see this</Badge>}
         />
         <form noValidate onSubmit={submit}>

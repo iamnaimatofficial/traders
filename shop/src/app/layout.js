@@ -1,5 +1,6 @@
 import { Plus_Jakarta_Sans } from 'next/font/google';
 import { getShop } from '@/data/catalogue';
+import { cssColours } from '@/lib/palette';
 import { publicSettings, settings } from '@/lib/settings';
 import { rootMetadata } from '@/lib/seo';
 import { KeepTabsTogether } from '@/stores/hydrated';
@@ -13,18 +14,18 @@ import './globals.css';
 
 const jakarta = Plus_Jakarta_Sans({ subsets: ['latin'], variable: '--font-jakarta' });
 
-export const metadata = rootMetadata;
+export const generateMetadata = async () => rootMetadata(await getShop());
 
-export const viewport = { themeColor: '#10273A', viewportFit: 'cover' };
+export const generateViewport = async () => ({ themeColor: (await getShop()).palette.main, viewportFit: 'cover' });
 
 const NOTICE = settings.pos ? 'This shop is not open yet. Please do not order.' : 'Test shop. Orders are not sent.';
 
 export default async function RootLayout({ children, panel }) {
-  const { products, minimumOrder, away } = await getShop();
+  const { products, minimumOrder, away, business, palette } = await getShop();
   return (
-    <html lang="en" className={jakarta.variable}>
+    <html lang="en" className={jakarta.variable} style={cssColours(palette)}>
       <body>
-        <ShopProvider products={products} minimumOrder={minimumOrder} settings={publicSettings}>
+        <ShopProvider products={products} minimumOrder={minimumOrder} settings={{ ...publicSettings, call: business.phones[0]?.href ?? null }}>
           <a href="#main" className="sr-only z-50 rounded-control bg-white px-4 py-3 font-semibold focus:not-sr-only focus:fixed focus:top-3 focus:left-3">
             Skip to the page
           </a>

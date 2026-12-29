@@ -11,7 +11,7 @@ const look = cva(
         outline: 'bg-white text-ink inset-ring inset-ring-line-strong hover:bg-canvas',
         quiet: 'text-blue hover:bg-tint',
         ghost: 'text-ink hover:bg-canvas',
-        next: 'bg-yellow text-navy hover:bg-yellow-soft',
+        next: 'bg-yellow text-ink hover:bg-yellow-soft',
         onNavy: 'text-white inset-ring inset-ring-navy-edge hover:bg-navy-soft',
         danger: 'bg-white text-rose inset-ring inset-ring-line-strong hover:bg-rose-tint',
         destructive: 'bg-rose text-white hover:bg-[#8f1d17]',

@@ -9,6 +9,24 @@ The website where customers order (`shop/`) and how it works with the POS. The w
 3. Open the order. Choose which customer in your books it belongs to, change items or prices if you agreed on that by phone, then **confirm** it. It becomes a normal sale. Or **reject** it with a reason, which the customer reads.
 4. Press **Processing, Ready, Dispatched, Delivered** as you go. The customer sees each step within a minute.
 
+## Your name, logo and colours
+
+The website takes these from the POS, and shows a change within about a minute. On a page nobody opened for a while, the first visitor may still see the old one. Nothing in the website itself has to be edited, so the same software fits any business.
+
+| What customers see | Where you change it |
+|---|---|
+| Name, logo, phone numbers, address | **Settings, Business details.** The same as on your invoices. |
+| Main colour, second colour, the words at the bottom of every page | **Settings, Shop banners, Colours and footer**, then **Publish**. |
+| Icon in the browser and on a phone, picture beside a link on WhatsApp | Nothing to do: made from your logo, name and colours. |
+| Opening hours | `SHOP_HOURS` in the settings of the website, see below. |
+
+- **Everybody can see all phone numbers and the address in Business details.** Take out a number that is not for customers. The label of a number, such as "Owner", is not shown.
+- The first number is the one behind "Call the shop".
+- Without a logo the website shows the first letters of the name.
+- A colour on which words could not be read is made a little darker or lighter by itself. The preview shows the result.
+- WhatsApp and Facebook remember the picture of a link for some days after a change.
+- Each business needs its own POS server, database and website. Prices are in rupees, and customers order with a Pakistani mobile number.
+
 ## Banners and offers
 
 **Settings, Shop banners** changes the top of the website. Nothing changes for customers until you press **Publish**; the website then shows it within about a minute.
@@ -64,8 +82,8 @@ On the **website** (`shop/.env.example`):
 | `POS_KEY` | The same secret as `SHOP_API_KEY`. |
 | `PICTURES_URL` | Only when the POS keeps pictures in Cloudflare R2: the same address as its `R2_PUBLIC_URL`. |
 | `SHOP_URL` | The address customers open. |
-| `SHOP_PHONE` | The number behind "Call the shop". |
-| `SHOP_ADDRESS`, `SHOP_HOURS` | Shown at the bottom of every page, and on a phone at the end of the homepage. Empty: not shown. |
+| `SHOP_HOURS` | When you are open. Shown at the bottom of every page, and on a phone at the end of the homepage. Empty: not shown. |
+| `SHOP_NAME`, `SHOP_PHONE`, `SHOP_ADDRESS` | Only used for what is empty in Business details. |
 | `SHOP_LIVE` | `false` shows a test bar and keeps Google away. `true` opens the shop. |
 
 Build the website again after changing any of them.
@@ -89,7 +107,7 @@ The order matters. The new server code reads columns the old database does not h
    ```
 
 4. In **Settings, Online shop**, check the smallest order and tick the products. Add photos and selling prices where the page asks for them.
-5. Publish the website with `POS_URL`, `POS_KEY`, `SHOP_URL`, `SHOP_PHONE` and `SHOP_LIVE=false`. Orders are real from this moment, even with the test bar. Place one order, take it through every step, then cancel its sale.
+5. Publish the website with `POS_URL`, `POS_KEY`, `SHOP_URL` and `SHOP_LIVE=false`. Orders are real from this moment, even with the test bar. Place one order, take it through every step, then cancel its sale.
 6. Set `SHOP_LIVE=true` and publish again.
 
 **There is no simple way back to the old server code** once the first online order exists: the old code expects a booker on every order, so Booked orders would stop opening. To stop online orders, close the shop as below and keep the new code.

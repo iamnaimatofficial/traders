@@ -1,46 +1,42 @@
 // How a banner looks. The Shop banners page of the POS follows the same rules in
 // client/src/features/shop-design/design-rules.ts. Change them together.
 
-export const NAVY = '#10273A';
-export const YELLOW = '#F5C542';
-export const WHITE = '#FFFFFF';
+import { OWN, WHITE, contrast, paletteOf } from './palette';
 
-/** Relative luminance, from WCAG 2. */
-function luminance(colour) {
-  const [red, green, blue] = [1, 3, 5].map((at) => {
-    const part = Number.parseInt(colour.slice(at, at + 2), 16) / 255;
-    return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-}
+export { WHITE };
+export const NAVY = OWN.main;
+export const YELLOW = OWN.second;
 
-function contrast(one, other) {
-  const [light, dark] = [luminance(one), luminance(other)].sort((a, b) => b - a);
-  return (light + 0.05) / (dark + 0.05);
-}
-
-export function inkOf({ bg, ink }) {
+export function inkOf({ bg, ink }, palette = OWN) {
   if (ink === 'white') return WHITE;
-  if (ink === 'dark') return NAVY;
-  return contrast(WHITE, bg) >= contrast(NAVY, bg) ? WHITE : NAVY;
+  if (ink === 'dark') return palette.ink;
+  return contrast(WHITE, bg) >= contrast(palette.ink, bg) ? WHITE : palette.ink;
 }
 
-export const buttonColours = (item) => (inkOf(item) === WHITE ? { background: YELLOW, color: NAVY } : { background: NAVY, color: WHITE });
+export const buttonColours = (item, palette = OWN) =>
+  inkOf(item, palette) === WHITE ? { background: palette.second, color: palette.ink } : { background: palette.main, color: WHITE };
 
-/** The edge the packs stand on. Yellow, unless it would vanish into the background. */
-export const shelfOf = (bg) => (contrast(bg, YELLOW) < 1.6 ? NAVY : YELLOW);
+/** The edge the packs stand on: the second colour, unless it would vanish into the background. */
+export const shelfOf = (bg, palette = OWN) => (contrast(bg, palette.second) < 1.6 ? palette.main : palette.second);
+
+/** Worked out once, here, so the parts that draw a banner need to know nothing about colours. */
+const withColours = (item, palette) => {
+  const ink = inkOf(item, palette);
+  return { ...item, colours: { ink, onDark: ink === WHITE, button: buttonColours(item, palette), shelf: shelfOf(item.bg, palette) } };
+};
 
 const ALL = '/products';
 
 /** Turns the ids of the POS into addresses and products. `known` finds a category, a product, and a picture that may be shown. */
 export function toDesign(design, known) {
+  const palette = paletteOf(design?.look);
   const hrefOf = ({ to, id }) => {
     if (to === 'quick') return '/quick-order';
     const found = to === 'category' ? known.category(id) : to === 'product' ? known.product(id) : null;
     return found ? `/${to}/${found.slug}` : ALL;
   };
   const toItem = ({ opens, products, picture, phonePicture, ...item }) => ({
-    ...item,
+    ...withColours(item, palette),
     href: hrefOf(opens),
     products: products.map(known.product).filter((product) => product && product.stock.state !== 'out'),
     picture: known.picture(picture),
@@ -56,18 +52,18 @@ export function toDesign(design, known) {
 }
 
 /** Shown while the owner has no banner on. */
-export const ownBanner = (products) => ({
+export const ownBanner = (products, palette = OWN) => withColours({
   id: 'own',
   style: products.length ? 'products' : 'plain',
-  heading: 'Order by the boora, the bundle or the packet',
-  text: 'Today’s prices and live stock. Pay cash when your order arrives.',
+  heading: 'Order online, pay when it arrives',
+  text: 'See today’s prices and what is in stock now.',
   button: 'Shop all products',
   href: ALL,
   pos: 'left',
-  bg: NAVY,
+  bg: palette.main,
   ink: 'auto',
   products,
   picture: null,
   phonePicture: null,
   alt: '',
-});
+}, palette);

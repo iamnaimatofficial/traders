@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import { connection } from 'next/server';
 import { Store } from 'lucide-react';
 import { AWAY_MARK } from '@/lib/paths';
-import { settings } from '@/lib/settings';
+import { getShop } from '@/data/catalogue';
 import { buttonVariants } from '@/components/ui/button';
 import { Logo } from '@/components/layout/logo';
 import { MessagePage } from '@/components/message-page';
@@ -12,6 +12,17 @@ import { OpenWhenReady } from '@/components/open-when-ready';
 async function Live() {
   await connection();
   return null;
+}
+
+async function CallTheShop() {
+  const [phone] = (await getShop()).business.phones;
+  return (
+    phone && (
+      <a href={phone.href} className={buttonVariants({ variant: 'outline' })}>
+        Call the shop
+      </a>
+    )
+  );
 }
 
 /** In place of every page while the shop has no products to show, because the POS has not answered since it was built. */
@@ -30,11 +41,7 @@ export const ShopAway = () => (
       action={
         <div className="flex flex-wrap justify-center gap-3">
           <OpenWhenReady />
-          {settings.phone && (
-            <a href={`tel:${settings.phone}`} className={buttonVariants({ variant: 'outline' })}>
-              Call the shop
-            </a>
-          )}
+          <CallTheShop />
         </div>
       }
     >

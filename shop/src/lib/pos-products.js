@@ -1,4 +1,5 @@
 import { toDesign } from './banner';
+import { shownPicture } from './places';
 import { unitName, unitWord } from './words';
 
 export const NO_PICTURE = '/products/none.svg';
@@ -31,15 +32,7 @@ function withAddresses(categories) {
   );
 }
 
-/**
- * The POS gives a path for a picture it keeps itself, and a full address for one kept elsewhere.
- * Next.js stops the whole page at an address it was not told about, so one of those shows the placeholder.
- */
-function picture(image, places) {
-  if (!image) return NO_PICTURE;
-  if (image.startsWith('/')) return `${places.pos}${image}`;
-  return places.pictures && image.startsWith(`${places.pictures}/`) ? image : NO_PICTURE;
-}
+const picture = (image, places) => shownPicture(image, places) ?? NO_PICTURE;
 
 /** Turns the answer of the POS into what the shop's pages use. Amounts arrive as text, so none is lost on the way. */
 export function toShop({ minimumOrder, categories, products, design }, places) {
@@ -65,14 +58,10 @@ export function toShop({ minimumOrder, categories, products, design }, places) {
   }));
 
   const byId = new Map(list.map((product) => [product.id, product]));
-  const shownPicture = (address) => {
-    const found = picture(address, places);
-    return found === NO_PICTURE ? null : found;
-  };
   return {
     minimumOrder: Number(minimumOrder),
     categories: [...categoryOf.values()],
     products: list,
-    design: toDesign(design, { category: (id) => categoryOf.get(id), product: (id) => byId.get(id), picture: shownPicture }),
+    design: toDesign(design, { category: (id) => categoryOf.get(id), product: (id) => byId.get(id), picture: (image) => shownPicture(image, places) }),
   };
 }

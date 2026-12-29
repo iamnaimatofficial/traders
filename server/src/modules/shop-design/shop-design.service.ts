@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { logger } from '../../config/logger.js';
 import { prisma } from '../../config/prisma.js';
 import { conflict, unprocessable } from '../../utils/app-error.js';
@@ -7,7 +7,7 @@ import { decimalToString } from '../../utils/numeric.js';
 import { offerPicture } from '../storage/r2-usage.js';
 import { IMAGE_TYPES, releaseStored, storeFile, uploadsEnabled } from '../storage/storage.service.js';
 import { designSchema } from './shop-design.schema.js';
-import type { Design, DesignItem } from './shop-design.schema.js';
+import type { Design, DesignItem, Look } from './shop-design.schema.js';
 
 /** The one row. */
 const ID = 1;
@@ -18,10 +18,12 @@ const UNUSED_MS = 24 * 3_600_000;
 
 const CHANGED = 'Somebody else published the shop banners while you were changing them. Reload to see theirs, then make your change again.';
 
+const OWN_LOOK: Look = { main: '#10273A', second: '#F5C542', about: '' };
+
 export interface DesignView {
   /** 0 while nothing has been published. */
   version: number;
-  content: Design;
+  content: Design & { look: Look };
   updatedAt: Date | null;
   updatedBy: string | null;
   /** The date in the shop's time zone, which is what the first and last days go by. */
@@ -55,9 +57,10 @@ export async function getDesign(): Promise<DesignView> {
     businessOf(),
     prisma.shopDesign.findUnique({ where: { id: ID }, include: { updatedBy: { select: { name: true } } } }),
   ]);
+  const content = (row && readable(row.content)) ?? starter(business?.onlineMinimumOrder);
   return {
     version: row?.version ?? 0,
-    content: (row && readable(row.content)) ?? starter(business?.onlineMinimumOrder),
+    content: { ...content, look: content.look ?? OWN_LOOK },
     updatedAt: row?.updatedAt ?? null,
     updatedBy: row?.updatedBy?.name ?? null,
     today: todayIn(business?.timezone),
@@ -66,13 +69,16 @@ export async function getDesign(): Promise<DesignView> {
 }
 
 /** Replaces the whole design, but only over the version the person was looking at. */
-export async function publishDesign(userId: string, version: number, content: Design): Promise<DesignView> {
-  const shown = [...new Set(picturesOf(content))];
+export async function publishDesign(userId: string, version: number, sent: Design): Promise<DesignView> {
+  const shown = [...new Set(picturesOf(sent))];
   if ((await prisma.shopPicture.count({ where: { url: { in: shown } } })) !== shown.length) {
     throw unprocessable('One of the pictures is no longer here. Choose it again.');
   }
 
   const before = await prisma.shopDesign.findUnique({ where: { id: ID }, select: { content: true } });
+  const previous = before && designSchema.safeParse(before.content);
+  // A page opened before the shop had colours knows nothing of them, and must not reset them.
+  const content: Design = { ...sent, look: sent.look ?? previous?.data?.look };
   const saved =
     version === 0
       ? await prisma.shopDesign.createMany({ data: { id: ID, content, updatedById: userId }, skipDuplicates: true })
@@ -80,7 +86,6 @@ export async function publishDesign(userId: string, version: number, content: De
   if (saved.count === 0) throw conflict(CHANGED);
 
   logger.info({ userId, version: version + 1 }, 'Shop design published');
-  const previous = before && designSchema.safeParse(before.content);
   // The design before this one is still on pages customers have open.
   await removeUnusedPictures([...shown, ...(previous?.success ? picturesOf(previous.data) : [])]);
   return getDesign();
@@ -124,6 +129,7 @@ export type ShopItem = Omit<DesignItem, 'on' | 'from' | 'until'>;
 
 /** What the online shop is told: only what is on today, with nothing on it that customers cannot open or buy. */
 export interface PublishedDesign {
+  look: Look;
   line: Omit<Design['line'], 'on'> | null;
   banners: ShopItem[];
   posters: ShopItem[];
@@ -161,5 +167,5 @@ export async function publishedDesign(
       ];
     });
   const { on, ...line } = design.line;
-  return { line: on ? line : null, banners: onToday(design.banners), posters: onToday(design.posters) };
+  return { look: design.look ?? OWN_LOOK, line: on ? line : null, banners: onToday(design.banners), posters: onToday(design.posters) };
 }

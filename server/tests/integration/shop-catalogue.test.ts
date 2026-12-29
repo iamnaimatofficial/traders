@@ -81,6 +81,28 @@ suite('the products of the online shop', () => {
     for (const secret of ['7.77', '8.88', '533.33', '4321']) expect(JSON.stringify(data)).not.toContain(secret);
   });
 
+  it('says whose shop it is, with what the invoices already print and nothing else', async () => {
+    const { id } = await prisma.business.findFirstOrThrow();
+    await prisma.business.update({
+      where: { id },
+      data: { name: 'Madina Cloth House', address: 'Main Bazaar, Multan', logoPath: '/uploads/business/logo.webp', invoiceNote: 'Private note' },
+    });
+    await prisma.businessPhone.createMany({
+      data: [
+        { businessId: id, label: 'Owner at home', number: '0300 7654321', sortOrder: 1 },
+        { businessId: id, label: null, number: '061 4512345', sortOrder: 0 },
+      ],
+    });
+
+    const data = await catalogue();
+    expect(data.business).toEqual({ name: 'Madina Cloth House', logo: '/uploads/business/logo.webp', address: 'Main Bazaar, Multan', phones: ['061 4512345', '0300 7654321'] });
+    for (const secret of ['Owner at home', 'Private note']) expect(JSON.stringify(data)).not.toContain(secret);
+  });
+
+  it('sends no logo or address when there is none', async () => {
+    expect((await catalogue()).business).toEqual({ name: 'Naimat Traders', logo: null, address: null, phones: [] });
+  });
+
   it('gives the number left only when it is low', async () => {
     const plenty = await product();
     const few = await product({ currentStock: '4' });

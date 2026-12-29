@@ -1,5 +1,6 @@
 import { Trash2 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { Combobox } from '@/components/ui/combobox';
@@ -10,9 +11,9 @@ import { SegmentedControl } from '@/components/ui/segmented-control';
 import type { Product } from '@/features/products/products.api';
 import { cn } from '@/lib/cn';
 import { DesignPicture } from './design-picture';
-import { COLOURS, isHardToRead } from './design-rules';
-import type { ItemProblems } from './design-rules';
-import type { DesignItem, Ink, ItemStyle, Position, TopLine } from './shop-design.api';
+import { COLOURS, isHardToRead, paletteOf } from './design-rules';
+import type { ItemProblems, Palette } from './design-rules';
+import type { DesignItem, Ink, ItemStyle, Position, ShopLook, TopLine } from './shop-design.api';
 
 const STYLES: { value: ItemStyle; label: string }[] = [
   { value: 'products', label: 'My products' },
@@ -41,7 +42,68 @@ function Labelled({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
-function Looks({ value, onChange }: { value: Pick<TopLine, 'pos' | 'bg' | 'ink'>; onChange: (next: Partial<Pick<TopLine, 'pos' | 'bg' | 'ink'>>) => void }) {
+function ColourChoice({ label, value, onChange }: { label: string; value: string; onChange: (colour: string) => void }) {
+  return (
+    <Labelled label={label}>
+      <div role="group" aria-label={label} className="flex flex-wrap items-center gap-2">
+        {COLOURS.map((colour) => {
+          const chosen = colour.value === value.toUpperCase();
+          return (
+            <button
+              key={colour.value}
+              type="button"
+              aria-label={colour.label}
+              title={colour.label}
+              aria-pressed={chosen}
+              onClick={() => onChange(colour.value)}
+              className={cn('h-11 w-11 rounded-control border border-input', chosen && 'ring-2 ring-ink ring-offset-2 ring-offset-surface')}
+              style={{ background: colour.value }}
+            />
+          );
+        })}
+        <label className="flex h-11 cursor-pointer items-center gap-2 rounded-control border border-input pl-1.5 pr-3 text-body-sm font-semibold">
+          <input type="color" value={value} onChange={(event) => onChange(event.target.value)} className="h-8 w-8 cursor-pointer border-0 bg-transparent p-0" />
+          Any colour
+        </label>
+      </div>
+    </Labelled>
+  );
+}
+
+/** The colours of the whole shop and the words at the bottom of its pages. */
+export function LookForm({ look, sells, onChange }: { look: ShopLook; sells: string; onChange: (next: Partial<ShopLook>) => void }) {
+  const palette = paletteOf(look);
+  return (
+    <div className="grid gap-5">
+      <div className="grid gap-5 xl:grid-cols-2">
+        <ColourChoice label="Main colour" value={look.main} onChange={(main) => onChange({ main })} />
+        <ColourChoice label="Second colour" value={look.second} onChange={(second) => onChange({ second })} />
+      </div>
+      {palette.main !== look.main.toUpperCase() && (
+        <Callout tone="info" role="status">
+          This main colour is too light for white words, so the shop uses a darker one. The preview shows it.
+        </Callout>
+      )}
+      {palette.second !== look.second.toUpperCase() && (
+        <Callout tone="info" role="status">
+          This second colour is too dark for the words on it, so the shop uses a lighter one. The preview shows it.
+        </Callout>
+      )}
+      <Field label="About your shop" description="Shown at the bottom of every page and on Google. Leave it empty to list what you sell.">
+        {(control) => <Input {...control} dir="auto" maxLength={160} placeholder={sells} value={look.about} onChange={(event) => onChange({ about: event.target.value })} />}
+      </Field>
+      <p className="text-body-sm text-ink-muted">
+        Your name, logo, phone numbers and address come from{' '}
+        <Link to="/settings/business" className="font-semibold text-accent hover:underline">
+          Business details
+        </Link>
+        .
+      </p>
+    </div>
+  );
+}
+
+function Looks({ value, palette, onChange }: { value: Pick<TopLine, 'pos' | 'bg' | 'ink'>; palette: Palette; onChange: (next: Partial<Pick<TopLine, 'pos' | 'bg' | 'ink'>>) => void }) {
   return (
     <>
       <div className="flex flex-wrap gap-x-8 gap-y-5">
@@ -52,30 +114,8 @@ function Looks({ value, onChange }: { value: Pick<TopLine, 'pos' | 'bg' | 'ink'>
           <SegmentedControl label="Text colour" size="md" value={value.ink} options={INKS} onChange={(ink) => onChange({ ink })} />
         </Labelled>
       </div>
-      <Labelled label="Background colour">
-        <div role="group" aria-label="Background colour" className="flex flex-wrap items-center gap-2">
-          {COLOURS.map((colour) => {
-            const chosen = colour.value === value.bg.toUpperCase();
-            return (
-              <button
-                key={colour.value}
-                type="button"
-                aria-label={colour.label}
-                title={colour.label}
-                aria-pressed={chosen}
-                onClick={() => onChange({ bg: colour.value })}
-                className={cn('h-11 w-11 rounded-control border border-input', chosen && 'ring-2 ring-ink ring-offset-2 ring-offset-surface')}
-                style={{ background: colour.value }}
-              />
-            );
-          })}
-          <label className="flex h-11 cursor-pointer items-center gap-2 rounded-control border border-input pl-1.5 pr-3 text-body-sm font-semibold">
-            <input type="color" value={value.bg} onChange={(event) => onChange({ bg: event.target.value })} className="h-8 w-8 cursor-pointer border-0 bg-transparent p-0" />
-            Any colour
-          </label>
-        </div>
-      </Labelled>
-      {isHardToRead(value) && (
+      <ColourChoice label="Background colour" value={value.bg} onChange={(bg) => onChange({ bg })} />
+      {isHardToRead(value, palette) && (
         <Callout tone="warning" role="status">
           Hard to read. Choose Automatic, or another colour.
         </Callout>
@@ -84,19 +124,20 @@ function Looks({ value, onChange }: { value: Pick<TopLine, 'pos' | 'bg' | 'ink'>
   );
 }
 
-export function LineForm({ line, unfinished, onChange }: { line: TopLine; unfinished: boolean; onChange: (next: Partial<TopLine>) => void }) {
+export function LineForm({ line, palette, unfinished, onChange }: { line: TopLine; palette: Palette; unfinished: boolean; onChange: (next: Partial<TopLine>) => void }) {
   return (
     <div className="grid gap-5">
       <Field label="Text" error={unfinished && line.on && !line.text.trim() ? 'Write the text, or turn the line off.' : undefined}>
         {(control) => <Input {...control} dir="auto" maxLength={120} value={line.text} onChange={(event) => onChange({ text: event.target.value })} />}
       </Field>
-      <Looks value={line} onChange={onChange} />
+      <Looks value={line} palette={palette} onChange={onChange} />
     </div>
   );
 }
 
 export function ItemForm({
   item,
+  palette,
   kind,
   products,
   productsError,
@@ -106,6 +147,7 @@ export function ItemForm({
   onRemove,
 }: {
   item: DesignItem;
+  palette: Palette;
   kind: string;
   /** Everything in the online shop; undefined while it loads. */
   products: Product[] | undefined;
@@ -196,7 +238,7 @@ export function ItemForm({
         </div>
       )}
 
-      <Looks value={item} onChange={onChange} />
+      <Looks value={item} palette={palette} onChange={onChange} />
 
       <div className="grid gap-4 md:grid-cols-2">
         <Field label="Show from">{(control) => <DatePicker {...control} clearable value={item.from ?? ''} onChange={(from) => onChange({ from: from || null })} />}</Field>

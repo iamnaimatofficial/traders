@@ -14,9 +14,10 @@ const findCategory = async (params) => {
 export const generateStaticParams = async () => orPlaceholder(await getCategories());
 
 export async function generateMetadata({ params }) {
-  if ((await getShop()).away) return {};
+  const shop = await getShop();
+  if (shop.away) return {};
   const { slug, name } = await findCategory(params);
-  return pageMetadata({ title: name, description: `${name}, with live prices and stock. Order online and pay cash on delivery.`, path: `/category/${slug}` });
+  return pageMetadata(shop, { title: name, description: `${name}, with live prices and stock. Order online and pay cash on delivery.`, path: `/category/${slug}` });
 }
 
 export default async function Category({ params }) {

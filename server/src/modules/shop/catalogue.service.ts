@@ -51,7 +51,18 @@ export interface ShopProduct {
   stock: { state: 'in' | 'low' | 'out'; left: string | null };
 }
 
+/** What the letterhead prints, so what customers already have on paper. The names of the phone lines stay in the POS. */
+export interface ShopBusiness {
+  name: string;
+  logo: string | null;
+  address: string | null;
+  /** The number to call first is the first one. */
+  phones: string[];
+}
+
 export interface ShopCatalogue {
+  /** Null until the business is set up. */
+  business: ShopBusiness | null;
   minimumOrder: string;
   categories: { id: string; name: string }[];
   products: ShopProduct[];
@@ -142,7 +153,18 @@ const orNothing = <T>(counted: Promise<Map<string, T>>) =>
 
 export async function shopCatalogue(): Promise<ShopCatalogue> {
   const [business, rows, available, popular, faster, pairs] = await Promise.all([
-    prisma.business.findFirst({ select: { onlineMinimumOrder: true, lowStockThreshold: true, timezone: true }, orderBy: { createdAt: 'asc' } }),
+    prisma.business.findFirst({
+      select: {
+        name: true,
+        logoPath: true,
+        address: true,
+        phones: { select: { number: true }, orderBy: { sortOrder: 'asc' } },
+        onlineMinimumOrder: true,
+        lowStockThreshold: true,
+        timezone: true,
+      },
+      orderBy: { createdAt: 'asc' },
+    }),
     prisma.product.findMany({
       where: ONLINE,
       select: {
@@ -208,5 +230,11 @@ export async function shopCatalogue(): Promise<ShopCatalogue> {
     products: new Set(products.map(({ id }) => id)),
     canBeBought: new Set(products.filter(({ stock }) => stock.state !== 'out').map(({ id }) => id)),
   });
-  return { minimumOrder: decimalToString(business?.onlineMinimumOrder ?? none), categories, products, design };
+  return {
+    business: business && { name: business.name, logo: offerPicture(business.logoPath), address: business.address, phones: business.phones.map(({ number }) => number) },
+    minimumOrder: decimalToString(business?.onlineMinimumOrder ?? none),
+    categories,
+    products,
+    design,
+  };
 }

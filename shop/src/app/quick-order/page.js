@@ -1,10 +1,10 @@
-import { getCategories } from '@/data/catalogue';
+import { getCategories, getShop } from '@/data/catalogue';
 import { pageMetadata } from '@/lib/seo';
 import { CartLink } from '@/components/layout/cart-link';
 import { PhoneTitleBar } from '@/components/layout/phone-bars';
 import { QuickOrder } from '@/components/quick/quick-order';
 
-export const metadata = pageMetadata({ title: 'Quick order', description: 'Order from one list: type how many cartons, bundles or packets you want, and add everything at once.', path: '/quick-order' });
+export const generateMetadata = async () => pageMetadata(await getShop(), { title: 'Quick order', description: 'Order from one list: type how many cartons, bundles or packets you want, and add everything at once.', path: '/quick-order' });
 
 export default async function QuickOrderPage() {
   return (

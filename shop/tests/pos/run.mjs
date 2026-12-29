@@ -121,7 +121,7 @@ async function fill() {
     await product(name, `${name.split(/[ ,]/)[0]} sample`, category, '100', [], '100');
   }
   const picture = new FormData();
-  picture.append('image', new Blob([readFileSync(path.join(shopRoot, 'public/icon-192.png'))], { type: 'image/png' }), 'nimko.png');
+  picture.append('image', new Blob([readFileSync(path.join(shopRoot, 'tests/pos/picture.png'))], { type: 'image/png' }), 'nimko.png');
   await ask('POST', `/products/${products.steady.id}/image`, picture, cookies);
   return { products, customer: customer.id, cookies, pos: `http://127.0.0.1:${POS}`, door: `http://127.0.0.1:${DOOR}/__door`, awayDoor: `http://127.0.0.1:${AWAY_DOOR}/__door`, awayShop: `http://localhost:${AWAY_SHOP}` };
 }
@@ -141,7 +141,7 @@ try {
   await new Promise((done) => betweenAway.listen(AWAY_DOOR, '127.0.0.1', done));
   const filled = await fill();
 
-  const shopEnv = { SHOP_LIVE: 'false', SHOP_URL: `http://localhost:${SHOP}`, POS_URL: `http://127.0.0.1:${DOOR}`, POS_KEY: KEY, PICTURES_URL: '', SHOP_PHONE: '03001234567', SHOP_BUILD_DIR: '.next-pos', NEXT_TELEMETRY_DISABLED: '1' };
+  const shopEnv = { SHOP_LIVE: 'false', SHOP_URL: `http://localhost:${SHOP}`, POS_URL: `http://127.0.0.1:${DOOR}`, POS_KEY: KEY, PICTURES_URL: '', SHOP_BUILD_DIR: '.next-pos', NEXT_TELEMETRY_DISABLED: '1' };
   const next = path.join(shopRoot, 'node_modules/next/dist/bin/next');
   const awayEnv = { ...shopEnv, SHOP_URL: `http://localhost:${AWAY_SHOP}`, POS_URL: `http://127.0.0.1:${AWAY_DOOR}`, SHOP_BUILD_DIR: '.next-pos-away' };
   const open = async (name, port, env) => {

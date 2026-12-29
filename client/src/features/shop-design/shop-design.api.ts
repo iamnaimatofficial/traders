@@ -13,6 +13,16 @@ export interface TopLine {
   ink: Ink;
 }
 
+/** The colours of the whole shop, and what it says about itself. */
+export interface ShopLook {
+  /** `#RRGGBB`: the logo tile, the main buttons and the bottom of the page. */
+  main: string;
+  /** `#RRGGBB`: the shelf under the packs and the buttons on dark colours. */
+  second: string;
+  /** Under the name at the bottom of every page. Empty: the shop lists what it sells. */
+  about: string;
+}
+
 /** A banner or an offer poster. */
 export interface DesignItem {
   id: string;
@@ -37,6 +47,7 @@ export interface DesignItem {
 }
 
 export interface ShopDesign {
+  look: ShopLook;
   line: TopLine;
   banners: DesignItem[];
   posters: DesignItem[];

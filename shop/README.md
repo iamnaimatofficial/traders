@@ -26,11 +26,11 @@ Copy `.env.example` to `.env.local`. **Build again after changing a setting:** t
 | `SHOP_LIVE` | `false`: the test bar shows and Google is told to stay away. `true` needs `POS_URL` and `POS_KEY`, or the build stops. |
 | `POS_URL`, `POS_KEY` | Where the POS server answers, and the secret it knows as `SHOP_API_KEY`. Both empty: sample products. |
 | `PICTURES_URL` | Only when the POS keeps its pictures in Cloudflare R2: its `R2_PUBLIC_URL`. |
-| `SHOP_NAME` | The name in the header and in page titles. |
-| `SHOP_PHONE` | Shows a "Call the shop" button on orders. Empty: no button. |
+| `SHOP_NAME`, `SHOP_PHONE`, `SHOP_ADDRESS` | Only for what is empty in the POS under Settings, Business details, or while there is no POS. |
+| `SHOP_HOURS` | When the shop is open. Empty: not shown. |
 | `SHOP_URL` | The address of the website, used for Google and for shared links. Needed when `SHOP_LIVE` is `true`, or the build stops. |
 
-The logo letters and the shared picture are drawn files. After changing the name, edit `src/app/icon.svg` and `scripts/make-pictures.mjs`, then run `node scripts/make-pictures.mjs`.
+The name, logo and colours come from the POS. The browser icon and the picture beside a shared link are drawn from them (`src/app/brand`), so there is nothing to edit here for another business.
 
 ## Tests
 

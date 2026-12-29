@@ -61,7 +61,7 @@ test('banners published in the POS reach the shop, with prices from the POS', as
   const poster = { ...item, id: crypto.randomUUID(), heading: `Offer ${project.name}`, button: '', products: [products.steady.id], opens: { to: 'quick', id: null } };
   const off = { ...item, id: crypto.randomUUID(), heading: 'Still being written', on: false };
   const photo = new FormData();
-  photo.append('picture', new Blob([readFileSync('public/share.png')], { type: 'image/png' }), 'offer.png');
+  photo.append('picture', new Blob([readFileSync('tests/pos/offer.png')], { type: 'image/png' }), 'offer.png');
   const { url } = await office('POST', '/shop-design/pictures', photo);
   const pictured = { ...item, id: crypto.randomUUID(), style: 'picture', heading: '', text: 'Until Friday', button: '', products: [], picture: url, alt: 'Snacks on a shelf', opens: { to: 'quick', id: null } };
   await office('PUT', '/shop-design', { version, content: { ...content, line: { on: true, text: `Eid Mubarak ${project.name}`, pos: 'center', bg: '#176B42', ink: 'auto' }, banners: [item, off, pictured], posters: [poster] } });

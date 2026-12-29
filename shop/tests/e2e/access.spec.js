@@ -10,8 +10,12 @@ const check = async (page, name) => {
 
 test('no accessibility faults on the public pages', async ({ page }) => {
   test.setTimeout(90_000);
+  const size = page.viewportSize();
   for (const path of ['/', '/products', '/products?q=zzzz', '/quick-order', '/category/croakers', '/product/meri-slanty', '/product/tandoori-kabab', '/nothing', '/orders/find']) {
+    await page.setViewportSize(size);
     await page.goto(path);
+    // The whole page in view: what happens to be behind the bar at the bottom until somebody scrolls is no fault.
+    await page.setViewportSize({ ...size, height: await page.evaluate(() => document.documentElement.scrollHeight) });
     await check(page, path);
   }
 });

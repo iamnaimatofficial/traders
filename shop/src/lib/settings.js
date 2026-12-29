@@ -9,7 +9,8 @@ if (Boolean(pos.url) !== Boolean(pos.key)) throw new Error(`The POS needs both s
 /** What the owner can change without touching the code. See .env.example. */
 export const settings = {
   live: process.env.SHOP_LIVE === 'true',
-  name: text(process.env.SHOP_NAME, 'Naimat Traders'),
+  // Only for what Business details in the POS leaves empty. See lib/business.js.
+  name: text(process.env.SHOP_NAME),
   phone: text(process.env.SHOP_PHONE),
   address: text(process.env.SHOP_ADDRESS),
   hours: text(process.env.SHOP_HOURS),
@@ -24,4 +25,4 @@ if (settings.live && !settings.pos) throw new Error('SHOP_LIVE is true, so POS_U
 if (settings.live && pos.key.startsWith('test-')) throw new Error('SHOP_LIVE is true, but POS_KEY is the test key from .env.example, which anyone can read. Make a secret one, and set it as SHOP_API_KEY on the POS server too.');
 
 /** The part that is safe and useful in the browser. */
-export const publicSettings = { live: settings.live, phone: settings.phone, connected: Boolean(settings.pos) };
+export const publicSettings = { live: settings.live, connected: Boolean(settings.pos) };
