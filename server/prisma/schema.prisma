@@ -214,6 +214,7 @@ model User {
   trackingSessions     TrackingSession[]
   visits               CustomerVisit[]
   orderLocations       OrderLocation[]
+  shopDesigns          ShopDesign[]
   locationsCaptured    CustomerLocation[]
   oldLocationsCaptured CustomerLocationHistory[] @relation("OldLocationCapturedBy")
   oldLocationsReplaced CustomerLocationHistory[] @relation("OldLocationReplacedBy")
@@ -1690,4 +1691,28 @@ model OrderLocation {
   user User @relation(fields: [userId], references: [id], onDelete: Restrict)
 
   @@index([userId, recordedAt])
+}
+
+/// How the online shop looks where the owner may decide: its top line, banners and
+/// offers. One row, published as a whole, so customers never see half a change.
+model ShopDesign {
+  id          Int      @id @default(1)
+  /// Checked by `shop-design.schema.ts` when it is saved and again when it is read.
+  content     Json
+  /// Goes up with every publish. Publishing over a version one has not seen is refused.
+  version     Int      @default(1)
+  updatedAt   DateTime @updatedAt
+  updatedById String?  @db.Uuid
+  updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
+/// A picture uploaded for a banner or an offer. Kept apart from the design, because it is
+/// uploaded before the design that shows it is published.
+model ShopPicture {
+  id        String   @id @default(uuid()) @db.Uuid
+  url       String   @unique
+  /// The R2 object key; null for a file on this server's own disk.
+  key       String?
+  /// When it was last uploaded.
+  createdAt DateTime @default(now())
 }

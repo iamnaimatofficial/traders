@@ -14,6 +14,16 @@ export class PosError extends Error {
   }
 }
 
+/** For the build log and the developer; customers never see it. Not the error's own words: those can hold the key. */
+function whyNoAnswer(error) {
+  const { origin } = new URL(settings.pos.url);
+  if (error.name === 'TimeoutError') return `${origin} took more than ${PATIENCE / 1000} seconds.`;
+  const code = error.cause?.code;
+  if (code === 'ECONNREFUSED') return `Nothing is running at ${origin}. Start the POS server there, or change POS_URL.`;
+  if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return `${origin} was not found. Check POS_URL and the internet connection.`;
+  return code ? `The connection to ${origin} failed: ${code}.` : 'Check POS_KEY for quotes and unusual characters.';
+}
+
 /**
  * Asks the POS something, from this server only: the key must never reach a browser.
  * `client` is the customer's address, which the POS counts by to stop anyone who guesses.
@@ -31,7 +41,7 @@ export async function askPos(path, { body, client } = {}) {
     });
     answer = await response.json().catch(() => null);
   } catch (cause) {
-    throw new PosError('The POS did not answer.', { cause });
+    throw new PosError(`The POS did not answer. ${whyNoAnswer(cause)}`, { cause });
   }
   if (response.ok && answer?.data !== undefined) return answer.data;
   throw new PosError(answer?.error?.message ?? 'The POS gave an answer the shop cannot read.', { status: response.status, details: answer?.error?.details ?? null });

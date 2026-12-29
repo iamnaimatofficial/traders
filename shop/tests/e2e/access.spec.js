@@ -2,13 +2,15 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, fillCart, isPhone, test } from './helpers';
 
 const check = async (page, name) => {
+  // Halfway through a change of colour nothing has its real contrast.
+  await page.evaluate(() => Promise.all(document.getAnimations().filter(({ effect }) => effect?.getComputedTiming().endTime !== Infinity).map(({ finished }) => finished.catch(() => null))));
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice']).analyze();
   expect.soft(violations.map(({ id, nodes }) => `${name}: ${id} ${nodes.map((node) => node.target).join(' | ')}`)).toEqual([]);
 };
 
 test('no accessibility faults on the public pages', async ({ page }) => {
   test.setTimeout(90_000);
-  for (const path of ['/', '/products', '/products?q=zzzz', '/category/croakers', '/product/meri-slanty', '/product/tandoori-kabab', '/nothing', '/orders/find']) {
+  for (const path of ['/', '/products', '/products?q=zzzz', '/quick-order', '/category/croakers', '/product/meri-slanty', '/product/tandoori-kabab', '/nothing', '/orders/find']) {
     await page.goto(path);
     await check(page, path);
   }
@@ -51,7 +53,7 @@ test('the keyboard alone can place an order', async ({ page }) => {
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: /Skip/ })).toBeFocused();
   await page.keyboard.press('Enter');
-  await tabTo('button', 'Add to cart : Spicy Nimko');
+  await tabTo('button', 'Add carton of Spicy Nimko');
   await page.keyboard.press('Enter');
   await page.goto('/cart');
   await tabTo('link', 'Checkout');

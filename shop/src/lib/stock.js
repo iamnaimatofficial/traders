@@ -1,4 +1,5 @@
-import { count } from './words';
+import { formatRupees } from './money';
+import { count, one } from './words';
 
 /** The most of one thing a cart may hold. */
 export const MAX_ITEMS = 9999;
@@ -19,7 +20,7 @@ export function maxQuantity(product, unitId, taken = 0) {
   return Math.max(0, Math.floor((thousandths(product.stock.left) - thousandths(taken)) / thousandths(unit.size)));
 }
 
-/** The unit a product card sells: the first one we still have enough for. */
+/** The unit a product card starts with: the first one we still have enough for. */
 export const sellingUnit = (product) => product.units.find((unit) => maxQuantity(product, unit.id) > 0) ?? product.units[0];
 
 export function describeStock(product) {
@@ -28,4 +29,11 @@ export function describeStock(product) {
   if (state === 'in') return { state, label: 'In stock' };
   const unit = sellingUnit(product);
   return { state, label: `Only ${count(maxQuantity(product, unit.id), unit.word)} left` };
+}
+
+/** "Rs 95 a packet", for a pack of many. */
+export function eachPrice(product, unit) {
+  const single = product.units.find(({ size }) => size === 1);
+  if (!single || unit.size <= 1) return null;
+  return `${formatRupees(Math.round((unit.price / unit.size) * 100) / 100)} ${one(single.word)}`;
 }

@@ -11,6 +11,7 @@ import { PaymentMethodsPanel } from '@/features/payment-methods/payment-methods-
 import { RecoveryAreasPanel } from '@/features/recovery/recovery-areas-panel';
 import { RecoverySettingsPanel } from '@/features/recovery/recovery-settings-panel';
 import { RolesPanel } from '@/features/roles/roles-panel';
+import { ShopBannersSection } from '@/features/shop-design/shop-banners-section';
 import { UnitsPanel } from '@/features/units/units-panel';
 import { UsersPanel } from '@/features/users/users-panel';
 import { WhatsAppPanel } from '@/features/whatsapp/whatsapp-panel';
@@ -28,6 +29,7 @@ export const SECTION_SCREENS: Record<string, ComponentType> = {
   invoicing: InvoicingSection,
   'day-and-cash': DayAndCashSection,
   'online-shop': OnlineShopSection,
+  'shop-banners': ShopBannersSection,
   categories: CategoriesPanel,
   'customer-types': CustomerTypesPanel,
   units: UnitsPanel,

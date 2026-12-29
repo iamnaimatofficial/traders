@@ -17,7 +17,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { EmptyCart, TooSmall } from '@/components/cart/cart-view';
 import { OrderLines } from '@/components/orders/order-lines';
 import { useCartLines } from '@/components/shop-provider';
-import { Slip, Total } from '@/components/slip';
+import { Total } from '@/components/total';
 
 const PAY = {
   deliver: { title: 'Cash on delivery', text: 'Pay cash when it is delivered.' },
@@ -25,8 +25,8 @@ const PAY = {
 };
 
 const Section = ({ title, children }) => (
-  <section className="panel flex flex-col gap-3.5 p-4 lg:p-6">
-    <h2 className="text-lg leading-6 font-bold tracking-[-0.013em]">{title}</h2>
+  <section className="panel flex flex-col gap-3.5 p-4 lg:gap-4 lg:p-6">
+    <h2 className="text-[17px] leading-6 font-extrabold lg:text-[19px] lg:leading-6.5">{title}</h2>
     {children}
   </section>
 );
@@ -35,9 +35,9 @@ function Field({ label, optional, error, as: As = Input, ...props }) {
   const id = useId();
   return (
     <div className="flex min-w-0 flex-col gap-1.5">
-      <label htmlFor={id} className="text-[15px] leading-5 font-semibold">
+      <label htmlFor={id} className="leading-5 font-bold">
         {label}
-        {optional && <span className="font-normal text-quiet"> (optional)</span>}
+        {optional && <span className="font-medium text-quiet"> (optional)</span>}
       </label>
       <As id={id} aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} aria-required={!optional} {...props} />
       {error && (
@@ -50,18 +50,18 @@ function Field({ label, optional, error, as: As = Input, ...props }) {
 }
 
 const Way = ({ value, current, onChange, Icon, title, children }) => (
-  <label className="flex flex-col gap-1.5 rounded-[13px] px-3.5 py-3.25 text-sm leading-4.75 text-quiet inset-ring inset-ring-choice has-checked:inset-ring-2 has-checked:inset-ring-navy has-focus-visible:outline-3 has-focus-visible:outline-offset-2 has-focus-visible:outline-mint">
-    <input type="radio" name="how" value={value} checked={current === value} onChange={() => onChange(value)} className="sr-only" />
-    <Icon aria-hidden="true" className="size-6 text-ink" />
-    <span>
-      <strong className="block text-[15px] leading-5 text-ink">{title}</strong>
+  <label className="flex gap-3 rounded-card px-3.5 py-3.5 inset-ring inset-ring-line-strong has-checked:bg-tint has-checked:inset-ring-2 has-checked:inset-ring-navy lg:px-4">
+    <input type="radio" name="how" value={value} checked={current === value} onChange={() => onChange(value)} className="mt-0.25 size-5 shrink-0 accent-navy" />
+    <span className="min-w-0 text-sm leading-5 text-quiet">
+      <strong className="block text-[15px] text-ink">{title}</strong>
       {children}
     </span>
+    <Icon aria-hidden="true" className="ml-auto size-6 shrink-0 text-blue max-sm:hidden" strokeWidth={1.6} />
   </label>
 );
 
 const Notice = ({ children, ...props }) => (
-  <div role="alert" tabIndex={-1} {...props} className="flex scroll-mt-24 gap-2.5 rounded-xl bg-amber-tint px-3.5 py-3 text-[15px] leading-5.25 text-amber">
+  <div role="alert" tabIndex={-1} {...props} className="flex scroll-mt-24 gap-2.5 rounded-control bg-amber-tint px-3.5 py-3 text-[15px] leading-5.25 text-amber">
     <TriangleAlert aria-hidden="true" className="size-5 shrink-0" />
     <div>{children}</div>
   </div>
@@ -155,14 +155,14 @@ function Form({ cart }) {
   };
 
   const button = (
-    <Button type="submit" size="lg" aria-disabled={busy} className="w-full justify-between text-[17px] aria-disabled:opacity-70 lg:min-h-14 lg:justify-center">
+    <Button type="submit" variant="next" size="lg" aria-disabled={busy} className="w-full justify-between text-[17px] aria-disabled:opacity-70 lg:min-h-14 lg:justify-center">
       <span>{busy ? 'Placing your order…' : 'Place order'}</span>
       <span className="lg:hidden">{formatRupees(total)}</span>
     </Button>
   );
 
   return (
-    <form ref={form} noValidate onSubmit={submit} className="flex flex-1 flex-col lg:grid lg:grid-cols-[1fr_25rem] lg:items-start lg:gap-7">
+    <form ref={form} noValidate onSubmit={submit} className="flex flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_23rem] lg:items-start lg:gap-6">
       <div className="flex flex-1 flex-col gap-3.5 pb-4 lg:gap-4 lg:pb-0">
         {hangs && (
           <Notice ref={focusOnce}>
@@ -227,8 +227,8 @@ function Form({ cart }) {
         </Section>
 
         <Section title="Payment">
-          <div className="flex items-center gap-3.5 rounded-[13px] bg-leaf-tint px-4 py-3.5 text-sm leading-5 text-[#35413d]">
-            <Banknote aria-hidden="true" className="size-6.5 shrink-0 text-leaf" />
+          <div className="flex items-center gap-3.5 text-quiet">
+            <Banknote aria-hidden="true" className="size-7 shrink-0 text-leaf" strokeWidth={1.6} />
             <p>
               <strong className="block text-[15px] text-ink">{pay.title}</strong>
               Nothing to pay now.
@@ -249,18 +249,21 @@ function Form({ cart }) {
         </div>
       </div>
 
-      <div className="max-lg:sticky max-lg:bottom-0 max-lg:-mx-4 max-lg:bg-white max-lg:px-4 max-lg:pt-3 max-lg:pb-[max(1.125rem,env(safe-area-inset-bottom))] max-lg:shadow-[0_-1px_0_var(--color-line)]">
-        <aside aria-label="Order summary" className="pb-4 max-lg:hidden">
-          <Slip className="px-5 pt-5 pb-3.5">
-            <h2 className="pb-1.5 text-[19px] leading-6.5 font-bold tracking-[-0.015em]">Order summary</h2>
-            <OrderLines lines={cart.lines.map(({ key, product, unit, quantity, sum }) => ({ key, name: product.name, unitName: unit.word, price: unit.price, quantity, sum }))} />
-            <Total amount={formatRupees(total)} />
-            <p className="text-[15px] leading-5.5 text-quiet">{pay.text}</p>
-          </Slip>
-        </aside>
+      <aside aria-label="Order summary" className="max-lg:sticky max-lg:bottom-0 max-lg:-mx-4 max-lg:border-t max-lg:border-line max-lg:bg-white max-lg:px-4 max-lg:pt-3 max-lg:pb-[max(1rem,env(safe-area-inset-bottom))] lg:panel lg:sticky lg:top-24 lg:p-6">
+        <div className="max-lg:hidden">
+          <div className="flex items-baseline justify-between gap-3 pb-1.5">
+            <h2 className="text-[19px] leading-6.5 font-extrabold">Your order</h2>
+            <Link href="/cart" className="font-bold text-blue underline underline-offset-3 hover:text-navy">
+              Change
+            </Link>
+          </div>
+          <OrderLines lines={cart.lines.map(({ key, product, unit, quantity, sum }) => ({ key, name: product.name, unitName: unit.word, price: unit.price, quantity, sum }))} />
+          <Total amount={formatRupees(total)} className="border-t border-line pt-3.5" />
+          <p className="pb-4 text-sm leading-5 text-quiet">{pay.text}</p>
+        </div>
         {button}
         <p className="pt-2.5 text-center text-sm leading-5 text-quiet">You can cancel until the shop confirms it.</p>
-      </div>
+      </aside>
     </form>
   );
 }

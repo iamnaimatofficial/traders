@@ -16,7 +16,7 @@ export default function Checkout() {
           <ChevronLeft aria-hidden="true" />
           Back to cart
         </Link>
-        <h1 className="pb-5 text-[28px] leading-8.5 font-bold tracking-[-0.022em] max-lg:sr-only">Checkout</h1>
+        <h1 className="title-page pb-5 max-lg:sr-only">Checkout</h1>
         <CheckoutForm />
       </main>
     </>

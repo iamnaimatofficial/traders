@@ -1,8 +1,12 @@
 import { Prisma } from '@prisma/client';
+import { logger } from '../../config/logger.js';
 import { prisma } from '../../config/prisma.js';
 import { decimalToString } from '../../utils/numeric.js';
+import { publishedDesign } from '../shop-design/shop-design.service.js';
+import type { PublishedDesign } from '../shop-design/shop-design.service.js';
 import { offerPicture } from '../storage/r2-usage.js';
 import { availableStock } from './availability.js';
+import { goesWith, rising } from './suggestions.service.js';
 
 /**
  * What the online shop may know about the products.
@@ -13,6 +17,7 @@ import { availableStock } from './availability.js';
 
 const POPULAR_DAYS = 30;
 const POPULAR_COUNT = 10;
+const NEW_DAYS = 30;
 
 export interface ShopUnit {
   id: string;
@@ -34,6 +39,12 @@ export interface ShopProduct {
   featured: boolean;
   /** 1 for the one in the most sales this month; null outside the first ten. */
   popular: number | null;
+  /** 1 for the one whose sales grow the fastest; null when they do not. */
+  rising: number | null;
+  /** Added to the POS in the last 30 days. */
+  isNew: boolean;
+  /** Ids of products bought in the same sales, closest first. */
+  goesWith: string[];
   /** Largest first. */
   units: ShopUnit[];
   /** `left`, in base units, only when it is low. */
@@ -44,6 +55,8 @@ export interface ShopCatalogue {
   minimumOrder: string;
   categories: { id: string; name: string }[];
   products: ShopProduct[];
+  /** The owner's banners and offers of today; null for the shop's own. */
+  design: PublishedDesign | null;
 }
 
 /** Everything a unit needs to be priced and sold online. */
@@ -120,9 +133,16 @@ async function popularity(): Promise<Map<string, number>> {
   return new Map(rows.map(({ productId }, index) => [productId, index + 1]));
 }
 
+/** Prices and stock must reach the shop, also when what sells well cannot be counted. */
+const orNothing = <T>(counted: Promise<Map<string, T>>) =>
+  counted.catch((error: unknown) => {
+    logger.error({ err: error }, 'Suggestions for the online shop could not be counted');
+    return new Map<string, T>();
+  });
+
 export async function shopCatalogue(): Promise<ShopCatalogue> {
-  const [business, rows, available, popular] = await Promise.all([
-    prisma.business.findFirst({ select: { onlineMinimumOrder: true, lowStockThreshold: true }, orderBy: { createdAt: 'asc' } }),
+  const [business, rows, available, popular, faster, pairs] = await Promise.all([
+    prisma.business.findFirst({ select: { onlineMinimumOrder: true, lowStockThreshold: true, timezone: true }, orderBy: { createdAt: 'asc' } }),
     prisma.product.findMany({
       where: ONLINE,
       select: {
@@ -134,15 +154,19 @@ export async function shopCatalogue(): Promise<ShopCatalogue> {
         imagePath: true,
         featured: true,
         minimumStock: true,
+        createdAt: true,
       },
       orderBy: [{ featured: 'desc' }, { name: 'asc' }, { id: 'asc' }],
     }),
     availableStock(prisma),
-    popularity(),
+    orNothing(popularity()),
+    orNothing(rising()),
+    orNothing(goesWith()),
   ]);
 
   const none = new Prisma.Decimal(0);
   const slugs = addresses(rows);
+  const newSince = Date.now() - NEW_DAYS * 86_400_000;
   const products = rows.flatMap((row) => {
     const units = unitsForSale(row);
     if (units.length === 0) return [];
@@ -160,6 +184,10 @@ export async function shopCatalogue(): Promise<ShopCatalogue> {
         image: offerPicture(row.imagePath),
         featured: row.featured,
         popular: popular.get(row.id) ?? null,
+        rising: faster.get(row.id) ?? null,
+        isNew: row.createdAt.getTime() > newSince,
+        // The pairs are up to an hour old, so one of them may have left the shop since.
+        goesWith: (pairs.get(row.id) ?? []).filter((id) => slugs.has(id)),
         units: units.map(({ id, name, conversion, price }) => ({
           id,
           name,
@@ -175,5 +203,10 @@ export async function shopCatalogue(): Promise<ShopCatalogue> {
   const categories = [...new Map(rows.map(({ category }) => [category.id, category])).values()]
     .filter(({ id }) => shown.has(id))
     .sort((a, b) => a.name.localeCompare(b.name));
-  return { minimumOrder: decimalToString(business?.onlineMinimumOrder ?? none), categories, products };
+  const design = await publishedDesign(business?.timezone, {
+    categories: shown,
+    products: new Set(products.map(({ id }) => id)),
+    canBeBought: new Set(products.filter(({ stock }) => stock.state !== 'out').map(({ id }) => id)),
+  });
+  return { minimumOrder: decimalToString(business?.onlineMinimumOrder ?? none), categories, products, design };
 }

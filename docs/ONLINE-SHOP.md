@@ -9,7 +9,37 @@ The website where customers order (`shop/`) and how it works with the POS. The w
 3. Open the order. Choose which customer in your books it belongs to, change items or prices if you agreed on that by phone, then **confirm** it. It becomes a normal sale. Or **reject** it with a reason, which the customer reads.
 4. Press **Processing, Ready, Dispatched, Delivered** as you go. The customer sees each step within a minute.
 
-Good to know:
+## Banners and offers
+
+**Settings, Shop banners** changes the top of the website. Nothing changes for customers until you press **Publish**; the website then shows it within about a minute.
+
+| Part | What you can set |
+|---|---|
+| Top line | One line of text above everything: its text, side and colours, or off. |
+| Banners | Up to 5. With more than one they change every 7 seconds. |
+| Offer posters | Up to 3 smaller ones under the banner. |
+
+Each banner or poster shows either products (with their price from the POS), your own picture, or only words. You choose the heading, text, button, what it opens, left, middle or right, the colours, and the first and last day.
+
+- Best sizes for your own pictures: banner 1600 × 520, phone 800 × 800, poster 800 × 400. At most 4 MB each.
+- With no banner switched on, the website shows one of its own.
+- A banner does not change any price. Write "Rs 350" only if that is the price in the POS.
+- A product that is hidden or out of stock leaves the banner by itself.
+- A banner starts on its first day and leaves after its last. After a quiet night the first visitor may still see yesterday's, and while the POS does not answer the last known banners stay.
+
+## What the website recommends
+
+Everything is counted from sales in the POS, never made up. An out-of-stock product is never recommended.
+
+| List | What it counts |
+|---|---|
+| Best sellers this month | The products in the most sales of the last 30 days. With fewer than 3 it shows your featured products instead, and says "Featured". |
+| Selling faster this month | In more sales than the 30 days before. |
+| New in the shop | Added in the last 30 days. Hidden when most of the shop is new. |
+| Often bought together | What other customers had in the same sale. |
+| Buy again | The customer's own orders on that phone or computer. |
+
+## Good to know
 
 - Stock in a waiting online order is held, so it cannot be ordered twice online. The counter can still sell it: the POS warns nobody about held stock, so look at waiting orders first.
 - A waiting online order runs out after 7 days. The customer then sees it as cancelled.
@@ -35,6 +65,7 @@ On the **website** (`shop/.env.example`):
 | `PICTURES_URL` | Only when the POS keeps pictures in Cloudflare R2: the same address as its `R2_PUBLIC_URL`. |
 | `SHOP_URL` | The address customers open. |
 | `SHOP_PHONE` | The number behind "Call the shop". |
+| `SHOP_ADDRESS`, `SHOP_HOURS` | Shown at the bottom of every page, and on a phone at the end of the homepage. Empty: not shown. |
 | `SHOP_LIVE` | `false` shows a test bar and keeps Google away. `true` opens the shop. |
 
 Build the website again after changing any of them.
@@ -62,6 +93,10 @@ The order matters. The new server code reads columns the old database does not h
 6. Set `SHOP_LIVE=true` and publish again.
 
 **There is no simple way back to the old server code** once the first online order exists: the old code expects a booker on every order, so Booked orders would stop opening. To stop online orders, close the shop as below and keep the new code.
+
+## Updating a shop that is already live: banners
+
+Run `20261228120000_shop_design` on the live database (`npx prisma migrate deploy` in `server/`, after a backup) **before** publishing the new POS server. It only adds two tables. Then publish the server, the POS website, and the shop. If the shop is published first it still works, with its own banner and without the counted lists.
 
 ## Closing the shop
 

@@ -120,6 +120,7 @@ describe('Settings: the menu', () => {
       'Invoices and printing',
       'Day, stock and cash',
       'Online shop',
+      'Shop banners',
       'Product categories',
       'Customer types',
       'Units',

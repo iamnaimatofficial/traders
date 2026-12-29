@@ -11,6 +11,8 @@ export const settings = {
   live: process.env.SHOP_LIVE === 'true',
   name: text(process.env.SHOP_NAME, 'Naimat Traders'),
   phone: text(process.env.SHOP_PHONE),
+  address: text(process.env.SHOP_ADDRESS),
+  hours: text(process.env.SHOP_HOURS),
   url: address(process.env.SHOP_URL, 'http://localhost:3100'),
   /** null: the shop shows samples, and orders go nowhere. */
   pos: pos.url ? pos : null,

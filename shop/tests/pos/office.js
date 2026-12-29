@@ -5,7 +5,8 @@ export const filled = JSON.parse(process.env.POS_FILLED);
 
 /** The office's side: the POS as its own web pages use it. */
 export async function office(method, url, body) {
-  const response = await fetch(`${filled.pos}/api${url}`, { method, headers: { cookie: filled.cookies, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+  const isForm = body instanceof FormData;
+  const response = await fetch(`${filled.pos}/api${url}`, { method, headers: { cookie: filled.cookies, ...(!isForm && { 'content-type': 'application/json' }) }, body: isForm ? body : body && JSON.stringify(body) });
   if (!response.ok) throw new Error(`${method} ${url}: ${response.status} ${await response.text()}`);
   return (await response.json()).data;
 }

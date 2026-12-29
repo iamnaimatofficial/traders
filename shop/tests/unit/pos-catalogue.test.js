@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { toShop } from '@/lib/pos-products';
-import { BOX, CTN, JUICE, NIMKO, PCS, WATER, posAnswer } from './pos-answer';
+import { readName, toShop } from '@/lib/pos-products';
+import { BOX, CTN, JUICE, NIMKO, PCS, SNACKS, WATER, posAnswer } from './pos-answer';
 
 vi.mock('server-only', () => ({}));
 vi.mock('next/cache', () => ({ cacheLife: () => {}, cacheTag: () => {} }));
@@ -44,9 +44,23 @@ describe('the POS answer becomes shop products', () => {
     expect(names(['Tea', 'tea!', 'نمکو'])).toEqual(['tea', 'tea-id-1', 'id-2']);
   });
 
-  test('products of one category share a colour, and two categories do not', () => {
-    expect(find(JUICE).tint).toBe(find(WATER).tint);
-    expect(find(JUICE).tint).not.toBe(find(NIMKO).tint);
+  test('the price printed on the pack comes out of the name', () => {
+    const names = (...list) => shop({ ...posAnswer, products: list.map((name, index) => ({ ...posAnswer.products[0], id: `id-${index}`, name })) }).products.map(({ name, printed }) => [name, printed]);
+    expect(names('Desi Bhindi Snacks Rs.10', 'Sindhi Tarka Rs-20', 'Lunch RS.10 With Cup', 'Tomato Ketchup 400g', 'Rs 50', 'Hours 24')).toEqual([
+      ['Desi Bhindi Snacks', 10], ['Sindhi Tarka', 20], ['Lunch With Cup', 10], ['Tomato Ketchup 400g', null], ['Rs 50', 50], ['Hours 24', null],
+    ]);
+    // Two sizes of one snack must stay apart in a cart.
+    expect(names('Commando Rs.10', 'Commando Rs.20')).toEqual([['Commando, Rs 10', 10], ['Commando, Rs 20', 20]]);
+  });
+
+  test('suggestions and banners come along, and an older POS has none', () => {
+    expect(find(NIMKO)).toMatchObject({ rising: null, isNew: false, goesWith: [] });
+    expect(shop().design).toBeNull();
+    const line = { text: 'Eid Mubarak', pos: 'center', bg: '#176B42', ink: 'auto' };
+    const banner = { id: 'one', style: 'products', heading: 'Snacks', text: '', button: 'See', opens: { to: 'category', id: SNACKS }, pos: 'left', bg: '#10273A', ink: 'auto', products: [NIMKO, WATER], picture: null, phonePicture: null, alt: '' };
+    const { design } = shop({ ...posAnswer, design: { line, banners: [banner], posters: [] } });
+    expect(design.line).toEqual(line);
+    expect(design.banners).toMatchObject([{ href: '/category/snacks', products: [{ id: NIMKO, image: 'https://pos.example/uploads/products/nimko.webp' }] }]);
   });
 
   test('the smallest order is a number', () => {
@@ -95,13 +109,28 @@ describe('asking the POS', () => {
     expect(error.details).toBeNull();
   });
 
+  const failed = (code) => new TypeError('fetch failed', { cause: Object.assign(new Error(), { code }) });
+  test.each([
+    ['nothing runs at the address', failed('ECONNREFUSED'), 'Nothing is running at https://pos.example'],
+    ['the address does not exist', failed('ENOTFOUND'), 'https://pos.example was not found'],
+    ['it takes too long', new DOMException('The operation was aborted due to timeout', 'TimeoutError'), 'https://pos.example took more than 10 seconds'],
+    ['the key cannot be sent', new TypeError(`"${'k'.repeat(32)}" is an invalid header value.`), 'POS_KEY'],
+    ['anything else', failed('ECONNRESET'), 'ECONNRESET'],
+  ])('no answer because %s: the error says so, never the key', async (_, cause, reason) => {
+    const { askPos } = await connect(async () => { throw cause; });
+    const { message } = await askPos('catalogue').catch((caught) => caught);
+    expect(message).toContain('The POS did not answer.');
+    expect(message).toContain(reason);
+    expect(message).not.toContain('k'.repeat(32));
+  });
+
   test('the shop shows what the POS has', async () => {
     await connect(async () => Response.json({ data: posAnswer }));
     const { getCategories, getProduct, getShop } = await import('@/data/catalogue');
     expect((await getShop()).minimumOrder).toBe(1000);
     expect((await getProduct('spicy-nimko-sn-1')).id).toBe(NIMKO);
     expect(await getProduct('nothing')).toBeNull();
-    expect((await getCategories()).map(({ name, count, images }) => [name, count, images.length])).toEqual([['Cold drinks', 2, 1], ['Snacks', 1, 1]]);
+    expect((await getCategories()).map(({ name, count }) => [name, count])).toEqual([['Cold drinks', 2], ['Snacks', 1]]);
   });
 });
 
@@ -128,6 +157,15 @@ describe('while the POS is away', () => {
     await expect(getShop()).rejects.toThrow('The POS did not answer.');
   });
 
+  test('on a developer’s computer the shop says it is away too, instead of an error', async () => {
+    vi.stubEnv('NODE_ENV', 'development');
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { getShop } = await pos(away);
+    expect((await getShop()).away).toBe(true);
+    expect(warned).toHaveBeenCalled();
+    warned.mockRestore();
+  });
+
   describe('while the shop is being built', () => {
     const building = () => {
       vi.stubEnv('NEXT_PHASE', 'phase-production-build');
@@ -139,7 +177,7 @@ describe('while the POS is away', () => {
     test('the build goes on, with a shop that says it is away', async () => {
       building();
       const { getCategories, getProducts, getShop } = await pos(away);
-      expect(await getShop()).toEqual({ products: [], categories: [], minimumOrder: 0, away: true });
+      expect(await getShop()).toEqual({ products: [], categories: [], minimumOrder: 0, design: null, away: true });
       expect(await getProducts()).toEqual([]);
       expect(await getCategories()).toEqual([]);
     });
@@ -186,5 +224,22 @@ describe('settings', () => {
   test('a live shop must have a POS', async () => {
     await expect(load({ SHOP_LIVE: 'true' })).rejects.toThrow('POS_URL');
     expect((await load({ SHOP_LIVE: 'true', POS_URL: 'https://pos.example', POS_KEY: 'k'.repeat(32) })).live).toBe(true);
+  });
+});
+
+describe('the price printed on the pack', () => {
+  test.each([
+    ['Desi Bhindi Rs.10', 'Desi Bhindi', 10],
+    ['Bugles Rs-20 Salty', 'Bugles Salty', 20],
+    ['Tea Rs 12.50', 'Tea', 12.5],
+    ['Gift Box Rs.1,200', 'Gift Box', 1200],
+    ['Commando Rs.10/-', 'Commando', 10],
+    ['Bugles (Rs.20)', 'Bugles', 20],
+  ])('%s', (written, name, printed) => {
+    expect(readName(written)).toEqual({ name, printed });
+  });
+
+  test.each(['Offer Rs.10-20', 'Nimko (Rs.20 pack)', 'Tea Rs 1.5kg', 'Rs', 'Hours 24'])('%s is left as it is', (written) => {
+    expect(readName(written)).toEqual({ name: written, printed: null });
   });
 });

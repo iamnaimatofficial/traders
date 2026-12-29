@@ -14,7 +14,7 @@ import { unprocessable } from '../../utils/app-error.js';
  * same key.
  */
 
-export type ImageProfile = 'product' | 'logo' | 'avatar';
+export type ImageProfile = 'product' | 'logo' | 'avatar' | 'banner';
 export type DetectedFormat = 'jpeg' | 'png' | 'webp';
 
 export interface ProcessedImage {
@@ -37,6 +37,8 @@ export const PROFILES = {
   logo: { maxSide: 600, format: 'png' },
   // A person's picture is only ever a small round one.
   avatar: { maxSide: 512, format: 'webp', quality: 80 },
+  // Drawn across the whole width of the online shop.
+  banner: { maxSide: 1600, format: 'webp', quality: 82 },
 } as const;
 
 /** Pixels, not bytes: a few kilobytes of flat colour can expand to a gigabyte in memory. */

@@ -1,6 +1,7 @@
 import {
   Banknote,
   CreditCard,
+  GalleryHorizontalEnd,
   KeyRound,
   Landmark,
   MapPin,
@@ -110,6 +111,13 @@ export const SETTINGS_GROUPS: SettingsGroup[] = [
         keywords: ['online', 'shop', 'website', 'minimum order', 'smallest order', 'featured'],
         // Two parts, each shown to whoever may change it.
         allowed: holds(PERMISSIONS.BUSINESS_MANAGE, PERMISSIONS.PRODUCTS_MANAGE),
+      },
+      {
+        slug: 'shop-banners',
+        label: 'Shop banners',
+        icon: GalleryHorizontalEnd,
+        keywords: ['banner', 'offer', 'promo', 'poster', 'website', 'online shop', 'header', 'advert'],
+        allowed: holds(PERMISSIONS.BUSINESS_MANAGE),
       },
     ],
   },

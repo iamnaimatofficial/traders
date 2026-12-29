@@ -10,9 +10,9 @@ export default function LoadingCategory() {
         <Skeleton className="hidden h-100 w-55 shrink-0 lg:block" />
         <div className="flex-1">
           <Skeleton className="mb-4 h-11 w-56" />
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 lg:gap-4">
+          <div className="sheet grid-cols-2 sm:grid-cols-3 lg:grid-cols-4">
             {[1, 2, 3, 4].map((card) => (
-              <Skeleton key={card} className="h-68 rounded-card lg:h-98" />
+              <Skeleton key={card} className="h-88 rounded-none lg:h-100" />
             ))}
           </div>
         </div>
