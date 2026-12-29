@@ -9,7 +9,6 @@ import { useOrders } from '@/stores/orders';
 import { formatWhen } from '@/lib/dates';
 import { buttonVariants } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Slip } from '@/components/slip';
 import { KeepFresh } from './keep-fresh';
 import { OrderLines, OrderTotal } from './order-lines';
 import { OrdersView } from './orders-view';
@@ -34,10 +33,10 @@ export function OrderPlaced({ params }) {
   return (
     <div className="flex flex-col gap-5 lg:grid lg:grid-cols-[1.1fr_1fr] lg:items-start lg:gap-12">
       <div className="flex flex-col items-center gap-3 text-center lg:items-start lg:gap-4.5 lg:text-left">
-        <span className="grid size-16 place-items-center rounded-full bg-mint text-navy lg:size-17">
+        <span className="grid size-16 place-items-center rounded-full bg-leaf text-white">
           <Check aria-hidden="true" className="size-9" />
         </span>
-        <h1 className="text-[30px] leading-9 font-extrabold tracking-[-0.028em] lg:text-[42px] lg:leading-12 lg:tracking-[-0.032em]">Order placed</h1>
+        <h1 className="text-[28px] leading-9 font-extrabold tracking-[-0.025em] lg:text-[40px] lg:leading-12">Order placed</h1>
         <p className="max-w-75 text-base leading-6 text-quiet lg:max-w-110 lg:text-lg lg:leading-7">The shop will check it and confirm. There is nothing to pay now.</p>
         <div className="panel flex w-full max-w-120 items-center justify-between gap-4 px-4 py-3.5 text-left lg:px-5 lg:py-4.5">
           <p className="text-sm leading-5 text-quiet">
@@ -58,12 +57,12 @@ export function OrderPlaced({ params }) {
         </div>
       </div>
       <KeepFresh />
-      <Slip className="lg:px-5 lg:pt-4.5">
-        <h2 className="pt-2.5 text-[17px] leading-6 font-bold lg:pt-0 lg:text-[19px]">Order summary</h2>
+      <div className="panel px-4 py-4 lg:px-6 lg:py-5">
+        <h2 className="pb-1 text-[17px] leading-6 font-extrabold lg:text-[19px]">Order summary</h2>
         <OrderLines lines={order.lines} />
         <OrderTotal order={order} />
-      </Slip>
-      <div className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-2 gap-2.5 bg-white px-4 pt-3 pb-[max(1.125rem,env(safe-area-inset-bottom))] shadow-[0_-1px_0_var(--color-line)] lg:hidden">
+      </div>
+      <div className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-2 gap-2.5 border-t border-line bg-white px-4 pt-3 pb-[max(1rem,env(safe-area-inset-bottom))] lg:hidden">
         <Link href="/" className={buttonVariants({ variant: 'outline' })}>
           Keep shopping
         </Link>

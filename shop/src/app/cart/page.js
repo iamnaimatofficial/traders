@@ -10,11 +10,12 @@ export default function Cart() {
   return (
     <>
       <PhoneTitleBar title="Your cart" back={{ href: '/products', label: 'Back to the products' }} />
-      <main id="main" className="flex flex-1 flex-col bg-white px-4 lg:mx-auto lg:my-7 lg:mb-16 lg:w-full lg:max-w-170 lg:flex-none lg:overflow-clip lg:rounded-card lg:px-6 lg:pt-5 lg:inset-ring lg:inset-ring-line">
-        <h1 className="text-[28px] leading-8.5 font-bold tracking-[-0.022em] max-lg:sr-only">Your cart</h1>
+      <main id="main" className="wrap flex flex-1 flex-col pt-4 lg:pt-7 lg:pb-16">
+        <h1 className="title-page pb-5 max-lg:sr-only">Your cart</h1>
         <CartView
+          wide
           leave={
-            <Link href="/products" className={buttonVariants({ variant: 'quiet', className: 'mt-1 w-full' })}>
+            <Link href="/products" className={buttonVariants({ variant: 'quiet', size: 'sm', className: '-ml-2 px-2' })}>
               Continue shopping
             </Link>
           }

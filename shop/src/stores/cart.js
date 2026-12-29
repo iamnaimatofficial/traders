@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { cleanItems } from '@/lib/cart-lines';
 import { isId, newId } from '@/lib/ids';
+import { addTo } from '@/lib/quick-order';
 import { savedOnDevice } from './saved';
 
 // Holds { 'nimko:carton': 3 } and nothing about prices: those always come from the products.
@@ -31,6 +32,9 @@ export const useCart = create(
           for (const [key, quantity] of Object.entries(cleanItems(ordered))) next[key] = Math.max(next[key] ?? 0, quantity);
           return withItems(next);
         }),
+
+      /** Adds a Quick order list on top of what is in the cart. */
+      addList: (wanted) => set(({ items }) => withItems(cleanItems(addTo(items, cleanItems(wanted))))),
 
       note: (requestId, problems) => set({ found: { requestId, problems } }),
 

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { buildCart } from '@/lib/cart-lines';
-import { packetPrices } from '@/lib/filters';
+import { printedPrices } from '@/lib/filters';
 import { add, formatRupees, multiply } from '@/lib/money';
 import { checkOrder } from '@/lib/order-check';
 import { toShop } from '@/lib/pos-products';
@@ -102,8 +102,9 @@ describe('the smallest order', () => {
 });
 
 test('price filters are offered only for a few prices', () => {
-  const priced = (prices) => prices.map((price) => ({ units: [{ size: 1, price }] }));
-  expect(packetPrices(priced([20, 10, 20]))).toEqual([10, 20]);
-  expect(packetPrices(priced([1, 2, 3, 4, 5, 6]))).toHaveLength(6);
-  expect(packetPrices(priced([1, 2, 3, 4, 5, 6, 7]))).toEqual([]);
+  const priced = (prices) => prices.map((printed) => ({ printed }));
+  expect(printedPrices(priced([20, 10, 20]))).toEqual([10, 20]);
+  expect(printedPrices(priced([1, 2, 3, 4, 5, 6]))).toHaveLength(6);
+  expect(printedPrices(priced([1, 2, 3, 4, 5, 6, 7]))).toEqual([]);
+  expect(printedPrices(priced([10, null]))).toEqual([10]);
 });

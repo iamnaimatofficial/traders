@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, fillCart, fillDetails, isPhone, test as base } from '../e2e/helpers';
 import { confirm, door, filled, logs, office, onlineOrders, orderOf, smallestOrder, step } from './office';
 
@@ -40,8 +41,9 @@ test('the shop shows what the POS has, and nothing it must keep to itself', asyn
   await expect(page.getByText('This shop is not open yet. Please do not order.')).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Featured' })).toBeVisible();
   const card = page.getByRole('article').filter({ hasText: 'Spicy Nimko' }).first();
-  await expect(card).toContainText('Rs 540 a carton');
-  await expect(card).toContainText('Rs 10 a piece');
+  await expect(card).toContainText('Rs 540');
+  await expect(card).toContainText('Rs 9 a piece');
+  await expect(card.getByRole('group').getByRole('button')).toHaveCount(2);
   const picture = card.locator('img');
   await expect.poll(() => picture.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
 
@@ -51,12 +53,72 @@ test('the shop shows what the POS has, and nothing it must keep to itself', asyn
   for (const secret of ['Secret Product', 'Private Name In The Books', 'purchasePrice', '600000', process.env.POS_KEY ?? 'browser-test-key']) expect(html).not.toContain(secret);
 });
 
+test('banners published in the POS reach the shop, with prices from the POS', async ({ page }, { project }) => {
+  test.setTimeout(100_000);
+  const heading = `Snacks for ${project.name} شاپ`;
+  const { version, content } = await office('GET', '/shop-design');
+  const item = { id: crypto.randomUUID(), on: true, style: 'products', heading, text: 'By the carton', button: 'See Nimko', opens: { to: 'product', id: products.steady.id }, pos: 'left', bg: '#24496E', ink: 'auto', products: [products.steady.id, products.hidden.id], picture: null, phonePicture: null, alt: '', from: null, until: null };
+  const poster = { ...item, id: crypto.randomUUID(), heading: `Offer ${project.name}`, button: '', products: [products.steady.id], opens: { to: 'quick', id: null } };
+  const off = { ...item, id: crypto.randomUUID(), heading: 'Still being written', on: false };
+  const photo = new FormData();
+  photo.append('picture', new Blob([readFileSync('public/share.png')], { type: 'image/png' }), 'offer.png');
+  const { url } = await office('POST', '/shop-design/pictures', photo);
+  const pictured = { ...item, id: crypto.randomUUID(), style: 'picture', heading: '', text: 'Until Friday', button: '', products: [], picture: url, alt: 'Snacks on a shelf', opens: { to: 'quick', id: null } };
+  await office('PUT', '/shop-design', { version, content: { ...content, line: { on: true, text: `Eid Mubarak ${project.name}`, pos: 'center', bg: '#176B42', ink: 'auto' }, banners: [item, off, pictured], posters: [poster] } });
+  // The shop asks the POS again after 30 seconds.
+  await expect(async () => {
+    await page.goto('/');
+    await expect(page.getByText(`Eid Mubarak ${project.name}`)).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 75_000, intervals: [3_000] });
+  const offers = page.getByRole('region', { name: 'Offers of the shop' });
+  await expect(offers.getByRole('heading', { name: heading })).toBeVisible();
+  await expect(offers).toContainText('Rs 540');
+  await expect(offers).toContainText('1 of 2');
+  await expect(page.getByText('Still being written')).toHaveCount(0);
+
+  // Without a heading or a button, the picture itself is the way in.
+  await offers.getByRole('button', { name: 'Next banner' }).click();
+  await expect(offers).toContainText('2 of 2');
+  await expect(offers.getByRole('button', { name: 'Play' })).toBeVisible();
+  await offers.getByRole('link', { name: 'Snacks on a shelf' }).click();
+  await expect(page).toHaveURL('/quick-order');
+  await page.goto('/');
+  // Pressing Play is enough to make them move again, also while the button still has the focus.
+  await offers.getByRole('button', { name: 'Pause' }).click();
+  await offers.getByRole('button', { name: 'Play' }).click();
+  await page.mouse.move(5, 5);
+  await expect(offers).toContainText('2 of 2', { timeout: 9_000 });
+  await offers.getByRole('button', { name: 'Banner before' }).click();
+  const html = await (await page.request.get('/')).text();
+  for (const secret of ['Still being written', products.hidden.id]) expect(html).not.toContain(secret);
+  const pack = offers.locator('img').first();
+  await expect.poll(() => pack.evaluate((image) => image.naturalWidth)).toBeGreaterThan(0);
+  await page.getByRole('link', { name: new RegExp(`Offer ${project.name}`) }).click();
+  await expect(page).toHaveURL('/quick-order');
+  await page.goBack();
+  await offers.getByRole('link', { name: 'See Nimko' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Spicy Nimko' })).toBeVisible();
+});
+
+test('only the photo of a product can be asked from the shop', async ({ page }) => {
+  await page.goto('/');
+  const address = await page.locator(`img[src^="/pack/${products.steady.id}"]`).first().getAttribute('src');
+  const own = await page.request.get(address);
+  expect([own.status(), own.headers()['content-type']]).toEqual([200, 'image/webp']);
+  expect(own.headers()['cache-control']).toContain('immutable');
+  // A made-up mark costs no work, and nothing keeps the answer for good.
+  const madeUp = await page.request.get(`${address}x`, { maxRedirects: 0 });
+  expect(madeUp.status()).toBe(302);
+  expect(madeUp.headers()['cache-control']).not.toContain('immutable');
+  for (const id of ['nothing', products.hidden.id, encodeURIComponent('http://127.0.0.1:4012/api/health')]) expect((await page.request.get(`/pack/${id}`)).status()).toBe(404);
+});
+
 test('one unit shows its price, and three units show three', async ({ page }) => {
   await page.goto('/products?q=mango');
   await page.getByRole('link', { name: 'Mango Juice' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Mango Juice' })).toBeVisible();
   await expect(page.getByRole('radio')).toHaveCount(0);
-  await expect(page.locator('#main').filter({ visible: true })).toContainText('Rs 1,250.50Single piece');
+  await expect(page.locator('#main').filter({ visible: true })).toContainText('Single pieceRs 1,250.50');
   await page.goto('/products?q=party');
   await page.getByRole('link', { name: 'Party Mix' }).click();
   await expect(page.getByRole('radio')).toHaveCount(3);
@@ -253,7 +315,7 @@ test('a unit taken off a product while its page is open', async ({ page }, { pro
   await page.getByRole('button', { name: 'Remove it from the cart' }).click();
   await page.keyboard.press('Escape');
   await expect(page.getByText('This page did not open.')).toHaveCount(0);
-  await expect(page.locator('#main').filter({ visible: true })).toContainText('Rs 10Single piece');
+  await expect(page.locator('#main').filter({ visible: true })).toContainText('Single pieceRs 10');
 });
 
 test('a phone number cannot slip into the address before the page is ready', async ({ page }) => {

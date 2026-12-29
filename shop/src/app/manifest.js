@@ -7,8 +7,8 @@ export default function manifest() {
     short_name: settings.name,
     start_url: '/',
     display: 'standalone',
-    background_color: '#f2f4f9',
-    theme_color: '#131624',
+    background_color: '#f7f8fa',
+    theme_color: '#10273a',
     icons: [192, 512].map((size) => ({ src: `/icon-${size}.png`, sizes: `${size}x${size}`, type: 'image/png' })),
   };
 }

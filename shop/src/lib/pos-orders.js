@@ -1,4 +1,5 @@
 import { add } from './money';
+import { nameWithPrice, readName } from './pos-products';
 import { unitWord } from './words';
 
 // Between the way the shop's pages speak of an order and the way the POS does.
@@ -32,5 +33,5 @@ export const fromPos = ({ delivery, address, notes, discount, total, lines, ...o
   notes: notes ?? '',
   discount: Number(discount),
   total: Number(total),
-  lines: lines.map((line) => ({ key: keyOf(line), name: line.name, unitName: unitWord(line.unitName), price: Number(line.price), quantity: Number(line.quantity), sum: Number(line.sum) })),
+  lines: lines.map((line) => ({ key: keyOf(line), name: nameWithPrice(readName(line.name)), unitName: unitWord(line.unitName), price: Number(line.price), quantity: Number(line.quantity), sum: Number(line.sum) })),
 });

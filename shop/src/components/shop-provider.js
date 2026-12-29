@@ -19,11 +19,8 @@ export function useCartLines() {
   return buildCart(items, products, minimumOrder, found);
 }
 
-/** Today's picture of what is in an order. The order itself may be from before the picture changed. */
-export function useLinePicture() {
+/** What is in an order, as it is sold today: for its picture. The order itself may be from before the picture changed. */
+export function useLineProduct() {
   const { products } = useShop();
-  return ({ key }) => {
-    const { image = NO_PICTURE, tint = '#eceff6' } = products.find((product) => product.id === key.split(':')[0]) ?? {};
-    return { image, tint };
-  };
+  return ({ key }) => products.find((product) => product.id === key.split(':')[0]) ?? { image: NO_PICTURE, category: { name: '' } };
 }

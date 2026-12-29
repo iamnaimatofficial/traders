@@ -338,6 +338,23 @@ suite('pictures on R2', () => {
     });
   });
 
+  it('a banner picture is stored in R2 as a wide WebP, and the same one again is the same object', async () => {
+    const send = async () =>
+      request(app)
+        .post('/api/shop-design/pictures')
+        .set('Cookie', adminCookies)
+        .attach('picture', await sharp({ create: { width: 3200, height: 1040, channels: 3, background: '#cc3366' } }).png().toBuffer(), { filename: 'eid.png', contentType: 'image/png' })
+        .expect(200);
+    const { url } = (await send()).body.data;
+    expect(url).toMatch(new RegExp(`^${PUBLIC}/banners/[0-9a-f-]{36}/[0-9a-f]{12}\\.webp$`));
+    const stored = fake.objects.get(keyOf(url))!;
+    expect(stored.contentType).toBe('image/webp');
+    expect(await sharp(stored.body).metadata()).toMatchObject({ width: 1600, height: 520 });
+    expect((await send()).body.data.url).toBe(url);
+    expect(fake.objects.size).toBe(1);
+    expect(await prisma.shopPicture.findMany()).toMatchObject([{ url, key: keyOf(url) }]);
+  });
+
   describe('two requests changing the logo at once', () => {
     it('refuses the one that read the logo before the other saved, and takes nothing from the one that won', async () => {
       const uploadLogo = (buffer: Buffer) =>

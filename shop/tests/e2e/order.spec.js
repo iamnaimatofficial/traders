@@ -134,7 +134,7 @@ test('a new cart forgets the price notice of the old one', async ({ page }) => {
   await pretendTotal(page, 600, 500);
   await place(page).click();
   await expect(page.getByText('A price has changed.')).toBeInViewport();
-  await page.getByRole('link', { name: /^(Change|Back to cart)$/ }).filter({ visible: true }).click();
+  await page.getByRole('link', { name: /^(Change|Back to cart)$/ }).filter({ visible: true }).first().click();
   await page.getByRole('dialog').getByRole('button', { name: 'One more Spicy Nimko, Carton of 60' }).click();
   await page.getByRole('dialog').getByRole('link', { name: 'Checkout' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);

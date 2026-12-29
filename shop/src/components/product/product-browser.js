@@ -4,11 +4,11 @@ import { Suspense, useId, useLayoutEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { Search, SlidersHorizontal } from 'lucide-react';
+import { ListPlus, Search, SlidersHorizontal } from 'lucide-react';
 import { changeFilters } from '@/lib/address';
-import { NO_FILTERS, applyFilters, commonWord, countFilters, packetPrices, readFilters } from '@/lib/filters';
+import { NO_FILTERS, applyFilters, countFilters, packWords, printedPrices, readFilters } from '@/lib/filters';
 import { formatRupees } from '@/lib/money';
-import { capital, count, plural } from '@/lib/words';
+import { capital, count } from '@/lib/words';
 import { cn } from '@/lib/utils';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -17,7 +17,7 @@ import { Sheet, SheetClose, SheetContent, SheetTitle, SheetTrigger } from '@/com
 import { ComingSoon } from './coming-soon';
 import { ProductGrid } from './product-card';
 
-const SORT_NAMES = { popular: 'Most popular', name: 'Name', low: 'Price, low to high', high: 'Price, high to low' };
+const SORT_NAMES = { popular: 'Best selling', name: 'Name', low: 'Price, low to high', high: 'Price, high to low' };
 
 function Tick({ checked, onChange, children }) {
   const id = useId();
@@ -29,8 +29,9 @@ function Tick({ checked, onChange, children }) {
   );
 }
 
-function Filters({ filters, prices, word, heading: Heading = 'h2' }) {
-  const toggle = (price, on) => changeFilters((now) => ({ price: on ? [...new Set([...now.price, price])].toSorted((a, b) => a - b) : now.price.filter((each) => each !== price) }));
+const toggled = (list, value, on) => (on ? [...new Set([...list, value])].toSorted((a, b) => (typeof a === 'number' ? a - b : a.localeCompare(b))) : list.filter((each) => each !== value));
+
+function Filters({ filters, prices, packs, heading: Heading = 'h2' }) {
   return (
     <>
       <div>
@@ -41,10 +42,20 @@ function Filters({ filters, prices, word, heading: Heading = 'h2' }) {
       </div>
       {prices.length > 1 && (
         <div>
-          <Heading className="pb-1 text-base leading-5.5 font-bold">{word ? `${capital(word)} price` : 'Price of one'}</Heading>
+          <Heading className="pb-1 text-base leading-5.5 font-bold">Price on the pack</Heading>
           {prices.map((price) => (
-            <Tick key={price} checked={filters.price.includes(price)} onChange={(on) => toggle(price, on)}>
-              {[formatRupees(price), word && plural(word)].filter(Boolean).join(' ')}
+            <Tick key={price} checked={filters.price.includes(price)} onChange={(on) => changeFilters((now) => ({ price: toggled(now.price, price, on) }))}>
+              {formatRupees(price)} pack
+            </Tick>
+          ))}
+        </div>
+      )}
+      {packs.length > 0 && (
+        <div>
+          <Heading className="pb-1 text-base leading-5.5 font-bold">Sold by</Heading>
+          {packs.map((word) => (
+            <Tick key={word} checked={filters.pack.includes(word)} onChange={(on) => changeFilters((now) => ({ pack: toggled(now.pack, word, on) }))}>
+              {capital(word)}
             </Tick>
           ))}
         </div>
@@ -69,7 +80,7 @@ function InParts({ products, about }) {
   };
   return (
     <div ref={list} className="flex flex-col gap-6">
-      <ProductGrid products={products.slice(0, most)} eager={4} heading="h2" />
+      <ProductGrid products={products.slice(0, most)} eager={5} heading="h2" />
       {products.length > most && (
         <div className="flex flex-col items-center gap-2.5">
           <p className="text-sm leading-5 text-quiet">
@@ -90,20 +101,20 @@ function View({ products, categories, current, title, filters }) {
   const on = countFilters(filters);
   const links = [{ href: '/products', name: 'All products', count: null }, ...categories.map(({ slug, name, count: inside }) => ({ href: `/category/${slug}`, name, count: inside }))];
   const heading = filters.q.trim() ? `Results for “${filters.q.trim()}”` : title;
-  const choices = { filters, prices: packetPrices(products), word: commonWord(products) };
+  const choices = { filters, prices: printedPrices(products), packs: packWords(products) };
 
   // Next.js keeps a page it leaves. The filters must not be open when the customer comes back.
   useLayoutEffect(() => () => setChoosing(false), []);
 
   return (
     <>
-      <nav aria-label="Categories" className="no-bar flex gap-2 overflow-x-auto bg-white px-4 py-3 shadow-[0_1px_0_var(--color-line)] lg:hidden">
+      <nav aria-label="Categories" className="no-bar flex gap-2 overflow-x-auto border-b border-line bg-white px-4 py-2.5 lg:hidden">
         {links.map(({ href, name }) => (
           <Link
             key={href}
             href={href}
             aria-current={href === current ? 'page' : undefined}
-            className={cn('flex min-h-11 shrink-0 items-center rounded-full px-4 text-[15px] font-semibold inset-ring inset-ring-choice', href === current && 'bg-navy text-white inset-ring-navy')}
+            className={cn('flex min-h-11 shrink-0 items-center rounded-control px-3.5 font-semibold inset-ring inset-ring-line-strong', href === current && 'bg-navy text-white inset-ring-navy')}
           >
             {name}
           </Link>
@@ -118,7 +129,7 @@ function View({ products, categories, current, title, filters }) {
                 key={href}
                 href={href}
                 aria-current={href === current ? 'page' : undefined}
-                className={cn('-ml-3 flex min-h-11 items-center justify-between rounded-[10px] px-3 text-[15px] font-medium hover:bg-white', href === current && 'bg-pressed font-bold hover:bg-pressed')}
+                className={cn('-ml-3 flex min-h-11 items-center justify-between rounded-control px-3 hover:bg-tint', href === current && 'bg-tint font-bold shadow-[inset_3px_0_0_var(--color-yellow)]')}
               >
                 {name}
                 {inside !== null && <span className="font-normal text-quiet">{inside}</span>}
@@ -130,7 +141,7 @@ function View({ products, categories, current, title, filters }) {
         <main id="main" className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-3 lg:pb-4.5">
             <div className="min-w-0">
-              <h1 className="text-[19px] leading-6 font-bold tracking-[-0.016em] wrap-anywhere lg:text-[28px] lg:leading-8.5 lg:tracking-[-0.022em]">{heading}</h1>
+              <h1 className="title-page wrap-anywhere">{heading}</h1>
               <p role="status" className="text-sm leading-5 text-quiet lg:text-[15px]">
                 {count(shown.length, 'product')}
               </p>
@@ -140,9 +151,9 @@ function View({ products, categories, current, title, filters }) {
                 <SheetTrigger render={<Button variant="outline" size="sm" className="px-3.5 lg:hidden" />}>
                   <SlidersHorizontal aria-hidden="true" />
                   Filters
-                  {on > 0 && <span className="grid min-w-5 place-items-center rounded-full bg-mint px-1.25 text-xs leading-5 font-extrabold text-navy">{on}</span>}
+                  {on > 0 && <span className="grid min-w-5 place-items-center rounded-full bg-yellow px-1.25 text-xs leading-5 font-extrabold text-navy">{on}</span>}
                 </SheetTrigger>
-                <SheetContent side="bottom" className="rounded-t-[20px] p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+                <SheetContent side="bottom" className="rounded-t-xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
                   <SheetTitle className="pb-4">Filters</SheetTitle>
                   <div className="flex flex-col gap-4">
                     <Filters {...choices} heading="h3" />
@@ -160,6 +171,10 @@ function View({ products, categories, current, title, filters }) {
                   ))}
                 </NativeSelect>
               </label>
+              <Link href="/quick-order" className={buttonVariants({ variant: 'outline', size: 'sm', className: 'max-lg:hidden' })}>
+                <ListPlus aria-hidden="true" />
+                Order from a list
+              </Link>
             </div>
           </div>
           {shown.length > 0 ? (

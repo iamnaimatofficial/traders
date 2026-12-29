@@ -2,7 +2,7 @@ import { Check, X } from 'lucide-react';
 import { formatWhen } from '@/lib/dates';
 import { cn } from '@/lib/utils';
 
-const DOT = { done: 'bg-mint text-navy', now: 'bg-mint text-navy', next: 'bg-white inset-ring-2 inset-ring-line-strong', stopped: 'bg-rose text-white' };
+const DOT = { done: 'bg-navy text-white', now: 'bg-yellow text-navy', next: 'bg-white inset-ring-2 inset-ring-line-strong', stopped: 'bg-rose text-white' };
 
 const SPOKEN = { done: 'done', now: 'now', next: 'not yet', stopped: 'stopped here' };
 
@@ -15,12 +15,12 @@ export const OrderSteps = ({ steps }) => (
           <span className={cn('grid size-6.5 shrink-0 place-items-center rounded-full', DOT[state])}>
             {state === 'stopped' ? <X aria-hidden="true" className="size-4" /> : state !== 'next' && <Check aria-hidden="true" className="size-4" />}
           </span>
-          {index < steps.length - 1 && <span className={cn('w-0.75 flex-1 lg:h-0.75 lg:w-auto', state === 'done' ? 'bg-mint' : 'bg-[#d5dae6]')} />}
+          {index < steps.length - 1 && <span className={cn('w-0.75 flex-1 lg:h-0.75 lg:w-auto', state === 'done' ? 'bg-navy' : 'bg-line')} />}
         </div>
         <div className={cn('pt-0.5 pb-3.5 text-[15px] leading-5.25 lg:pt-2.5 lg:pr-2.5 lg:pb-0 lg:text-sm lg:leading-4.75', state === 'next' ? 'text-quiet' : 'text-ink', (state === 'now' || state === 'stopped') && 'font-bold')}>
           {name}
           <span className="sr-only">, {SPOKEN[state]}</span>
-          {at && <span className="block text-sm leading-5 font-normal text-quiet lg:pt-0.5 lg:text-[13px] lg:leading-4.5">{formatWhen(at)}</span>}
+          {at && <span className="block text-sm leading-5 font-medium text-balance text-quiet lg:pt-0.5 lg:text-[13px] lg:leading-4.5">{formatWhen(at)}</span>}
         </div>
       </li>
     ))}

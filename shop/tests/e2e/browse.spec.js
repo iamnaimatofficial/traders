@@ -54,7 +54,7 @@ test('filters and sorting change the list', async ({ page }) => {
   await page.goto('/products');
   if (isPhone(page)) await page.getByRole('button', { name: 'Filters' }).click();
   await page.getByLabel('In stock only').filter({ visible: true }).click();
-  await page.getByLabel('Rs 20 packets').filter({ visible: true }).click();
+  await page.getByLabel('Rs 20 pack').filter({ visible: true }).click();
   if (isPhone(page)) await page.getByRole('button', { name: /^Show \d+ products$/ }).click();
   await page.getByLabel('Sort by').selectOption('name');
   await expect(page).toHaveURL(/sort=name/);
@@ -97,16 +97,16 @@ test('the filter button works after coming back from a product', async ({ page }
 
 test('adding on a card turns into a quantity, and back at zero', async ({ page }) => {
   await page.goto('/category/nimko-and-papar');
-  await page.getByRole('button', { name: 'Add to cart : Spicy Nimko' }).click();
+  await page.getByRole('button', { name: 'Add carton of Spicy Nimko' }).click();
   await expect(page.getByRole('link', { name: 'Cart, 1 item' }).filter({ visible: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'One more Spicy Nimko' })).toBeFocused();
   await page.getByRole('button', { name: 'One less Spicy Nimko' }).click();
-  await expect(page.getByRole('button', { name: 'Add to cart : Spicy Nimko' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Add carton of Spicy Nimko' })).toBeFocused();
 });
 
 test('a card never goes past the stock', async ({ page }) => {
   await page.goto('/category/slanty-and-sticks');
-  await page.getByRole('button', { name: 'Add to cart : Meri Slanty' }).click();
+  await page.getByRole('button', { name: 'Add carton of Meri Slanty' }).click();
   const box = page.getByRole('textbox', { name: 'Quantity of Meri Slanty' });
   await box.fill('500');
   await box.press('Enter');
@@ -171,7 +171,7 @@ test('nothing is wider than the screen', async ({ page }) => {
   await page.getByRole('button', { name: 'Add sample orders' }).click();
   for (const width of isPhone(page) ? [320, 360, 390, 768] : [1024, 1280, 1920]) {
     await page.setViewportSize({ width, height: 800 });
-    for (const path of ['/', '/products', '/product/fisho-bugles-sweet-and-spicy', '/product/spicy-nimko', '/product/meri-slanty', '/cart', '/checkout', '/orders', '/orders/TEST-000418', '/orders/TEST-000391']) {
+    for (const path of ['/', '/products', '/quick-order', '/product/fisho-bugles-sweet-and-spicy', '/product/spicy-nimko', '/product/meri-slanty', '/cart', '/checkout', '/orders', '/orders/TEST-000418', '/orders/TEST-000391']) {
       await page.goto(path);
       expect.soft(await sticksOut(page, width), `${path} at ${width}`).toEqual([]);
     }
@@ -180,7 +180,7 @@ test('nothing is wider than the screen', async ({ page }) => {
 
 test('every page has its own title', async ({ page }) => {
   const titles = [];
-  for (const path of ['/', '/products', '/category/croakers', '/product/meri-slanty', '/cart', '/checkout', '/orders', '/orders/find']) {
+  for (const path of ['/', '/products', '/quick-order', '/category/croakers', '/product/meri-slanty', '/cart', '/checkout', '/orders', '/orders/find']) {
     await page.goto(path);
     titles.push(await page.title());
   }

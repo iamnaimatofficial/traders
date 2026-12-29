@@ -29,6 +29,7 @@ describe('between the shop and the POS', () => {
     expect(order).toMatchObject({ number: 'BK-000001', how: 'deliver', address: 'Main bazaar', notes: '', total: 1212.5, discount: 0 });
     expect(order.lines[0]).toEqual({ key: `${NIMKO}:${CTN}`, name: 'Spicy Nimko', unitName: 'carton', price: 600, quantity: 2, sum: 1200 });
     expect(order.lines[1].key).toBe(`${NIMKO}:gone`);
+    expect(fromPos({ ...posOrder, lines: [{ ...posOrder.lines[0], name: 'Commando Snacks RS.20' }] }).lines[0].name).toBe('Commando Snacks, Rs 20');
     expect(cleanOrders([order])).toEqual([order]);
   });
 

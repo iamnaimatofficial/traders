@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { connection } from 'next/server';
 import { Store } from 'lucide-react';
+import { AWAY_MARK } from '@/lib/paths';
 import { settings } from '@/lib/settings';
 import { buttonVariants } from '@/components/ui/button';
 import { Logo } from '@/components/layout/logo';
@@ -17,7 +18,8 @@ async function Live() {
 export const ShopAway = () => (
   <>
     <meta name="robots" content="noindex" />
-    <header className="bg-white shadow-[0_1px_0_var(--color-line)]">
+    <meta name="shop" content={AWAY_MARK} />
+    <header className="border-b border-line bg-white">
       <div className="wrap flex py-2.5">
         <Logo />
       </div>

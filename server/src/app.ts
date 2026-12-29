@@ -28,6 +28,7 @@ import { invoicesRouter } from './modules/invoices/invoice.routes.js';
 import { paymentsRouter } from './modules/payments/payment.routes.js';
 import { bookingsRouter } from './modules/bookings/booking.routes.js';
 import { gpsRouter } from './modules/gps/gps.routes.js';
+import { shopDesignRouter } from './modules/shop-design/shop-design.routes.js';
 import { shopRouter } from './modules/shop/shop.routes.js';
 import { creditsRouter } from './modules/credits/credit.routes.js';
 import { dashboardRouter } from './modules/dashboard/dashboard.routes.js';
@@ -129,6 +130,7 @@ export function createApp({ webAppDir = env.WEB_APP_ROOT }: CreateAppOptions = {
   api.use('/profile', profileRouter);
   api.use('/roles', rolesRouter);
   api.use('/business', businessRouter);
+  api.use('/shop-design', shopDesignRouter);
   api.use('/customer-types', customerTypesRouter);
   api.use('/categories', categoriesRouter);
   api.use('/units', unitsRouter);

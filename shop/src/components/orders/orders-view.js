@@ -16,7 +16,6 @@ import { Button, buttonVariants } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Pictures } from '@/components/product/pictures';
 import { useShop } from '@/components/shop-provider';
-import { Slip } from '@/components/slip';
 import { CancelOrder } from './cancel-order';
 import { OrderAgain } from './last-order';
 import { KeepFresh } from './keep-fresh';
@@ -25,13 +24,13 @@ import { OrderSteps } from './order-steps';
 import { SaveLink } from './save-link';
 import { StatusPill } from './status-pill';
 
-const H2 = 'text-[19px] leading-6 font-bold tracking-[-0.016em] lg:text-base lg:leading-5.5';
+const H2 = 'text-[17px] leading-6 font-extrabold';
 
 const Card = ({ order, open }) => (
-  <li className={cn('panel relative flex flex-col gap-3 p-4 hover:inset-ring hover:inset-ring-line-strong', open && 'lg:inset-ring-2 lg:inset-ring-navy')}>
+  <li className={cn('panel relative flex flex-col gap-3 p-4 hover:border-line-strong', open && 'lg:border-navy lg:inset-ring lg:inset-ring-navy')}>
     <div className="flex items-start justify-between gap-3">
       <div className="text-sm leading-5 text-quiet">
-        <Link href={`/orders/${order.number}`} aria-current={open ? 'page' : undefined} className="block text-base leading-5.5 font-bold text-ink after:absolute after:inset-0 after:rounded-card">
+        <Link href={`/orders/${order.number}`} aria-current={open ? 'page' : undefined} className="block text-base leading-6 font-bold text-ink after:absolute after:inset-0 after:rounded-card">
           {order.number}
         </Link>
         {formatWhen(order.placedAt)}
@@ -64,7 +63,7 @@ function Detail({ order, className }) {
       <div className="panel px-4 pt-4.5 pb-1 lg:p-6">
         <div className="flex flex-wrap items-start justify-between gap-3 pb-4 lg:pb-5.5">
           <div>
-            <h2 className="text-[19px] leading-6 font-bold tracking-[-0.016em] lg:text-[22px] lg:leading-7">{say}</h2>
+            <h2 className="title-section">{say}</h2>
             <p className="pt-0.5 text-[15px] leading-5.5 text-quiet">
               {order.number}, {count(order.lines.length, 'item')}
             </p>
@@ -75,18 +74,18 @@ function Detail({ order, className }) {
         <OrderSteps steps={steps} />
       </div>
       {order.changedByShop && (
-        <p className="flex gap-2.5 rounded-xl bg-amber-tint px-3.5 py-3 text-[15px] leading-5.25 text-amber">
+        <p className="flex gap-2.5 rounded-control bg-amber-tint px-3.5 py-3 text-[15px] leading-5.25 text-amber">
           <TriangleAlert aria-hidden="true" className="size-5 shrink-0" />
           <span>
             <strong>The shop changed this order.</strong> The items and the total below are the new ones.
           </span>
         </p>
       )}
-      <Slip className="lg:px-5 lg:pt-4">
-        <h2 className="pt-2.5 text-[17px] leading-6 font-bold lg:pt-0 lg:text-[19px]">Items</h2>
+      <div className="panel px-4 pt-4 pb-4 lg:px-6 lg:pt-5">
+        <h2 className="pb-1 text-[17px] leading-6 font-extrabold lg:text-[19px]">Items</h2>
         <OrderLines lines={order.lines} />
         <OrderTotal order={order} />
-        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 pt-2 text-[15px] leading-5.5 [&_dt]:text-quiet">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 pt-3 text-[15px] leading-5.5 [&_dt]:text-quiet">
           <dt>{order.how === 'collect' ? 'Collect' : 'Deliver to'}</dt>
           <dd className="wrap-anywhere">{order.how === 'collect' ? 'From our shop' : order.address}</dd>
           <dt>Name</dt>
@@ -100,7 +99,7 @@ function Detail({ order, className }) {
             </>
           )}
         </dl>
-      </Slip>
+      </div>
       <div className="flex flex-wrap gap-2.5 max-lg:*:flex-1 lg:gap-3">
         <OrderAgain order={order}>
           <Repeat aria-hidden="true" />

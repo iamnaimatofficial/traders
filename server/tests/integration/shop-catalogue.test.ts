@@ -73,7 +73,7 @@ suite('the products of the online shop', () => {
     const data = await catalogue();
     const [row] = data.products;
     expect(Object.keys(row).sort()).toEqual(
-      ['barcode', 'categoryId', 'description', 'featured', 'id', 'image', 'name', 'popular', 'sku', 'slug', 'stock', 'units'].sort(),
+      ['barcode', 'categoryId', 'description', 'featured', 'goesWith', 'id', 'image', 'isNew', 'name', 'popular', 'rising', 'sku', 'slug', 'stock', 'units'].sort(),
     );
     expect(Object.keys(row.units[0]).sort()).toEqual(['id', 'name', 'price', 'size']);
     expect(row.stock).toEqual({ state: 'in', left: null });

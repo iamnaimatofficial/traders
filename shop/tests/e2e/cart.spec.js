@@ -63,7 +63,7 @@ test('two open tabs show the same cart', async ({ page, context }) => {
   await page.goto('/products');
   const other = await context.newPage();
   await other.goto('/products');
-  await other.getByRole('button', { name: 'Add to cart : Spicy Nimko' }).click();
+  await other.getByRole('button', { name: 'Add carton of Spicy Nimko' }).click();
   await expect(page.getByRole('link', { name: 'Cart, 1 item' }).filter({ visible: true })).toBeVisible();
 });
 

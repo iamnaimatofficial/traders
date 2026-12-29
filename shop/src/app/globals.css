@@ -6,33 +6,32 @@
 @custom-variant dark (&:is(.dark *));
 
 @theme inline {
-  --font-sans: var(--font-inter), "Segoe UI", system-ui, sans-serif;
-  --font-heading: var(--font-inter), "Segoe UI", system-ui, sans-serif;
+  --font-sans: var(--font-jakarta), "Segoe UI", system-ui, sans-serif;
+  --font-heading: var(--font-jakarta), "Segoe UI", system-ui, sans-serif;
 }
 
 @theme {
-  /* Shop colours. Navy is for actions, green is for "in stock" and "in your cart". */
-  --color-navy: #131624;
-  --color-navy-soft: #242b49;
-  --color-on-navy: #b9bfd6;
-  --color-ink: #0f1424;
-  --color-quiet: #596179;
-  --color-canvas: #f2f4f9;
-  --color-line: #e3e7f0;
-  --color-line-strong: #8a92ab;
-  --color-mint: #10b981;
-  --color-leaf: #047857;
-  --color-leaf-tint: #e6f7ef;
-  --color-leaf-line: #a7e3c9;
-  --color-amber: #9a4708;
-  --color-amber-dot: #d97706;
-  --color-amber-tint: #fef3df;
-  --color-rose: #be123c;
-  --color-rose-tint: #ffe7ec;
-  --color-link: #3f4aa6;
-  --color-link-tint: #edeffb;
-  --color-pressed: #e6eaf3;
-  --color-choice: #c3c9d8;
+  /* Shop colours. Navy is for actions, yellow for the one thing to do next and for "you are here", green for "in stock". */
+  --color-navy: #10273a;
+  --color-navy-soft: #1d3e59;
+  --color-on-navy: #c3d0dc;
+  --color-navy-edge: #7f95a8;
+  --color-blue: #24496e;
+  --color-yellow: #f5c542;
+  --color-yellow-soft: #ffd45c;
+  --color-ink: var(--color-navy);
+  --color-quiet: #52657a;
+  --color-canvas: #f7f8fa;
+  --color-tint: #eaf0f6;
+  --color-line: #dde4ea;
+  --color-line-strong: #8493a3;
+  --color-leaf: #176b42;
+  --color-leaf-tint: #e6f3ec;
+  --color-amber: #8a5200;
+  --color-amber-dot: #d98a00;
+  --color-amber-tint: #fff4d6;
+  --color-rose: #b3261e;
+  --color-rose-tint: #fbe9e7;
 
   /* The same colours under the names the shadcn/ui parts use. */
   --color-background: var(--color-canvas);
@@ -43,22 +42,20 @@
   --color-popover-foreground: var(--color-ink);
   --color-primary: var(--color-navy);
   --color-primary-foreground: #ffffff;
-  --color-secondary: var(--color-pressed);
+  --color-secondary: var(--color-tint);
   --color-secondary-foreground: var(--color-ink);
   --color-muted: var(--color-canvas);
   --color-muted-foreground: var(--color-quiet);
-  --color-accent: var(--color-pressed);
+  --color-accent: var(--color-tint);
   --color-accent-foreground: var(--color-ink);
   --color-destructive: var(--color-rose);
   --color-border: var(--color-line);
   --color-input: var(--color-line-strong);
-  --color-ring: var(--color-mint);
+  --color-ring: var(--color-yellow);
 
-  --radius-control: 11px;
-  --radius-card: 16px;
+  --radius-control: 6px;
+  --radius-card: 8px;
 
-  --shadow-lift: 0 1px 2px rgb(19 22 36 / 0.2), 0 4px 10px -4px rgb(19 22 36 / 0.35);
-  --shadow-slip: 0 1px 2px rgb(19 22 36 / 0.18);
 }
 
 @layer base {
@@ -69,11 +66,13 @@
     scroll-padding-top: 5rem;
   }
   body {
-    @apply bg-canvas font-sans text-ink antialiased;
+    @apply bg-canvas font-sans text-[15px] leading-5.5 font-medium text-ink tabular-nums antialiased;
   }
   :focus-visible {
-    outline: 3px solid var(--color-mint);
+    outline: 3px solid var(--color-yellow);
     outline-offset: 2px;
+    /* Yellow alone cannot be seen on white. */
+    box-shadow: 0 0 0 2px var(--color-navy) !important;
   }
   button:not(:disabled),
   summary,
@@ -85,7 +84,7 @@
 /* The sides of every page line up on this. */
 @utility wrap {
   width: 100%;
-  max-width: 77.5rem;
+  max-width: 78rem;
   margin-inline: auto;
   padding-inline: 1rem;
 
@@ -96,8 +95,51 @@
 
 @utility panel {
   background: #ffffff;
+  border: 1px solid var(--color-line);
   border-radius: var(--radius-card);
-  box-shadow: inset 0 0 0 1px var(--color-line);
+}
+
+/* Products stand in one ruled sheet, like a price list, and not in loose cards. On a phone it runs from side to side. */
+@utility sheet {
+  display: grid;
+  gap: 1px;
+  overflow: hidden;
+  background: #ffffff;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-card);
+
+  & > * {
+    box-shadow: 0 0 0 1px var(--color-line);
+  }
+  @variant max-lg {
+    margin-inline: -1rem;
+    border-inline: 0;
+    border-radius: 0;
+  }
+}
+
+@utility title-section {
+  font-size: 1.1875rem;
+  line-height: 1.625rem;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+
+  @variant lg {
+    font-size: 1.375rem;
+    line-height: 1.875rem;
+  }
+}
+
+@utility title-page {
+  font-size: 1.1875rem;
+  line-height: 1.625rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+
+  @variant lg {
+    font-size: 1.75rem;
+    line-height: 2.25rem;
+  }
 }
 
 @utility no-bar {
@@ -106,15 +148,6 @@
   &::-webkit-scrollbar {
     display: none;
   }
-}
-
-/* The torn bottom edge of an order slip. */
-@utility torn {
-  --tooth: 12px;
-  padding-bottom: 8px;
-  mask:
-    linear-gradient(#000 0 0) top / 100% calc(100% - 7px) no-repeat,
-    conic-gradient(from -45deg at bottom, #000 90deg, #0000 0) bottom / var(--tooth) 8px repeat-x;
 }
 
 /* A product picture grows from its card into its page. */

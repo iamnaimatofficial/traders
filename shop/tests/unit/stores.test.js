@@ -37,6 +37,15 @@ describe('cart', () => {
     expect(cart.getState().items).toEqual({ 'nimko:carton': 5, 'degi:packet': 7, 'straw:carton': 2 });
   });
 
+  test('a quick order list is added on top, as a new request', async () => {
+    const { cart } = await open();
+    cart.getState().setQuantity('nimko:carton', 5);
+    const { requestId } = cart.getState();
+    cart.getState().addList({ 'nimko:carton': 2, 'straw:packet': 4, 'degi:carton': 0 });
+    expect(cart.getState().items).toEqual({ 'nimko:carton': 7, 'straw:packet': 4 });
+    expect(cart.getState().requestId).not.toBe(requestId);
+  });
+
   test('is still there after a reload', async () => {
     const { cart, storage } = await open();
     cart.getState().setQuantity('nimko:carton', 3);
