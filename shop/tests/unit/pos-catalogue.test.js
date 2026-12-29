@@ -177,7 +177,7 @@ describe('while the POS is away', () => {
     test('the build goes on, with a shop that says it is away', async () => {
       building();
       const { getCategories, getProducts, getShop } = await pos(away);
-      expect(await getShop()).toEqual({ products: [], categories: [], minimumOrder: 0, design: null, away: true });
+      expect(await getShop()).toMatchObject({ products: [], categories: [], minimumOrder: 0, design: null, away: true, business: { name: 'Online shop', logo: null } });
       expect(await getProducts()).toEqual([]);
       expect(await getCategories()).toEqual([]);
     });

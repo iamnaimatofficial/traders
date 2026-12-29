@@ -1,25 +1,28 @@
 import Link from 'next/link';
 import { ChevronLeft, House, LayoutGrid, ListPlus, Phone, ReceiptText } from 'lucide-react';
-import { settings } from '@/lib/settings';
+import { getShop } from '@/data/catalogue';
 import { cn } from '@/lib/utils';
 import { CartLink } from './cart-link';
 import { Logo } from './logo';
 import { SearchBox } from './search-box';
 
 /** The name scrolls away and the search stays. */
-export const PhoneShopHeader = () => (
-  <header className="sticky -top-13.5 z-30 flex flex-col gap-2 border-b border-line bg-white px-4 pt-2.5 pb-2.5 lg:hidden">
-    <div className="flex h-11 items-center justify-between gap-3">
-      <Logo />
-      {settings.phone && (
-        <a href={`tel:${settings.phone}`} aria-label="Call the shop" className="-mr-2 grid size-11 place-items-center rounded-control">
-          <Phone aria-hidden="true" className="size-5.5" />
-        </a>
-      )}
-    </div>
-    <SearchBox />
-  </header>
-);
+export async function PhoneShopHeader() {
+  const [phone] = (await getShop()).business.phones;
+  return (
+    <header className="sticky -top-13.5 z-30 flex flex-col gap-2 border-b border-line bg-white px-4 pt-2.5 pb-2.5 lg:hidden">
+      <div className="flex h-11 items-center justify-between gap-3">
+        <Logo />
+        {phone && (
+          <a href={phone.href} aria-label="Call the shop" className="-mr-2 grid size-11 place-items-center rounded-control">
+            <Phone aria-hidden="true" className="size-5.5" />
+          </a>
+        )}
+      </div>
+      <SearchBox />
+    </header>
+  );
+}
 
 /** The bar on pages that do one job, such as checkout: a way back and the page's name. */
 export const PhoneTitleBar = ({ title, back, children }) => (

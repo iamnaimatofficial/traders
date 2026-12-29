@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatDateKey } from '@/lib/format';
-import { buttonColours, contrast, inkOf, isLive, newItem, problemsOf, shelfOf, stateOf } from './design-rules';
+import { buttonColours, contrast, inkOf, isLive, newItem, paletteOf, problemsOf, sellsWhat, shelfOf, stateOf, withLook } from './design-rules';
+import type { ShopDesign } from './shop-design.api';
 
 const TODAY = '2026-12-28';
 const item = (overrides: object = {}) => ({ ...newItem(), on: true, ...overrides });
@@ -33,6 +34,59 @@ describe('the colours of a banner', () => {
     expect(shelfOf('#10273A')).toBe('#F5C542');
     expect(shelfOf('#F5C542')).toBe('#10273A');
     expect(shelfOf('#FFFFFF')).toBe('#F5C542');
+  });
+});
+
+describe('the colours of the whole shop', () => {
+  const OWN = { main: '#10273A', second: '#F5C542', about: '' };
+  const GREEN = { main: '#176B42', second: '#FFD84D', about: '' };
+
+  it('are used as chosen while they can be read', () => {
+    expect(paletteOf(GREEN)).toMatchObject({ main: '#176B42', second: '#FFD84D' });
+    expect(paletteOf(OWN)).toEqual({ main: '#10273A', onMain: '#C3D0DC', ink: '#10273A', second: '#F5C542' });
+  });
+
+  it('get darker or lighter until they can', () => {
+    for (const colour of ['#FFFFFF', '#FFEE00', '#808080', '#000000', '#FF0000', '#00FF00', '#0000FF']) {
+      const { main, onMain, ink, second } = paletteOf({ main: colour, second: colour });
+      expect(contrast('#FFFFFF', main), colour).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(onMain, main), colour).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(ink, second), colour).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('are the same as the shop works out', () => {
+    // From shop/src/lib/palette.js. A difference here means one of the two was changed alone.
+    expect(paletteOf({ main: '#FF7A00', second: '#0044CC' })).toEqual({ main: '#A34E00', onMain: '#F0E3D6', ink: '#552900', second: '#85A5E7' });
+  });
+
+  it('go into the banners too', () => {
+    const palette = paletteOf(GREEN);
+    expect(buttonColours({ bg: '#FFFFFF', ink: 'auto' }, palette)).toEqual({ background: '#176B42', color: '#FFFFFF' });
+    expect(buttonColours({ bg: '#111111', ink: 'auto' }, palette)).toEqual({ background: '#FFD84D', color: palette.ink });
+    expect(shelfOf('#111111', palette)).toBe('#FFD84D');
+  });
+
+  it('take along what was in the colour of the shop, and nothing else', () => {
+    const line = { on: true, text: 'Hello', pos: 'left', bg: '#10273a', ink: 'auto' } as const;
+    const [navy, red, yellow] = ['#10273A', '#B3261E', '#F5C542'].map((bg) => item({ bg })) as [ReturnType<typeof newItem>, ReturnType<typeof newItem>, ReturnType<typeof newItem>];
+    const from: ShopDesign = { look: OWN, line, banners: [navy, red], posters: [yellow] };
+    const colours = ({ line: top, banners, posters }: ShopDesign) => [top, ...banners, ...posters].map(({ bg }) => bg);
+
+    const viaRed = { ...from, ...withLook(from, from, { main: '#B3261E' }) };
+    expect(colours(viaRed)).toEqual(['#B3261E', '#B3261E', '#B3261E', '#F5C542']);
+    const green = { ...viaRed, ...withLook(viaRed, from, GREEN) };
+    expect(green.look).toEqual(GREEN);
+    expect(colours(green)).toEqual(['#176B42', '#176B42', '#B3261E', '#FFD84D']);
+
+    const repainted = { ...from, line: { ...line, bg: '#FFFFFF' } };
+    expect(withLook(repainted, from, GREEN).line?.bg).toBe('#FFFFFF');
+  });
+
+  it('says what there is to buy, the largest categories first', () => {
+    const products = ['Snacks', 'Jams', 'Snacks', 'Imli', 'Imli', 'Imli', 'Tea'].map((name) => ({ category: { name } }));
+    expect(sellsWhat(products)).toBe('Imli, Snacks and Jams, with live prices and stock.');
+    expect(sellsWhat([])).toBe('');
   });
 });
 

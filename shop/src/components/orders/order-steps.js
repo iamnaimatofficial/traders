@@ -2,7 +2,7 @@ import { Check, X } from 'lucide-react';
 import { formatWhen } from '@/lib/dates';
 import { cn } from '@/lib/utils';
 
-const DOT = { done: 'bg-navy text-white', now: 'bg-yellow text-navy', next: 'bg-white inset-ring-2 inset-ring-line-strong', stopped: 'bg-rose text-white' };
+const DOT = { done: 'bg-navy text-white', now: 'bg-yellow text-ink', next: 'bg-white inset-ring-2 inset-ring-line-strong', stopped: 'bg-rose text-white' };
 
 const SPOKEN = { done: 'done', now: 'now', next: 'not yet', stopped: 'stopped here' };
 

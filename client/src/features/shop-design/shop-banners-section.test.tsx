@@ -20,7 +20,7 @@ const line = { on: true, text: 'Cash on delivery', pos: 'left', bg: '#10273A', i
 const item = (overrides: object = {}) => ({ ...newItem(), on: true, ...overrides });
 const answer = (content: object = {}, overrides: object = {}) => ({
   version: 3, updatedAt: '2026-12-28T09:00:00.000Z', updatedBy: 'Naimat', today: '2026-12-28', uploadsEnabled: true,
-  content: { line, banners: [item({ heading: 'Eid offer' }), item({ heading: 'Jam by the carton', until: '2026-12-01' })], posters: [], ...content },
+  content: { look: { main: '#10273A', second: '#F5C542', about: '' }, line, banners: [item({ heading: 'Eid offer' }), item({ heading: 'Jam by the carton', until: '2026-12-01' })], posters: [], ...content },
   ...overrides,
 });
 const product = (id: string, name: string, overrides: object = {}) => ({
@@ -29,16 +29,19 @@ const product = (id: string, name: string, overrides: object = {}) => ({
 });
 const PRODUCTS = [product('nimko', 'Spicy Nimko'), product('chips', 'Slim Chips'), product('jam', 'Mix Jam', { imagePath: null, categoryId: 'c2', category: { id: 'c2', name: 'Jams', active: true } })];
 
+const BUSINESS = { id: 'b1', name: 'Madina Cloth House', logoPath: null, address: 'Main Bazaar, Multan', phones: [{ id: 'p1', label: 'Office', number: '061 4512345' }] };
+
 function open(shown = answer(), routes: RouteMap = {}) {
   stub = stubFetch({
     'GET /api/shop-design': dataResponse(shown),
     'GET /api/products': { body: { data: PRODUCTS, meta: { total: 3, page: 1, pageSize: 2000, pageCount: 1 } } },
+    'GET /api/business': dataResponse(BUSINESS),
     'PUT /api/shop-design': () => dataResponse({ ...shown, version: shown.version + 1, content: (stub?.calls.at(-1)?.body as { content: typeof shown.content }).content }),
     ...routes,
   });
   return renderWithProviders(<ShopBannersSection />, { user: staffUser({ id: 'u1', name: 'Owner', email: 'owner@naimat.test', permissions: [PERMISSIONS.BUSINESS_MANAGE] }) });
 }
-const sent = () => stub?.calls.filter(({ key }) => key === 'PUT /api/shop-design').map(({ body }) => body as { version: number; content: { line: object; banners: Record<string, unknown>[]; posters: Record<string, unknown>[] } });
+const sent = () => stub?.calls.filter(({ key }) => key === 'PUT /api/shop-design').map(({ body }) => body as { version: number; content: { look: object; line: object; banners: Record<string, unknown>[]; posters: Record<string, unknown>[] } });
 const preview = async () => within(await screen.findByRole('region', { name: 'Preview of your shop' }));
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const publish = () => userEvent.click(button('Publish'));
@@ -263,10 +266,47 @@ describe('Settings, Shop banners', () => {
     await waitFor(() => expect(screen.getByLabelText('Heading')).toHaveValue('Theirs'));
   });
 
+  it('changes the colours of the shop and the words at the bottom', async () => {
+    open();
+    await preview();
+    await userEvent.click(button('Colours and footer'));
+    const main = within(screen.getByRole('group', { name: 'Main colour' }));
+    await userEvent.click(main.getByRole('button', { name: 'Green' }));
+    expect((await preview()).getByText('MC')).toHaveStyle({ background: '#176B42' });
+    expect(screen.queryByText(/too light/i)).not.toBeInTheDocument();
+    fireEvent.change(main.getByLabelText('Any colour'), { target: { value: '#ffee00' } });
+    expect(screen.getByText(/too light for white words/i)).toBeInTheDocument();
+    await userEvent.click(main.getByRole('button', { name: 'Green' }));
+    fireEvent.change(within(screen.getByRole('group', { name: 'Second colour' })).getByLabelText('Any colour'), { target: { value: '#ffd84d' } });
+    await type('About your shop', 'Cloth by the metre.');
+    expect((await preview()).getByText('Cloth by the metre.')).toBeInTheDocument();
+    await publish();
+    await waitFor(() => expect(sent()![0]!.content).toMatchObject({ look: { main: '#176B42', second: '#ffd84d', about: 'Cloth by the metre.' }, line: { bg: '#176B42' } }));
+  });
+
+  it('shows whose shop it is, from Business details', async () => {
+    open();
+    const shop = await preview();
+    expect(await shop.findAllByText('Madina Cloth House')).toHaveLength(2);
+    expect(shop.getByText('061 4512345')).toBeInTheDocument();
+    expect(shop.getByText('Main Bazaar, Multan')).toBeInTheDocument();
+    expect(shop.getByText('Snacks and Jams, with live prices and stock.')).toBeInTheDocument();
+    await userEvent.click(button('Colours and footer'));
+    expect(screen.getByRole('link', { name: 'Business details' })).toHaveAttribute('href', '/settings/business');
+  });
+
+  it('works with a server that does not know of colours yet', async () => {
+    const old = answer();
+    open({ ...old, content: { ...old.content, look: undefined } } as unknown as typeof old);
+    await preview();
+    await userEvent.click(button('Colours and footer'));
+    expect(within(screen.getByRole('group', { name: 'Main colour' })).getByRole('button', { name: 'Navy' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('says so when nothing was published, and shows the shop’s own banner', async () => {
     open(answer({ banners: [] }, { version: 0, updatedAt: null, updatedBy: null }));
     const shop = await preview();
-    expect(shop.getByText('Order by the boora, the bundle or the packet')).toBeInTheDocument();
+    expect(shop.getByText('Order online, pay when it arrives')).toBeInTheDocument();
     expect(shop.getByText(/no banner is on/i)).toBeInTheDocument();
     expect(screen.getByText('Nothing published yet')).toBeInTheDocument();
   });

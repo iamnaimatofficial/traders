@@ -23,13 +23,14 @@ export const generateStaticParams = async () => orPlaceholder(await getProducts(
 const describe = ({ name, units }) => `${name}. ${units.map((unit) => `${unit.name} ${formatRupees(unit.price)}`).join(', ')}. Live stock and cash on delivery.`;
 
 export async function generateMetadata({ params }) {
-  if ((await getShop()).away) return {};
+  const shop = await getShop();
+  if (shop.away) return {};
   const product = await findProduct(params);
-  return pageMetadata({ title: product.name, description: describe(product), path: `/product/${product.slug}` });
+  return pageMetadata(shop, { title: product.name, description: describe(product), path: `/product/${product.slug}` });
 }
 
 const PROMISES = [
-  { Icon: Truck, text: 'Delivered to your shop, or collect it from ours.' },
+  { Icon: Truck, text: 'Delivered to you, or collect it from us.' },
   { Icon: Banknote, text: 'Pay cash when you get it.' },
   { Icon: ReceiptText, text: 'You can cancel until we confirm the order.' },
 ];
@@ -38,7 +39,8 @@ const WHY = { together: 'Often bought together', best: 'Best sellers this month'
 
 export default async function ProductPage({ params }) {
   const product = await findProduct(params);
-  const products = await getProducts();
+  const shop = await getShop();
+  const { products } = shop;
   const { category } = product;
   const together = product.stock.state === 'out' ? [] : boughtWith([product.id], products, 2);
   const similar = similarTo(product, products, 5).filter(({ id }) => !together.some((other) => other.id === id));
@@ -51,7 +53,7 @@ export default async function ProductPage({ params }) {
 
   return (
     <>
-      <JsonLd data={productJsonLd(product)} />
+      <JsonLd data={productJsonLd(shop, product)} />
       <JsonLd data={breadcrumbJsonLd(trail)} />
       <PhoneTitleBar title={category.name} back={{ href: `/category/${category.slug}`, label: `Back to ${category.name}` }}>
         <CartLink className="grid size-11 place-items-center rounded-control" />

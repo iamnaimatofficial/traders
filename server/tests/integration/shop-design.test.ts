@@ -127,9 +127,42 @@ suite('the design of the online shop', () => {
     expect((await read()).body.data.version).toBe(0);
   });
 
+  describe('the colours of the shop and the words about it', () => {
+    const NAVY_AND_YELLOW = { main: '#10273A', second: '#F5C542', about: '' };
+    const GREEN = { main: '#176B42', second: '#FFD84D', about: 'Cloth by the metre and the suit.' };
+
+    it('start as navy and yellow, and reach the shop once published', async () => {
+      expect((await read()).body.data.content.look).toEqual(NAVY_AND_YELLOW);
+      await publish(design({ look: GREEN })).expect(200);
+      expect((await read()).body.data.content.look).toEqual(GREEN);
+      expect((await inShop()).look).toEqual(GREEN);
+    });
+
+    it('a design from before there were colours is still read, with navy and yellow', async () => {
+      await prisma.shopDesign.create({ data: { id: 1, content: design({ banners: [item({ heading: 'From before' })] }) } });
+      const { content } = (await read()).body.data;
+      expect(content.look).toEqual(NAVY_AND_YELLOW);
+      expect(content.banners[0].heading).toBe('From before');
+      expect((await inShop()).look).toEqual(NAVY_AND_YELLOW);
+    });
+
+    it('stay when a page opened before the update publishes without them', async () => {
+      await publish(design({ look: GREEN })).expect(200);
+      await publish(design({ banners: [item()] }), 1).expect(200);
+      expect((await inShop()).look).toEqual(GREEN);
+    });
+
+    it.each([
+      ['a colour that is none', { ...GREEN, main: 'green' }],
+      ['words that are too long', { ...GREEN, about: 'x'.repeat(161) }],
+    ])('are refused with %s', async (_what, look) => {
+      await publish(design({ look })).expect(422);
+    });
+  });
+
   it('keeps an unfinished banner while it is off', async () => {
     await publish(design({ line: { ...LINE, on: false, text: '' }, banners: [item({ on: false, style: 'picture', heading: '' })] })).expect(200);
-    expect(await inShop()).toEqual({ line: null, banners: [], posters: [] });
+    expect(await inShop()).toMatchObject({ line: null, banners: [], posters: [] });
   });
 
   it('shows a banner from its first day to its last, by the clock of the shop', async () => {

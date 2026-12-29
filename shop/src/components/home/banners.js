@@ -4,7 +4,6 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { WHITE, buttonColours, inkOf } from '@/lib/banner';
 import { cn } from '@/lib/utils';
 import { RepeatLastOrder } from '@/components/orders/last-order';
 import { Shelf } from './shelf';
@@ -35,11 +34,11 @@ function Words({ item, className, style }) {
       )}
       <div className={cn('flex flex-wrap gap-2.5 pt-4 empty:hidden lg:gap-3 lg:pt-6', SIDE[pos])}>
         {button && (
-          <Link href={href} style={buttonColours(item)} className="inline-flex min-h-11.5 items-center rounded-control px-5 font-bold hover:opacity-90 lg:min-h-12.5 lg:px-5.5">
+          <Link href={href} style={item.colours.button} className="inline-flex min-h-11.5 items-center rounded-control px-5 font-bold hover:opacity-90 lg:min-h-12.5 lg:px-5.5">
             {button}
           </Link>
         )}
-        <RepeatLastOrder variant={inkOf(item) === WHITE ? 'onNavy' : 'outline'} className="min-h-11.5 hover:bg-transparent hover:underline lg:min-h-12.5" />
+        <RepeatLastOrder variant={item.colours.onDark ? 'onNavy' : 'outline'} className="min-h-11.5 hover:bg-transparent hover:underline lg:min-h-12.5" />
       </div>
     </div>
   );
@@ -73,14 +72,14 @@ function PictureBanner({ item, first }) {
 
 function Slide({ item, first }) {
   if (item.style === 'picture') return <PictureBanner item={item} first={first} />;
-  const { products, pos, bg } = item;
+  const { products, pos } = item;
   const beside = products.length > 0 && pos !== 'center';
   return (
     <div className={cn('wrap flex flex-col justify-center gap-5 py-6 lg:gap-10 lg:py-9', beside && 'lg:items-center', beside && (pos === 'right' ? 'lg:flex-row-reverse' : 'lg:flex-row'))}>
       <Words item={beside ? { ...item, pos: 'left' } : item} className={cn(beside ? 'lg:flex-[1_1_0]' : ALIGN[pos])} />
       {products.length > 0 && (
         <div className={cn(beside && 'lg:flex-[2_1_0]')}>
-          <Shelf products={products} bg={bg} first={first} />
+          <Shelf products={products} colour={item.colours.shelf} first={first} />
         </div>
       )}
     </div>
@@ -136,7 +135,7 @@ export function Banners({ banners }) {
             role={count > 1 ? 'group' : undefined}
             aria-roledescription={count > 1 ? 'slide' : undefined}
             aria-label={count > 1 ? `${index + 1} of ${count}` : undefined}
-            style={{ background: item.bg, color: inkOf(item) }}
+            style={{ background: item.bg, color: item.colours.ink }}
             className={cn('flex min-w-0 transition-opacity duration-300 [grid-area:1/1]', index === at ? 'z-1' : 'opacity-0', count > 1 && item.style !== 'picture' && 'pb-10')}
           >
             <Slide item={item} first={index === 0} />
@@ -146,7 +145,7 @@ export function Banners({ banners }) {
       {count > 1 && (
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-2">
           <div className="wrap flex pb-1.5">
-            <div style={banners[at].style === 'picture' ? { background: banners[at].bg, color: inkOf(banners[at]) } : { color: inkOf(banners[at]) }} className="pointer-events-auto -ml-3 flex items-center rounded-control text-sm">
+            <div style={banners[at].style === 'picture' ? { background: banners[at].bg, color: banners[at].colours.ink } : { color: banners[at].colours.ink }} className="pointer-events-auto -ml-3 flex items-center rounded-control text-sm">
               <button type="button" aria-label="Banner before" onClick={() => go(-1)} className={control}>
                 <ChevronLeft aria-hidden="true" className="size-5" />
               </button>

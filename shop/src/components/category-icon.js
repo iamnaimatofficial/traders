@@ -11,11 +11,11 @@ const DRAWINGS = {
 
 // The owner names the categories, so the drawing follows the words in the name.
 const WORDS = [
-  [/pickle|achar|chutn/i, 'pickle'],
-  [/jam|jelly|honey|spread|butter/i, 'jar'],
-  [/imli|cup|yog|cream/i, 'cup'],
-  [/sauce|ketchup|drink|juice|water|oil|syrup|vinegar|cola|bottle/i, 'bottle'],
-  [/snack|chip|crisp|nimko|papar|slant|stick|cracker|croaker|bugle|ring|biscuit|cookie|candy|sweet|toff|masala|spice|tea|salt|sugar|rice|flour/i, 'bag'],
+  [/\b(pickle|achar|chutn)/i, 'pickle'],
+  [/\b(jam|jelly|honey|spread|butter)/i, 'jar'],
+  [/\b(imli|cup|yog|cream)/i, 'cup'],
+  [/\b(sauce|ketchup|drink|juice|water|oil|syrup|vinegar|cola|bottle)/i, 'bottle'],
+  [/\b(snack|chip|crisp|nimko|papar|slant|stick|cracker|croaker|bugle|ring|biscuit|cookie|candy|sweet|toff|masala|spice|tea|salt|sugar|rice|flour)/i, 'bag'],
 ];
 
 export function CategoryIcon({ name, className, strokeWidth = 1.4 }) {

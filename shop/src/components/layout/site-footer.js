@@ -1,6 +1,7 @@
 import Link from 'next/link';
-import { getCategories } from '@/data/catalogue';
-import { settings } from '@/lib/settings';
+import { getCategories, getShop } from '@/data/catalogue';
+import { aboutShop } from '@/lib/about';
+import { cn } from '@/lib/utils';
 import { Logo } from './logo';
 
 const Column = ({ title, children }) => (
@@ -14,13 +15,16 @@ const item = 'flex min-h-11 items-center underline-offset-4 [a&]:hover:text-whit
 
 export async function SiteFooter() {
   const largest = (await getCategories()).toSorted((a, b) => b.count - a.count).slice(0, 3);
-  const { phone, address, hours } = settings;
+  const shop = await getShop();
+  const { phones, address, hours } = shop.business;
   return (
     <footer className="mt-auto hidden border-t-6 border-yellow bg-navy text-on-navy lg:block">
       <div className="wrap flex flex-wrap gap-8 py-10">
         <div className="flex-[2_1_17.5rem]">
           <Logo onDark />
-          <p className="max-w-75 pt-3.5">Snacks, sauces, imli, jams and pickles for shops, by the boora, bundle or packet.</p>
+          <p dir="auto" className="max-w-75 pt-3.5 wrap-anywhere">
+            {aboutShop(shop)}
+          </p>
         </div>
         <Column title="Shop">
           <Link href="/products" className={item}>
@@ -43,14 +47,18 @@ export async function SiteFooter() {
             Find an order
           </Link>
         </Column>
-        {(phone || address || hours) && (
+        {(phones.length > 0 || address || hours) && (
           <Column title="Contact">
-            {phone && (
-              <a href={`tel:${phone}`} className={item}>
-                {phone}
+            {phones.map(({ text, href }) => (
+              <a key={text} href={href} className={item}>
+                {text}
               </a>
+            ))}
+            {address && (
+              <span dir="auto" className={cn(item, 'max-w-70 py-1.5 whitespace-pre-line')}>
+                {address}
+              </span>
             )}
-            {address && <span className={item}>{address}</span>}
             {hours && <span className={item}>{hours}</span>}
           </Column>
         )}

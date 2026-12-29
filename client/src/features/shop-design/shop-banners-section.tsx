@@ -10,15 +10,16 @@ import { Switch } from '@/components/ui/switch';
 import { fetchProducts, productsQueryKey } from '@/features/products/products.api';
 import type { ProductsQuery } from '@/features/products/products.api';
 import { ApiError, PICKER_PAGE_SIZE } from '@/lib/api';
+import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { cn } from '@/lib/cn';
-import { ItemForm, LineForm } from './design-forms';
-import { newItem, problemsOf, stateOf } from './design-rules';
+import { ItemForm, LineForm, LookForm } from './design-forms';
+import { OWN_LOOK, newItem, paletteOf, problemsOf, sellsWhat, stateOf, withLook } from './design-rules';
 import { fetchShopDesign, publishShopDesign, shopDesignQueryKey } from './shop-design.api';
 import type { DesignItem, PublishedShopDesign, ShopDesign } from './shop-design.api';
 import { ShopPreview } from './shop-preview';
 
 type Lists = 'banners' | 'posters';
-type Part = 'line' | Lists;
+type Part = 'look' | 'line' | Lists;
 
 const LISTS = {
   banners: { most: 5, one: 'banner', none: 'No banners yet.', hint: 'Up to 5. With more than one, they change every 7 seconds.' },
@@ -28,6 +29,7 @@ const PARTS = [
   { value: 'line' as const, label: 'Top line' },
   { value: 'banners' as const, label: 'Banners' },
   { value: 'posters' as const, label: 'Offer posters' },
+  { value: 'look' as const, label: 'Colours and footer' },
 ];
 const IN_SHOP: ProductsQuery = { search: '', status: 'active', categoryId: 'all', online: 'true', page: 1, pageSize: PICKER_PAGE_SIZE };
 
@@ -52,6 +54,9 @@ interface Work {
 /** Where the work waits while another page of the POS is open. Signing out empties it. */
 const workKey = ['shop-banners-work'];
 
+/** A server from before the shop had colours of its own does not send any. */
+const complete = (content: ShopDesign): ShopDesign => ({ ...content, look: content.look ?? OWN_LOOK });
+
 function Editor({ published }: { published: PublishedShopDesign }) {
   const queryClient = useQueryClient();
   const [work, setWork] = useState(() => queryClient.getQueryData<Work>(workKey) ?? null);
@@ -62,24 +67,26 @@ function Editor({ published }: { published: PublishedShopDesign }) {
   const [checked, setChecked] = useState(false);
 
   const products = useQuery({ queryKey: productsQueryKey(IN_SHOP), queryFn: ({ signal }) => fetchProducts(IN_SHOP, signal) });
+  const business = useQuery({ queryKey: businessQueryKey, queryFn: ({ signal }) => fetchBusiness(signal) });
   const publish = useMutation({
     mutationFn: publishShopDesign,
     onSuccess: (saved, sent) => {
       queryClient.setQueryData(shopDesignQueryKey, saved);
       // What was written while it was being sent is still to publish.
-      setWork((now) => (now && now.content !== sent.content ? { version: saved.version, from: saved.content, content: now.content } : null));
+      setWork((now) => (now && now.content !== sent.content ? { version: saved.version, from: complete(saved.content), content: now.content } : null));
       setChecked(false);
     },
   });
 
-  const content = work?.content ?? published.content;
+  const content = work?.content ?? complete(published.content);
   const dirty = work !== null && JSON.stringify(work.content) !== JSON.stringify(work.from);
   // From what is there now, not from what was on the screen: a picture may arrive long after it was chosen.
-  const change = (next: (now: ShopDesign) => Partial<ShopDesign>) =>
+  const change = (next: (now: ShopDesign, from: ShopDesign) => Partial<ShopDesign>) =>
     setWork((now) => {
-      const { version, content: from } = queryClient.getQueryData<PublishedShopDesign>(shopDesignQueryKey) ?? published;
+      const { version, content: saved } = queryClient.getQueryData<PublishedShopDesign>(shopDesignQueryKey) ?? published;
+      const from = complete(saved);
       const base = now ?? { version, from, content: from };
-      return { ...base, content: { ...base.content, ...next(base.content) } };
+      return { ...base, content: { ...base.content, ...next(base.content, base.from) } };
     });
   const changeLine = (next: Partial<ShopDesign['line']>) => change(({ line }) => ({ line: { ...line, ...next } }));
   const startAgain = () => {
@@ -99,7 +106,9 @@ function Editor({ published }: { published: PublishedShopDesign }) {
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
 
-  const list = part === 'line' ? null : part;
+  const palette = paletteOf(content.look);
+  const sells = sellsWhat(products.data?.data ?? []);
+  const list = part === 'line' || part === 'look' ? null : part;
   const items = list ? content[list] : [];
   const current = items.find(({ id }) => id === openId) ?? items[0];
   const setItems = (next: (now: DesignItem[]) => DesignItem[]) => list && change((now) => ({ [list]: next(now[list]) }));
@@ -139,14 +148,14 @@ function Editor({ published }: { published: PublishedShopDesign }) {
           }
         />
         <div className="rounded-b-panel bg-surface-sunken p-4 sm:p-5">
-          <ShopPreview design={content} products={products.data?.data ?? []} today={published.today} phone={phone} editing={current?.id ?? null} />
+          <ShopPreview design={content} business={business.data} sells={sells} products={products.data?.data ?? []} today={published.today} phone={phone} editing={current?.id ?? null} />
         </div>
       </Card>
 
       <Card>
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-subtle px-5 py-4">
           <SegmentedControl label="What to change" size="md" value={part} options={PARTS} onChange={setPart} className="max-w-full overflow-x-auto" />
-          {!list && (
+          {part === 'line' && (
             <span className="flex items-center gap-3 text-body-sm font-semibold">
               Show it
               <Switch label="Show the top line" checked={content.line.on} onChange={(on) => changeLine({ on })} />
@@ -154,9 +163,14 @@ function Editor({ published }: { published: PublishedShopDesign }) {
           )}
         </div>
 
-        {!list && (
+        {part === 'look' && (
           <div className="p-5">
-            <LineForm line={content.line} unfinished={checked} onChange={changeLine} />
+            <LookForm look={content.look} sells={sells} onChange={(next) => change((now, from) => withLook(now, from, next))} />
+          </div>
+        )}
+        {part === 'line' && (
+          <div className="p-5">
+            <LineForm line={content.line} palette={palette} unfinished={checked} onChange={changeLine} />
           </div>
         )}
         {list && (
@@ -218,6 +232,7 @@ function Editor({ published }: { published: PublishedShopDesign }) {
               <ItemForm
                 key={current.id}
                 item={current}
+                palette={palette}
                 kind={LISTS[list].one}
                 products={products.data?.data}
                 productsError={products.error?.message}

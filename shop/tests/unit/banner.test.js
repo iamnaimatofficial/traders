@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { NAVY, WHITE, YELLOW, buttonColours, inkOf, shelfOf, toDesign } from '@/lib/banner';
+import { NAVY, WHITE, YELLOW, buttonColours, inkOf, ownBanner, shelfOf, toDesign } from '@/lib/banner';
+import { paletteOf } from '@/lib/palette';
 
 describe('colours, as on the Shop banners page of the POS', () => {
   test('automatic text is white or navy, whichever is easier to read', () => {
@@ -14,6 +15,15 @@ describe('colours, as on the Shop banners page of the POS', () => {
     expect(buttonColours({ bg: WHITE, ink: 'auto' })).toEqual({ background: NAVY, color: WHITE });
     expect(shelfOf(NAVY)).toBe(YELLOW);
     expect(shelfOf('#FFD84D')).toBe(NAVY);
+  });
+
+  test('banners follow the colours the owner chose for the shop', () => {
+    const palette = paletteOf({ main: '#176B42', second: '#FFD84D' });
+    const sent = { look: { main: '#176B42', second: '#FFD84D', about: '' }, line: null, banners: [item({ bg: '#FFFFFF' }), item({ bg: '#111111' })], posters: [] };
+    const [onWhite, onBlack] = toDesign(sent, known).banners;
+    expect(onWhite.colours).toMatchObject({ ink: palette.ink, onDark: false, button: { background: '#176B42', color: WHITE } });
+    expect(onBlack.colours).toEqual({ ink: WHITE, onDark: true, button: { background: '#FFD84D', color: palette.ink }, shelf: '#FFD84D' });
+    expect(ownBanner([], palette)).toMatchObject({ bg: '#176B42', colours: { ink: WHITE } });
   });
 });
 

@@ -52,8 +52,8 @@ const Card = ({ order, open }) => (
 function Detail({ order, className }) {
   const { settings } = useShop();
   const { say, steps } = orderProgress(order);
-  const call = settings.phone && (
-    <a href={`tel:${settings.phone}`} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+  const call = settings.call && (
+    <a href={settings.call} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
       <Phone aria-hidden="true" />
       Call the shop
     </a>

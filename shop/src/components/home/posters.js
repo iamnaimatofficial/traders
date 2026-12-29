@@ -1,6 +1,5 @@
 import Image from 'next/image';
 import Link from 'next/link';
-import { inkOf } from '@/lib/banner';
 import { packPicture } from '@/lib/pack-picture';
 import { cn } from '@/lib/utils';
 
@@ -28,7 +27,7 @@ function Poster({ item }) {
     <Link
       href={href}
       aria-label={words ? undefined : alt || 'See the offer'}
-      style={{ background: isPicture ? undefined : bg, color: inkOf(item) }}
+      style={{ background: isPicture ? undefined : bg, color: item.colours.ink }}
       className={cn(
         'relative flex h-full min-h-32 gap-4 overflow-hidden rounded-card lg:min-h-44.5',
         isPicture ? 'aspect-2/1 w-full bg-tint p-3 lg:p-4' : 'px-4 pt-4 lg:px-7 lg:pt-6',

@@ -1,6 +1,8 @@
 import { cache } from 'react';
 import { cacheLife, cacheTag } from 'next/cache';
 import { PHASE_PRODUCTION_BUILD } from 'next/constants';
+import { toBusiness } from '@/lib/business';
+import { OWN, paletteOf } from '@/lib/palette';
 import { settings } from '@/lib/settings';
 import { toShop } from '@/lib/pos-products';
 import { askPos } from './pos';
@@ -11,8 +13,11 @@ import { sampleCategories, sampleProducts } from './samples';
 /** The last good answer, for when the POS is away and what was kept has run out. */
 let known = null;
 
+/** Whose shop it is and how it looks, before the POS says so. */
+const PLAIN = { business: toBusiness(null, settings), palette: OWN, about: '' };
+
 /** Shown until the POS answers. `away` makes every page say so, because an empty shop would look like one with nothing to sell. */
-const AWAY = { products: [], categories: [], minimumOrder: 0, design: null, away: true };
+const AWAY = { ...PLAIN, products: [], categories: [], minimumOrder: 0, design: null, away: true };
 
 const PUT_RIGHT = {
   401: 'POS_KEY must be the same as SHOP_API_KEY on the POS server.',
@@ -27,10 +32,17 @@ async function readShop() {
   cacheTag('products');
   if (!settings.pos) {
     cacheLife('max');
-    return { products: sampleProducts, categories: sampleCategories, minimumOrder: 0, design: null };
+    return { ...PLAIN, products: sampleProducts, categories: sampleCategories, minimumOrder: 0, design: null };
   }
   try {
-    known = toShop(await askPos('catalogue'), { pos: settings.pos.url, pictures: settings.pos.pictures });
+    const answer = await askPos('catalogue');
+    const places = { pos: settings.pos.url, pictures: settings.pos.pictures };
+    known = {
+      ...toShop(answer, places),
+      business: toBusiness(answer.business, settings, places),
+      palette: paletteOf(answer.design?.look),
+      about: answer.design?.look?.about ?? '',
+    };
   } catch (error) {
     if (!known) {
       // This must fail in an open shop: then Next.js keeps the last good page instead of replacing it with "away".

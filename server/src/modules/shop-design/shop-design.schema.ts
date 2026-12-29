@@ -26,6 +26,9 @@ const lineSchema = z
   .object({ on: z.boolean(), text: words(120), pos: position, bg: colour, ink })
   .refine(({ on, text }) => !on || text, { message: 'Write the text, or turn the line off.', path: ['text'] });
 
+/** The shop makes the main colour darker, or the second lighter, when words on it could not be read. */
+const lookSchema = z.object({ main: colour, second: colour, about: words(160) });
+
 const itemSchema = (mostProducts: number) =>
   z
     .object({
@@ -62,6 +65,8 @@ const itemSchema = (mostProducts: number) =>
 
 export const designSchema = z
   .object({
+    /** Absent in a design from before the shop had colours of its own. */
+    look: lookSchema.optional(),
     line: lineSchema,
     banners: z.array(itemSchema(PRODUCTS_ON_BANNER)).max(MAX_BANNERS, `At most ${MAX_BANNERS} banners.`),
     posters: z.array(itemSchema(PRODUCTS_ON_POSTER)).max(MAX_POSTERS, `At most ${MAX_POSTERS} offer posters.`),
@@ -72,5 +77,6 @@ export const designSchema = z
 
 export const publishSchema = z.object({ version: z.number().int().min(0), content: designSchema });
 
+export type Look = z.infer<typeof lookSchema>;
 export type Design = z.infer<typeof designSchema>;
 export type DesignItem = Design['banners'][number];

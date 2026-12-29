@@ -151,7 +151,7 @@ function View({ products, categories, current, title, filters }) {
                 <SheetTrigger render={<Button variant="outline" size="sm" className="px-3.5 lg:hidden" />}>
                   <SlidersHorizontal aria-hidden="true" />
                   Filters
-                  {on > 0 && <span className="grid min-w-5 place-items-center rounded-full bg-yellow px-1.25 text-xs leading-5 font-extrabold text-navy">{on}</span>}
+                  {on > 0 && <span className="grid min-w-5 place-items-center rounded-full bg-yellow px-1.25 text-xs leading-5 font-extrabold text-ink">{on}</span>}
                 </SheetTrigger>
                 <SheetContent side="bottom" className="rounded-t-xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
                   <SheetTitle className="pb-4">Filters</SheetTitle>

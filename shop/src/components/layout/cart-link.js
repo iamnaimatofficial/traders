@@ -18,7 +18,7 @@ export function CartLink({ className, summary = false, children }) {
       <span className="sr-only">{ready ? `Cart, ${count(cart.count, 'item')}` : 'Cart'}</span>
       <span aria-hidden="true" className="relative block">
         <ShoppingCart className={summary ? 'size-6' : 'size-5.5'} strokeWidth={1.8} />
-        {!summary && filled && <span className="absolute -top-2 -right-3 min-w-4.5 rounded-full bg-yellow px-1 text-center text-[11px] leading-4.5 font-extrabold text-navy">{cart.count}</span>}
+        {!summary && filled && <span className="absolute -top-2 -right-3 min-w-4.5 rounded-full bg-yellow px-1 text-center text-[11px] leading-4.5 font-extrabold text-ink">{cart.count}</span>}
       </span>
       {summary && (
         <span aria-hidden="true" className="min-w-20 text-[13px] leading-4.5 text-quiet">

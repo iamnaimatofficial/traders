@@ -184,8 +184,25 @@ test('every page has its own title', async ({ page }) => {
     await page.goto(path);
     titles.push(await page.title());
   }
-  for (const title of titles) expect(title).toContain('Naimat Traders');
+  for (const title of titles) expect(title).toContain('Online shop');
   expect(new Set(titles).size).toBe(titles.length);
+});
+
+test('the icons and the picture beside a shared link are drawn for this shop', async ({ page }) => {
+  await page.goto('/');
+  const links = await page.locator('link[rel="icon"], link[rel="apple-touch-icon"]').evaluateAll((all) => all.map((link) => link.getAttribute('href')));
+  const { icons } = await (await page.request.get('/manifest.webmanifest')).json();
+  const share = new URL(await page.locator('meta[property="og:image"]').first().getAttribute('content'));
+  const pictures = [...links, ...icons.map(({ src }) => src), `${share.pathname}${share.search}`];
+  expect(pictures).toHaveLength(5);
+  for (const address of pictures) {
+    const answer = await page.request.get(address);
+    expect([answer.status(), answer.headers()['content-type']], address).toEqual([200, 'image/png']);
+    expect(answer.headers()['cache-control'], address).toContain('immutable');
+  }
+  // A made-up address is not kept for good, and a size that is not used does not exist.
+  expect((await page.request.get('/brand/48?v=other', { maxRedirects: 0 })).headers()['cache-control']).not.toContain('immutable');
+  expect((await page.request.get('/brand/9999')).status()).toBe(404);
 });
 
 test('the picture grows from its card into the product page', async ({ page }) => {
