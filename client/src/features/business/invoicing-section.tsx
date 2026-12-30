@@ -53,7 +53,7 @@ export function InvoicingSection() {
             description="Printed beneath the items on every invoice, e.g. “check the stock on the spot”. Leave blank to print none."
             error={errors.invoiceNote?.message}
           >
-            {(controlProps) => <Textarea {...controlProps} rows={2} maxLength={300} {...form.register('invoiceNote')} />}
+            {(controlProps) => <Textarea {...controlProps} dir="auto" rows={2} maxLength={300} {...form.register('invoiceNote')} />}
           </Field>
 
           {/* A checkbox with its explanation rather than a Field: the box and

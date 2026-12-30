@@ -1,6 +1,8 @@
 import { ICON, INK, PAGE, PRINT, createPdf, drawIcon, paginate, toBuffer, tryImage, watermark, type Pdf } from './pdf.js';
 import { formatDate, formatDateTime, formatMoney, formatQuantity } from './format.js';
 import type { InvoiceDocument } from './invoice-document.service.js';
+import { heightOfText, placeText, type TextStyle } from './pdf-text.js';
+import { URDU } from './urdu-text.js';
 
 /**
  * The invoice PDF template.
@@ -116,6 +118,10 @@ function cell(doc: Pdf, key: ColumnKey, text: string, y: number, wrap = false, m
   const column = COLUMNS[index];
   const x = COLUMN_X[index];
   if (!column || x === undefined) return;
+  if (URDU.test(text)) {
+    placeText(doc, text, ROW_TEXT, x + CELL_PAD, y, { width: column.width - CELL_PAD * 2, align: column.align });
+    return;
+  }
   doc.text(text, x + CELL_PAD, y, {
     width: column.width - CELL_PAD * 2,
     align: column.align,
@@ -140,8 +146,7 @@ function header(doc: Pdf, document: InvoiceDocument): number {
   }
 
   const textWidth = titleX - textLeft - pad;
-  doc.fillColor(INK.text).font('Helvetica-Bold').fontSize(15);
-  doc.text(document.business.name, textLeft, top + pad, { width: textWidth });
+  placeText(doc, document.business.name, { font: 'Helvetica-Bold', size: 15, color: INK.text }, textLeft, top + pad, { width: textWidth });
 
   doc.font('Helvetica').fontSize(8).fillColor(INK.muted);
   // Numbers only, joined on one line — the names a shop gives its lines are for
@@ -157,7 +162,7 @@ function header(doc: Pdf, document: InvoiceDocument): number {
     // The icon replaces the words "Address" and "Phone". It is drawn rather
     // than typed: pdfkit's standard fonts have no pin or handset glyph.
     drawIcon(doc, row.icon, textLeft, contactY + 0.6, CONTACT_ICON, INK.muted);
-    doc.text(row.text, textLeft + CONTACT_ICON + CONTACT_ICON_GAP, contactY, {
+    placeText(doc, row.text, { font: 'Helvetica', size: 8, color: INK.muted }, textLeft + CONTACT_ICON + CONTACT_ICON_GAP, contactY, {
       width: textWidth - CONTACT_ICON - CONTACT_ICON_GAP,
     });
     // `doc.y` has advanced past however many lines the value wrapped onto, so a
@@ -197,8 +202,8 @@ function facts(doc: Pdf, rows: Fact[], x: number, y: number, width: number, labe
     doc.font('Helvetica').fontSize(8).fillColor(INK.muted);
     doc.text(row.label, x, cursor + (row.strong ? 1 : 0), { width: labelWidth, lineBreak: false });
 
-    doc.font(row.strong ? 'Helvetica-Bold' : 'Helvetica').fontSize(row.strong ? 9.5 : 8.5).fillColor(INK.text);
-    doc.text(row.value, x + labelWidth, cursor, { width: width - labelWidth });
+    const style: TextStyle = { font: row.strong ? 'Helvetica-Bold' : 'Helvetica', size: row.strong ? 9.5 : 8.5, color: INK.text };
+    placeText(doc, row.value, style, x + labelWidth, cursor, { width: width - labelWidth });
 
     cursor = Math.max(doc.y + 1, cursor + 14);
   }
@@ -246,6 +251,16 @@ function columnRules(doc: Pdf, top: number, bottom: number): void {
   for (const x of COLUMN_X) line(doc, x, top, x, bottom);
 }
 
+/** The face of the item rows. */
+const ROW_TEXT: TextStyle = { font: 'Helvetica', size: 8, color: INK.text };
+const CODE_SIZE = 6.5;
+
+/** The width kept for a product's code beside a name in Urdu, never more than a third of the column. */
+function codeRoom(doc: Pdf, sku: string): number {
+  if (!sku) return 0;
+  return Math.min(doc.font('Helvetica').fontSize(CODE_SIZE).widthOfString(sku) + 6, innerWidth('productName') / 3);
+}
+
 /**
  * The description cell: the product name, and the line's code beside it when
  * the shop prints codes.
@@ -263,6 +278,14 @@ function descriptionCell(doc: Pdf, name: string, sku: string, y: number, maxHeig
   if (!column || x === undefined) return;
 
   const width = column.width - CELL_PAD * 2;
+  if (URDU.test(name)) {
+    // Urdu reads from the right, so the code goes at the other end of the line.
+    const room = codeRoom(doc, sku);
+    placeText(doc, name, ROW_TEXT, x + CELL_PAD + room, y, { width: width - room, urdu: 'right' });
+    if (sku) doc.font('Helvetica').fontSize(CODE_SIZE).fillColor(INK.muted).text(sku, x + CELL_PAD, y + 1, { width: room, lineBreak: false, ellipsis: true });
+    doc.font('Helvetica').fontSize(8).fillColor(INK.text);
+    return;
+  }
   const options = { width, align: column.align, lineBreak: true, height: maxHeight };
 
   doc.font('Helvetica').fontSize(8).fillColor(INK.text);
@@ -322,13 +345,14 @@ function items(doc: Pdf, document: InvoiceDocument, startY: number): number {
     // The code is measured at the name’s size even though it prints smaller,
     // so a row that is about to wrap is over-estimated rather than clipped.
     const described = sku ? `${item.productName}  · ${sku}` : item.productName;
-    const nameHeight = doc.heightOfString(described, { width: innerWidth('productName') });
-    const rowHeight = Math.min(Math.max(ROW_HEIGHT, nameHeight + 10), maxRowHeight);
+    const nameHeight = URDU.test(item.productName)
+      ? heightOfText(doc, item.productName, ROW_TEXT, innerWidth('productName') - codeRoom(doc, sku))
+      : doc.heightOfString(described, { width: innerWidth('productName') });
+    const unitHeight = URDU.test(item.unit) ? heightOfText(doc, item.unit, ROW_TEXT, innerWidth('unit')) : 0;
+    const rowHeight = Math.min(Math.max(ROW_HEIGHT, nameHeight + 10, unitHeight + 10), maxRowHeight);
 
-    if (y + rowHeight > limit) {
-      breakPage();
-      doc.font('Helvetica').fontSize(8).fillColor(INK.text);
-    }
+    if (y + rowHeight > limit) breakPage();
+    doc.font('Helvetica').fontSize(8).fillColor(INK.text);
 
     cell(doc, 'index', String(item.index), y + 6);
     descriptionCell(doc, item.productName, sku, y + 6, rowHeight - 10);
@@ -367,6 +391,68 @@ function items(doc: Pdf, document: InvoiceDocument, startY: number): number {
 
   columnRules(doc, top, y);
   return y;
+}
+
+/** One line of the notes, as it is set. */
+interface NoteLine {
+  text: string;
+  style: TextStyle;
+  align: 'left' | 'center';
+  /** Space above it: more where the second note begins. */
+  gap: number;
+}
+
+const PANEL_PAD = 8;
+
+/** The standing note, the line the customer signs against, then the note on this sale. */
+function notesOf(document: InvoiceDocument): NoteLine[] {
+  const lines: NoteLine[] = [];
+  const add = (note: string, style: TextStyle, align: NoteLine['align']) => {
+    const first = lines.length > 0 ? 6 : 0;
+    note.split(/\r?\n/).forEach((text, index) => lines.push({ text: text || ' ', style, align, gap: index === 0 ? first : 0 }));
+  };
+  const { note } = document.business;
+  // An Urdu note is headed in Urdu, unless whoever wrote it did so already.
+  const heading = !note ? '' : !URDU.test(note.split('\n')[0] ?? '') ? 'Note: ' : /^\s*نوٹ/.test(note) ? '' : 'نوٹ: ';
+  if (note) add(`${heading}${note}`, { font: 'Helvetica-BoldOblique', size: 8, color: INK.text }, 'center');
+  if (document.notes) add(document.notes, { font: 'Helvetica', size: 8, color: INK.muted }, 'left');
+  return lines;
+}
+
+const lineHeight = (doc: Pdf, line: NoteLine, width: number): number => line.gap + heightOfText(doc, line.text, line.style, width - PANEL_PAD * 2);
+
+const panelHeight = (doc: Pdf, lines: NoteLine[], width: number): number =>
+  lines.length === 0 ? 0 : lines.reduce((height, line) => height + lineHeight(doc, line, width), PANEL_PAD * 2);
+
+/**
+ * The notes on their light panel, beside the balance box, which ends at `boxBottom`. Notes too long
+ * for the page go on over the next ones. Returns the y below both.
+ */
+function notesPanel(doc: Pdf, lines: NoteLine[], top: number, width: number, boxBottom: number): number {
+  const limit = doc.page.height - PAGE.margin - PRINT.footerReserve;
+  let rest = lines;
+  let y = top;
+  let bottom = boxBottom;
+  while (rest.length > 0) {
+    let count = 1;
+    while (count < rest.length && y + panelHeight(doc, rest.slice(0, count + 1), width) <= limit) count += 1;
+    const here = rest.slice(0, count);
+    const height = panelHeight(doc, here, width);
+    doc.save().roundedRect(LEFT, y, width, height, 4).fill(INK.panel).restore();
+    let lineTop = y + PANEL_PAD;
+    for (const line of here) {
+      placeText(doc, line.text, line.style, LEFT + PANEL_PAD, lineTop + line.gap, { width: width - PANEL_PAD * 2, align: line.align, urdu: 'right' });
+      lineTop += lineHeight(doc, line, width);
+    }
+    bottom = Math.max(bottom, y + height);
+    rest = rest.slice(count);
+    if (rest.length > 0) {
+      doc.addPage();
+      y = PAGE.margin;
+      bottom = y;
+    }
+  }
+  return bottom;
 }
 
 /**
@@ -410,8 +496,12 @@ function closing(doc: Pdf, document: InvoiceDocument, startY: number): number {
   const rowCount = groups.reduce((count, group) => count + group.length, 0);
   const summaryHeight = rowCount * SUMMARY_ROW + (groups.length - 1) * SUMMARY_GAP;
 
+  const pieces = notesOf(document);
+  const notesHeight = panelHeight(doc, pieces, leftWidth);
+  const limit = doc.page.height - PAGE.margin;
+
   let y = startY + 12;
-  if (y + summaryHeight + 60 > doc.page.height - PAGE.margin) {
+  if (y + Math.max(summaryHeight, notesHeight) + 60 > limit) {
     doc.addPage();
     y = PAGE.margin;
   }
@@ -440,22 +530,7 @@ function closing(doc: Pdf, document: InvoiceDocument, startY: number): number {
   line(doc, summaryX, cursor, RIGHT, cursor);
   box(doc, summaryX, y, SUMMARY_WIDTH, summaryHeight);
 
-  // Standing note, centred in the space beside the box — the line the customer
-  // signs against.
-  let leftY = y + 4;
-  if (document.business.note) {
-    doc.font('Helvetica-BoldOblique').fontSize(8).fillColor(INK.text);
-    doc.text(`Note: ${document.business.note}`, LEFT, leftY, { width: leftWidth, align: 'center' });
-    leftY = doc.y + 10;
-  }
-
-  if (document.notes) {
-    doc.font('Helvetica').fontSize(8).fillColor(INK.muted);
-    doc.text(document.notes, LEFT, leftY, { width: leftWidth });
-    leftY = doc.y + 6;
-  }
-
-  const bottom = Math.max(cursor, leftY) + 12;
+  const bottom = notesPanel(doc, pieces, y, leftWidth, cursor) + 12;
 
   // Labelled "Amount in Words" rather than by the currency, with the currency
   // spoken inside the words instead. "Rupees: Five Thousand Five Hundred" reads
@@ -510,7 +585,7 @@ export async function renderInvoicePdf(document: InvoiceDocument): Promise<Buffe
 
   paginate(
     doc,
-    `${document.business.name} · Generated ${formatDateTime(document.generatedAt, document.business.timezone)}`,
+    `${URDU.test(document.business.name) ? '' : `${document.business.name} · `}Generated ${formatDateTime(document.generatedAt, document.business.timezone)}`,
   );
 
   return toBuffer(doc);

@@ -92,6 +92,7 @@ export function OrderCart({ draft, currency, onChange }: OrderProps) {
         {(control) => (
           <Textarea
             {...control}
+            dir="auto"
             rows={2}
             className="min-h-16"
             value={draft.notes}

@@ -103,7 +103,7 @@ export function BookingViewDialog({
         {order.notes && (
           <div className="grid grid-cols-1 gap-0.5">
             <p className="text-caption text-ink-muted">Note for the office</p>
-            <p className="whitespace-pre-line text-body-sm text-ink">{order.notes}</p>
+            <p dir="auto" className="whitespace-pre-line text-body-sm text-ink">{order.notes}</p>
           </div>
         )}
       </div>

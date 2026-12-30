@@ -1084,7 +1084,7 @@ export function InvoiceFormPage() {
             {/* <CardHeader title="Notes" /> */}
             <CardBody>
               <Field label="Notes" error={form.formState.errors.notes?.message}>
-                {(controlProps) => <Textarea {...controlProps} rows={2} {...form.register('notes')} />}
+                {(controlProps) => <Textarea {...controlProps} dir="auto" rows={2} {...form.register('notes')} />}
               </Field>
             </CardBody>
           </Card>
