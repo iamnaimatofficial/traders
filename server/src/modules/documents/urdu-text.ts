@@ -61,26 +61,71 @@ function probeFor(font: string) {
   return probe;
 }
 
-type Metrics = ReturnType<ReturnType<typeof probeFor>['measureText']>;
+/** How far a line's ink reaches from the point it is drawn at, its right end on the baseline, in pixels. */
+interface Ink {
+  left: number;
+  right: number;
+  up: number;
+  down: number;
+}
 
 /**
- * The ink of a line either side of where it is aligned, its right end. Nastaliq reaches past a
- * word's ends — an initial meem sweeps out to the right of where its word begins — so a picture
- * sized to the advance alone cuts those strokes off.
+ * The ink of a line, found by drawing it. Skia's own figures cannot be used: it reports a line of
+ * Nastaliq as shorter, and often narrower, than it draws, and a picture cut to those figures loses
+ * the tops, tails and dots of its letters. Nastaliq also reaches past a word's ends, as an initial
+ * meem does, so the advance is no guide either.
  */
-const inkRight = (m: Metrics): number => Math.max(0, m.actualBoundingBoxRight);
-const inkLeft = (m: Metrics): number => Math.max(m.width, m.actualBoundingBoxLeft);
-/** Room either side of the ink, as a share of the pixel size. */
-const SIDE = 0.08;
+function inkOf(line: string, font: string, px: number): Ink {
+  const text = marked(line);
+  // Room enough on every side: a long word climbs well above the line it sits on.
+  const room = Math.ceil(px * 1.5);
+  const base = Math.ceil(px * 4);
+  const width = Math.ceil(probeFor(font).measureText(text).width) + 2 * room;
+  const height = base + Math.ceil(px * 3);
+  const at = width - room;
+  const g = createCanvas(width, height).getContext('2d');
+  g.font = font;
+  g.direction = 'rtl';
+  g.textAlign = 'right';
+  g.fillText(text, at, base);
+  const pixels = new Uint32Array(g.getImageData(0, 0, width, height).data.buffer);
 
-/** How wide the text sets on one line, in points, its overhanging strokes included, without drawing it. */
+  let [left, right, top, bottom] = [width, -1, height, -1];
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      if (pixels[y * width + x] === 0) continue;
+      if (x < left) left = x;
+      if (x > right) right = x;
+      if (y < top) top = y;
+      bottom = y;
+    }
+  }
+  // Marks alone, with nothing to see.
+  if (right < 0) return { left: 0, right: 0, up: 0, down: 0 };
+  return { left: at - left, right: right + 1 - at, up: base - top, down: bottom + 1 - base };
+}
+
+/** Room either side of the ink, and above and below it, as shares of the pixel size. */
+const SIDE = 0.08;
+const PAD = 0.12;
+
+/** Pixels to the em a width is measured at. The face scales evenly, so one measure serves every size. */
+const MEASURED_AT = 40;
+/** Widths found so far, in ems: a report asks for the same names again at each size it tries. */
+const widths = new Map<string, number>();
+
+/** How wide the text sets on one line, in points, its overhanging strokes and side room included. */
 export function urduWidth(text: string, style: UrduStyle): number {
   registerFonts();
-  // Measured large and scaled down: at a few pixels to the em the metrics are rounded coarsely.
-  const SCALE = 8;
-  const px = style.size * SCALE;
-  const m = probeFor(fontAt(style, px)).measureText(marked(text.trim()));
-  return (inkLeft(m) + inkRight(m) + 2 * px * SIDE) / SCALE;
+  const key = `${style.weight}|${text}`;
+  let ems = widths.get(key);
+  if (ems === undefined) {
+    const ink = inkOf(text.trim(), fontAt(style, MEASURED_AT), MEASURED_AT);
+    ems = (ink.left + ink.right) / MEASURED_AT + 2 * SIDE;
+    if (widths.size >= 5000) widths.clear();
+    widths.set(key, ems);
+  }
+  return ems * style.size;
 }
 
 /**
@@ -108,12 +153,12 @@ export function urduPicture(text: string, style: UrduStyle, maxWidth: number, sc
   }
   if (current) lines.push(current);
 
-  const metrics = lines.map((line) => probe.measureText(marked(line)));
-  const pad = px * 0.12;
+  const inks = lines.map((line) => inkOf(line, font, px));
+  const pad = px * PAD;
   const side = px * SIDE;
-  const heights = metrics.map((m) => m.actualBoundingBoxAscent + m.actualBoundingBoxDescent + 2 * pad);
-  // Sized to the ink, not the advance, so no stroke is cut at either end.
-  const width = Math.max(...metrics.map((m) => inkLeft(m) + inkRight(m))) + 2 * side;
+  const heights = inks.map((ink) => ink.up + ink.down + 2 * pad);
+  // Sized to the ink, not the advance, so no stroke is cut on any side.
+  const width = Math.max(...inks.map((ink) => ink.left + ink.right)) + 2 * side;
   const canvas = createCanvas(Math.max(1, Math.ceil(width)), Math.max(1, Math.ceil(heights.reduce((a, b) => a + b, 0))));
   const g = canvas.getContext('2d');
   g.font = font;
@@ -122,8 +167,9 @@ export function urduPicture(text: string, style: UrduStyle, maxWidth: number, sc
   g.fillStyle = style.color ?? '#000000';
   let top = 0;
   lines.forEach((line, index) => {
-    const m = metrics[index]!;
-    g.fillText(marked(line), canvas.width - side - inkRight(m), top + pad + m.actualBoundingBoxAscent);
+    const ink = inks[index]!;
+    // On whole pixels, as it was measured, so the strokes fall just where they were found.
+    g.fillText(marked(line), Math.floor(canvas.width - side - ink.right), Math.ceil(top + pad + ink.up));
     top += heights[index]!;
   });
   return { png: canvas.toBuffer('image/png'), width: canvas.width / scale, height: canvas.height / scale };

@@ -75,6 +75,14 @@ describe('Urdu on the invoice', () => {
     expect(panel(await renderInvoicePdf(invoice()))).toBe(false);
   });
 
+  it('sets the notes smaller than the rest of the invoice', async () => {
+    const content = contentStream(await renderInvoicePdf(invoice({ notes: 'Deliver on Tuesday.', business: { ...business, note: 'Check the goods.' } })));
+    const sizes = new Set([...content.matchAll(/\/F\d+ ([\d.]+) Tf/g)].map((match) => Number(match[1])));
+
+    expect(sizes).toContain(7);
+    expect(sizes).toContain(8);
+  });
+
   it('moves the closing block to a new page when the longest note does not fit under the items', async () => {
     const lines = Array.from({ length: 20 }, (_, index) => ({ ...line, index: index + 1 }));
     const longest = `${NOTE} `.repeat(40).slice(0, 1000);
