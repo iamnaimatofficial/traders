@@ -554,6 +554,7 @@ function NotesCard({ invoiceId, notes, editable }: { invoiceId: string; notes: s
           {(controlProps) => (
             <Textarea
               {...controlProps}
+              dir="auto"
               rows={3}
               value={value}
               disabled={!editable}

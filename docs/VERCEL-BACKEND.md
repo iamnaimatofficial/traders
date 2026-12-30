@@ -37,6 +37,11 @@ So set `STORAGE_DRIVER=readonly`. With it:
 at runtime and Vercel's bundler only packs files it can see being imported.
 Remove that line and documents print without a letterhead.
 
+The same line names the font files that set Urdu and the thermal slip, for the same
+reason. Without them the thermal slip never opens, whatever its language, and neither
+does any document with Urdu on it. Keep the line under 256 characters: Vercel refuses a
+longer one.
+
 ### Rate limit counters cannot live in memory
 
 Vercel runs as many instances as it needs. An in-memory limit of ten failed

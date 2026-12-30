@@ -1,5 +1,7 @@
 import { ICON, INK, PAGE, PRINT, createPdf, drawIcon, paginate, toBuffer, tryImage, type Pdf } from './pdf.js';
 import { formatDate, formatDateTime, formatMoney } from './format.js';
+import { heightOfText, placeText, type TextStyle } from './pdf-text.js';
+import { URDU } from './urdu-text.js';
 import type { StatementDocument } from './ledger-document.service.js';
 
 /**
@@ -54,8 +56,7 @@ function header(doc: Pdf, statement: StatementDocument): number {
   }
   const textWidth = titleX - textLeft - pad;
 
-  doc.fillColor(INK.text).font('Helvetica-Bold').fontSize(15);
-  doc.text(statement.business.name, textLeft, top + pad, { width: textWidth });
+  placeText(doc, statement.business.name, { font: 'Helvetica-Bold', size: 15, color: INK.text }, textLeft, top + pad, { width: textWidth });
 
   doc.font('Helvetica').fontSize(8).fillColor(INK.muted);
   const contact: { icon: string; text: string }[] = [];
@@ -65,7 +66,7 @@ function header(doc: Pdf, statement: StatementDocument): number {
   let contactY = doc.y + 3;
   for (const row of contact) {
     drawIcon(doc, row.icon, textLeft, contactY + 0.6, 7.5, INK.muted);
-    doc.text(row.text, textLeft + 11.5, contactY, { width: textWidth - 11.5 });
+    placeText(doc, row.text, { font: 'Helvetica', size: 8, color: INK.muted }, textLeft + 11.5, contactY, { width: textWidth - 11.5 });
     contactY = doc.y + 1.5;
   }
 
@@ -98,8 +99,8 @@ function facts(doc: Pdf, rows: Fact[], x: number, y: number, width: number, labe
   for (const row of rows) {
     doc.font('Helvetica').fontSize(8).fillColor(INK.muted);
     doc.text(row.label, x, cursor + (row.strong ? 1 : 0), { width: labelWidth, lineBreak: false });
-    doc.font(row.strong ? 'Helvetica-Bold' : 'Helvetica').fontSize(row.strong ? 10 : 8.5).fillColor(INK.text);
-    doc.text(row.value, x + labelWidth, cursor, { width: width - labelWidth });
+    const style: TextStyle = { font: row.strong ? 'Helvetica-Bold' : 'Helvetica', size: row.strong ? 10 : 8.5, color: INK.text };
+    placeText(doc, row.value, style, x + labelWidth, cursor, { width: width - labelWidth });
     cursor = Math.max(doc.y + 1, cursor + 14);
   }
   return cursor;
@@ -132,15 +133,17 @@ function standing(s: StatementDocument): string {
   const closing = s.closingBalance;
   const amount = formatMoney(closing.replace('-', ''));
   const cur = s.business.currency;
+  // The sentence is in English, and the account's name in Urdu is printed above it already.
+  const name = URDU.test(s.name) ? `this ${s.party}` : s.name;
   if (Number(closing) === 0) return `Account settled — nothing is owed either way.`;
   if (s.party === 'customer') {
     return Number(closing) > 0
-      ? `Amount due from ${s.name}: ${cur} ${amount}`
-      : `${s.name} is in credit by ${cur} ${amount} (paid in advance).`;
+      ? `Amount due from ${name}: ${cur} ${amount}`
+      : `${name} is in credit by ${cur} ${amount} (paid in advance).`;
   }
   return Number(closing) > 0
-    ? `Amount we owe ${s.name}: ${cur} ${amount}`
-    : `${s.name} holds ${cur} ${amount} of ours (paid in advance).`;
+    ? `Amount we owe ${name}: ${cur} ${amount}`
+    : `${name} holds ${cur} ${amount} of ours (paid in advance).`;
 }
 
 function summary(doc: Pdf, s: StatementDocument, y: number): number {
@@ -195,6 +198,9 @@ function cell(doc: Pdf, index: number, text: string, y: number, wrap = false): v
   });
 }
 
+/** The note under an entry. */
+const NOTE_TEXT: TextStyle = { font: 'Helvetica-Oblique', size: 7, color: INK.muted };
+
 function table(doc: Pdf, s: StatementDocument, startY: number): number {
   const tz = s.business.timezone;
   const limit = doc.page.height - PAGE.margin - PRINT.footerReserve - 6;
@@ -212,11 +218,7 @@ function table(doc: Pdf, s: StatementDocument, startY: number): number {
     doc.font(opts.bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(8);
     const descWidth = STATEMENT_COLUMNS[1].width - PAD * 2;
     const descHeight = doc.heightOfString(cells[1] ?? '', { width: descWidth });
-    let notesHeight = 0;
-    if (opts.notes) {
-      doc.font('Helvetica-Oblique').fontSize(7);
-      notesHeight = doc.heightOfString(opts.notes, { width: descWidth });
-    }
+    const notesHeight = opts.notes ? heightOfText(doc, opts.notes, NOTE_TEXT, descWidth) : 0;
     const height = Math.max(MIN_ROW, descHeight + notesHeight + 10);
     if (y + height > limit) breakPage();
 
@@ -225,8 +227,7 @@ function table(doc: Pdf, s: StatementDocument, startY: number): number {
       if (text) cell(doc, index, text, y + 5, index === 1);
     });
     if (opts.notes) {
-      doc.font('Helvetica-Oblique').fontSize(7).fillColor(INK.muted);
-      doc.text(opts.notes, (EDGES[1] ?? LEFT) + PAD, y + 5 + descHeight, { width: descWidth });
+      placeText(doc, opts.notes, NOTE_TEXT, (EDGES[1] ?? LEFT) + PAD, y + 5 + descHeight, { width: descWidth, urdu: 'right' });
     }
     y += height;
     line(doc, LEFT, y, RIGHT, y);
@@ -296,7 +297,7 @@ export async function renderStatementPdf(statement: StatementDocument): Promise<
 
   paginate(
     doc,
-    `${statement.business.name} · Statement generated ${formatDateTime(statement.generatedAt, statement.business.timezone)}`,
+    `${URDU.test(statement.business.name) ? '' : `${statement.business.name} · `}Statement generated ${formatDateTime(statement.generatedAt, statement.business.timezone)}`,
   );
   return toBuffer(doc);
 }

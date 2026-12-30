@@ -36,6 +36,8 @@ export const INK = {
   hairline: PRINT.black,
   line: PRINT.black,
   band: PRINT.white,
+  /** Behind the notes: light enough that black text on it stays crisp in print. */
+  panel: '#F3F5F7',
   /** Reserved for the cancelled watermark, the one place colour carries meaning. */
   warning: '#B03434',
 } as const;

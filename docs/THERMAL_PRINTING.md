@@ -44,6 +44,8 @@ printer. Make the thermal printer the default first.
 
 ## If something is wrong
 
+- **The slip shows an error on Vercel but A4 prints:** the slip's fonts were not published with
+  the server. See `includeFiles` in [VERCEL-BACKEND.md](VERCEL-BACKEND.md).
 - **The slip prints small, or with wide margins:** the browser is shrinking the page to fit.
   Set **Margins** to **None** and **Scale** to **Default**, and check the driver's paper is
   the roll and not A4.

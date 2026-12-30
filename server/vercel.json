@@ -8,7 +8,7 @@
     "api/index.js": {
       "maxDuration": 30,
       "memory": 1024,
-      "includeFiles": "assets/**",
+      "includeFiles": "{assets/**,node_modules/@fontsource/*/{package.json,files/*-{arabic,latin}-{4,6,7,8}00-normal.woff*}}",
       "excludeFiles": "node_modules/{@whiskeysockets,libsignal,baileys-core,protococktail,whatsapp-rust-bridge}/**"
     }
   },

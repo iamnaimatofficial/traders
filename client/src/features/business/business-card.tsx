@@ -211,7 +211,7 @@ export function InvoicePreview({
       </div>
 
       {note ? (
-        <p className="mt-2.5 whitespace-pre-line text-[0.6875rem] text-paper-muted">{note}</p>
+        <p dir="auto" className="mt-2.5 whitespace-pre-line text-[0.6875rem] text-paper-muted">{note}</p>
       ) : (
         <p className="mt-2.5 rounded-lg bg-paper-warning-surface px-2 py-1.5 text-[0.6875rem] text-paper-warning">
           No note under the items yet.{' '}

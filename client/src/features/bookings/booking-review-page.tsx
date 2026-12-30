@@ -379,7 +379,7 @@ function ReviewEditor({
             )}
             <Field label="Notes" description={booking.source === 'ONLINE' ? 'The customer can read this.' : undefined}>
               {(control) => (
-                <Textarea {...control} rows={2} value={form.notes} onChange={(event) => update({ notes: event.target.value })} />
+                <Textarea {...control} dir="auto" rows={2} value={form.notes} onChange={(event) => update({ notes: event.target.value })} />
               )}
             </Field>
 
