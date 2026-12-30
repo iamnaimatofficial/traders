@@ -403,6 +403,8 @@ interface NoteLine {
 }
 
 const PANEL_PAD = 8;
+/** A little under the rows' 8, so a note of several lines sits comfortably beside the balance box. */
+const NOTE_SIZE = 7;
 
 /** The standing note, the line the customer signs against, then the note on this sale. */
 function notesOf(document: InvoiceDocument): NoteLine[] {
@@ -414,8 +416,8 @@ function notesOf(document: InvoiceDocument): NoteLine[] {
   const { note } = document.business;
   // An Urdu note is headed in Urdu, unless whoever wrote it did so already.
   const heading = !note ? '' : !URDU.test(note.split('\n')[0] ?? '') ? 'Note: ' : /^\s*نوٹ/.test(note) ? '' : 'نوٹ: ';
-  if (note) add(`${heading}${note}`, { font: 'Helvetica-BoldOblique', size: 8, color: INK.text }, 'center');
-  if (document.notes) add(document.notes, { font: 'Helvetica', size: 8, color: INK.muted }, 'left');
+  if (note) add(`${heading}${note}`, { font: 'Helvetica-BoldOblique', size: NOTE_SIZE, color: INK.text }, 'center');
+  if (document.notes) add(document.notes, { font: 'Helvetica', size: NOTE_SIZE, color: INK.muted }, 'left');
   return lines;
 }
 

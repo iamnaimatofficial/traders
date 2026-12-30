@@ -24,7 +24,7 @@ export interface Place {
 }
 
 /** Nastaliq's letters are small for their size: at Helvetica's 8 points they are hard to read on paper. */
-const URDU_RATIO = 1.35;
+const URDU_RATIO = 1.2;
 /** Pixels to the point: about 288 dots to the inch, plenty for an office printer. */
 const URDU_SCALE = 4;
 /** Kept clear below Urdu, whose strokes hang down towards the next line. */
