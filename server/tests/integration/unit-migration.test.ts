@@ -306,6 +306,75 @@ suite('merging one unit into another', () => {
     expect(await baseUnitOf(sugarId)).toBe('pcs');
   });
 
+  // ---- only the products that were chosen ----------------------------------
+
+  it('changes only the chosen products and their saved lines, and leaves the old unit on', async () => {
+    const saltId = (await product('Salt', 'pcs')).id;
+    await history(sugarId);
+    await history(saltId);
+
+    const dry = await run({ skus: ['SUGAR'], apply: false });
+    const report = await run({ skus: ['SUGAR'] });
+
+    expect(dry.products).toEqual([{ id: sugarId, name: 'Sugar', sku: 'SUGAR', change: 'base unit' }]);
+    expect(dry.oldUnitSwitchedOff).toBe(false);
+    expect(report.products).toEqual(dry.products);
+    expect(report.history).toEqual({ invoiceLines: 1, stockMovements: 2, orderLines: 1 });
+    expect(report.oldUnitSwitchedOff).toBe(false);
+    expect(await baseUnitOf(sugarId)).toBe('pkt');
+    expect(await namesOn(sugarId)).toEqual(['pkt']);
+    expect(await baseUnitOf(saltId)).toBe('pcs');
+    expect(await namesOn(saltId)).toEqual(['pcs']);
+    expect(await isOn(pcsId)).toBe(true);
+  });
+
+  it('is not stopped by a conflict on a product that was not chosen', async () => {
+    const saltId = (await product('Salt', 'pcs')).id;
+    await createProductUnitRecord(saltId, 'pkt', { conversion: '12' });
+
+    const report = await run({ skus: ['SUGAR'] });
+
+    expect(report.blocked).toBe(false);
+    expect(report.conflicts).toEqual([]);
+    expect(await baseUnitOf(sugarId)).toBe('pkt');
+    expect(await baseUnitOf(saltId)).toBe('pcs');
+  });
+
+  it('is stopped by a conflict on a chosen product', async () => {
+    const saltId = (await product('Salt', 'pcs')).id;
+    await createProductUnitRecord(saltId, 'pkt', { conversion: '12' });
+
+    const report = await run({ skus: ['SUGAR', 'SALT'] });
+
+    expect(report.blocked).toBe(true);
+    expect(await baseUnitOf(sugarId)).toBe('pcs');
+  });
+
+  it('changes nothing when a SKU does not exist, and names it', async () => {
+    await expect(run({ skus: ['SUGAR', 'SUGGAR', 'NOPE'] })).rejects.toThrow(/SUGGAR, NOPE/);
+    expect(await baseUnitOf(sugarId)).toBe('pcs');
+  });
+
+  it('finds a SKU whatever its letter case, unless that fits two products', async () => {
+    const saltId = (await product('Salt', 'pcs')).id;
+    await run({ skus: ['salt'] });
+    expect(await baseUnitOf(saltId)).toBe('pkt');
+
+    const lower = await createProductRecord(categoryId, { name: 'Other sugar', sku: 'sugar', unit: 'pcs' });
+    await expect(run({ skus: ['Sugar'] })).rejects.toThrow(/more than one product/i);
+    await run({ skus: ['sugar'] });
+    expect(await baseUnitOf(lower.id)).toBe('pkt');
+    expect(await baseUnitOf(sugarId)).toBe('pcs');
+  });
+
+  it('says which chosen products had nothing to change', async () => {
+    const riceId = (await product('Rice', 'kg')).id;
+
+    const report = await run({ skus: ['SUGAR', 'RICE'], apply: false });
+
+    expect(report.nothingToChange).toEqual([{ id: riceId, name: 'Rice', sku: 'RICE' }]);
+  });
+
   // ---- any two units -----------------------------------------------------
 
   it('works for any two units, whatever the letter case', async () => {
