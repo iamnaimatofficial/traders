@@ -22,10 +22,25 @@ describe('the unit migration command line', () => {
     expect(parseUnitMigrationArgs(['pcs', 'pkt', '--skip-conflicts']).options.skipConflicts).toBe(true);
   });
 
-  it('asks for both units, and no more than two', () => {
+  it('asks for both units', () => {
     expect(() => parseUnitMigrationArgs([])).toThrow(/old unit and the new unit/i);
     expect(() => parseUnitMigrationArgs(['pcs'])).toThrow(/old unit and the new unit/i);
-    expect(() => parseUnitMigrationArgs(['pcs', 'pkt', 'box'])).toThrow(/old unit and the new unit/i);
+  });
+
+  it('takes every product when none is named', () => {
+    expect(parseUnitMigrationArgs(['pcs', 'pkt']).options.skus).toEqual([]);
+  });
+
+  it('reads the words after the two units as the SKUs of the products to change', () => {
+    expect(parseUnitMigrationArgs(['--apply', 'pcs', 'pkt', 'SUGAR', 'TEA 250G']).options).toMatchObject({
+      from: 'pcs',
+      to: 'pkt',
+      skus: ['SUGAR', 'TEA 250G'],
+    });
+  });
+
+  it('refuses an empty SKU instead of changing every product', () => {
+    expect(() => parseUnitMigrationArgs(['pcs', 'pkt', ''])).toThrow(/empty/i);
   });
 
   it('shows the help without asking for units', () => {

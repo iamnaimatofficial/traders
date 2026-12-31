@@ -5,6 +5,7 @@ import { ArrowDownToLine, Banknote, FileText, TrendingUp } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { ChangeChip, MoneyText } from '@/components/ui/money-text';
 import { cn } from '@/lib/cn';
+import { lastCountText } from '@/features/cash-count/cash-count';
 import { countOf, formatMoney, formatPercent, weekdayOfKey } from '@/lib/format';
 import type { DashboardSummary } from './dashboard.api';
 import { Sparkline } from './sparkline';
@@ -85,8 +86,16 @@ export function TodayPanel({ data, links }: { data: DashboardSummary; links: { s
           caption={`${formatMoney(cash.todayIn, currency)} in, ${formatMoney(cash.todayOut, currency)} out today`}
           // Without an opening figure the total cannot match a physical count,
           // and saying so beats implying a balance the system cannot know.
-          detail={cash.openingDate ? undefined : 'No opening balance set, so this is movement only'}
-          detailTone={cash.openingDate ? undefined : 'warning'}
+          detail={
+            cash.lastCount ? (
+              <span className="font-semibold text-sidebar-marker">{lastCountText(cash.lastCount)}</span>
+            ) : !cash.openingDate ? (
+              'No opening balance set, so this is movement only'
+            ) : cash.lastCount === null ? (
+              'Not counted today'
+            ) : undefined
+          }
+          detailTone={cash.openingDate || cash.lastCount ? undefined : 'warning'}
         />
         {showsProfit && (
           <HeroFigure

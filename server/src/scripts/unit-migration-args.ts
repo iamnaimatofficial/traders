@@ -10,11 +10,15 @@ import type { UnitMigrationOptions } from '../modules/units/migrate-unit.js';
  */
 
 export const USAGE = `Usage:
-  npm run units:migrate:dry -- <old unit> <new unit>   shows what would change
-  npm run units:migrate -- <old unit> <new unit>       does it
+  npm run units:migrate:dry -- <old unit> <new unit> [SKU ...]   shows what would change
+  npm run units:migrate -- <old unit> <new unit> [SKU ...]       does it
 
-Moves every product and saved record from the old unit to the new one, for two
+Moves products and their saved records from the old unit to the new one, for two
 units that mean the same thing. Quantities and prices are not recalculated.
+
+With no SKU it moves every product and switches the old unit off. With SKUs it
+moves only those products, and the old unit stays on. Put quotes around a SKU
+that has a space in it: "TEA 250G".
 
   --skip-conflicts   move the rest, leaving products where the two units differ
   --report <file>    where to write the JSON record of an apply (default: unit-migration-<time>.json here)
@@ -41,15 +45,17 @@ export function parseUnitMigrationArgs(argv: string[]): ParsedUnitMigrationArgs 
     },
   });
 
-  const [from = '', to = ''] = positionals;
-  if (!values.help && (positionals.length !== 2 || !from.trim() || !to.trim())) {
+  const [from = '', to = '', ...skus] = positionals;
+  if (!values.help && (!from.trim() || !to.trim())) {
     throw new Error('Give the old unit and the new unit, for example: pcs pkt');
   }
+  // An empty one is a list that went wrong; read as "no SKU" it would change every product.
+  if (!values.help && skus.some((sku) => !sku.trim())) throw new Error('One of the SKUs is empty.');
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
 
   return {
     command: values.help ? 'help' : 'migrate',
-    options: { from, to, apply: values.apply ?? false, skipConflicts: values['skip-conflicts'] ?? false },
+    options: { from, to, skus, apply: values.apply ?? false, skipConflicts: values['skip-conflicts'] ?? false },
     reportPath: path.resolve(values.report ?? `unit-migration-${stamp}.json`),
   };
 }

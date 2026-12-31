@@ -73,15 +73,27 @@ export interface DialogProps {
   open: boolean;
   onClose: () => void;
   title: string;
-  description?: string;
+  description?: ReactNode;
   children: ReactNode;
   /** Rendered outside the scrolling body, so it is always reachable. */
   footer?: ReactNode;
+  /** Buttons beside the title, before the close button. */
+  headerActions?: ReactNode;
   size?: keyof typeof SIZES;
   className?: string;
 }
 
-export function Dialog({ open, onClose, title, description, children, footer, size = 'md', className }: DialogProps) {
+export function Dialog({
+  open,
+  onClose,
+  title,
+  description,
+  children,
+  footer,
+  headerActions,
+  size = 'md',
+  className,
+}: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
   useBackgroundScrollLock(open);
 
@@ -138,14 +150,17 @@ export function Dialog({ open, onClose, title, description, children, footer, si
           <h2 className="text-h2">{title}</h2>
           {description && <p className="mt-0.5 text-body-sm text-ink-muted">{description}</p>}
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close dialog"
-          className="grid grid-cols-1 h-9 w-9 shrink-0 place-items-center rounded-md text-ink-muted transition hover:bg-surface-sunken hover:text-ink"
-        >
-          <X aria-hidden className="h-5 w-5" />
-        </button>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {headerActions}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close dialog"
+            className="grid grid-cols-1 h-9 w-9 shrink-0 place-items-center rounded-md text-ink-muted transition hover:bg-surface-sunken hover:text-ink"
+          >
+            <X aria-hidden className="h-5 w-5" />
+          </button>
+        </div>
       </div>
 
       {/* `min-h-0` is what allows this to shrink inside the flex column; without

@@ -37,6 +37,8 @@ export const PERMISSIONS = {
   CREDITS_ADJUST: 'credits.adjust',
   EXPENSES_VIEW: 'expenses.view',
   EXPENSES_MANAGE: 'expenses.manage',
+  /** Counting the drawer, which can set cash in hand. */
+  CASH_COUNT: 'cash.count',
 
   // --- Recovery -----------------------------------------------------------
   RECOVERY_VIEW: 'recovery.view',
@@ -132,6 +134,11 @@ export const PERMISSION_CATALOGUE: PermissionGroup[] = [
       { key: PERMISSIONS.CREDITS_ADJUST, label: 'Adjust balances', description: 'Post a correcting entry against a customer or supplier balance.' },
       { key: PERMISSIONS.EXPENSES_VIEW, label: 'View expenses', description: 'See recorded expenses and the profit left after them.' },
       { key: PERMISSIONS.EXPENSES_MANAGE, label: 'Manage expenses', description: 'Record, edit and delete expenses and their categories.' },
+      {
+        key: PERMISSIONS.CASH_COUNT,
+        label: 'Count cash',
+        description: 'Count the notes in the drawer, see earlier counts, and set cash in hand to what was counted.',
+      },
     ],
   },
   {
@@ -251,6 +258,7 @@ const STAFF_PERMISSIONS: Permission[] = [
   PERMISSIONS.PAYMENTS_RECEIVE,
   PERMISSIONS.CREDITS_VIEW,
   PERMISSIONS.EXPENSES_VIEW,
+  PERMISSIONS.CASH_COUNT,
   PERMISSIONS.RECOVERY_VIEW,
   PERMISSIONS.REPORTS_VIEW,
   PERMISSIONS.COSTS_VIEW,

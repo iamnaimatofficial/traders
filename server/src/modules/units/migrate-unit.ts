@@ -13,6 +13,9 @@ import { unprocessable } from '../../utils/app-error.js';
  *
  * Both the dry run and the real one read the same plan, so what is reported is
  * what will happen. Running it a second time finds nothing to do.
+ *
+ * It takes every product unless `skus` names some. Then only those products and
+ * their saved lines move, and the old unit stays on for the others.
  */
 
 export interface UnitMigrationOptions {
@@ -22,6 +25,8 @@ export interface UnitMigrationOptions {
   apply: boolean;
   /** Move everything else, and leave conflicting products exactly as they are. */
   skipConflicts?: boolean;
+  /** Only these products. None named means every product. */
+  skus?: string[];
 }
 
 interface ProductRef {
@@ -37,6 +42,8 @@ export interface UnitMigrationReport {
   products: (ProductRef & { change: 'base unit' | 'selling unit' })[];
   history: { invoiceLines: number; stockMovements: number; orderLines: number };
   conflicts: (ProductRef & { reason: string })[];
+  /** Products named in `skus` that do not use the old unit now. */
+  nothingToChange: ProductRef[];
   /** An apply that conflicts stopped: nothing was written. */
   blocked: boolean;
   /** Whether the old unit is (or would be) switched off, nothing using it any more. */
@@ -68,6 +75,31 @@ async function findUnits(tx: Tx, from: string, to: string): Promise<{ from: Unit
     throw unprocessable(`"${pair.to.name}" is switched off. Turn it on under Settings → Units first.`);
   }
   return pair;
+}
+
+/** The products the SKUs name. One that is not found stops everything: a typing mistake must not go unnoticed. */
+async function findChosen(tx: Tx, skus: string[]): Promise<ProductRef[]> {
+  const wanted = [...new Set(skus.map((sku) => sku.trim()))];
+  const rows = await tx.product.findMany({
+    where: { OR: wanted.map((sku) => ({ sku: { equals: sku, mode: 'insensitive' as const } })) },
+    select: { id: true, name: true, sku: true },
+    orderBy: { name: 'asc' },
+  });
+
+  const chosen = new Set<string>();
+  const missing: string[] = [];
+  for (const sku of wanted) {
+    const exact = rows.filter((row) => row.sku === sku);
+    const matches = exact.length > 0 ? exact : rows.filter((row) => row.sku.toLowerCase() === sku.toLowerCase());
+    if (matches.length > 1) {
+      throw unprocessable(`"${sku}" fits more than one product: ${matches.map((row) => row.sku).join(', ')}.`);
+    }
+    const [match] = matches;
+    if (match) chosen.add(match.id);
+    else missing.push(sku);
+  }
+  if (missing.length > 0) throw unprocessable(`No product has this SKU: ${missing.join(', ')}. Nothing was changed.`);
+  return rows.filter((row) => chosen.has(row.id));
 }
 
 const productSelect = (unitIds: string[]) =>
@@ -181,8 +213,14 @@ async function moveProduct(tx: Tx, product: ProductRow, from: UnitRow, to: UnitR
 async function run(tx: Tx, options: UnitMigrationOptions): Promise<UnitMigrationReport> {
   const { from, to } = await findUnits(tx, options.from, options.to);
 
+  const chosen = options.skus?.length ? await findChosen(tx, options.skus) : null;
+  const chosenIds = chosen?.map((product) => product.id);
+
   const found = await tx.product.findMany({
-    where: { OR: [{ baseUnitId: from.id }, { units: { some: { unitId: from.id } } }] },
+    where: {
+      ...(chosenIds ? { id: { in: chosenIds } } : {}),
+      OR: [{ baseUnitId: from.id }, { units: { some: { unitId: from.id } } }],
+    },
     select: productSelect([from.id, to.id]),
     orderBy: { name: 'asc' },
   });
@@ -200,7 +238,9 @@ async function run(tx: Tx, options: UnitMigrationOptions): Promise<UnitMigration
   }
 
   // Saved lines carry the unit's name as it was written; a conflicting product's are not touched.
-  const others = { productId: { notIn: conflicts.map((conflict) => conflict.id) } };
+  const others = {
+    productId: { notIn: conflicts.map((conflict) => conflict.id), ...(chosenIds ? { in: chosenIds } : {}) },
+  };
   const named = { ...others, unitName: { equals: from.name, mode: 'insensitive' as const }, NOT: { unitName: to.name } };
   const ordered = { ...others, OR: [{ unitId: from.id }, { unitName: named.unitName, NOT: named.NOT }] };
 
@@ -212,7 +252,7 @@ async function run(tx: Tx, options: UnitMigrationOptions): Promise<UnitMigration
   ];
 
   const blocked = options.apply && conflicts.length > 0 && !options.skipConflicts;
-  const switchOff = from.active && conflicts.length === 0;
+  const switchOff = from.active && conflicts.length === 0 && !chosen;
   const writing = options.apply && !blocked;
 
   if (writing) {
@@ -224,6 +264,7 @@ async function run(tx: Tx, options: UnitMigrationOptions): Promise<UnitMigration
     if (switchOff) await tx.unit.update({ where: { id: from.id }, data: { active: false } });
   }
 
+  const using = new Set([...movable.map(({ product }) => product.id), ...conflicts.map((conflict) => conflict.id)]);
   const ids = (rows: { id: string }[]) => (writing ? rows.map((row) => row.id) : []);
   return {
     mode: options.apply ? 'apply' : 'dry-run',
@@ -236,6 +277,7 @@ async function run(tx: Tx, options: UnitMigrationOptions): Promise<UnitMigration
       orderLines: orderLines.length,
     },
     conflicts,
+    nothingToChange: (chosen ?? []).filter((product) => !using.has(product.id)),
     blocked,
     oldUnitSwitchedOff: !blocked && switchOff,
     changed: {

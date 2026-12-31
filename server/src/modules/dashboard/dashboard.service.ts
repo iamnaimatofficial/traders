@@ -1,6 +1,8 @@
 import { InvoiceStatus, PaymentPartyType, Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { cashPosition } from '../cash/cash.service.js';
+import { lastCountToday } from '../cash-counts/cash-count.service.js';
+import type { LastCount } from '../cash-counts/cash-count.service.js';
 import { conflict } from '../../utils/app-error.js';
 import { decimalToString, normaliseDecimalString, percentChange, percentOf, toDecimal } from '../../utils/numeric.js';
 import {
@@ -324,6 +326,8 @@ export interface DashboardSummary {
     openingDate: Date | null;
     todayIn: string;
     todayOut: string;
+    /** Today's latest count of the drawer; null when none was finalized today. */
+    lastCount: LastCount | null;
   };
   /** `over90`: customers who have not paid anything in more than ninety days. */
   receivables: { total: string; parties: number; over90: number };
@@ -374,6 +378,7 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
     todaySupplierPayments,
     todayExpenses,
     cash,
+    lastCount,
     owed,
     customers,
     products,
@@ -399,6 +404,7 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
     // `inHand` stays the whole position. Derived by the cash service, which is
     // the only place that knows which methods touch the till.
     cashPosition(today),
+    lastCountToday(today),
 
     owedTotals(),
 
@@ -500,6 +506,7 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
       openingDate: cash.openingDate,
       todayIn: cash.in,
       todayOut: cash.out,
+      lastCount,
     },
     receivables: {
       ...owed.receivables,

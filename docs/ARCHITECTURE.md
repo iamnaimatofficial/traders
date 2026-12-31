@@ -1007,11 +1007,23 @@ npm run units:migrate:dry -- pcs pkt   # lists what would change, writes nothing
 npm run units:migrate -- pcs pkt       # does it, in one transaction
 ```
 
-Any two units work, old one first. It moves what products are counted and sold in,
-rewrites the unit name on saved invoice lines, stock movements and booked orders (so
-a reprinted invoice shows the new name), and switches the old unit off. No quantity
-or price is recalculated. An apply also writes `unit-migration-<time>.json`, naming
-every line it rewrote.
+To change only some products, add their SKUs after the two units, with quotes around
+a SKU that has a space in it:
+
+```bash
+npm run units:migrate:dry -- pcs pkt SUGAR "TEA 250G"   # only these two products
+npm run units:migrate -- pcs pkt SUGAR "TEA 250G"
+```
+
+Only those products and their saved lines change, conflicts on other products are
+ignored, and the old unit stays on. A SKU that does not exist stops the run before
+anything is written.
+
+Any two units work, old one first. With no SKU it takes every product: it moves what
+products are counted and sold in, rewrites the unit name on saved invoice lines, stock
+movements and booked orders (so a reprinted invoice shows the new name), and switches
+the old unit off. No quantity or price is recalculated. An apply also writes
+`unit-migration-<time>.json`, naming every line it rewrote.
 
 - **Conflicts.** A product where the two names are different amounts (a `pkt` of 12
   `pcs`) stops the whole run. Fix it under Products, or add `--skip-conflicts` to move
