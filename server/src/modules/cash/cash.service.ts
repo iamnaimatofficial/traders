@@ -21,6 +21,7 @@ import { cashMethods } from '../payment-methods/payment-method.service.js';
  *                  + receipts from customers      (money in)
  *                  − payments to suppliers        (money out)
  *                  − expenses                     (money out)
+ *                  ± finalized cash counts        (what a count corrected or put in)
  *
  * restricted to methods flagged `isCash`, and to movements on or after
  * `Business.openingCashDate`. Nothing else is a cash movement: an invoice is a
@@ -37,7 +38,12 @@ import { cashMethods } from '../payment-methods/payment-method.service.js';
  */
 
 /** Where a cash movement came from. Decides the sign and how the row is labelled. */
-export type CashMovementKind = 'RECEIPT' | 'SUPPLIER_PAYMENT' | 'EXPENSE';
+export type CashMovementKind = 'RECEIPT' | 'SUPPLIER_PAYMENT' | 'EXPENSE' | 'COUNT_IN' | 'COUNT_OUT';
+
+/** Whether a movement of this kind put money into the drawer. The one test of direction. */
+export const isCashIn = (kind: CashMovementKind): boolean => kind === 'RECEIPT' || kind === 'COUNT_IN';
+
+type Client = Prisma.TransactionClient | typeof prisma;
 
 export interface CashMovement {
   date: Date;
@@ -88,8 +94,8 @@ interface CashContext {
   methods: { ids: string[]; names: string[] };
 }
 
-async function cashContext(): Promise<CashContext> {
-  const business = await prisma.business.findFirst({
+async function cashContext(client: Client = prisma): Promise<CashContext> {
+  const business = await client.business.findFirst({
     select: { currency: true, timezone: true, openingCashBalance: true, openingCashDate: true },
     orderBy: { createdAt: 'asc' },
   });
@@ -97,7 +103,7 @@ async function cashContext(): Promise<CashContext> {
     throw conflict('Business settings have not been initialised. Complete first-run setup.');
   }
 
-  const methods = await cashMethods();
+  const methods = await cashMethods(client);
 
   // `openingCashDate` is a DATE, which Prisma hands back as midnight UTC. The
   // shop's day does not start at midnight UTC, so the calendar parts are read
@@ -208,7 +214,7 @@ async function resolveWindow(context: CashContext, range?: { start?: Date; end?:
 /**
  * Every cash movement in a window, as one ordered list.
  *
- * A `UNION ALL` over the three sources rather than three queries stitched
+ * A `UNION ALL` over the four sources rather than four queries stitched
  * together in JavaScript: the day book needs them interleaved by date with a
  * running balance, and merging in memory would mean paging the wrong thing.
  */
@@ -218,6 +224,11 @@ function movementsSql(context: CashContext, from?: Date, to?: Date): Prisma.Sql 
 
   const paymentWindow = and([paymentCash, ...windowConditions(Prisma.sql`p.date`, from, to)]);
   const expenseWindow = and([expenseCash, ...windowConditions(Prisma.sql`e.date`, from, to)]);
+  const countWindow = and([
+    Prisma.sql`n.status = 'FINAL'`,
+    Prisma.sql`n.adjustment <> 0`,
+    ...windowConditions(Prisma.sql`n."countedAt"`, from, to),
+  ]);
 
   return Prisma.sql`
     SELECT
@@ -262,15 +273,38 @@ function movementsSql(context: CashContext, from?: Date, to?: Date): Prisma.Sql 
     JOIN "User" u ON u.id = e."createdById"
     JOIN "ExpenseCategory" cat ON cat.id = e."categoryId"
     WHERE ${expenseWindow}
+
+    UNION ALL
+
+    SELECT
+      n."countedAt",
+      CASE WHEN n.adjustment > 0 THEN 'COUNT_IN' ELSE 'COUNT_OUT' END,
+      ABS(n.adjustment),
+      CASE
+        WHEN n."use" = 'EXTRA' THEN 'Extra cash put in'
+        WHEN n.adjustment > 0 THEN 'Drawer was over'
+        ELSE 'Drawer was short'
+      END,
+      n.note,
+      'Cash',
+      u.name
+    FROM "CashCount" n
+    JOIN "User" u ON u.id = n."countedById"
+    WHERE ${countWindow}
   `;
 }
 
 /** Cash in and out over a window, summed from the same movements the list shows. */
-async function totals(context: CashContext, from?: Date, to?: Date): Promise<{ in: Prisma.Decimal; out: Prisma.Decimal }> {
-  const rows = await prisma.$queryRaw<{ in: string; out: string }[]>`
+async function totals(
+  context: CashContext,
+  from?: Date,
+  to?: Date,
+  client: Client = prisma,
+): Promise<{ in: Prisma.Decimal; out: Prisma.Decimal }> {
+  const rows = await client.$queryRaw<{ in: string; out: string }[]>`
     SELECT
-      COALESCE(SUM(CASE WHEN m.kind = 'RECEIPT' THEN m.amount ELSE 0 END), 0)::text AS "in",
-      COALESCE(SUM(CASE WHEN m.kind <> 'RECEIPT' THEN m.amount ELSE 0 END), 0)::text AS "out"
+      COALESCE(SUM(CASE WHEN m.kind IN ('RECEIPT', 'COUNT_IN') THEN m.amount ELSE 0 END), 0)::text AS "in",
+      COALESCE(SUM(CASE WHEN m.kind NOT IN ('RECEIPT', 'COUNT_IN') THEN m.amount ELSE 0 END), 0)::text AS "out"
     FROM (${movementsSql(context, from, to)}) m
   `;
 
@@ -297,13 +331,13 @@ export async function cashBalanceAt(before?: Date): Promise<Prisma.Decimal> {
  * `in` and `out` are the day's movements; `inHand` is the whole position, not
  * just the day's, so the two are answering different questions on purpose.
  */
-export async function cashPosition(window?: DateRange): Promise<CashPosition> {
-  const context = await cashContext();
+export async function cashPosition(window?: DateRange, client: Client = prisma): Promise<CashPosition> {
+  const context = await cashContext(client);
 
   const from = effectiveFrom(context, window?.start);
   const [moved, whole] = await Promise.all([
-    totals(context, from, window?.end),
-    totals(context, effectiveFrom(context), window?.end),
+    totals(context, from, window?.end, client),
+    totals(context, effectiveFrom(context), window?.end, client),
   ]);
 
   return {
@@ -350,7 +384,7 @@ export async function cashBook(range?: { start?: Date; end?: Date }): Promise<Ca
   let running = opening;
   const movements = rows.map((row) => {
     const amount = new Prisma.Decimal(row.amount);
-    running = row.kind === 'RECEIPT' ? running.add(amount) : running.sub(amount);
+    running = isCashIn(row.kind) ? running.add(amount) : running.sub(amount);
     return {
       date: row.date,
       kind: row.kind,
@@ -365,7 +399,7 @@ export async function cashBook(range?: { start?: Date; end?: Date }): Promise<Ca
 
   const moved = movements.reduce(
     (sums, row) =>
-      row.kind === 'RECEIPT'
+      isCashIn(row.kind)
         ? { in: sums.in.add(new Prisma.Decimal(row.amount)), out: sums.out }
         : { in: sums.in, out: sums.out.add(new Prisma.Decimal(row.amount)) },
     { in: new Prisma.Decimal(0), out: new Prisma.Decimal(0) },
@@ -405,7 +439,7 @@ export async function cashSummaryByDay(range?: { start?: Date; end?: Date }): Pr
     const key = localDateKey(row.date, context.timezone);
     const bucket = buckets.get(key) ?? { in: new Prisma.Decimal(0), out: new Prisma.Decimal(0) };
     const amount = new Prisma.Decimal(row.amount);
-    if (row.kind === 'RECEIPT') bucket.in = bucket.in.add(amount);
+    if (isCashIn(row.kind)) bucket.in = bucket.in.add(amount);
     else bucket.out = bucket.out.add(amount);
     buckets.set(key, bucket);
   }

@@ -87,6 +87,13 @@ export interface DashboardSummary {
     openingDate: string | null;
     todayIn: string;
     todayOut: string;
+    /** Today's latest cash count; null when there was none, absent from an older server. */
+    lastCount?: {
+      at: string;
+      use: 'DRAWER' | 'EXTRA';
+      cashTotal: string;
+      difference: string | null;
+    } | null;
   };
   /** `over90`: customers who have not paid anything in more than ninety days. */
   receivables: { total: string; parties: number; over90: number };

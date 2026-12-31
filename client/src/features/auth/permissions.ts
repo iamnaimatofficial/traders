@@ -28,6 +28,8 @@ export const PERMISSIONS = {
 
   EXPENSES_VIEW: 'expenses.view',
   EXPENSES_MANAGE: 'expenses.manage',
+  /** Counting the drawer, which can set cash in hand. */
+  CASH_COUNT: 'cash.count',
 
   RECOVERY_VIEW: 'recovery.view',
   RECOVERY_AREAS_MANAGE: 'recovery.areas.manage',

@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { AppShell } from './app-shell';
 import { renderWithProviders } from '@/test/render';
-import { administrator } from '@/test/session';
+import { administrator, orderBooker } from '@/test/session';
 import { dataResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub, RouteMap } from '@/test/api-mock';
 import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
@@ -105,5 +105,24 @@ describe('the shop name in the sidebar', () => {
 
     expect(screen.getAllByText(APP_NAME).length).toBeGreaterThan(0);
     expect(screen.getAllByText(APP_SHORT_NAME).length).toBeGreaterThan(0);
+  });
+});
+
+describe('counting cash', () => {
+  it('is in the header for those who may count, and for no one else', () => {
+    open();
+    expect(screen.getByRole('button', { name: 'Count cash' })).toBeInTheDocument();
+  });
+
+  it('is left out for a role without the permission', () => {
+    const booker = orderBooker();
+    stub = stubFetch({ 'GET /api/auth/me': dataResponse(booker) });
+    renderWithProviders(
+      <Routes>
+        <Route path="*" element={<AppShell />} />
+      </Routes>,
+      { route: '/', user: booker },
+    );
+    expect(screen.queryByRole('button', { name: 'Count cash' })).toBeNull();
   });
 });

@@ -8,6 +8,7 @@ import { APP_NAME, APP_SHORT_NAME } from '@/lib/brand';
 import { initialsOf } from '@/lib/brand-config';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { useRecoveryAttention } from '@/features/recovery/recovery-attention';
+import { CashCounter } from '@/features/cash-count/cash-counter';
 import { usePendingBookings } from '@/features/bookings/use-pending-bookings';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { PersonAvatar } from '@/components/ui/person-avatar';
@@ -370,6 +371,8 @@ export function AppShell() {
                 Ctrl K
               </kbd>
             </button>
+
+            {can(PERMISSIONS.CASH_COUNT) && <CashCounter key={user.id} user={user} shopName={shopName} />}
 
             {(can(PERMISSIONS.INVOICES_CREATE) || can(PERMISSIONS.ORDERS_BOOK)) && (
               <Link

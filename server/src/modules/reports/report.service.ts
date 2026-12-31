@@ -1,6 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
-import { cashBook, cashSummaryByDay } from '../cash/cash.service.js';
+import { cashBook, cashSummaryByDay, isCashIn } from '../cash/cash.service.js';
 import { conflict, notFound } from '../../utils/app-error.js';
 import { normaliseDecimalString } from '../../utils/numeric.js';
 import { startOfDayUtc } from '../../utils/date-range.js';
@@ -1045,7 +1045,7 @@ const BUILDERS: Record<
   'cash-book': {
     title: 'Cash book',
     description:
-      'Every movement through the till in the period — receipts, supplier payments and expenses — with the balance after each one.',
+      'Every movement through the till in the period — receipts, supplier payments, expenses and cash counts — with the balance after each one.',
     filters: ['dateRange', 'search'],
     ordered: true,
     build: async (query, _context, range) => {
@@ -1069,10 +1069,12 @@ const BUILDERS: Record<
         RECEIPT: 'Receipt',
         SUPPLIER_PAYMENT: 'Supplier payment',
         EXPENSE: 'Expense',
+        COUNT_IN: 'Cash count',
+        COUNT_OUT: 'Cash count',
       };
 
       // Filtering here rather than in SQL: the movement set is one union over
-      // three tables with different searchable columns, and the running balance
+      // four tables with different searchable columns, and the running balance
       // has to be computed over the unfiltered series or every balance after a
       // hidden row would be wrong. So the search narrows what is *shown*, and
       // each row keeps the balance it actually had.
@@ -1094,8 +1096,8 @@ const BUILDERS: Record<
           party: row.party,
           reference: row.reference,
           method: row.method,
-          in: row.kind === 'RECEIPT' ? row.amount : null,
-          out: row.kind === 'RECEIPT' ? null : row.amount,
+          in: isCashIn(row.kind) ? row.amount : null,
+          out: isCashIn(row.kind) ? null : row.amount,
           balance: row.balance,
         })),
         { date: null, type: 'Closing balance', party: null, reference: null, method: null, in: null, out: null, balance: book.closing },

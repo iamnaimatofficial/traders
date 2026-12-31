@@ -16,6 +16,7 @@ import { usersRouter } from './modules/users/users.routes.js';
 import { rolesRouter } from './modules/roles/role.routes.js';
 import { businessRouter } from './modules/business/business.routes.js';
 import { customerTypesRouter } from './modules/customer-types/customer-type.routes.js';
+import { cashCountsRouter } from './modules/cash-counts/cash-count.routes.js';
 import { categoriesRouter } from './modules/categories/category.routes.js';
 import { unitsRouter } from './modules/units/unit.routes.js';
 import { paymentMethodsRouter } from './modules/payment-methods/payment-method.routes.js';
@@ -149,6 +150,7 @@ export function createApp({ webAppDir = env.WEB_APP_ROOT }: CreateAppOptions = {
   api.use('/reports', reportsRouter);
   api.use('/expenses', expensesRouter);
   api.use('/expense-categories', expenseCategoriesRouter);
+  api.use('/cash-counts', cashCountsRouter);
   api.use('/recovery-areas', recoveryAreasRouter);
   api.use('/payroll', payrollRouter);
   api.use('/whatsapp', whatsappRouter);
