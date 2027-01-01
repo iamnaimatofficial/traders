@@ -57,7 +57,7 @@ export interface NavItem {
 
 export interface NavGroup {
   id: string;
-  /** `null` renders no heading — used for the single-item landing group. */
+  /** `null` renders no heading — used for the group that heads the list. */
   label: string | null;
   items: NavItem[];
   /** Kept at the foot of the sidebar, below the list that scrolls, with no heading. */
@@ -65,10 +65,13 @@ export interface NavGroup {
 }
 
 /**
- * Ten flat items are more than a person can scan as one list, so they are
- * grouped by what the operator is doing: moving money, maintaining records, or
- * looking at the business. Settings sits alone at the end because it is the one
- * destination you visit deliberately rather than in the course of work.
+ * Sixteen flat items are more than a person can scan as one list, so they are
+ * grouped by the job in hand: selling, the money, the goods, and the people. The
+ * two screens that look over all of it head the list, and Settings sits alone at
+ * the foot because it is visited deliberately rather than in the course of work.
+ *
+ * The order here is for finding a screen. Where signing in lands is decided
+ * separately, by `LANDING_ORDER`.
  */
 export const NAV_GROUPS: NavGroup[] = [
   {
@@ -83,37 +86,20 @@ export const NAV_GROUPS: NavGroup[] = [
         available: true,
         keywords: ['home', 'overview'],
       },
+      {
+        to: '/reports',
+        label: 'Reports',
+        icon: BarChart3,
+        anyOf: [PERMISSIONS.REPORTS_VIEW],
+        available: true,
+        keywords: ['export', 'profit', 'pdf', 'excel'],
+      },
     ],
   },
   {
-    id: 'operations',
-    label: 'Operations',
+    id: 'sales',
+    label: 'Sales',
     items: [
-      {
-        to: '/order-booking',
-        label: 'Book order',
-        icon: ClipboardList,
-        anyOf: [PERMISSIONS.ORDERS_BOOK],
-        available: true,
-        keywords: ['order', 'booking', 'booker'],
-      },
-      {
-        to: '/bookings',
-        label: 'Booked orders',
-        icon: ClipboardCheck,
-        anyOf: [PERMISSIONS.BOOKINGS_REVIEW],
-        available: true,
-        badge: 'pendingBookings',
-        keywords: ['order', 'booking', 'approve', 'confirm'],
-      },
-      {
-        to: '/staff-map',
-        label: 'Staff map',
-        icon: MapPinned,
-        anyOf: [PERMISSIONS.STAFF_LOCATE],
-        available: true,
-        keywords: ['gps', 'location', 'tracking', 'booker', 'where', 'route', 'visit'],
-      },
       {
         to: '/sales-invoices',
         label: 'Sales invoices',
@@ -131,36 +117,35 @@ export const NAV_GROUPS: NavGroup[] = [
         keywords: ['return', 'refund', 'damaged', 'expired', 'credit note'],
       },
       {
+        to: '/order-booking',
+        label: 'Book order',
+        icon: ClipboardList,
+        anyOf: [PERMISSIONS.ORDERS_BOOK],
+        available: true,
+        keywords: ['order', 'booking', 'booker'],
+      },
+      {
+        to: '/bookings',
+        label: 'Booked orders',
+        icon: ClipboardCheck,
+        anyOf: [PERMISSIONS.BOOKINGS_REVIEW],
+        available: true,
+        badge: 'pendingBookings',
+        keywords: ['order', 'booking', 'approve', 'confirm'],
+      },
+    ],
+  },
+  {
+    id: 'money',
+    label: 'Money',
+    items: [
+      {
         to: '/payments',
         label: 'Payments & credits',
         icon: CircleDollarSign,
         anyOf: [PERMISSIONS.PAYMENTS_VIEW],
         available: true,
         keywords: ['receive', 'pay', 'ledger', 'balance', 'receivable', 'payable'],
-      },
-      {
-        to: '/bank-accounts',
-        label: 'Bank accounts',
-        icon: Landmark,
-        anyOf: [PERMISSIONS.PAYMENTS_VIEW],
-        available: true,
-        keywords: ['bank', 'account', 'iban', 'transfer'],
-      },
-      {
-        to: '/stock',
-        label: 'Stock',
-        icon: Boxes,
-        anyOf: [PERMISSIONS.STOCK_VIEW],
-        available: true,
-        keywords: ['inventory', 'movement'],
-      },
-      {
-        to: '/expenses',
-        label: 'Expenses',
-        icon: Receipt,
-        anyOf: [PERMISSIONS.EXPENSES_VIEW, PERMISSIONS.EXPENSES_MANAGE],
-        available: true,
-        keywords: ['cost', 'rent', 'salary', 'bill', 'overhead', 'net profit'],
       },
       {
         to: '/recovery',
@@ -171,11 +156,57 @@ export const NAV_GROUPS: NavGroup[] = [
         badge: 'recoveryAttention',
         keywords: ['challan', 'collection', 'area', 'round', 'route', 'outstanding', 'recovery'],
       },
+      {
+        to: '/bank-accounts',
+        label: 'Bank accounts',
+        icon: Landmark,
+        anyOf: [PERMISSIONS.PAYMENTS_VIEW],
+        available: true,
+        keywords: ['bank', 'account', 'iban', 'transfer'],
+      },
+      {
+        to: '/expenses',
+        label: 'Expenses',
+        icon: Receipt,
+        anyOf: [PERMISSIONS.EXPENSES_VIEW, PERMISSIONS.EXPENSES_MANAGE],
+        available: true,
+        keywords: ['cost', 'rent', 'salary', 'bill', 'overhead', 'net profit'],
+      },
     ],
   },
   {
-    id: 'records',
-    label: 'Records',
+    id: 'inventory',
+    label: 'Inventory',
+    items: [
+      {
+        to: '/products',
+        label: 'Products',
+        icon: Package,
+        anyOf: [PERMISSIONS.PRODUCTS_MANAGE, PERMISSIONS.INVOICES_CREATE, PERMISSIONS.STOCK_VIEW],
+        available: true,
+        keywords: ['catalogue', 'item', 'sku'],
+      },
+      {
+        to: '/stock',
+        label: 'Stock',
+        icon: Boxes,
+        anyOf: [PERMISSIONS.STOCK_VIEW],
+        available: true,
+        keywords: ['inventory', 'movement'],
+      },
+      {
+        to: '/suppliers',
+        label: 'Suppliers',
+        icon: Truck,
+        anyOf: [PERMISSIONS.SUPPLIERS_VIEW, PERMISSIONS.SUPPLIERS_MANAGE],
+        available: true,
+        keywords: ['vendor'],
+      },
+    ],
+  },
+  {
+    id: 'people',
+    label: 'People',
     items: [
       {
         to: '/customers',
@@ -189,22 +220,6 @@ export const NAV_GROUPS: NavGroup[] = [
         keywords: ['client', 'buyer'],
       },
       {
-        to: '/products',
-        label: 'Products',
-        icon: Package,
-        anyOf: [PERMISSIONS.PRODUCTS_MANAGE, PERMISSIONS.INVOICES_CREATE, PERMISSIONS.STOCK_VIEW],
-        available: true,
-        keywords: ['catalogue', 'item', 'sku'],
-      },
-      {
-        to: '/suppliers',
-        label: 'Suppliers',
-        icon: Truck,
-        anyOf: [PERMISSIONS.SUPPLIERS_VIEW, PERMISSIONS.SUPPLIERS_MANAGE],
-        available: true,
-        keywords: ['vendor'],
-      },
-      {
         to: '/payroll',
         label: 'Payroll',
         icon: Banknote,
@@ -212,19 +227,13 @@ export const NAV_GROUPS: NavGroup[] = [
         available: true,
         keywords: ['salary', 'salaries', 'payslip', 'wages', 'employee', 'staff', 'deduction', 'bonus', 'commission'],
       },
-    ],
-  },
-  {
-    id: 'analysis',
-    label: 'Analysis',
-    items: [
       {
-        to: '/reports',
-        label: 'Reports',
-        icon: BarChart3,
-        anyOf: [PERMISSIONS.REPORTS_VIEW],
+        to: '/staff-map',
+        label: 'Staff map',
+        icon: MapPinned,
+        anyOf: [PERMISSIONS.STAFF_LOCATE],
         available: true,
-        keywords: ['export', 'profit', 'pdf', 'excel'],
+        keywords: ['gps', 'location', 'tracking', 'booker', 'where', 'route', 'visit'],
       },
     ],
   },
@@ -251,9 +260,40 @@ export function canOpen(item: NavItem, granted: readonly string[]): boolean {
   return !item.anyOf || item.anyOf.some((permission) => granted.includes(permission));
 }
 
-/** Every item the current user may see, flattened. */
-export function visibleItems(canSee: (item: NavItem) => boolean): NavItem[] {
-  return NAV_GROUPS.flatMap((group) => group.items).filter(canSee);
+/**
+ * Where someone without a dashboard starts: the first of these they may open.
+ *
+ * The day's work before the records and the reports, so moving a screen about in
+ * the sidebar does not move where anybody lands.
+ */
+const LANDING_ORDER = [
+  '/',
+  '/order-booking',
+  '/bookings',
+  '/staff-map',
+  '/sales-invoices',
+  '/sales-returns',
+  '/payments',
+  '/bank-accounts',
+  '/stock',
+  '/expenses',
+  '/recovery',
+  '/customers',
+  '/products',
+  '/suppliers',
+  '/payroll',
+  '/reports',
+  '/settings',
+];
+
+export function landingScreen(canSee: (item: NavItem) => boolean): NavItem | undefined {
+  const screens = NAV_GROUPS.flatMap((group) => group.items).filter((item) => item.available && canSee(item));
+  return screens.sort((a, b) => LANDING_ORDER.indexOf(a.to) - LANDING_ORDER.indexOf(b.to))[0];
+}
+
+/** Whether a pathname is this screen, or one opened from it such as `/sales-invoices/:id`. */
+export function isAt(item: NavItem, pathname: string): boolean {
+  return pathname === item.to || (item.to !== '/' && pathname.startsWith(`${item.to}/`));
 }
 
 export interface Crumb {
@@ -279,7 +319,7 @@ export function crumbsFor(pathname: string): Crumb[] {
   for (const group of NAV_GROUPS) {
     for (const item of group.items) {
       if (item.to === '/') continue;
-      if (pathname !== item.to && !pathname.startsWith(`${item.to}/`)) continue;
+      if (!isAt(item, pathname)) continue;
 
       const trail: Crumb[] = group.label ? [{ label: group.label }] : [];
       const isDeeper = pathname !== item.to;

@@ -293,10 +293,10 @@ describe('PayrollPage', () => {
 });
 
 describe('the Payroll menu item', () => {
-  const records = NAV_GROUPS.find((group) => group.id === 'records');
-  const item = records?.items.find((entry) => entry.to === '/payroll');
+  const people = NAV_GROUPS.find((group) => group.id === 'people');
+  const item = people?.items.find((entry) => entry.to === '/payroll');
 
-  it('sits under Records, behind the payroll permissions', () => {
+  it('sits under People, behind the payroll permissions', () => {
     expect(item).toBeDefined();
     expect(item?.available).toBe(true);
     expect(item?.anyOf).toEqual([PERMISSIONS.PAYROLL_VIEW, PERMISSIONS.PAYROLL_MANAGE]);

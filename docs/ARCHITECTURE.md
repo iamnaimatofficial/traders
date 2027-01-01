@@ -205,7 +205,7 @@ When adding a module in a later phase:
 3. Put every multi-record write inside `prisma.$transaction`.
 4. Register the router in `app.ts` under `/api`.
 5. Add the feature folder under `client/src/features/<domain>/`.
-6. Flip the sidebar entry in `app-shell.tsx` from `available: false` to `true`.
+6. Flip the sidebar entry in `nav-model.ts` from `available: false` to `true`.
 7. Cover the new behaviour with unit and integration tests, and re-run the
    existing suites.
 

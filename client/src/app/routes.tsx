@@ -1,6 +1,6 @@
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/app-shell';
-import { canOpen, visibleItems } from '@/components/nav-model';
+import { canOpen, landingScreen } from '@/components/nav-model';
 import { Button } from '@/components/ui/button';
 import { EmptyState, ForbiddenState } from '@/components/ui/states';
 import { useSession } from '@/features/auth/session';
@@ -47,7 +47,7 @@ function HomeScreen() {
   const { user, can } = useSession();
   if (can(PERMISSIONS.DASHBOARD_VIEW)) return <DashboardPage />;
 
-  const [first] = visibleItems((item) => item.available && canOpen(item, user?.permissions ?? []));
+  const first = landingScreen((item) => canOpen(item, user?.permissions ?? []));
   return first ? <Navigate to={first.to} replace /> : <ForbiddenState />;
 }
 

@@ -5,6 +5,7 @@ import { administrator, staffUser } from '@/test/session';
 import { dataResponse, errorResponse, stubFetch } from '@/test/api-mock';
 import type { FetchStub } from '@/test/api-mock';
 import { PERMISSIONS } from '@/features/auth/permissions';
+import type { Permission } from '@/features/auth/permissions';
 import { AppRoutes } from './routes';
 
 let stub: FetchStub | undefined;
@@ -98,5 +99,23 @@ describe('AppRoutes — the Recovery badge', () => {
 
     await screen.findByText('Access restricted');
     expect(stub.calls.some((call) => call.key === 'GET /api/recovery/attention')).toBe(false);
+  });
+});
+
+describe('AppRoutes — where signing in lands without a dashboard', () => {
+  const landing = async (permissions: Permission[], heading: string) => {
+    const user = staffUser({ id: 'u4', name: 'Bilal', email: 'bilal@naimat.test', permissions });
+    stub = stubFetch({ ...ROUTES, 'GET /api/auth/me': dataResponse(user) });
+    renderWithProviders(<AppRoutes />, { route: '/', user });
+    expect(await screen.findByRole('heading', { level: 1, name: heading })).toBeInTheDocument();
+  };
+
+  it('is the order, for someone who books orders and may also read sales', async () => {
+    await landing([PERMISSIONS.INVOICES_VIEW, PERMISSIONS.ORDERS_BOOK], 'Book order');
+  });
+
+  // Reports heads the menu, but it is not where a day at the counter starts.
+  it('is the work, not Reports', async () => {
+    await landing([PERMISSIONS.REPORTS_VIEW, PERMISSIONS.INVOICES_VIEW], 'Sales invoices');
   });
 });
