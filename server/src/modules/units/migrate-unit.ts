@@ -40,7 +40,7 @@ export interface UnitMigrationReport {
   from: { id: string; name: string };
   to: { id: string; name: string };
   products: (ProductRef & { change: 'base unit' | 'selling unit' })[];
-  history: { invoiceLines: number; stockMovements: number; orderLines: number };
+  history: { invoiceLines: number; returnLines: number; stockMovements: number; orderLines: number };
   conflicts: (ProductRef & { reason: string })[];
   /** Products named in `skus` that do not use the old unit now. */
   nothingToChange: ProductRef[];
@@ -245,8 +245,9 @@ async function run(tx: Tx, options: UnitMigrationOptions): Promise<UnitMigration
   const ordered = { ...others, OR: [{ unitId: from.id }, { unitName: named.unitName, NOT: named.NOT }] };
 
   const select = { id: true } as const;
-  const [invoiceLines, stockMovements, orderLines] = [
+  const [invoiceLines, returnLines, stockMovements, orderLines] = [
     await tx.invoiceItem.findMany({ where: named, select }),
+    await tx.salesReturnItem.findMany({ where: named, select }),
     await tx.stockTransaction.findMany({ where: named, select }),
     await tx.orderBookingItem.findMany({ where: ordered, select }),
   ];
@@ -258,6 +259,7 @@ async function run(tx: Tx, options: UnitMigrationOptions): Promise<UnitMigration
   if (writing) {
     for (const { product } of movable) await moveProduct(tx, product, from, to);
     await tx.invoiceItem.updateMany({ where: named, data: { unitName: to.name } });
+    await tx.salesReturnItem.updateMany({ where: named, data: { unitName: to.name } });
     await tx.stockTransaction.updateMany({ where: named, data: { unitName: to.name } });
     await tx.orderBookingItem.updateMany({ where: { ...others, unitId: from.id }, data: { unitId: to.id, unitName: to.name } });
     await tx.orderBookingItem.updateMany({ where: named, data: { unitName: to.name } });
@@ -273,6 +275,7 @@ async function run(tx: Tx, options: UnitMigrationOptions): Promise<UnitMigration
     products: movable.map(({ product, change }) => ({ id: product.id, name: product.name, sku: product.sku, change })),
     history: {
       invoiceLines: invoiceLines.length,
+      returnLines: returnLines.length,
       stockMovements: stockMovements.length,
       orderLines: orderLines.length,
     },

@@ -13,6 +13,7 @@ import {
   trailingDaysRange,
 } from '../../utils/date-range.js';
 import type { DateRange } from '../../utils/date-range.js';
+import { NO_RETURNS, returnDay, returnFiguresBy } from '../sales-returns/return-figures.js';
 import { utcInstant } from '../../utils/sql.js';
 import { businessContext, owedTotals, salesBetween, stockCounts } from './dashboard.service.js';
 import type { InsightQuery } from './dashboard.schema.js';
@@ -51,9 +52,9 @@ export interface SalesInsight {
     /** The share of the period's sales left on credit; null with no sales. */
     creditShare: string | null;
   };
-  /** Twelve local months ending with the current one (to date), oldest first, `YYYY-MM`. */
+  /** Twelve local months ending with the current one (to date), oldest first, `YYYY-MM`. Returns are off. */
   months: { month: string; sales: string; grossProfit: string }[];
-  /** Product categories by line sales, biggest first, each with its gross margin. */
+  /** Product categories by line sales less returns, biggest first, each with its gross margin. */
   categories: { categoryId: string; name: string; sales: string; grossProfit: string; margin: string | null }[];
   /** Sales by local weekday (0 is Monday) and hour of recording, for the hours `from` to `to`. */
   hours: { from: number; to: number; cells: { weekday: number; hour: number; sales: string; invoices: number }[] };
@@ -77,7 +78,7 @@ export async function getSalesInsight(query: InsightQuery, now: Date = new Date(
   }
   const firstMonth = months[0] as DateRange;
 
-  const [current, previous, monthSales, monthCost, categories, hours] = await Promise.all([
+  const [current, previous, monthSales, monthCost, categories, hours, monthReturns, categoryReturns] = await Promise.all([
     salesBetween(window.start, window.end),
     salesBetween(before.start, before.end),
 
@@ -140,6 +141,9 @@ export async function getSalesInsight(query: InsightQuery, now: Date = new Date(
       GROUP BY 1, 2
       ORDER BY 1, 2
     `,
+
+    returnFiguresBy(Prisma.sql`left(${returnDay(timeZone)}, 7)`, { start: firstMonth.start, end: window.end }),
+    returnFiguresBy(Prisma.sql`p."categoryId"::text`, window),
   ]);
 
   const averageOf = (sales: { total: string; count: number }) =>
@@ -164,21 +168,27 @@ export async function getSalesInsight(query: InsightQuery, now: Date = new Date(
     },
     months: months.map((range) => {
       const month = localDateKey(range.start, timeZone).slice(0, 7);
-      const sales = toDecimal(salesByMonth.get(month) ?? '0');
-      const cost = toDecimal(costByMonth.get(month) ?? '0');
+      const back = monthReturns.get(month) ?? NO_RETURNS;
+      const sales = toDecimal(salesByMonth.get(month) ?? '0').sub(back.amount);
+      const cost = toDecimal(costByMonth.get(month) ?? '0').sub(back.cost);
       return { month, sales: decimalToString(sales), grossProfit: decimalToString(sales.sub(cost)) };
     }),
-    categories: categories.map((row) => {
-      const sales = toDecimal(row.sales);
-      const grossProfit = sales.sub(toDecimal(row.cost));
-      return {
-        categoryId: row.categoryId,
-        name: row.name,
+    categories: categories
+      .map((row) => {
+        const back = categoryReturns.get(row.categoryId) ?? NO_RETURNS;
+        const sales = toDecimal(row.sales).sub(back.amount);
+        return { ...row, sales, grossProfit: sales.sub(toDecimal(row.cost).sub(back.cost)) };
+      })
+      // One that had more brought back than sold has no share of the sales to show.
+      .filter((row) => row.sales.gt(0))
+      .sort((a, b) => b.sales.comparedTo(a.sales))
+      .map(({ categoryId, name, sales, grossProfit }) => ({
+        categoryId,
+        name,
         sales: decimalToString(sales),
         grossProfit: decimalToString(grossProfit),
         margin: percentOf(grossProfit, sales),
-      };
-    }),
+      })),
     hours: {
       from: Math.min(DAY_OPENS, ...hourValues),
       to: Math.max(DAY_CLOSES, ...hourValues),

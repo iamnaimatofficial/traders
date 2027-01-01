@@ -143,7 +143,7 @@ suite('merging one unit into another', () => {
     expect(report.mode).toBe('dry-run');
     expect(report.products).toEqual([{ id: sugarId, name: 'Sugar', sku: 'SUGAR', change: 'base unit' }]);
     // The receipt and the sale each moved stock.
-    expect(report.history).toEqual({ invoiceLines: 1, stockMovements: 2, orderLines: 1 });
+    expect(report.history).toEqual({ invoiceLines: 1, returnLines: 0, stockMovements: 2, orderLines: 1 });
     expect(report.oldUnitSwitchedOff).toBe(true);
     expect(await baseUnitOf(sugarId)).toBe('pcs');
     expect(await namesOn(sugarId)).toEqual(['pcs']);
@@ -179,7 +179,7 @@ suite('merging one unit into another', () => {
     const again = await run();
 
     expect(again.products).toEqual([]);
-    expect(again.history).toEqual({ invoiceLines: 0, stockMovements: 0, orderLines: 0 });
+    expect(again.history).toEqual({ invoiceLines: 0, returnLines: 0, stockMovements: 0, orderLines: 0 });
     expect(again.oldUnitSwitchedOff).toBe(false);
   });
 
@@ -319,7 +319,7 @@ suite('merging one unit into another', () => {
     expect(dry.products).toEqual([{ id: sugarId, name: 'Sugar', sku: 'SUGAR', change: 'base unit' }]);
     expect(dry.oldUnitSwitchedOff).toBe(false);
     expect(report.products).toEqual(dry.products);
-    expect(report.history).toEqual({ invoiceLines: 1, stockMovements: 2, orderLines: 1 });
+    expect(report.history).toEqual({ invoiceLines: 1, returnLines: 0, stockMovements: 2, orderLines: 1 });
     expect(report.oldUnitSwitchedOff).toBe(false);
     expect(await baseUnitOf(sugarId)).toBe('pkt');
     expect(await namesOn(sugarId)).toEqual(['pkt']);

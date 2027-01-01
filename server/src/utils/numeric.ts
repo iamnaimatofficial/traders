@@ -139,8 +139,8 @@ export function percentChange(current: Prisma.Decimal, previous: Prisma.Decimal)
   return current.sub(previous).div(previous.abs()).mul(100).toDecimalPlaces(1, Prisma.Decimal.ROUND_HALF_UP).toFixed(1);
 }
 
-/** `part` as a percentage of `whole`, to one decimal; null when there is no whole. */
+/** `part` as a percentage of `whole`, to one decimal; null when the whole is nothing, or less: returns can outweigh a day's sales. */
 export function percentOf(part: Prisma.Decimal, whole: Prisma.Decimal): string | null {
-  if (whole.isZero()) return null;
+  if (whole.lte(0)) return null;
   return part.div(whole).mul(100).toDecimalPlaces(1, Prisma.Decimal.ROUND_HALF_UP).toFixed(1);
 }

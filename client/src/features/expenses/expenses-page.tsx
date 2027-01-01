@@ -199,7 +199,11 @@ export function ExpensesPage() {
           tint="indigo"
           label="Sales"
           value={summary.data && <MoneyText value={summary.data.revenue} currency={currency} />}
-          detail="Posted invoices"
+          detail={
+            summary.data && Number(summary.data.returns) > 0
+              ? `After ${formatMoney(summary.data.returns, currency)} returned`
+              : 'Posted invoices'
+          }
         />
         {seesCosts && (
           <KpiCard
@@ -223,7 +227,11 @@ export function ExpensesPage() {
             tint="emerald"
             label="Net profit"
             value={summary.data && <MoneyText value={summary.data.netProfit ?? '0'} currency={currency} />}
-            detail="Gross profit less expenses"
+            detail={
+              Number(summary.data?.returnsLost ?? 0) > 0
+                ? `After expenses and ${formatMoney(summary.data?.returnsLost, currency)} of returned goods lost`
+                : 'Gross profit less expenses'
+            }
             tone={netProfit < 0 ? 'danger' : 'success'}
           />
         )}

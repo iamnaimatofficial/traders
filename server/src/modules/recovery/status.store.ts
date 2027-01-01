@@ -45,7 +45,8 @@ interface LedgerTail {
  *   positive, found first by a plain sum so the window passes skip everyone else.
  * - **Cancelled sales** are left out before anything is summed. Every row of a
  *   reversed invoice sums to zero, so balances are unchanged, and a cut can never
- *   fall between an invoice and its reversal.
+ *   fall between an invoice and its reversal. Cancelled returns are left out the
+ *   same way, or undoing one would look like a new debt.
  * - **The carried balance** is the running balance at the cut: zero, or an advance.
  * - **A waiting reset.** A payment of half or more of what was owed arms the reset
  *   and the next INVOICE fires it, even across the cut. Whether one is waiting is
@@ -79,6 +80,10 @@ function ledgerTailsQuery(customerIds: string[] | undefined): Prisma.Sql {
         AND NOT EXISTS (
           SELECT 1 FROM "CustomerTransaction" r
           WHERE r.type = 'REVERSAL' AND r."invoiceId" = t."invoiceId"
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM "SalesReturn" s
+          WHERE t."referenceType" = 'SALES_RETURN' AND s.id = t."referenceId" AND s.status = 'CANCELLED'
         )
       WINDOW w AS (PARTITION BY t."customerId" ORDER BY t."createdAt", t.id ROWS UNBOUNDED PRECEDING)
     ), marked AS (

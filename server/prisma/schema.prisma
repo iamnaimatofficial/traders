@@ -123,13 +123,14 @@ enum RouteDay {
   SUNDAY
 }
 
-/// How a user is paid. Which of `salary` / `commissionRate` is meaningful
-/// follows from this, and the service zeroes the other one on write so a
-/// fixed-salary employee can never carry a stale commission percentage into a
-/// future payroll calculation.
+/// How a user is paid: a salary, a commission, or a salary with a commission on
+/// top. The service zeroes whatever the type does not use on write, so a
+/// fixed-salary employee can never carry a stale percentage into a future payroll
+/// calculation.
 enum SalaryType {
   FIXED
   COMMISSION
+  SALARY_COMMISSION
 }
 
 model User {
@@ -173,11 +174,13 @@ model User {
   joiningDate DateTime @default(now()) @db.Date
 
   salaryType SalaryType @default(FIXED)
-  /// Meaningful when `salaryType` is FIXED; forced to 0 otherwise.
+  /// Forced to 0 when `salaryType` is COMMISSION.
   salary     Decimal    @default(0) @db.Decimal(14, 2)
-  /// Percentage of sales, 0–100. Meaningful when `salaryType` is COMMISSION;
-  /// forced to 0 otherwise.
+  /// Percentage of sales, 0–100. Forced to 0 when `salaryType` is FIXED, as is
+  /// the next; a commission needs at least one of them.
   commissionRate Decimal @default(0) @db.Decimal(5, 2)
+  /// Percentage of the money recovered on credit this person sold, 0–100.
+  recoveryRate   Decimal @default(0) @db.Decimal(5, 2)
 
   passwordHash String
   /// Exactly one role per user. What that role may do is configuration, not
@@ -219,6 +222,8 @@ model User {
   locationsCaptured    CustomerLocation[]
   oldLocationsCaptured CustomerLocationHistory[] @relation("OldLocationCapturedBy")
   oldLocationsReplaced CustomerLocationHistory[] @relation("OldLocationReplacedBy")
+  salesReturns          SalesReturn[] @relation("SalesReturnCreatedBy")
+  cancelledSalesReturns SalesReturn[] @relation("SalesReturnCancelledBy")
 
   @@index([active, roleId])
 }
@@ -360,6 +365,9 @@ model Business {
 
   nextBookingNumber Int @default(1)
 
+  /// Counter behind sales return numbers (RN-000001).
+  nextReturnNumber Int @default(1)
+
   /// The smallest order the online shop takes. 0 is no limit.
   onlineMinimumOrder Decimal @default(1000) @db.Decimal(14, 2)
 
@@ -437,6 +445,7 @@ model Customer {
   location       CustomerLocation?
   oldLocations   CustomerLocationHistory[]
   visits         CustomerVisit[]
+  salesReturns SalesReturn[]
 
   @@index([name])
   @@index([typeId, active])
@@ -506,6 +515,7 @@ model Product {
   invoiceItems      InvoiceItem[]
   bookingItems      OrderBookingItem[]
   stockTransactions StockTransaction[]
+  returnItems SalesReturnItem[]
 
   @@index([name])
   @@index([categoryId, active])
@@ -738,6 +748,8 @@ model InvoiceItem {
   lineTotal     Decimal          @db.Decimal(14, 2)
   invoice       Invoice          @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
   product       Product          @relation(fields: [productId], references: [id], onDelete: Restrict)
+  returnItems   SalesReturnItem[]
+  returnSources SalesReturnSource[]
 
   @@index([invoiceId])
   @@index([productId])
@@ -1777,4 +1789,103 @@ model CashCountLine {
   count CashCount @relation(fields: [countId], references: [id], onDelete: Cascade)
 
   @@id([countId, denomination])
+}
+
+enum SalesReturnStatus {
+  POSTED
+  CANCELLED
+}
+
+enum ReturnReason {
+  DAMAGED
+  EXPIRED
+  WRONG_ITEM
+  DID_NOT_SELL
+  CHANGED_MIND
+  OTHER
+}
+
+/// Goods a customer brought back, on one numbered return note.
+///
+/// A bill is optional and per line, so one return can hold things from several bills or
+/// from none. What was not given in cash came off the customer's balance.
+///
+/// Counted on `date`, the day the goods came back: the sale it undoes keeps its own day.
+model SalesReturn {
+  id              String            @id @default(uuid()) @db.Uuid
+  returnNumber    String            @unique
+  date            DateTime          @default(now())
+  customerId      String            @db.Uuid
+  total           Decimal           @db.Decimal(14, 2)
+  /// The part of `total` handed over in cash. The rest is a RETURN entry on the ledger.
+  cashPaid        Decimal           @default(0) @db.Decimal(14, 2)
+  /// What the customer owed just before, kept so a reprinted note reads the same.
+  previousBalance Decimal           @db.Decimal(14, 2)
+  status          SalesReturnStatus @default(POSTED)
+  notes           String?
+  cancelReason    String?
+  cancelledAt     DateTime?
+  cancelledById   String?           @db.Uuid
+  /// Made by the browser, so a save sent twice is one return.
+  clientRequestId String            @unique @db.Uuid
+  createdById     String            @db.Uuid
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  customer    Customer          @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  createdBy   User              @relation("SalesReturnCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  cancelledBy User?             @relation("SalesReturnCancelledBy", fields: [cancelledById], references: [id], onDelete: Restrict)
+  items       SalesReturnItem[]
+
+  @@index([date, status])
+  @@index([customerId, date])
+}
+
+model SalesReturnItem {
+  id            String       @id @default(uuid()) @db.Uuid
+  returnId      String       @db.Uuid
+  /// The order the lines were entered in, which is the order they print in.
+  position      Int
+  productId     String       @db.Uuid
+  /// The sale line it came from, when it was brought in from a bill.
+  invoiceItemId String?      @db.Uuid
+  productName   String
+  sku           String
+  unitName      String
+  conversion    Decimal      @default(1) @db.Decimal(14, 3)
+  quantity      Decimal      @db.Decimal(14, 3)
+  baseQuantity  Decimal      @db.Decimal(14, 3)
+  unitPrice     Decimal      @db.Decimal(14, 2)
+  lineTotal     Decimal      @db.Decimal(14, 2)
+  /// What the whole line cost the shop: the cost its sale was counted at.
+  cost          Decimal      @db.Decimal(14, 2)
+  reason        ReturnReason
+  /// True when it went back to stock; false when it was a loss.
+  restocked     Boolean
+
+  salesReturn SalesReturn  @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  product     Product      @relation(fields: [productId], references: [id], onDelete: Restrict)
+  invoiceItem InvoiceItem? @relation(fields: [invoiceItemId], references: [id], onDelete: Restrict)
+  sources     SalesReturnSource[]
+
+  @@index([returnId])
+  @@index([productId])
+  @@index([invoiceItemId])
+}
+
+/// Which sale lines a returned item was sold on, in full: its own line when it came from a
+/// bill, otherwise the customer's newest sales that still had some. What is left on a bill,
+/// whether it can be cancelled, and whose commission a return comes off are all read here.
+model SalesReturnSource {
+  returnItemId  String  @db.Uuid
+  invoiceItemId String  @db.Uuid
+  baseQuantity  Decimal @db.Decimal(14, 3)
+  /// This sale's part of the returned item's `lineTotal`.
+  amount        Decimal @db.Decimal(14, 2)
+
+  returnItem  SalesReturnItem @relation(fields: [returnItemId], references: [id], onDelete: Cascade)
+  invoiceItem InvoiceItem     @relation(fields: [invoiceItemId], references: [id], onDelete: Restrict)
+
+  @@id([returnItemId, invoiceItemId])
+  @@index([invoiceItemId])
 }

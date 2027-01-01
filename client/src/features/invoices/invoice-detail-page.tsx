@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Ban, Check, Download, MessageCircle, Printer, Trash2 } from 'lucide-react';
+import { ArrowLeft, Ban, Check, Download, FileText, MessageCircle, Printer, Trash2, Undo2 } from 'lucide-react';
 import { PageHeading } from '@/components/app-shell';
 import { Badge, Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -30,6 +30,8 @@ import {
   updateInvoiceNotes,
 } from './invoices.api';
 import { INVOICE_STATUS } from './invoice-status';
+import { ReturnNoteDialog } from '@/features/returns/return-note-dialog';
+import { reasonLabel } from '@/features/returns/returns.api';
 import { customerQueriesExceptPicker } from './customer-options';
 import type { InvoiceItem } from './invoices.api';
 import { InvoicePrintDialog } from './invoice-print-dialog';
@@ -54,6 +56,7 @@ export function InvoiceDetailPage() {
   const [postOpen, setPostOpen] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
   const [whatsappOpen, setWhatsappOpen] = useState(false);
+  const [openReturn, setOpenReturn] = useState<string | null>(null);
   const whatsappAvailable = useWhatsAppAvailable();
 
   // A sale saved with "open the slip after each sale" arrives asking for its slip. The request
@@ -88,6 +91,15 @@ export function InvoiceDetailPage() {
   const data = invoice.data;
   const cancelled = data.status === 'CANCELLED';
   const isDraft = data.status === 'DRAFT';
+  const returns = data.returns ?? [];
+  const returned = returns.reduce((sum, entry) => sum + Math.round(Number(entry.amount) * 100), 0) / 100;
+  const allBack = returns.length > 0 && data.items.every((item) => Number(item.returnedQuantity ?? 0) >= Number(item.baseQuantity));
+  const badge =
+    returns.length === 0
+      ? INVOICE_STATUS[data.status]
+      : allBack
+        ? ({ label: 'Returned', tone: 'danger' } as const)
+        : ({ label: 'Part returned', tone: 'warning' } as const);
 
   return (
     <>
@@ -161,6 +173,12 @@ export function InvoiceDetailPage() {
                 </Button>
               </>
             )}
+            {can(PERMISSIONS.RETURNS_CREATE) && !cancelled && !isDraft && (
+              <Button size="sm" variant="secondary" disabled={allBack} onClick={() => navigate(`/sales-returns/new?bill=${data.id}`)}>
+                <Undo2 aria-hidden className="h-4 w-4" />
+                Return items
+              </Button>
+            )}
             {canCancel && !cancelled && !isDraft && (
               <Button size="sm" variant="destructive" onClick={() => setCancelOpen(true)}>
                 <Ban aria-hidden className="h-4 w-4" />
@@ -193,23 +211,50 @@ export function InvoiceDetailPage() {
       )}
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,22rem)] lg:items-start">
-        <Card>
-          <CardHeader
-            title="Items"
-            description="Names and prices as recorded at the time of sale."
-            actions={<Badge tone={INVOICE_STATUS[data.status].tone}>{INVOICE_STATUS[data.status].label}</Badge>}
-          />
-          <DataTable
-            columns={itemColumns(currency)}
-            rows={data.items}
-            rowKey={(item) => item.id}
-            scrollLabel="Invoice items, scrollable"
-            empty={{
-              title: 'No items',
-              description: 'This invoice has no line items.',
-            }}
-          />
-        </Card>
+        <div className="grid min-w-0 grid-cols-1 gap-6">
+          <Card>
+            <CardHeader
+              title="Items"
+              description="Names and prices as recorded at the time of sale."
+              actions={<Badge tone={badge.tone}>{badge.label}</Badge>}
+            />
+            <DataTable
+              columns={itemColumns(currency, returns.length > 0)}
+              rows={data.items}
+              rowKey={(item) => item.id}
+              scrollLabel="Invoice items, scrollable"
+              empty={{
+                title: 'No items',
+                description: 'This invoice has no line items.',
+              }}
+            />
+          </Card>
+
+          {returns.length > 0 && (
+            <Card>
+              <CardHeader title="Returns on this bill" />
+              <ul className="divide-y divide-line-subtle">
+                {returns.map((entry) => (
+                  <li key={entry.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5">
+                    <div className="min-w-40 flex-1">
+                      <p className="font-semibold tabular text-ink">{entry.returnNumber}</p>
+                      <p className="text-caption text-ink-muted">
+                        {formatDate(entry.date)}. {entry.reasons.map(reasonLabel).join(', ')}
+                      </p>
+                    </div>
+                    <p className="font-semibold tabular text-ink">{formatMoney(entry.amount, currency)}</p>
+                    {(can(PERMISSIONS.RETURNS_VIEW) || can(PERMISSIONS.RETURNS_CREATE)) && (
+                      <Button size="sm" variant="secondary" aria-label={`View note ${entry.returnNumber}`} onClick={() => setOpenReturn(entry.id)}>
+                        <FileText aria-hidden className="h-4 w-4" />
+                        View note
+                      </Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          )}
+        </div>
 
         <div className="grid grid-cols-1 gap-6">
           <Card>
@@ -223,9 +268,22 @@ export function InvoiceDetailPage() {
                   <dt>Total</dt>
                   <dd className="tabular">{formatMoney(data.total, currency)}</dd>
                 </div>
+                {returns.length > 0 && (
+                  <>
+                    <div className="flex justify-between gap-4 text-warning">
+                      <dt>Returned</dt>
+                      <dd className="tabular">-{formatMoney(returned, currency)}</dd>
+                    </div>
+                    <div className="flex justify-between gap-4 font-semibold">
+                      <dt>Sale after returns</dt>
+                      <dd className="tabular">{formatMoney(Number(data.total) - returned, currency)}</dd>
+                    </div>
+                  </>
+                )}
                 <Row label="Paid" value={formatMoney(data.paidAmount, currency)} />
                 <div className="flex justify-between gap-4 border-t border-border pt-2 font-semibold">
-                  <dt>On credit</dt>
+                  {/* What came back since is taken off the customer's balance, not off this bill. */}
+                  <dt>{returns.length > 0 ? 'Put on credit at sale' : 'On credit'}</dt>
                   <dd className="tabular">{formatMoney(data.creditAmount, currency)}</dd>
                 </div>
               </dl>
@@ -282,6 +340,8 @@ export function InvoiceDetailPage() {
           send={(values) => sendInvoiceOnWhatsApp(data.id, { phone: values.phone || undefined })}
         />
       )}
+
+      {openReturn && <ReturnNoteDialog id={openReturn} onClose={() => setOpenReturn(null)} />}
 
       <CancelInvoiceDialog
         open={cancelOpen}
@@ -449,7 +509,7 @@ function DiscardDraftDialog({
  * folded into the same text node: it is a separate fact from the number, and it
  * is asserted as its own element.
  */
-function itemColumns(currency: string): Column<InvoiceItem>[] {
+function itemColumns(currency: string, showReturned: boolean): Column<InvoiceItem>[] {
   return [
     {
       key: 'product',
@@ -476,19 +536,42 @@ function itemColumns(currency: string): Column<InvoiceItem>[] {
         </>
       ),
     },
+    ...(showReturned
+      ? [
+          {
+            key: 'returned',
+            header: 'Returned',
+            align: 'right' as const,
+            render: (item: InvoiceItem) => {
+              const back = Number(item.returnedQuantity ?? 0) / Number(item.conversion);
+              if (back === 0) return <span className="text-ink-muted">None</span>;
+              return (
+                <span className="font-semibold text-warning">
+                  {formatQuantity(back)} <span className="text-caption font-normal text-ink-muted">{item.unit}</span>
+                </span>
+              );
+            },
+          },
+        ]
+      : []),
     {
       key: 'price',
       header: 'Unit price',
       align: 'right',
       render: (item) => formatMoney(item.unitPrice, currency),
     },
-    {
-      key: 'subtotal',
-      header: 'Subtotal',
-      align: 'right',
-      priority: 2,
-      render: (item) => formatMoney(item.lineSubtotal, currency),
-    },
+    // Gives its room to "Returned": it is only the quantity times the price beside it.
+    ...(showReturned
+      ? []
+      : [
+          {
+            key: 'subtotal',
+            header: 'Subtotal',
+            align: 'right' as const,
+            priority: 2 as const,
+            render: (item: InvoiceItem) => formatMoney(item.lineSubtotal, currency),
+          },
+        ]),
     {
       key: 'discount',
       header: 'Discount',

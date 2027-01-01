@@ -61,7 +61,7 @@ export function MonthStrip({ data, monthStart }: { data: DashboardSummary; month
           percent: comparison.month.salesChange,
           caption: `vs ${formatDayRange(comparison.month.from, comparison.month.to)}`,
         }}
-        detail={countOf(sales.monthCount, 'invoice')}
+        detail={`${countOf(sales.monthCount, 'invoice')}${Number(month.returns ?? 0) > 0 ? `, ${formatMoney(month.returns, currency)} returned` : ''}`}
         to={reportPath('sales-daily', monthStart, today)}
       />
       {month.grossProfit !== undefined && month.costOfGoodsSold !== undefined && (

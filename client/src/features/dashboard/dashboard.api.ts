@@ -6,14 +6,20 @@ export type InvoiceStatus = 'POSTED' | 'CANCELLED';
 
 /** The headline lines of a profit and loss statement, as decimal strings. */
 export interface DashboardProfitFigures {
+  /** Posted bills, and what was given back for goods brought back. Absent on older responses. */
+  sales?: string;
+  returns?: string;
+  /** `sales` less `returns`. */
   revenue: string;
   /** This and the other cost and profit figures are left out for someone who may not see costs. */
   costOfGoodsSold?: string;
   /** `revenue − costOfGoodsSold`. */
   grossProfit?: string;
+  /** Returned goods that could not be sold again, at cost. */
+  returnsLost?: string;
   expenses: string;
   expenseCount: number;
-  /** `grossProfit − expenses`. */
+  /** `grossProfit − returnsLost − expenses`. */
   netProfit?: string;
   /** Shares of revenue, one decimal ("25.2"); null with no sales. */
   grossMargin?: string | null;

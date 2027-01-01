@@ -10,7 +10,7 @@ import type { SalesInsight, StockInsight } from './insights.service.js';
 
 /** A period's sales and running costs, without the goods' cost or anything worked out from it. */
 function figuresWithoutCosts(figures: DashboardSummary['profit']['today']) {
-  return omit(figures, 'costOfGoodsSold', 'grossProfit', 'netProfit', 'grossMargin', 'netMargin');
+  return omit(figures, 'costOfGoodsSold', 'grossProfit', 'returnsLost', 'netProfit', 'grossMargin', 'netMargin');
 }
 
 export function summaryWithoutCosts(data: DashboardSummary) {
@@ -25,7 +25,7 @@ export function chartsWithoutCosts(data: DashboardCharts) {
   return {
     ...data,
     salesOverview: data.salesOverview.map((day) => omit(day, 'cost', 'profit')),
-    profitSummary: omit(data.profitSummary, 'costOfGoodsSold', 'grossProfit', 'netProfit'),
+    profitSummary: omit(data.profitSummary, 'costOfGoodsSold', 'grossProfit', 'returnsLost', 'netProfit'),
   };
 }
 

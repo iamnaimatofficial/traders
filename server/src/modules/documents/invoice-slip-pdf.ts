@@ -5,7 +5,7 @@ import PDFDocument from 'pdfkit';
 import { APP_NAME } from '../../config/brand.js';
 import { toDecimal } from '../../utils/numeric.js';
 import { formatDate, formatMoney, formatQuantity } from './format.js';
-import type { InvoiceDocument, InvoiceDocumentLine } from './invoice-document.service.js';
+import type { InvoiceDocument, InvoiceDocumentBusiness, InvoiceDocumentLine } from './invoice-document.service.js';
 import { toBuffer } from './pdf.js';
 import type { Pdf } from './pdf.js';
 import { URDU, urduPicture, type Picture } from './urdu-text.js';
@@ -50,7 +50,7 @@ const PAPER: Record<SlipWidth, Paper> = {
 };
 
 /** Points to the millimetre. */
-const mm = (value: number): number => (value * 72) / 25.4;
+export const mm = (value: number): number => (value * 72) / 25.4;
 const TOP = 5;
 const BOTTOM = 8;
 /** Line height, in ems; Sora's own ascent and descent come to 1.26. */
@@ -95,7 +95,7 @@ const face = (weight: Weight): string => `Sora-${weight}`;
 // --- Pictures inside the slip --------------------------------------------------------------
 
 /** What both layout passes share, so nothing is drawn twice to be measured. */
-interface Art {
+export interface Art {
   logo: Picture | null;
   urdu: Map<string, Picture>;
 }
@@ -152,7 +152,7 @@ async function toBlackAndWhite(bytes: Buffer): Promise<{ png: Buffer; width: num
  * Lays the slip out from the top down, keeping the line it is on. Measuring, it only works out
  * where everything goes; drawing, it also puts it on the page.
  */
-class Slip {
+export class Slip {
   y = mm(TOP);
   /** Every piece of text set, in order: what the slip says. */
   readonly said: string[] = [];
@@ -339,7 +339,7 @@ class Slip {
 const clocks = new Map<string, Intl.DateTimeFormat>();
 
 /** "19 Nov 2026, 3:45 PM" in the shop's time zone. */
-function slipDate(date: Date, timeZone: string): string {
+export function slipDate(date: Date, timeZone: string): string {
   let clock = clocks.get(timeZone);
   if (!clock) {
     clock = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone });
@@ -348,21 +348,10 @@ function slipDate(date: Date, timeZone: string): string {
   return `${formatDate(date, timeZone)}, ${clock.format(date)}`;
 }
 
-const currencyMark = (currency: string): string => (currency.toUpperCase() === 'PKR' ? 'Rs' : currency.toUpperCase());
+export const currencyMark = (currency: string): string => (currency.toUpperCase() === 'PKR' ? 'Rs' : currency.toUpperCase());
 
-function layout(slip: Slip, document: InvoiceDocument, art: Art): void {
-  const { business, customer } = document;
-  const body = slip.style(1, 400);
-  const strong = slip.style(1, 600);
-  const cur = currencyMark(business.currency);
-
-  // A draft or a cancelled sale says so before anything else, so it cannot pass as a bill.
-  if (document.voidLabel) {
-    slip.bar(`${document.voidLabel}: NOT A VALID INVOICE`, '', slip.style(1.02, 800), 'center');
-    slip.space(3);
-  }
-
-  // The letterhead: the logo, or the shop's name where there is none, then how to reach it.
+/** The letterhead: the logo, or the shop's name where there is none, then how to reach it. */
+export function slipLetterhead(slip: Slip, business: InvoiceDocumentBusiness, art: Art): void {
   if (art.logo) {
     slip.image(art.logo);
     slip.space(2.2);
@@ -373,22 +362,21 @@ function layout(slip: Slip, document: InvoiceDocument, art: Art): void {
   const contact = slip.style(0.9, 400, { align: 'center', leading: 1.35 });
   if (business.address) slip.paragraph(business.address, contact);
   if (business.phones.length > 0) slip.paragraph(business.phones.join(', '), contact);
+}
 
+/** What the slip is, and the facts under its name. */
+export function slipTitle(slip: Slip, title: string, facts: [string, string][]): void {
   slip.dashed();
-  slip.paragraph('Sales Invoice', slip.style(1.3, 800, { align: 'center', spacing: slip.em(1.3) * 0.01 }));
+  slip.paragraph(title, slip.style(1.3, 800, { align: 'center', spacing: slip.em(1.3) * 0.01 }));
   slip.space(1.6);
-  const facts: [string, string][] = [
-    ['Invoice #', document.invoiceNumber],
-    ['Date', slipDate(document.date, business.timezone)],
-    ...(document.orderBookerName ? [['Order Booker', document.orderBookerName] as [string, string]] : []),
-    ['Prepared by', document.preparedBy],
-  ];
   facts.forEach(([label, value], index) => {
     if (index > 0) slip.space(0.35);
-    slip.row(label, value, body, strong);
+    slip.row(label, value, slip.style(1, 400), slip.style(1, 600));
   });
+}
 
-  // Who it is for: the name, with their customer number in a box, then phone and address.
+/** Who it is for: the name, with their customer number in a box, then phone and address. */
+export function slipCustomer(slip: Slip, customer: { name: string; code: string; phone: string | null; address: string | null }): void {
   slip.dashed();
   const nameStyle = slip.style(1.12, 700);
   const code = slip.style(0.8, 600);
@@ -400,17 +388,50 @@ function layout(slip: Slip, document: InvoiceDocument, art: Art): void {
   for (const detail of [customer.phone, customer.address]) {
     if (!detail) continue;
     slip.space(0.2);
-    slip.paragraph(detail, body);
+    slip.paragraph(detail, slip.style(1, 400));
   }
+}
 
-  // The items: each on its own line, then how many at what rate, and what that comes to.
+/** The items' heading. Returns how far in from their numbers the items are set. */
+export function slipItemsHead(slip: Slip, label: string, count: number): number {
   slip.dashed();
-  slip.row('Item', 'Amount', slip.style(0.9, 700), slip.style(0.9, 700));
+  slip.row(label, 'Amount', slip.style(0.9, 700), slip.style(0.9, 700));
   slip.space(1.2);
   slip.line(slip.y, 0.3);
   slip.space(0.3 + 2.4);
-  const indexStyle = slip.style(1, 700);
-  const indent = Math.max(mm(4), slip.widthOf(String(document.lines.length), indexStyle) + mm(1.4));
+  return Math.max(mm(4), slip.widthOf(String(count), slip.style(1, 700)) + mm(1.4));
+}
+
+/** The line to sign on, with room above it. */
+export function slipSignature(slip: Slip, label: string): void {
+  slip.space(slip.paper.sign);
+  slip.line(slip.y, 0.25);
+  slip.space(0.25 + 0.8);
+  slip.paragraph(label, slip.style(0.85, 400, { align: 'center' }));
+}
+
+function layout(slip: Slip, document: InvoiceDocument, art: Art): void {
+  const { business } = document;
+  const body = slip.style(1, 400);
+  const cur = currencyMark(business.currency);
+
+  // A draft or a cancelled sale says so before anything else, so it cannot pass as a bill.
+  if (document.voidLabel) {
+    slip.bar(`${document.voidLabel}: NOT A VALID INVOICE`, '', slip.style(1.02, 800), 'center');
+    slip.space(3);
+  }
+
+  slipLetterhead(slip, business, art);
+  slipTitle(slip, 'Sales Invoice', [
+    ['Invoice #', document.invoiceNumber],
+    ['Date', slipDate(document.date, business.timezone)],
+    ...(document.orderBookerName ? [['Order Booker', document.orderBookerName] as [string, string]] : []),
+    ['Prepared by', document.preparedBy],
+  ]);
+  slipCustomer(slip, document.customer);
+
+  // The items: each on its own line, then how many at what rate, and what that comes to.
+  const indent = slipItemsHead(slip, 'Item', document.lines.length);
   if (document.lines.length === 0) slip.paragraph('No items.', body);
   document.lines.forEach((line, position) => {
     if (position > 0) slip.space(1.7);
@@ -456,10 +477,7 @@ function layout(slip: Slip, document: InvoiceDocument, art: Art): void {
     if (business.note) slip.space(1);
     slip.paragraph(document.notes, small);
   }
-  slip.space(slip.paper.sign);
-  slip.line(slip.y, 0.25);
-  slip.space(0.25 + 0.8);
-  slip.paragraph('Received by', slip.style(0.85, 400, { align: 'center' }));
+  slipSignature(slip, 'Received by');
   slip.space(3.2);
   slip.paragraph('Thank you for always being with us.', slip.style(1, 700, { align: 'center' }));
 }
@@ -542,8 +560,16 @@ export interface RenderedSlip {
   filename: string;
 }
 
-/** The slip as a PDF the width of the roll and the length of its contents. */
-export async function renderInvoiceSlip(document: InvoiceDocument, width: SlipWidth): Promise<RenderedSlip> {
+export const renderInvoiceSlip = (document: InvoiceDocument, width: SlipWidth): Promise<RenderedSlip> =>
+  renderSlip(document, `Invoice ${document.invoiceNumber}`, width, (slip, art) => layout(slip, document, art));
+
+/** A slip as a PDF the width of the roll and the length of its contents. */
+export async function renderSlip(
+  document: { business: InvoiceDocumentBusiness; filename: string },
+  title: string,
+  width: SlipWidth,
+  draw: (slip: Slip, art: Art) => void,
+): Promise<RenderedSlip> {
   const paper = PAPER[width];
   const art: Art = { logo: await blackLogo(document.business.logo, paper), urdu: new Map() };
 
@@ -552,17 +578,17 @@ export async function renderInvoiceSlip(document: InvoiceDocument, width: SlipWi
   const doc = new PDFDocument({
     autoFirstPage: false,
     margin: 0,
-    info: { Title: `Invoice ${document.invoiceNumber}`, Author: document.business.name, Creator: APP_NAME },
+    info: { Title: title, Author: document.business.name, Creator: APP_NAME },
   });
   for (const [weight, bytes] of await loadSora()) doc.registerFont(face(weight), bytes);
 
   const measure = new Slip(doc, paper, art, false);
-  layout(measure, document, art);
+  draw(measure, art);
   const height = measure.y + mm(BOTTOM);
 
   doc.addPage({ size: [mm(paper.width), height], margin: 0 });
   const slip = new Slip(doc, paper, art, true);
-  layout(slip, document, art);
+  draw(slip, art);
 
   return {
     pdf: await toBuffer(slip.doc),

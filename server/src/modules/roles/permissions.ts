@@ -19,6 +19,10 @@ export const PERMISSIONS = {
   INVOICES_CREATE: 'invoices.create',
   /** Cancelling reverses stock and the ledger, which is why it is its own key. */
   INVOICES_CANCEL: 'invoices.cancel',
+  RETURNS_VIEW: 'returns.view',
+  /** Taking goods back, which can hand out cash and lower a balance. */
+  RETURNS_CREATE: 'returns.create',
+  RETURNS_CANCEL: 'returns.cancel',
   /**
    * Marks the holder as an order booker: someone who works a round, and who can
    * be given area routes and named on the invoices and challans they raise.
@@ -112,6 +116,13 @@ export const PERMISSION_CATALOGUE: PermissionGroup[] = [
       { key: PERMISSIONS.INVOICES_VIEW, label: 'View invoices', description: 'Open the sales invoice list and any invoice on it.' },
       { key: PERMISSIONS.INVOICES_CREATE, label: 'Create invoices', description: 'Record a sale, taking stock off the shelf.' },
       { key: PERMISSIONS.INVOICES_CANCEL, label: 'Cancel invoices', description: 'Reverse a posted sale, returning its stock and ledger entries.' },
+      { key: PERMISSIONS.RETURNS_VIEW, label: 'View returns', description: 'See what customers brought back, and print a return note.' },
+      {
+        key: PERMISSIONS.RETURNS_CREATE,
+        label: 'Make returns',
+        description: 'Take goods back from a customer, for cash or off their balance.',
+      },
+      { key: PERMISSIONS.RETURNS_CANCEL, label: 'Cancel returns', description: 'Undo a return: its stock, the customer’s balance and the cash.' },
       {
         key: PERMISSIONS.ORDERS_BOOK,
         label: 'Book orders on a route',
@@ -249,6 +260,8 @@ const STAFF_PERMISSIONS: Permission[] = [
   PERMISSIONS.DASHBOARD_VIEW,
   PERMISSIONS.INVOICES_VIEW,
   PERMISSIONS.INVOICES_CREATE,
+  PERMISSIONS.RETURNS_VIEW,
+  PERMISSIONS.RETURNS_CREATE,
   PERMISSIONS.BOOKINGS_REVIEW,
   PERMISSIONS.CUSTOMERS_MANAGE,
   PERMISSIONS.PRODUCTS_MANAGE,

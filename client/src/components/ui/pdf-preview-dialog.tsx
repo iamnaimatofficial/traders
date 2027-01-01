@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import type { QueryKey } from '@tanstack/react-query';
 import { Download, ExternalLink, Printer } from 'lucide-react';
 import { Button, ButtonLink } from '@/components/ui/button';
@@ -19,6 +20,13 @@ export interface PdfPreviewDialogProps {
   load: (signal?: AbortSignal) => Promise<FileResponse>;
   /** The name to save under if the server sends none. */
   fallbackFilename: string;
+  description?: string;
+  /** Beside the title, such as a choice of paper. */
+  headerActions?: ReactNode;
+  /** Above the preview. */
+  banner?: ReactNode;
+  /** In the footer, before Download. */
+  actions?: ReactNode;
 }
 
 /**
@@ -33,7 +41,19 @@ export interface PdfPreviewDialogProps {
  * print — no PDF viewer in the frame, a mobile browser that refuses — and that is
  * treated as "no printer here": the file is downloaded instead and the user is told.
  */
-export function PdfPreviewDialog({ open, onClose, title, noun, queryKey, load, fallbackFilename }: PdfPreviewDialogProps) {
+export function PdfPreviewDialog({
+  open,
+  onClose,
+  title,
+  noun,
+  queryKey,
+  load,
+  fallbackFilename,
+  description = 'The document exactly as it will print. Check it, then print or download.',
+  headerActions,
+  banner,
+  actions,
+}: PdfPreviewDialogProps) {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const [notice, setNotice] = useState<{ tone: CalloutTone; text: string } | null>(null);
 
@@ -96,12 +116,14 @@ export function PdfPreviewDialog({ open, onClose, title, noun, queryKey, load, f
       open={open}
       onClose={close}
       title={title}
-      description="The document exactly as it will print. Check it, then print or download."
+      description={description}
+      headerActions={headerActions}
       size="xl"
       footer={
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-caption text-ink-muted">No printer connected? Download the PDF and print it later.</p>
           <div className="flex flex-wrap gap-2">
+            {actions}
             <Button variant="secondary" size="sm" disabled={!ready} onClick={download}>
               <Download aria-hidden className="h-4 w-4" />
               Download PDF
@@ -121,6 +143,7 @@ export function PdfPreviewDialog({ open, onClose, title, noun, queryKey, load, f
       }
     >
       <div className="grid grid-cols-1 gap-3 p-4">
+        {banner}
         {notice && (
           <Callout tone={notice.tone} size="md" role="status">
             {notice.text}

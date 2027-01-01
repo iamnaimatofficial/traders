@@ -360,7 +360,26 @@ suite('/api/users — administration', () => {
 
     it('refuses a pay type with no figure behind it', async () => {
       await create({ phone: '03005555551', salaryType: 'FIXED', salary: '0' }).expect(422);
+      const neither = await create({ phone: '03005555553', salaryType: 'SALARY_COMMISSION', salary: '30000' }).expect(422);
+      expect(neither.body.error.details.fieldErrors.commissionRate).toEqual(['Enter a percentage on sales, on recovery, or both.']);
+      const unpaid = await create({ phone: '03005555554', salaryType: 'SALARY_COMMISSION', salary: '0', commissionRate: '2' }).expect(422);
+      expect(unpaid.body.error.details.fieldErrors.salary).toEqual(['Enter the salary.']);
+      await create({ phone: '03005555555', salaryType: 'COMMISSION', recoveryRate: '101' }).expect(422);
       await create({ phone: '03005555552', salaryType: 'COMMISSION', commissionRate: '0' }).expect(422);
+    });
+
+    it('pays a salary and two percentages, and keeps only what the type uses', async () => {
+      const both = await create({ phone: '03005555556', salaryType: 'SALARY_COMMISSION', salary: '30000', commissionRate: '2', recoveryRate: '4' }).expect(201);
+      const pay = { salaryType: 'SALARY_COMMISSION', salary: '30000', commissionRate: '2', recoveryRate: '4' };
+      expect(both.body.data).toMatchObject(pay);
+      const edit = (body: object) => request(app).patch(`/api/users/${both.body.data.id}`).set('Cookie', adminCookies).send(body).expect(200);
+      expect((await edit({ name: 'Bilal Khan' })).body.data).toMatchObject(pay);
+      // One figure alone is completed from what is stored.
+      expect((await edit({ recoveryRate: '5' })).body.data).toMatchObject({ ...pay, recoveryRate: '5' });
+      expect((await edit({ salaryType: 'FIXED', salary: '40000' })).body.data).toMatchObject({ salary: '40000', commissionRate: '0', recoveryRate: '0' });
+
+      const recoveryOnly = await create({ phone: '03005555557', salaryType: 'COMMISSION', salary: '9000', recoveryRate: '4' }).expect(201);
+      expect(recoveryOnly.body.data).toMatchObject({ salaryType: 'COMMISSION', salary: '0', commissionRate: '0', recoveryRate: '4' });
     });
 
     it('keeps type and figure in step when only one of them is edited', async () => {

@@ -21,6 +21,7 @@ import { cashMethods } from '../payment-methods/payment-method.service.js';
  *                  + receipts from customers      (money in)
  *                  − payments to suppliers        (money out)
  *                  − expenses                     (money out)
+ *                  − cash given for returns       (money out)
  *                  ± finalized cash counts        (what a count corrected or put in)
  *
  * restricted to methods flagged `isCash`, and to movements on or after
@@ -38,7 +39,7 @@ import { cashMethods } from '../payment-methods/payment-method.service.js';
  */
 
 /** Where a cash movement came from. Decides the sign and how the row is labelled. */
-export type CashMovementKind = 'RECEIPT' | 'SUPPLIER_PAYMENT' | 'EXPENSE' | 'COUNT_IN' | 'COUNT_OUT';
+export type CashMovementKind = 'RECEIPT' | 'SUPPLIER_PAYMENT' | 'EXPENSE' | 'COUNT_IN' | 'COUNT_OUT' | 'RETURN';
 
 /** Whether a movement of this kind put money into the drawer. The one test of direction. */
 export const isCashIn = (kind: CashMovementKind): boolean => kind === 'RECEIPT' || kind === 'COUNT_IN';
@@ -214,7 +215,7 @@ async function resolveWindow(context: CashContext, range?: { start?: Date; end?:
 /**
  * Every cash movement in a window, as one ordered list.
  *
- * A `UNION ALL` over the four sources rather than four queries stitched
+ * A `UNION ALL` over the five sources rather than four queries stitched
  * together in JavaScript: the day book needs them interleaved by date with a
  * running balance, and merging in memory would mean paging the wrong thing.
  */
@@ -228,6 +229,12 @@ function movementsSql(context: CashContext, from?: Date, to?: Date): Prisma.Sql 
     Prisma.sql`n.status = 'FINAL'`,
     Prisma.sql`n.adjustment <> 0`,
     ...windowConditions(Prisma.sql`n."countedAt"`, from, to),
+  ]);
+  // A cancelled return's cash was never given, so it drops out of the drawer by itself.
+  const returnWindow = and([
+    Prisma.sql`r.status = 'POSTED'`,
+    Prisma.sql`r."cashPaid" > 0`,
+    ...windowConditions(Prisma.sql`r.date`, from, to),
   ]);
 
   return Prisma.sql`
@@ -291,6 +298,21 @@ function movementsSql(context: CashContext, from?: Date, to?: Date): Prisma.Sql 
     FROM "CashCount" n
     JOIN "User" u ON u.id = n."countedById"
     WHERE ${countWindow}
+
+    UNION ALL
+
+    SELECT
+      r.date,
+      'RETURN',
+      r."cashPaid",
+      c.name,
+      r."returnNumber",
+      'Cash',
+      u.name
+    FROM "SalesReturn" r
+    JOIN "User" u ON u.id = r."createdById"
+    JOIN "Customer" c ON c.id = r."customerId"
+    WHERE ${returnWindow}
   `;
 }
 

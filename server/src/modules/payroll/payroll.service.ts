@@ -1,13 +1,17 @@
-import { InvoiceStatus, Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import type { PayslipStatus, SalaryType } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
 import { conflict, notFound, unprocessable } from '../../utils/app-error.js';
-import { localDateKey, startOfDayUtc } from '../../utils/date-range.js';
+import { localDateKey } from '../../utils/date-range.js';
 import { decimalToString, toDecimal } from '../../utils/numeric.js';
 import { skipFor } from '../../utils/query.js';
 import { ensureDefaultExpenseCategories } from '../expenses/expense-category.service.js';
+import { formatMoney } from '../documents/format.js';
 import { resolvePaymentMethod } from '../payment-methods/payment-method.service.js';
+import { paysSalary } from '../users/pay.js';
+import { commissionFor } from './commission.js';
+import type { Commission, CommissionPart } from './commission.js';
 import type { CreatePayslipInput, LineKind, ListPayslipsQuery, PayPayslipInput, PayslipLineInput, UpdatePayslipInput } from './payroll.schema.js';
 
 /**
@@ -184,14 +188,17 @@ export interface EmployeePayrollRow {
   /** Zero for someone paid by commission alone. */
   baseSalary: string;
   commissionRate: string;
+  recoveryRate: string;
+  /** This month's commission so far. Null for someone paid a salary alone. */
+  commission: Commission | null;
   deductions: DeductionView[];
   /** The standing deductions that are switched on. */
   standingDeductions: string;
   /** This month's payslip, if one has been made. */
   payslip: PayslipSummaryView | null;
   /**
-   * What the pay would be before any bonus or commission: the base salary less the
-   * standing deductions. Shown until a payslip exists, then the payslip's own net
+   * What the pay would be before any bonus: the base salary and the commission so far,
+   * less the standing deductions. Shown until a payslip exists, then the payslip's own net
    * takes over.
    */
   projectedNet: string;
@@ -225,19 +232,22 @@ export async function getOverview(month: string): Promise<PayrollOverview> {
       salaryType: true,
       salary: true,
       commissionRate: true,
+      recoveryRate: true,
       role: { select: { name: true } },
       employeeDeductions: { orderBy: { createdAt: 'asc' } },
       payslips: { where: { periodMonth: month, status: { not: 'CANCELLED' } }, take: 1 },
     },
   });
 
+  const commissions = await commissionFor(users, month, await shopTimezone());
   const zero = new Prisma.Decimal(0);
   let totalNet = zero;
   let paidNet = zero;
   let withPayslip = 0;
 
   const rows: EmployeePayrollRow[] = users.map((user) => {
-    const base = user.salaryType === 'FIXED' ? user.salary : zero;
+    const base = paysSalary(user.salaryType) ? user.salary : zero;
+    const commission = commissions.get(user.id) ?? null;
     const standing = user.employeeDeductions.filter((item) => item.active).reduce((sum, item) => sum.add(item.amount), zero);
     const payslip = user.payslips[0] ?? null;
     if (payslip) {
@@ -253,6 +263,8 @@ export async function getOverview(month: string): Promise<PayrollOverview> {
       salaryType: user.salaryType,
       baseSalary: decimalToString(base),
       commissionRate: decimalToString(user.commissionRate),
+      recoveryRate: decimalToString(user.recoveryRate),
+      commission,
       deductions: user.employeeDeductions.map((item) => ({
         id: item.id,
         title: item.title,
@@ -261,7 +273,7 @@ export async function getOverview(month: string): Promise<PayrollOverview> {
       })),
       standingDeductions: decimalToString(standing),
       payslip: payslip ? toSummary(payslip) : null,
-      projectedNet: decimalToString(base.sub(standing)),
+      projectedNet: decimalToString(base.add(commission?.total ?? 0).sub(standing)),
     };
   });
 
@@ -329,15 +341,15 @@ export async function deleteDeduction(id: string): Promise<void> {
 }
 
 /**
- * Changes a fixed salary.
+ * Changes a salary.
  *
- * Only for someone paid a fixed salary: a commission-paid employee has no salary to
+ * Only for someone who is paid one: a commission-paid employee has no salary to
  * change, and switching how a person is paid is an edit to their user record.
  * Payslips already made keep the figure they were made with.
  */
 export async function setSalary(userId: string, salary: string): Promise<{ userId: string; baseSalary: string }> {
   const user = await assertEmployee(userId);
-  if (user.salaryType !== 'FIXED') {
+  if (!paysSalary(user.salaryType)) {
     throw unprocessable(`${user.name} is paid by commission, so there is no fixed salary to change here.`, {
       fieldErrors: { salary: ['Change how this person is paid from Settings → Users.'] },
     });
@@ -349,13 +361,6 @@ export async function setSalary(userId: string, salary: string): Promise<{ userI
 
 // --- Making a payslip -------------------------------------------------------------
 
-export interface SuggestedCommission {
-  amount: string;
-  salesTotal: string;
-  invoiceCount: number;
-  rate: string;
-}
-
 export interface PayslipDraft {
   userId: string;
   name: string;
@@ -366,19 +371,35 @@ export interface PayslipDraft {
   baseSalary: string;
   /** The employee's switched-on standing deductions, ready to be copied onto the payslip. */
   standingLines: PayslipLineView[];
-  /** Commission worked out from the month's sales, or null when they are not paid commission. */
-  suggestedCommission: SuggestedCommission | null;
+  /** The month's commission and what it came from, or null when they are not paid commission. */
+  commission: Commission | null;
+  /** The same as payslip lines, one for each part that earned something. */
+  commissionLines: PayslipLineView[];
+  /** The month is not over, so the commission is only what it has come to so far. */
+  monthOpen: boolean;
   /** A payslip that already exists for this month, which would stop a new one being made. */
   existing: PayslipSummaryView | null;
+}
+
+/** "Sales commission, 2% of 480,000": how it was worked out stays readable on the payslip. */
+function commissionLines(commission: Commission | null): PayslipLineView[] {
+  if (!commission) return [];
+  const line = (id: string, name: string, part: CommissionPart): PayslipLineView => ({
+    id: `commission-${id}`,
+    kind: 'COMMISSION',
+    title: `${name} commission, ${part.rate}% of ${formatMoney(part.base).replace(/\.00$/, '')}`,
+    amount: part.amount,
+  });
+  return [line('sales', 'Sales', commission.sales), line('recovery', 'Recovery', commission.recovery)].filter(
+    (entry) => entry.amount !== '0',
+  );
 }
 
 /**
  * What the "create payslip" screen starts from.
  *
- * Commission is a *suggestion*: a percentage of the month's posted sales for the
- * invoices this person booked. It is offered, not applied — the person making the
- * payslip decides — because what counts as the commission base (before or after
- * returns, which month a sale falls in) is a shop's own rule.
+ * The commission lines are filled in for the person making the payslip, who can still
+ * change or remove them: the payslip stores what was sent, not a figure worked out again.
  */
 export async function getDraft(userId: string, month: string): Promise<PayslipDraft> {
   const user = await prisma.user.findUnique({
@@ -390,6 +411,7 @@ export async function getDraft(userId: string, month: string): Promise<PayslipDr
       salaryType: true,
       salary: true,
       commissionRate: true,
+      recoveryRate: true,
       role: { select: { name: true } },
       employeeDeductions: { where: { active: true }, orderBy: { createdAt: 'asc' } },
       payslips: { where: { periodMonth: month, status: { not: 'CANCELLED' } }, take: 1 },
@@ -397,25 +419,7 @@ export async function getDraft(userId: string, month: string): Promise<PayslipDr
   });
   if (!user) throw notFound('That employee was not found.');
 
-  let suggestedCommission: SuggestedCommission | null = null;
-  if (user.commissionRate.gt(0)) {
-    const zone = await shopTimezone();
-    const [year = 0, mon = 1] = month.split('-').map(Number);
-    const start = startOfDayUtc(year, mon, 1, zone);
-    const end = startOfDayUtc(mon === 12 ? year + 1 : year, mon === 12 ? 1 : mon + 1, 1, zone);
-    const sales = await prisma.invoice.aggregate({
-      where: { orderBookerId: userId, status: InvoiceStatus.POSTED, date: { gte: start, lt: end } },
-      _sum: { total: true },
-      _count: { _all: true },
-    });
-    const salesTotal = sales._sum.total ?? new Prisma.Decimal(0);
-    suggestedCommission = {
-      salesTotal: decimalToString(salesTotal),
-      invoiceCount: sales._count._all,
-      rate: decimalToString(user.commissionRate),
-      amount: decimalToString(salesTotal.mul(user.commissionRate).div(100).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP)),
-    };
-  }
+  const commission = (await commissionFor([user], month, await shopTimezone())).get(user.id) ?? null;
 
   const existing = user.payslips[0];
   return {
@@ -425,14 +429,16 @@ export async function getDraft(userId: string, month: string): Promise<PayslipDr
     month,
     monthLabel: monthLabel(month),
     salaryType: user.salaryType,
-    baseSalary: decimalToString(user.salaryType === 'FIXED' ? user.salary : new Prisma.Decimal(0)),
+    baseSalary: decimalToString(paysSalary(user.salaryType) ? user.salary : new Prisma.Decimal(0)),
     standingLines: user.employeeDeductions.map((item, index) => ({
       id: `standing-${index}`,
       kind: 'DEDUCTION' as const,
       title: item.title,
       amount: decimalToString(item.amount),
     })),
-    suggestedCommission,
+    commission,
+    commissionLines: commissionLines(commission),
+    monthOpen: month === (await currentMonth()),
     existing: existing ? toSummary(existing) : null,
   };
 }
@@ -475,7 +481,7 @@ export async function createPayslip(
       throw conflict(`${user.name} already has a payslip for ${monthLabel(input.month)} (${already.number}).`);
     }
 
-    const base = user.salaryType === 'FIXED' ? user.salary : new Prisma.Decimal(0);
+    const base = paysSalary(user.salaryType) ? user.salary : new Prisma.Decimal(0);
     const totals = totalsOf(base, input.lines);
     assertPayable(totals.net, totals.deductions);
 

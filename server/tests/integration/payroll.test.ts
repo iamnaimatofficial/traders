@@ -317,10 +317,12 @@ suite('payroll', () => {
 
       expect(draft).toMatchObject({ name: 'Ali Raza', roleName: 'Staff', baseSalary: '50000', salaryType: 'FIXED', existing: null });
       expect(draft.standingLines).toEqual([expect.objectContaining({ kind: 'DEDUCTION', title: 'Advance', amount: '2000' })]);
-      expect(draft.suggestedCommission).toBeNull();
+      expect(draft).toMatchObject({ commission: null, commissionLines: [] });
     });
 
-    describe('suggested commission', () => {
+    describe('commission', () => {
+      const draftFor = async (userId: string, month = THIS_MONTH) =>
+        (await get(`/employees/${userId}/draft?month=${month}`).expect(200)).body.data;
       const sale = async (total: string, overrides: Record<string, unknown> = {}) => {
         const typeId = (await prisma.customerType.findFirst())?.id ?? (await createCustomerTypeRecord({ name: 'Regular' })).id;
         const customer =
@@ -344,10 +346,10 @@ suite('payroll', () => {
         await sale('1000');
         await sale('500');
 
-        const { suggestedCommission } = (await get(`/employees/${booker}/draft?month=${THIS_MONTH}`).expect(200)).body.data;
+        const { commission } = await draftFor(booker);
 
         // 2.5% of 1,500
-        expect(suggestedCommission).toEqual({ amount: '37.5', salesTotal: '1500', invoiceCount: 2, rate: '2.5' });
+        expect(commission).toMatchObject({ sales: { amount: '37.5', sold: '1500', invoiceCount: 2, rate: '2.5' }, total: '37.5' });
       });
 
       it('leaves out drafts, cancelled sales, other months and other bookers', async () => {
@@ -357,29 +359,77 @@ suite('payroll', () => {
         await sale('9000', { date: new Date('2025-01-15T10:00:00Z') });
         await sale('9000', { orderBookerId: null });
 
-        const { suggestedCommission } = (await get(`/employees/${booker}/draft?month=${THIS_MONTH}`).expect(200)).body.data;
+        const { commission } = await draftFor(booker);
 
-        expect(suggestedCommission).toMatchObject({ salesTotal: '1000', invoiceCount: 1, amount: '25' });
+        expect(commission.sales).toMatchObject({ sold: '1000', invoiceCount: 1, amount: '25' });
       });
 
       it('is rounded to the paisa, half up', async () => {
         await sale('333.33'); // 2.5% = 8.33325
 
-        const { suggestedCommission } = (await get(`/employees/${booker}/draft?month=${THIS_MONTH}`).expect(200)).body.data;
+        const { commission } = await draftFor(booker);
 
-        expect(suggestedCommission.amount).toBe('8.33');
+        expect(commission.sales.amount).toBe('8.33');
       });
 
       it('is zero, not missing, for a month with no sales', async () => {
-        const { suggestedCommission } = (await get(`/employees/${booker}/draft?month=${THIS_MONTH}`).expect(200)).body.data;
+        const { commission } = await draftFor(booker);
 
-        expect(suggestedCommission).toMatchObject({ amount: '0', salesTotal: '0', invoiceCount: 0 });
+        expect(commission.sales).toMatchObject({ amount: '0', sold: '0', invoiceCount: 0 });
       });
 
-      it('is not offered to someone with no commission rate', async () => {
-        const { suggestedCommission } = (await get(`/employees/${ali}/draft?month=${THIS_MONTH}`).expect(200)).body.data;
+      it('comes on top of a salary, for sales and recovery apart, ready to go on the payslip', async () => {
+        await prisma.user.update({
+          where: { id: booker },
+          data: { salaryType: 'SALARY_COMMISSION', salary: '30000', commissionRate: '2', recoveryRate: '4' },
+        });
+        const credit = await sale('500000', { creditAmount: '500000' });
+        // The ledger a sale on credit and a later receipt leave behind.
+        const payment = await prisma.payment.create({
+          data: { partyType: 'CUSTOMER', customerId: credit.customerId, amount: '200000', paymentMethod: 'Cash', paymentMethodId: cashId, createdById: adminId },
+        });
+        const entry = { customerId: credit.customerId, createdById: adminId };
+        await prisma.customerTransaction.create({
+          data: { ...entry, type: 'INVOICE', amount: '500000', referenceType: 'INVOICE', referenceId: credit.id, invoiceId: credit.id, createdAt: new Date(Date.now() - 60_000) },
+        });
+        await prisma.customerTransaction.create({
+          data: { ...entry, type: 'PAYMENT', amount: '-200000', referenceType: 'PAYMENT', referenceId: payment.id },
+        });
+        await post(`/employees/${booker}/deductions`, { title: 'Advance', amount: '2000' }).expect(201);
 
-        expect(suggestedCommission).toBeNull();
+        const row = (await get(`?month=${THIS_MONTH}`).expect(200)).body.data.rows.find((item: { userId: string }) => item.userId === booker);
+        expect(row).toMatchObject({
+          baseSalary: '30000',
+          commissionRate: '2',
+          recoveryRate: '4',
+          commission: { sales: { base: '500000', amount: '10000' }, recovery: { base: '200000', amount: '8000' }, total: '18000' },
+          projectedNet: '46000',
+        });
+
+        const draft = await draftFor(booker);
+        expect(draft).toMatchObject({ baseSalary: '30000', monthOpen: true });
+        expect(draft.commissionLines).toEqual([
+          { id: 'commission-sales', kind: 'COMMISSION', title: 'Sales commission, 2% of 500,000', amount: '10000' },
+          { id: 'commission-recovery', kind: 'COMMISSION', title: 'Recovery commission, 4% of 200,000', amount: '8000' },
+        ]);
+
+        const lines = [...draft.commissionLines, ...draft.standingLines].map(({ kind, title, amount }) => ({ kind, title, amount }));
+        const slip = await payslipFor(booker, lines);
+        expect(slip).toMatchObject({ salaryType: 'SALARY_COMMISSION', baseSalary: '30000', additions: '18000', netSalary: '46000' });
+        // A sale entered afterwards changes nothing on it.
+        await sale('90000');
+        expect((await get(`/payslips/${slip.id}`).expect(200)).body.data.netSalary).toBe('46000');
+
+        await put(`/employees/${booker}/salary`, { salary: '35000' }).expect(200);
+      });
+
+      it('gives no line for a part that earned nothing, and says when the month is over', async () => {
+        const draft = await draftFor(booker, PAST_MONTH);
+        expect(draft).toMatchObject({ commissionLines: [], monthOpen: false, commission: { total: '0' } });
+      });
+
+      it('is not offered to someone on a salary alone', async () => {
+        expect(await draftFor(ali)).toMatchObject({ commission: null, commissionLines: [] });
       });
     });
 

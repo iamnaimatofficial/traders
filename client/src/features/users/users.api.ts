@@ -1,6 +1,7 @@
 import { apiList, apiRequest } from '@/lib/api';
 import type { Paginated } from '@/lib/api';
 import type { RouteDay } from '@/features/recovery/recovery.api';
+import type { SalaryType } from './pay';
 
 /** The area route a user works. Named the same way the recovery screens name it. */
 export interface AssignedRoute {
@@ -9,9 +10,6 @@ export interface AssignedRoute {
   routeDay: RouteDay;
   active: boolean;
 }
-
-/** How a user is paid. Which pay figure matters follows from this. */
-export type SalaryType = 'FIXED' | 'COMMISSION';
 
 export interface ManagedUser {
   id: string;
@@ -27,10 +25,12 @@ export interface ManagedUser {
   /** ISO date. */
   joiningDate: string;
   salaryType: SalaryType;
-  /** Decimal string. Zero unless `salaryType` is FIXED. */
+  /** Decimal string. Zero when `salaryType` is COMMISSION. */
   salary: string;
-  /** Percentage of sales. Zero unless `salaryType` is COMMISSION. */
+  /** Percentage of sales. Zero when `salaryType` is FIXED, as is the next. */
   commissionRate: string;
+  /** Percentage of the money recovered on credit they sold. */
+  recoveryRate: string;
   roleId: string;
   role: { id: string; slug: string; name: string; active: boolean };
   /**
@@ -70,6 +70,7 @@ export interface CreateUserPayload {
   salaryType: SalaryType;
   salary: string;
   commissionRate: string;
+  recoveryRate: string;
   password: string;
   roleId: string;
   /** Area routes to assign. Only accepted for a role that can book orders. */

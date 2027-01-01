@@ -116,6 +116,8 @@ export interface LedgerEntry {
   referenceType: string | null;
   referenceId: string | null;
   invoiceNumber: string | null;
+  /** Set on a return and on its cancellation. */
+  returnNumber?: string | null;
   notes: string | null;
   createdByName: string;
   createdAt: string;

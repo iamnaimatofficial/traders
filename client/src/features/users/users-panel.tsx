@@ -16,6 +16,7 @@ import { formatDateTime, formatMoney } from '@/lib/format';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
 import { useCurrentUser } from '@/features/auth/session';
 import { fetchRoles, rolesQueryKey } from '@/features/roles/roles.api';
+import { paysSalary, ratesText } from './pay';
 import { fetchUsers, usersQueryKey } from './users.api';
 import type { ManagedUser, UsersQuery } from './users.api';
 import { UserFormDialog } from './user-form-dialog';
@@ -93,13 +94,7 @@ export function UsersPanel() {
       align: 'right',
       className: 'tabular whitespace-nowrap',
       render: (row) =>
-        row.salaryType === 'COMMISSION' ? (
-          <span>
-            {row.commissionRate}% <span className="text-xs text-muted-foreground">commission</span>
-          </span>
-        ) : (
-          <span>{formatMoney(row.salary, currency)}</span>
-        ),
+        [paysSalary(row.salaryType) ? formatMoney(row.salary, currency) : '', ratesText(row)].filter(Boolean).join(' + '),
     },
     {
       key: 'role',
