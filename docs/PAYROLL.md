@@ -1,6 +1,6 @@
 # Payroll
 
-Salaries, standing deductions and payslips for the staff. Found under **Records →
+Salaries, standing deductions and payslips for the staff. Found under **People →
 Payroll**. It is private by design: nobody sees pay until an administrator grants
 them one of the two payroll permissions.
 

@@ -6,7 +6,7 @@ came in and went out through each account.
 
 - **Set up the accounts** in **Settings → Reference data → Bank accounts**. You need both
   *Manage reference data* (to open the tab) and *Manage business settings* (to see the panel).
-- **See the totals** on **Bank accounts** in the sidebar, under **Operations**, for anyone with
+- **See the totals** on **Bank accounts** in the sidebar, under **Money**, for anyone with
   the *View payments* permission.
 
 ## Setting up your accounts

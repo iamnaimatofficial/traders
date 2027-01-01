@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { Route, Routes } from 'react-router-dom';
 import { AppShell } from './app-shell';
 import { renderWithProviders } from '@/test/render';
@@ -28,7 +29,7 @@ afterEach(() => {
   stub = undefined;
 });
 
-const open = (routes: RouteMap = {}) => {
+const open = (routes: RouteMap = {}, route = '/sales-invoices') => {
   stub = stubFetch({ 'GET /api/auth/me': dataResponse(user), ...routes });
   return renderWithProviders(
     <Routes>
@@ -36,7 +37,7 @@ const open = (routes: RouteMap = {}) => {
         <Route path="*" element={<p>A screen</p>} />
       </Route>
     </Routes>,
-    { route: '/sales-invoices', user },
+    { route, user },
   );
 };
 
@@ -79,6 +80,159 @@ describe('the sidebar', () => {
 
     const nav = screen.getByRole('navigation', { name: 'Primary' });
     expect(scrolled.mock.contexts).toContain(within(nav).getByRole('link', { name: 'Sales invoices' }));
+  });
+});
+
+/** What each part of the menu lists, top to bottom, headings included. */
+const nav = () => within(screen.getByRole('navigation', { name: 'Primary' }));
+const pagesIn = (group: string) =>
+  within(nav().getByRole('list', { name: group }))
+    .getAllByRole('link')
+    .map((link) => link.textContent);
+
+describe('the groups in the sidebar', () => {
+  it('sorts the screens by the job they belong to', () => {
+    open();
+
+    expect(pagesIn('Sales')).toEqual(['Sales invoices', 'Sales returns', 'Book order', 'Booked orders']);
+    expect(pagesIn('Money')).toEqual(['Payments & credits', 'Recovery', 'Bank accounts', 'Expenses']);
+    expect(pagesIn('Inventory')).toEqual(['Products', 'Stock', 'Suppliers']);
+    expect(pagesIn('People')).toEqual(['Customers', 'Payroll', 'Staff map']);
+    expect(nav().getAllByRole('link').slice(0, 2).map((link) => link.textContent)).toEqual(['Dashboard', 'Reports']);
+  });
+
+  it('folds a group away, and brings it back', async () => {
+    open();
+    const people = nav().getByRole('button', { name: 'People' });
+    expect(people).toHaveAttribute('aria-expanded', 'true');
+
+    await userEvent.click(people);
+    expect(people).toHaveAttribute('aria-expanded', 'false');
+    expect(nav().queryByRole('link', { name: 'Customers' })).toBeNull();
+
+    await userEvent.click(people);
+    expect(nav().getByRole('link', { name: 'Customers' })).toBeInTheDocument();
+  });
+
+  it('remembers what was folded the next time the app opens', async () => {
+    const first = open();
+    await userEvent.click(nav().getByRole('button', { name: 'Inventory' }));
+    first.unmount();
+    stub?.restore();
+
+    open();
+    expect(nav().getByRole('button', { name: 'Inventory' })).toHaveAttribute('aria-expanded', 'false');
+    expect(nav().queryByRole('link', { name: 'Stock' })).toBeNull();
+    expect(nav().getByRole('link', { name: 'Payroll' })).toBeInTheDocument();
+  });
+
+  it('opens every group when what was remembered cannot be read', () => {
+    localStorage.setItem('nt.sidebar.folded', '{broken');
+    open();
+
+    expect(nav().getByRole('button', { name: 'Sales' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('keeps the page you are on in sight when its group is folded', async () => {
+    open({}, '/sales-invoices/abc');
+    await userEvent.click(nav().getByRole('button', { name: 'Sales' }));
+
+    expect(pagesIn('Sales')).toEqual(['Sales invoices']);
+  });
+
+  it('shows on a folded group what is waiting inside it', async () => {
+    open({
+      'GET /api/recovery/attention': dataResponse({ count: 5 }),
+    });
+    await nav().findByRole('link', { name: /5 customers need a visit/ });
+    const money = nav().getByRole('button', { name: 'Money' });
+
+    await userEvent.click(money);
+    expect(money).toHaveAccessibleName('Money: 5 customers need a visit');
+    expect(within(money).getByText('5')).toBeInTheDocument();
+  });
+});
+
+describe('the collapsed sidebar', () => {
+  const collapse = () => userEvent.click(screen.getByRole('button', { name: 'Collapse navigation' }));
+
+  it('keeps the count on the icon', async () => {
+    open({ 'GET /api/recovery/attention': dataResponse({ count: 5 }) });
+    await collapse();
+
+    const recovery = await nav().findByRole('link', { name: 'Recovery: 5 customers need a visit' });
+    expect(within(recovery).getByText('5').closest('[class*="lg:hidden"], .sr-only')).toBeNull();
+  });
+
+  it('names the icon under the pointer, and what is waiting there', async () => {
+    open({ 'GET /api/recovery/attention': dataResponse({ count: 5 }) });
+    await collapse();
+    const recovery = await nav().findByRole('link', { name: /5 customers need a visit/ });
+
+    await userEvent.hover(recovery);
+    expect(screen.getByTestId('nav-tip')).toHaveTextContent('Recovery5 customers need a visit');
+
+    await userEvent.unhover(recovery);
+    expect(screen.queryByTestId('nav-tip')).toBeNull();
+  });
+
+  it('forgets the name it was showing when it is opened and closed from the keyboard', async () => {
+    open();
+    await collapse();
+    await userEvent.hover(nav().getByRole('link', { name: 'Stock' }));
+    fireEvent.keyDown(document.body, { key: 'b', ctrlKey: true });
+    await userEvent.unhover(nav().getByRole('link', { name: 'Stock' }));
+    fireEvent.keyDown(document.body, { key: 'b', ctrlKey: true });
+
+    expect(screen.queryByTestId('nav-tip')).toBeNull();
+  });
+
+  it('shows the screens of a folded group too, since there is no heading to open', async () => {
+    open();
+    await userEvent.click(nav().getByRole('button', { name: 'People' }));
+    await collapse();
+
+    expect(nav().getByRole('link', { name: 'Customers' })).toBeInTheDocument();
+  });
+
+  it('opens and closes with Ctrl+B', async () => {
+    open();
+
+    fireEvent.keyDown(document.body, { key: 'b', ctrlKey: true });
+    expect(screen.getByRole('button', { name: 'Expand navigation' })).toBeInTheDocument();
+    await waitFor(() => expect(localStorage.getItem('nt.sidebar.collapsed')).toBe('1'));
+
+    fireEvent.keyDown(document.body, { key: 'b', ctrlKey: true });
+    expect(screen.getByRole('button', { name: 'Collapse navigation' })).toBeInTheDocument();
+
+    // Ctrl+Shift+B is the browser's own.
+    fireEvent.keyDown(document.body, { key: 'B', ctrlKey: true, shiftKey: true });
+    expect(screen.getByRole('button', { name: 'Collapse navigation' })).toBeInTheDocument();
+  });
+
+  it('leaves the drawer on a phone with its names and groups', async () => {
+    localStorage.setItem('nt.sidebar.collapsed', '1');
+    open();
+    await userEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
+
+    const drawer = within(screen.getByRole('dialog', { name: 'Navigation' }));
+    expect(drawer.getByRole('button', { name: 'Sales' })).toBeInTheDocument();
+    expect(drawer.getByText('Sales invoices')).not.toHaveClass('sr-only');
+  });
+});
+
+describe('the drawer on a phone', () => {
+  it('stays open while a group is folded, and closes once a screen is chosen', async () => {
+    open();
+    await userEvent.click(screen.getByRole('button', { name: 'Open navigation' }));
+    const drawer = within(screen.getByRole('dialog', { name: 'Navigation' }));
+
+    await userEvent.click(drawer.getByRole('button', { name: 'People' }));
+    expect(screen.getByRole('dialog', { name: 'Navigation' })).toBeInTheDocument();
+    expect(drawer.queryByRole('link', { name: 'Customers' })).toBeNull();
+
+    await userEvent.click(drawer.getByRole('link', { name: 'Stock' }));
+    expect(screen.queryByRole('dialog', { name: 'Navigation' })).toBeNull();
   });
 });
 
