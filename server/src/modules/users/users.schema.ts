@@ -9,9 +9,11 @@ import {
   passwordField,
   phoneField,
 } from '../auth/auth.schema.js';
-import { isPositive, moneyField } from '../../utils/numeric.js';
+import { moneyField } from '../../utils/numeric.js';
 import { hasAnyChange, listQuerySchemaWith } from '../../utils/query.js';
 import { whenMissing } from '../../utils/zod-messages.js';
+import { payProblem } from './pay.js';
+import type { PayFigures } from './pay.js';
 
 export { idParamSchema } from '../../utils/query.js';
 
@@ -40,11 +42,11 @@ const routeIdsField = z
   .max(50, 'A user may hold at most 50 routes.')
   .transform((values) => [...new Set(values)]);
 
-/** A percentage of sales. Bounded at 100 — nobody earns more than the sale. */
-const commissionRateField = moneyField('Commission rate').refine(
-  (value) => Number(value) <= 100,
-  'Commission rate cannot be more than 100%.',
-);
+/** A percentage of money sold or recovered. Bounded at 100 — nobody earns more than that money. */
+const rateField = (label: string) =>
+  moneyField(label).refine((value) => Number(value) <= 100, `${label} cannot be more than 100%.`);
+const commissionRateField = rateField('Percentage on sales');
+const recoveryRateField = rateField('Percentage on recovery');
 
 /**
  * Backdating a joining date is allowed — the common case for this field is
@@ -59,37 +61,23 @@ const payShape = {
   salaryType: z.nativeEnum(SalaryType).default(SalaryType.FIXED),
   salary: moneyField('Salary').default('0'),
   commissionRate: commissionRateField.default('0'),
+  recoveryRate: recoveryRateField.default('0'),
 };
 
 /**
  * Whichever pay figure the chosen type depends on must actually be set.
  *
- * Both columns default to 0 and both are always stored, so without this a user
+ * The columns default to 0 and are always stored, so without this a user
  * can be saved as "paid by commission" with a commission of zero — a record
  * that looks complete, passes every check, and pays nobody. The error is
  * attached to the field the operator has to fix, not to the form as a whole.
  */
-function requirePayForType<T extends { salaryType: SalaryType; salary: string; commissionRate: string }>(
-  value: T,
-  ctx: z.RefinementCtx,
-): void {
+function requirePayForType(value: PayFigures, ctx: z.RefinementCtx): void {
   // Only once everything else about the user is right. Zod 4 would run this beside the other
   // field errors, burying "enter a salary" in a form that is wrong in five other places.
   if (ctx.issues.length > 0) return;
-  if (value.salaryType === SalaryType.FIXED && !isPositive(value.salary)) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['salary'],
-      message: 'Enter a salary for a fixed-salary user.',
-    });
-  }
-  if (value.salaryType === SalaryType.COMMISSION && !isPositive(value.commissionRate)) {
-    ctx.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ['commissionRate'],
-      message: 'Enter a commission rate for a commission-paid user.',
-    });
-  }
+  const problem = payProblem(value);
+  if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [problem.field], message: problem.message });
 }
 
 export const createUserSchema = z
@@ -132,6 +120,7 @@ export const updateUserSchema = z
     salaryType: z.nativeEnum(SalaryType).optional(),
     salary: moneyField('Salary').optional(),
     commissionRate: commissionRateField.optional(),
+    recoveryRate: recoveryRateField.optional(),
   })
   .refine(hasAnyChange, { message: 'No changes were supplied.' })
   .superRefine((value, ctx) => {
@@ -145,6 +134,7 @@ export const updateUserSchema = z
         salaryType: value.salaryType,
         salary: value.salary ?? '0',
         commissionRate: value.commissionRate ?? '0',
+        recoveryRate: value.recoveryRate ?? '0',
       },
       ctx,
     );

@@ -86,7 +86,7 @@ function describe(type: LedgerEntryType, referenceType: string | null, party: Le
     case LedgerEntryType.ADJUSTMENT:
       return 'Balance adjustment';
     case LedgerEntryType.REVERSAL:
-      return 'Reversal (cancelled sale)';
+      return referenceType === 'SALES_RETURN' ? 'Reversal (cancelled return)' : 'Reversal (cancelled sale)';
     default:
       return type;
   }
@@ -97,7 +97,8 @@ interface RawRow {
   amount: string;
   runningBalance: string;
   referenceType: string | null;
-  invoiceNumber: string | null;
+  /** The invoice's or the return's number. */
+  documentNumber: string | null;
   notes: string | null;
   createdByName: string;
   createdAt: Date;
@@ -136,8 +137,12 @@ export async function buildStatement(
 
   const ledger = isCustomer ? Prisma.sql`"CustomerTransaction"` : Prisma.sql`"SupplierTransaction"`;
   const foreignKey = isCustomer ? Prisma.sql`"customerId"` : Prisma.sql`"supplierId"`;
-  const invoiceJoin = isCustomer ? Prisma.sql`LEFT JOIN "Invoice" i ON i.id = t."invoiceId"` : Prisma.empty;
-  const invoiceNumber = isCustomer ? Prisma.sql`i."invoiceNumber"` : Prisma.sql`NULL::text`;
+  const documentJoin = isCustomer
+    ? Prisma.sql`
+      LEFT JOIN "Invoice" i ON i.id = t."invoiceId"
+      LEFT JOIN "SalesReturn" s ON t."referenceType" = 'SALES_RETURN' AND s.id = t."referenceId"`
+    : Prisma.empty;
+  const documentNumber = isCustomer ? Prisma.sql`COALESCE(i."invoiceNumber", s."returnNumber")` : Prisma.sql`NULL::text`;
 
   // The running balance is the cumulative sum from the account's first entry, taken
   // *before* the date filter, so a statement for September opens on what August
@@ -149,14 +154,14 @@ export async function buildStatement(
         t.amount::text      AS "amount",
         SUM(t.amount) OVER (ORDER BY t."createdAt" ASC, t.id ASC ROWS UNBOUNDED PRECEDING)::text AS "runningBalance",
         t."referenceType"   AS "referenceType",
-        ${invoiceNumber}    AS "invoiceNumber",
+        ${documentNumber}   AS "documentNumber",
         t.notes             AS "notes",
         u.name              AS "createdByName",
         t."createdAt"       AS "createdAt",
         t.id                AS "id"
       FROM ${ledger} t
       JOIN "User" u ON u.id = t."createdById"
-      ${invoiceJoin}
+      ${documentJoin}
       WHERE t.${foreignKey} = ${partyId}::uuid
     ) AS ordered
     ORDER BY "createdAt" ASC, "id" ASC
@@ -192,7 +197,7 @@ export async function buildStatement(
     return {
       date: row.createdAt,
       description: describe(row.type, row.referenceType, party),
-      reference: row.invoiceNumber ?? '',
+      reference: row.documentNumber ?? '',
       charge: amount.gt(0) ? decimalToString(amount) : null,
       payment: amount.lt(0) ? decimalToString(amount.neg()) : null,
       balance: normaliseDecimalString(row.runningBalance),

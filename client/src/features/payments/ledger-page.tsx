@@ -140,6 +140,7 @@ export function LedgerPage() {
                 {row.invoiceNumber}
               </Link>
             )}
+            {row.returnNumber && <span className="ml-2 font-mono text-xs">{row.returnNumber}</span>}
           </span>
           {row.notes && <span className="block text-xs text-muted-foreground">{row.notes}</span>}
         </>

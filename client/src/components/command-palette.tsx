@@ -1,13 +1,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { CornerDownLeft, Plus, ReceiptText, Search } from 'lucide-react';
+import { CornerDownLeft, Plus, ReceiptText, Search, Undo2 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/cn';
 import { formatDate, formatMoney } from '@/lib/format';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { fetchInvoices } from '@/features/invoices/invoices.api';
 import { PERMISSIONS } from '@/features/auth/permissions';
+import type { Permission } from '@/features/auth/permissions';
 import { visibleSettingsGroups } from '@/features/settings/settings-sections';
 import { useSettingsAccess } from '@/features/settings/use-settings-access';
 import { NAV_GROUPS } from './nav-model';
@@ -126,12 +127,13 @@ function PaletteContent({ onClose, canSee }: { onClose: () => void; canSee: (ite
 
   const actions = useMemo<Command[]>(() => {
     const term = query.trim().toLowerCase();
-    const all: Command[] = [
-      { id: 'action:new-sale', label: 'New sale', icon: Plus, to: '/sales-invoices/new', hint: 'Action' },
+    // Each is offered only to somebody who can do it.
+    const all: (Command & { needs: Permission })[] = [
+      { id: 'action:new-sale', label: 'New sale', icon: Plus, to: '/sales-invoices/new', hint: 'Action', needs: PERMISSIONS.INVOICES_CREATE },
+      { id: 'action:new-return', label: 'New return', icon: Undo2, to: '/sales-returns/new', hint: 'Action', needs: PERMISSIONS.RETURNS_CREATE },
     ];
-    // Selling is offered only to somebody who can sell.
     return all
-      .filter(() => canSee({ to: '', label: '', icon: Plus, available: true, anyOf: [PERMISSIONS.INVOICES_CREATE] }))
+      .filter((command) => canSee({ to: '', label: '', icon: command.icon, available: true, anyOf: [command.needs] }))
       .filter((command) => term === '' || command.label.toLowerCase().includes(term));
   }, [query, canSee]);
 

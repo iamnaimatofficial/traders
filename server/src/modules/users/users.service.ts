@@ -1,11 +1,11 @@
-import { SalaryType } from '@prisma/client';
-import type { Prisma, RouteDay } from '@prisma/client';
-import { decimalToString, isPositive } from '../../utils/numeric.js';
+import type { Prisma, RouteDay, SalaryType } from '@prisma/client';
+import { decimalToString } from '../../utils/numeric.js';
 import { prisma } from '../../config/prisma.js';
 import { logger } from '../../config/logger.js';
 import { duplicateField, notFound, unprocessable } from '../../utils/app-error.js';
 import { hashPassword } from '../auth/auth.service.js';
 import { PERMISSIONS } from '../roles/permissions.js';
+import { payColumns, payProblem } from './pay.js';
 import type { CreateUserInput, ListUsersQuery, UpdateUserInput } from './users.schema.js';
 
 /**
@@ -35,6 +35,7 @@ const userSelect = {
   salaryType: true,
   salary: true,
   commissionRate: true,
+  recoveryRate: true,
   roleId: true,
   active: true,
   lastLoginAt: true,
@@ -75,6 +76,8 @@ export interface UserView {
   salary: string;
   /** Percentage of sales, 0–100. */
   commissionRate: string;
+  /** Percentage of the money recovered on credit they sold, 0–100. */
+  recoveryRate: string;
   roleId: string;
   role: { id: string; slug: string; name: string; active: boolean };
   /**
@@ -105,6 +108,7 @@ function toView(row: UserRow): UserView {
     salaryType: row.salaryType,
     salary: decimalToString(row.salary),
     commissionRate: decimalToString(row.commissionRate),
+    recoveryRate: decimalToString(row.recoveryRate),
     roleId: row.roleId,
     role: { id: row.role.id, slug: row.role.slug, name: row.role.name, active: row.role.active },
     canBookOrders: permissions.includes(PERMISSIONS.ORDERS_BOOK),
@@ -226,20 +230,6 @@ async function assertIdentifiersFree(
   }
 }
 
-/**
- * The pay columns to write, with the irrelevant one forced to zero.
- *
- * Both are always stored, so a user switched from commission to a fixed salary
- * would otherwise keep their old percentage sitting in the row: invisible on a
- * form that no longer shows it, and waiting to be picked up by anything that
- * later calculates commission. Zeroing on write means the row can only ever
- * describe one pay arrangement — the one that was chosen.
- */
-function payColumns(salaryType: SalaryType, salary: string, commissionRate: string) {
-  return salaryType === SalaryType.FIXED
-    ? { salaryType, salary, commissionRate: '0' }
-    : { salaryType, salary: '0', commissionRate };
-}
 
 export async function listUsers(query: ListUsersQuery): Promise<ListUsersResult> {
   const where: Prisma.UserWhereInput = {
@@ -292,7 +282,7 @@ export async function createUser(input: CreateUserInput): Promise<UserView> {
         address: input.address,
         cnic: input.cnic,
         joiningDate: input.joiningDate ?? new Date(),
-        ...payColumns(input.salaryType, input.salary, input.commissionRate),
+        ...payColumns(input),
         roleId: input.roleId,
         active: input.active,
         passwordHash,
@@ -333,6 +323,7 @@ export async function updateUser(id: string, input: UpdateUserInput, actingUserI
       salaryType: true,
       salary: true,
       commissionRate: true,
+      recoveryRate: true,
       role: { select: { permissions: { select: { permission: true } } } },
     },
   });
@@ -404,9 +395,9 @@ export async function updateUser(id: string, input: UpdateUserInput, actingUserI
   /**
    * Pay is only resolved when the request actually touches it.
    *
-   * The pair still has to agree afterwards — a request naming only the type, or
-   * only the figure, is completed from what is stored — but a request that
-   * mentions neither must leave the columns alone and skip the check entirely.
+   * They still have to agree afterwards — a request naming only the type, or
+   * only a figure, is completed from what is stored — but a request that
+   * mentions none must leave the columns alone and skip the check entirely.
    *
    * Without that guard the rule applies retroactively: every user created
    * before this feature carries the column default of FIXED with a salary of 0,
@@ -416,26 +407,21 @@ export async function updateUser(id: string, input: UpdateUserInput, actingUserI
    * making it can see the fields.
    */
   const touchesPay =
-    input.salaryType !== undefined || input.salary !== undefined || input.commissionRate !== undefined;
+    input.salaryType !== undefined ||
+    input.salary !== undefined ||
+    input.commissionRate !== undefined ||
+    input.recoveryRate !== undefined;
 
   let nextPay: ReturnType<typeof payColumns> | undefined;
   if (touchesPay) {
-    const nextSalaryType = input.salaryType ?? target.salaryType;
-    nextPay = payColumns(
-      nextSalaryType,
-      input.salary ?? decimalToString(target.salary),
-      input.commissionRate ?? decimalToString(target.commissionRate),
-    );
-    if (nextSalaryType === SalaryType.FIXED && !isPositive(nextPay.salary)) {
-      throw unprocessable('Enter a salary for a fixed-salary user.', {
-        fieldErrors: { salary: ['Enter a salary greater than zero.'] },
-      });
-    }
-    if (nextSalaryType === SalaryType.COMMISSION && !isPositive(nextPay.commissionRate)) {
-      throw unprocessable('Enter a commission rate for a commission-paid user.', {
-        fieldErrors: { commissionRate: ['Enter a commission rate greater than zero.'] },
-      });
-    }
+    nextPay = payColumns({
+      salaryType: input.salaryType ?? target.salaryType,
+      salary: input.salary ?? decimalToString(target.salary),
+      commissionRate: input.commissionRate ?? decimalToString(target.commissionRate),
+      recoveryRate: input.recoveryRate ?? decimalToString(target.recoveryRate),
+    });
+    const problem = payProblem(nextPay);
+    if (problem) throw unprocessable(problem.message, { fieldErrors: { [problem.field]: [problem.message] } });
   }
 
   const passwordHash = input.password === undefined ? undefined : await hashPassword(input.password);

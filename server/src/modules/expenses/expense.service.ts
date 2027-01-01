@@ -5,6 +5,7 @@ import { logger } from '../../config/logger.js';
 import { conflict, notFound, unprocessable } from '../../utils/app-error.js';
 import { decimalToString, normaliseDecimalString, toDecimal } from '../../utils/numeric.js';
 import { startOfDayUtc } from '../../utils/date-range.js';
+import { returnFigures } from '../sales-returns/return-figures.js';
 import { utcInstant } from '../../utils/sql.js';
 import type { CreateExpenseInput, ExpenseSummaryQuery, ListExpensesQuery, UpdateExpenseInput } from './expense.schema.js';
 
@@ -252,16 +253,22 @@ export interface ExpenseSummary {
   timezone: string;
   /** Human summary of the range applied, e.g. `2026-09-01 to 2026-09-30`. */
   rangeLabel: string;
-  /** Sales in the period: posted invoice totals, every discount already off. */
+  /** Posted invoice totals, every discount already off. */
+  sales: string;
+  /** What customers were given back for goods brought back in the period. */
+  returns: string;
+  /** `sales − returns`. */
   revenue: string;
-  /** Cost of the goods those sales moved, at the cost captured on each line. */
+  /** Cost of the goods sold, at the cost captured on each line, less those brought back. */
   costOfGoodsSold: string;
   /** `revenue − costOfGoodsSold`. */
   grossProfit: string;
+  /** Cost of returned goods that could not go back to stock. */
+  returnsLost: string;
   /** Total expenses in the period. */
   expenses: string;
   expenseCount: number;
-  /** `grossProfit − expenses`. The figure the owner actually asked for. */
+  /** `grossProfit − returnsLost − expenses`. The figure the owner actually asked for. */
   netProfit: string;
   /** Largest first, so the biggest cost is the first thing read. */
   byCategory: { categoryId: string; categoryName: string; amount: string; count: number }[];
@@ -292,7 +299,7 @@ export async function getExpenseSummary(query: ExpenseSummaryQuery): Promise<Exp
   if (range.end) expenseConditions.push(Prisma.sql`e.date < ${utcInstant(range.end)}`);
   const expenseWhere = expenseConditions.length > 0 ? Prisma.join(expenseConditions, ' AND ') : Prisma.sql`TRUE`;
 
-  const [expenseTotals, revenueTotals, cogs, byCategory] = await Promise.all([
+  const [expenseTotals, salesTotals, cogs, returned, byCategory] = await Promise.all([
     prisma.expense.aggregate({ where, _sum: { amount: true }, _count: { _all: true } }),
 
     prisma.invoice.aggregate({
@@ -312,6 +319,8 @@ export async function getExpenseSummary(query: ExpenseSummaryQuery): Promise<Exp
       WHERE ${invoiceWhere}
     `,
 
+    returnFigures(range),
+
     prisma.$queryRaw<{ categoryId: string; categoryName: string; amount: string; count: number }[]>`
       SELECT
         c.id::text            AS "categoryId",
@@ -327,20 +336,24 @@ export async function getExpenseSummary(query: ExpenseSummaryQuery): Promise<Exp
   ]);
 
   const expenses = expenseTotals._sum.amount ?? new Prisma.Decimal(0);
-  const revenue = revenueTotals._sum.total ?? new Prisma.Decimal(0);
-  const cost = toDecimal(cogs[0]?.cost ?? '0');
+  const sales = salesTotals._sum.total ?? new Prisma.Decimal(0);
+  const revenue = sales.sub(returned.amount);
+  const cost = toDecimal(cogs[0]?.cost ?? '0').sub(returned.cost);
   const grossProfit = revenue.sub(cost);
 
   return {
     currency: business.currency,
     timezone: business.timezone,
     rangeLabel: range.label,
+    sales: decimalToString(sales),
+    returns: decimalToString(returned.amount),
     revenue: decimalToString(revenue),
     costOfGoodsSold: decimalToString(cost),
     grossProfit: decimalToString(grossProfit),
+    returnsLost: decimalToString(returned.lost),
     expenses: decimalToString(expenses),
     expenseCount: expenseTotals._count._all,
-    netProfit: decimalToString(grossProfit.sub(expenses)),
+    netProfit: decimalToString(grossProfit.sub(returned.lost).sub(expenses)),
     byCategory: byCategory.map((row) => ({
       categoryId: row.categoryId,
       categoryName: row.categoryName,

@@ -47,6 +47,11 @@ export async function recoveryByBooker(range: { start?: Date; end?: Date }): Pro
     WHERE (i.id IS NULL OR i.status = 'POSTED'::"InvoiceStatus")
       -- Money taken with a sale is already netted out of that sale's credit.
       AND NOT (t.type = 'PAYMENT'::"LedgerEntryType" AND t."invoiceId" IS NOT NULL)
+      -- Nor did a cancelled return happen.
+      AND NOT EXISTS (
+        SELECT 1 FROM "SalesReturn" s
+        WHERE t."referenceType" = 'SALES_RETURN' AND s.id = t."referenceId" AND s.status = 'CANCELLED'
+      )
     ORDER BY t."customerId", t."createdAt", t.id
   `;
 

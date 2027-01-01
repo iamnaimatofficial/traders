@@ -97,9 +97,12 @@ suite('/api/dashboard', () => {
       expect(response.body.data.payables).toEqual({ total: '0', parties: 0 });
       expect(response.body.data.recentInvoices).toEqual([]);
       const noProfit = {
+        sales: '0',
+        returns: '0',
         revenue: '0',
         costOfGoodsSold: '0',
         grossProfit: '0',
+        returnsLost: '0',
         expenses: '0',
         expenseCount: 0,
         netProfit: '0',
@@ -203,9 +206,12 @@ suite('/api/dashboard', () => {
 
       const { profit } = (await summary()).body.data;
       const expected = {
+        sales: '2000',
+        returns: '0',
         revenue: '2000',
         costOfGoodsSold: '200',
         grossProfit: '1800',
+        returnsLost: '0',
         expenses: '500',
         expenseCount: 1,
         netProfit: '1300',
@@ -599,9 +605,12 @@ suite('/api/dashboard', () => {
       const response = await request(app).get('/api/dashboard/charts?days=7').set('Cookie', adminCookies).expect(200);
 
       expect(response.body.data.profitSummary).toMatchObject({
+        sales: '2000',
+        returns: '0',
         revenue: '2000',
         costOfGoodsSold: '200',
         grossProfit: '1800',
+        returnsLost: '0',
         expenses: '500',
         expenseCount: 1,
         netProfit: '1300',

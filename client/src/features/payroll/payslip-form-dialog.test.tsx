@@ -27,7 +27,9 @@ const draft = (overrides: Partial<PayslipDraft> = {}): PayslipDraft => ({
   salaryType: 'FIXED',
   baseSalary: '50000',
   standingLines: [{ id: 'standing-0', kind: 'DEDUCTION', title: 'Advance recovery', amount: '2000' }],
-  suggestedCommission: null,
+  commission: null,
+  commissionLines: [],
+  monthOpen: false,
   existing: null,
   ...overrides,
 });
@@ -224,37 +226,80 @@ describe('PayslipFormDialog — creating', () => {
     expect(screen.getByText(/at most 24 lines/i)).toBeInTheDocument();
   });
 
-  describe('suggested commission', () => {
-    const suggestion = { amount: '37500', salesTotal: '1500000', invoiceCount: 42, rate: '2.5' };
+  describe('commission', () => {
+    const earned = draft({
+      salaryType: 'SALARY_COMMISSION',
+      baseSalary: '30000',
+      commission: {
+        sales: { sold: '500000', returned: '20000', invoiceCount: 12, base: '480000', rate: '2', amount: '9600' },
+        recovery: { base: '200000', rate: '4', amount: '8000' },
+        total: '17600',
+      },
+      commissionLines: [
+        { id: 'commission-sales', kind: 'COMMISSION', title: 'Sales commission, 2% of 480,000', amount: '9600' },
+        { id: 'commission-recovery', kind: 'COMMISSION', title: 'Recovery commission, 4% of 200,000', amount: '8000' },
+      ],
+    });
 
-    it('is offered with how it was worked out, and added only when asked', async () => {
-      render({ [DRAFT]: dataResponse(draft({ standingLines: [], suggestedCommission: suggestion })) });
+    it('is already on the payslip, sales and recovery apart, with how it was worked out', async () => {
+      render({ [DRAFT]: dataResponse(earned), 'POST /api/payroll/payslips': dataResponse(created, 201) });
 
-      expect(await screen.findByText(/suggested commission/i)).toBeInTheDocument();
-      expect(screen.getByText(/2\.5% of .*1,500,000\.00 in sales across 42 invoices/i)).toBeInTheDocument();
+      expect(await screen.findByLabelText('Line 1 title')).toHaveValue('Sales commission, 2% of 480,000');
+      expect(screen.getByLabelText('Line 2 amount')).toHaveValue('8000');
+      expect(screen.getByLabelText('Line 3 title')).toHaveValue('Advance recovery');
+      // 30,000 + 9,600 + 8,000 − 2,000
+      expect(net()).toHaveTextContent('45,600.00');
+      const note = screen.getByRole('status');
+      expect(note).toHaveTextContent(/500,000\.00 sold on 12 invoices, less .*20,000\.00 returned/i);
+      expect(note).toHaveTextContent(/recovery: .*200,000\.00/i);
+      expect(note).not.toHaveTextContent(/up to today/i);
+
+      await userEvent.click(screen.getByRole('button', { name: /create payslip/i }));
+      await waitFor(() => expect(postBody()).toBeDefined());
+      expect(postBody().lines).toHaveLength(3);
+    });
+
+    it('can be taken off, like any other line', async () => {
+      render({ [DRAFT]: dataResponse(earned) });
+      await screen.findByLabelText('Line 1 title');
+
+      await userEvent.click(screen.getByRole('button', { name: /remove line 2/i }));
+
+      expect(net()).toHaveTextContent('37,600.00');
+    });
+
+    it('says it counts only up to today while the month is running', async () => {
+      render({ [DRAFT]: dataResponse({ ...earned, monthOpen: true }) });
+
+      expect(await screen.findByText(/this month is not over, so the commission counts up to today/i)).toBeInTheDocument();
+    });
+
+    it('says so when nothing was sold or recovered', async () => {
+      render({
+        [DRAFT]: dataResponse(
+          draft({
+            ...earned,
+            standingLines: [],
+            commissionLines: [],
+            monthOpen: true,
+            commission: {
+              sales: { sold: '0', returned: '0', invoiceCount: 0, base: '0', rate: '2', amount: '0' },
+              recovery: { base: '0', rate: '4', amount: '0' },
+              total: '0',
+            },
+          }),
+        ),
+      });
+
+      expect(await screen.findByText(/no commission so far/i)).toBeInTheDocument();
       expect(screen.queryByLabelText('Line 1 title')).not.toBeInTheDocument();
-
-      await userEvent.click(screen.getByRole('button', { name: /add it/i }));
-
-      expect(screen.getByLabelText('Line 1 type')).toHaveValue('COMMISSION');
-      expect(screen.getByLabelText('Line 1 title')).toHaveValue('Sales commission');
-      expect(screen.getByLabelText('Line 1 amount')).toHaveValue('37500');
-      // Once added it is no longer offered.
-      expect(screen.queryByText(/suggested commission/i)).not.toBeInTheDocument();
     });
 
-    it('says there is none to suggest when no sales were booked', async () => {
-      render({ [DRAFT]: dataResponse(draft({ standingLines: [], suggestedCommission: { ...suggestion, amount: '0', salesTotal: '0', invoiceCount: 0 } })) });
-
-      expect(await screen.findByText(/no commission to suggest/i)).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: /add it/i })).not.toBeInTheDocument();
-    });
-
-    it('is not shown to someone who is not paid commission', async () => {
+    it('is not mentioned to someone paid a salary alone', async () => {
       render();
       await screen.findByDisplayValue('Advance recovery');
 
-      expect(screen.queryByText(/suggested commission/i)).not.toBeInTheDocument();
+      expect(screen.queryByRole('status')).not.toBeInTheDocument();
     });
   });
 

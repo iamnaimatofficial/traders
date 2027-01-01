@@ -28,6 +28,8 @@ import { StockPage } from '@/features/stock/stock-page';
 import { BulkStockEntryPage } from '@/features/stock/bulk-stock-entry-page';
 import { InvoicesPage } from '@/features/invoices/invoices-page';
 import { InvoiceFormPage } from '@/features/invoices/invoice-form-page';
+import { ReturnFormPage } from '@/features/returns/return-form-page';
+import { ReturnsPage } from '@/features/returns/returns-page';
 import { InvoiceDetailPage } from '@/features/invoices/invoice-detail-page';
 import { PaymentsPage } from '@/features/payments/payments-page';
 import { DepositPage } from '@/features/payments/deposit-page';
@@ -138,6 +140,13 @@ export function AppRoutes() {
           </Route>
           <Route element={<RequirePermission anyOf={[PERMISSIONS.INVOICES_CREATE]} />}>
             <Route path="/sales-invoices/new" element={<InvoiceFormPage />} />
+          </Route>
+
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.RETURNS_VIEW]} />}>
+            <Route path="/sales-returns" element={<ReturnsPage />} />
+          </Route>
+          <Route element={<RequirePermission anyOf={[PERMISSIONS.RETURNS_CREATE]} />}>
+            <Route path="/sales-returns/new" element={<ReturnFormPage />} />
           </Route>
 
           <Route element={<RequirePermission anyOf={[PERMISSIONS.PAYMENTS_RECEIVE]} />}>

@@ -47,6 +47,8 @@ const ali: EmployeePayrollRow = {
   salaryType: 'FIXED',
   baseSalary: '40000',
   commissionRate: '0',
+  recoveryRate: '0',
+  commission: null,
   deductions: [
     { id: 'd1', title: 'Advance recovery', amount: '2000', active: true },
     { id: 'd2', title: 'Old loan', amount: '700', active: false },
@@ -63,6 +65,8 @@ const bilal: EmployeePayrollRow = {
   salaryType: 'FIXED',
   baseSalary: '50000',
   commissionRate: '0',
+  recoveryRate: '0',
+  commission: null,
   deductions: [],
   standingDeductions: '0',
   payslip: slip(),
@@ -76,10 +80,33 @@ const imran: EmployeePayrollRow = {
   salaryType: 'COMMISSION',
   baseSalary: '0',
   commissionRate: '2.5',
+  recoveryRate: '0',
+  commission: {
+    sales: { sold: '1500000', returned: '0', invoiceCount: 42, base: '1500000', rate: '2.5', amount: '37500' },
+    recovery: { base: '200000', rate: '0', amount: '0' },
+    total: '37500',
+  },
   deductions: [],
   standingDeductions: '0',
   payslip: slip({ id: 'p2', number: 'PS-000002', userId: 'u-imran', employeeName: 'Imran Yousaf', baseSalary: '0', additions: '37500', netSalary: '37500', status: 'PAID' }),
   projectedNet: '0',
+};
+
+const hamza: EmployeePayrollRow = {
+  ...ali,
+  userId: 'u-hamza',
+  name: 'Hamza Tariq',
+  roleName: 'Order Booker',
+  salaryType: 'SALARY_COMMISSION',
+  baseSalary: '30000',
+  commissionRate: '2',
+  recoveryRate: '4',
+  commission: {
+    sales: { sold: '500000', returned: '20000', invoiceCount: 12, base: '480000', rate: '2', amount: '9600' },
+    recovery: { base: '200000', rate: '4', amount: '8000' },
+    total: '17600',
+  },
+  projectedNet: '45600',
 };
 
 const overview = (rows: EmployeePayrollRow[] = [ali, bilal, imran]): PayrollOverview => ({
@@ -125,14 +152,33 @@ describe('PayrollMonthPanel', () => {
 
     const bilalRow = await rowOf('Bilal Ahmed');
     expect(within(bilalRow).getByText(/55,000\.00/)).toBeInTheDocument();
-    expect(within(bilalRow).getByText(/\+ .*5,000\.00/)).toBeInTheDocument();
+    expect(within(bilalRow).getByText(/includes .*5,000\.00 added/i)).toBeInTheDocument();
     expect(within(bilalRow).getByText('Unpaid')).toBeInTheDocument();
     expect(within(bilalRow).queryByText('Projected')).not.toBeInTheDocument();
 
     const imranRow = await rowOf('Imran Yousaf');
     expect(within(imranRow).getByText('Paid')).toBeInTheDocument();
     expect(within(imranRow).getByText('Commission only')).toBeInTheDocument();
-    expect(within(imranRow).getByText(/2\.5% commission/)).toBeInTheDocument();
+    expect(within(imranRow).getByText(/2\.5% sales$/)).toBeInTheDocument();
+  });
+
+  it('shows what sales and recovery have earned so far, each with its percentage and what it is of', async () => {
+    render({ 'GET /api/payroll': dataResponse(overview([ali, imran, hamza])) });
+
+    const row = await rowOf('Hamza Tariq');
+    const headers = screen.getAllByRole('columnheader').map((cell) => cell.textContent?.trim());
+    const cell = (name: string, of = row) => within(of).getAllByRole('cell')[headers.indexOf(name)];
+    expect(cell('Salary')).toHaveTextContent('30,000.00');
+    expect(within(row).getByRole('button', { name: /change salary for hamza tariq/i })).toBeInTheDocument();
+    expect(cell('Sales commission')).toHaveTextContent(/9,600\.00.*2% of 480,000.*after 20,000 returned/);
+    expect(cell('Recovery commission')).toHaveTextContent(/8,000\.00.*4% of 200,000/);
+    // Said again under the net, which is the column a phone still shows.
+    expect(cell('Net salary')).toHaveTextContent(/45,600\.00.*Projected.*with .*17,600\.00 commission.*No payslip/);
+
+    // A dash where the person earns nothing that way at all.
+    const aliRow = await rowOf('Ali Raza');
+    expect(cell('Sales commission', aliRow)).toHaveTextContent('—');
+    expect(cell('Recovery commission', await rowOf('Imran Yousaf'))).toHaveTextContent('—');
   });
 
   it('totals the month in cards: employees, net, paid and unpaid', async () => {
@@ -214,7 +260,9 @@ describe('PayrollMonthPanel', () => {
         salaryType: 'FIXED',
         baseSalary: '40000',
         standingLines: [],
-        suggestedCommission: null,
+        commission: null,
+        commissionLines: [],
+        monthOpen: true,
         existing: null,
       }),
     });

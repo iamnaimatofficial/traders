@@ -16,7 +16,7 @@ function print(report: UnitMigrationReport): void {
   console.log(`Products: ${products.length}`);
   for (const product of products) console.log(`  ${product.change.padEnd(13)} ${product.name} (${product.sku})`);
   console.log(
-    `Saved lines: ${history.invoiceLines} on invoices, ${history.stockMovements} stock movements, ` +
+    `Saved lines: ${history.invoiceLines} on invoices, ${history.returnLines} on returns, ${history.stockMovements} stock movements, ` +
       `${history.orderLines} on booked orders`,
   );
   if (nothingToChange.length > 0) {
@@ -52,7 +52,7 @@ async function main(): Promise<number> {
   const words = [report.from.name, report.to.name, ...options.skus];
   const again = `npm run units:migrate -- ${words.map((word) => (/^[\w.-]+$/.test(word) ? word : `"${word}"`)).join(' ')}`;
   const total =
-    report.products.length + report.history.invoiceLines + report.history.stockMovements + report.history.orderLines;
+    report.products.length + Object.values(report.history).reduce((sum, lines) => sum + lines, 0);
   if (!options.apply && total === 0 && !report.oldUnitSwitchedOff) {
     console.log('\nNothing left to move.');
     return 0;

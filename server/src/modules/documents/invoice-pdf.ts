@@ -1,6 +1,6 @@
 import { ICON, INK, PAGE, PRINT, createPdf, drawIcon, paginate, toBuffer, tryImage, watermark, type Pdf } from './pdf.js';
 import { formatDate, formatDateTime, formatMoney, formatQuantity } from './format.js';
-import type { InvoiceDocument } from './invoice-document.service.js';
+import type { InvoiceDocument, InvoiceDocumentBusiness } from './invoice-document.service.js';
 import { heightOfText, placeText, type TextStyle } from './pdf-text.js';
 import { URDU } from './urdu-text.js';
 
@@ -79,7 +79,7 @@ const SUMMARY_ROW = 16;
 const SUMMARY_GAP = 8;
 
 
-function line(
+export function line(
   doc: Pdf,
   x1: number,
   y1: number,
@@ -134,7 +134,8 @@ function cell(doc: Pdf, key: ColumnKey, text: string, y: number, wrap = false, m
   });
 }
 
-function header(doc: Pdf, document: InvoiceDocument): number {
+/** The boxed letterhead, with the document's name at the right. Returns the y below it. */
+export function letterhead(doc: Pdf, document: { business: InvoiceDocumentBusiness; voidLabel: string | null }, title: string): number {
   const top = PAGE.margin;
   const pad = 8;
   const titleWidth = 150;
@@ -179,7 +180,7 @@ function header(doc: Pdf, document: InvoiceDocument): number {
   // The document's own name sits in its own cell, as it does on the paper form.
   doc.font('Helvetica-Bold').fontSize(13).fillColor(INK.text);
   const titleY = top + height / 2 - (document.voidLabel ? 15 : 7);
-  doc.text('Sales Invoice', titleX, titleY, { width: titleWidth, align: 'center', lineBreak: false });
+  doc.text(title, titleX, titleY, { width: titleWidth, align: 'center', lineBreak: false });
 
   if (document.voidLabel) {
     doc.font('Helvetica-Bold').fontSize(10).fillColor(INK.warning);
@@ -189,14 +190,14 @@ function header(doc: Pdf, document: InvoiceDocument): number {
   return bottom + 10;
 }
 
-interface Fact {
+export interface Fact {
   label: string;
   value: string;
   strong?: boolean;
 }
 
 /** A label/value column. Values wrap; the row advances by whichever is taller. */
-function facts(doc: Pdf, rows: Fact[], x: number, y: number, width: number, labelWidth: number): number {
+export function facts(doc: Pdf, rows: Fact[], x: number, y: number, width: number, labelWidth: number): number {
   let cursor = y;
   for (const row of rows) {
     doc.font('Helvetica').fontSize(8).fillColor(INK.muted);
@@ -547,7 +548,7 @@ function closing(doc: Pdf, document: InvoiceDocument, startY: number): number {
   return doc.y + 6;
 }
 /** Two signature rules, pinned to the foot of the last page. */
-function signatures(doc: Pdf, y: number): void {
+export function signatures(doc: Pdf, y: number, left = 'Received by'): void {
   const height = 34;
   let bottomLimit = doc.page.height - PAGE.margin;
   let baseY = y;
@@ -564,7 +565,7 @@ function signatures(doc: Pdf, y: number): void {
 
   const width = 150;
   const slots: [number, string][] = [
-    [LEFT, 'Received by'],
+    [LEFT, left],
     [RIGHT - width, 'Authorised signature'],
   ];
   doc.font('Helvetica').fontSize(7.5).fillColor(INK.muted);
@@ -577,7 +578,7 @@ function signatures(doc: Pdf, y: number): void {
 export async function renderInvoicePdf(document: InvoiceDocument): Promise<Buffer> {
   const doc = createPdf(`Invoice ${document.invoiceNumber}`, document.business.name);
 
-  let y = header(doc, document);
+  let y = letterhead(doc, document, 'Sales Invoice');
   y = parties(doc, document, y);
   y = items(doc, document, y);
   y = closing(doc, document, y);
@@ -585,10 +586,14 @@ export async function renderInvoicePdf(document: InvoiceDocument): Promise<Buffe
 
   if (document.voidLabel) watermark(doc, document.voidLabel);
 
+  return finish(doc, document);
+}
+
+/** Numbers the pages, with the shop's name and when it was made at the foot of each. */
+export function finish(doc: Pdf, document: { business: InvoiceDocumentBusiness; generatedAt: Date }): Promise<Buffer> {
   paginate(
     doc,
     `${URDU.test(document.business.name) ? '' : `${document.business.name} · `}Generated ${formatDateTime(document.generatedAt, document.business.timezone)}`,
   );
-
   return toBuffer(doc);
 }

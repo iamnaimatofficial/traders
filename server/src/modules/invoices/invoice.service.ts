@@ -3,6 +3,7 @@ import {
   LedgerEntryType,
   PaymentPartyType,
   Prisma,
+  SalesReturnStatus,
   StockDirection,
   StockMovementType,
 } from '@prisma/client';
@@ -1232,6 +1233,20 @@ export async function cancelInvoice(id: string, reason: string | null, actorId: 
       tx,
       invoice.items.map((item) => item.productId),
     );
+
+    // Goods already brought back have been counted once. Undoing the whole sale as well
+    // would put them on the shelf, and off the balance, a second time. Asked once the
+    // products are held: a return being saved holds them too.
+    const returns = await tx.salesReturn.findMany({
+      where: { status: SalesReturnStatus.POSTED, items: { some: { sources: { some: { invoiceItem: { invoiceId: id } } } } } },
+      select: { returnNumber: true },
+      orderBy: { returnNumber: 'asc' },
+    });
+    if (returns.length > 0) {
+      throw conflict(
+        `This invoice has returns (${returns.map((row) => row.returnNumber).join(', ')}). Cancel them first, then cancel the invoice.`,
+      );
+    }
 
     const note = reason ? `Cancelled ${invoice.invoiceNumber}: ${reason}` : `Cancelled ${invoice.invoiceNumber}`;
 

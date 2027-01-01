@@ -103,6 +103,22 @@ suite('the payslip document', () => {
     expect(document.netSalary).toBe('37500');
   });
 
+  it('shows the salary and each commission apart for someone paid both', async () => {
+    await prisma.user.update({ where: { id: booker }, data: { salaryType: 'SALARY_COMMISSION', salary: '30000', recoveryRate: '4' } });
+    const created = await slip(booker, [
+      { kind: 'COMMISSION', title: 'Sales commission, 2% of 480,000', amount: '9600' },
+      { kind: 'COMMISSION', title: 'Recovery commission, 4% of 200,000', amount: '8000' },
+    ]);
+
+    const document = await buildPayslipDocument(created.id);
+
+    expect(document.earnings).toEqual([
+      { description: 'Basic salary', amount: '30000' },
+      { description: 'Sales commission, 2% of 480,000', amount: '9600' },
+      { description: 'Recovery commission, 4% of 200,000', amount: '8000' },
+    ]);
+  });
+
   it('names the employee, role and CNIC as they were when it was made', async () => {
     const created = await slip(ali, []);
     await prisma.user.update({ where: { id: ali }, data: { name: 'Someone Else', cnic: null } });

@@ -15,6 +15,7 @@ import {
   trailingDaysRange,
 } from '../../utils/date-range.js';
 import type { DateRange } from '../../utils/date-range.js';
+import { NO_RETURNS, returnDay, returnFiguresBy } from '../sales-returns/return-figures.js';
 import { utcInstant } from '../../utils/sql.js';
 import { getExpenseSummary } from '../expenses/expense.service.js';
 import { recoveryByBooker } from '../recovery/booker-recovery.store.js';
@@ -215,7 +216,7 @@ export async function stockCounts(threshold: string): Promise<{ inStock: number;
  */
 export type ProfitFigures = Pick<
   ExpenseSummary,
-  'revenue' | 'costOfGoodsSold' | 'grossProfit' | 'expenses' | 'expenseCount' | 'netProfit'
+  'sales' | 'returns' | 'revenue' | 'costOfGoodsSold' | 'grossProfit' | 'returnsLost' | 'expenses' | 'expenseCount' | 'netProfit'
 >;
 
 /** Profit as shares of revenue, one decimal each; null on a day or month with no sales. */
@@ -238,14 +239,17 @@ function marginsOf({ revenue, grossProfit, netProfit, expenses }: ExpenseSummary
 }
 
 function profitFigures({
+  sales,
+  returns,
   revenue,
   costOfGoodsSold,
   grossProfit,
+  returnsLost,
   expenses,
   expenseCount,
   netProfit,
 }: ExpenseSummary): ProfitFigures {
-  return { revenue, costOfGoodsSold, grossProfit, expenses, expenseCount, netProfit };
+  return { sales, returns, revenue, costOfGoodsSold, grossProfit, returnsLost, expenses, expenseCount, netProfit };
 }
 
 export interface DashboardSummary {
@@ -548,7 +552,7 @@ export async function getSummary(now: Date = new Date()): Promise<DashboardSumma
 export const AGEING_BUCKETS = ['DAYS_0_30', 'DAYS_31_60', 'DAYS_61_90', 'DAYS_90_PLUS'] as const;
 export type AgeingBucket = (typeof AGEING_BUCKETS)[number];
 
-/** One local day of posted sales: revenue, the cost of the goods sold, and what is left. */
+/** One local day of posted sales less that day's returns: revenue, the cost of the goods sold, and what is left. */
 export interface SalesDay {
   date: string;
   total: string;
@@ -564,7 +568,7 @@ export interface SalesDay {
  */
 async function dailySalesAndCost(window: DateRange, timeZone: string): Promise<SalesDay[]> {
   const dateKeys = enumerateDateKeys(window, timeZone);
-  const [rows, dailyCost] = await Promise.all([
+  const [rows, dailyCost, returned] = await Promise.all([
     // Bucketing happens in PostgreSQL, converting each UTC instant into the
     // business's local date first. Doing this in Node would mean shipping every
     // invoice in the window to the server process to add them up.
@@ -597,6 +601,8 @@ async function dailySalesAndCost(window: DateRange, timeZone: string): Promise<S
         AND i.date <  ${utcInstant(window.end)}
       GROUP BY 1
     `,
+
+    returnFiguresBy(returnDay(timeZone), window),
   ]);
 
   // A day with no sales is a real zero, not a gap. Left unfilled, the chart
@@ -605,8 +611,9 @@ async function dailySalesAndCost(window: DateRange, timeZone: string): Promise<S
   const costByDate = new Map(dailyCost.map((row) => [row.date, row.cost]));
   const salesOverview = dateKeys.map((date) => {
     const row = totalsByDate.get(date);
-    const total = row ? toDecimal(row.total) : new Prisma.Decimal(0);
-    const cost = toDecimal(costByDate.get(date) ?? '0');
+    const back = returned.get(date) ?? NO_RETURNS;
+    const total = toDecimal(row?.total ?? '0').sub(back.amount);
+    const cost = toDecimal(costByDate.get(date) ?? '0').sub(back.cost);
     return {
       date,
       total: decimalToString(total),

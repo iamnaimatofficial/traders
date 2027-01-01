@@ -156,6 +156,8 @@ describe('SalaryDialog', () => {
     salaryType: 'FIXED',
     baseSalary: '50000',
     commissionRate: '0',
+    recoveryRate: '0',
+    commission: null,
     deductions: [],
     standingDeductions: '0',
     payslip: null,

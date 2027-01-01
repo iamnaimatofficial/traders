@@ -11,6 +11,7 @@ import {
   Banknote,
   Receipt,
   ReceiptText,
+  Undo2,
   Route,
   Settings,
   Truck,
@@ -120,6 +121,14 @@ export const NAV_GROUPS: NavGroup[] = [
         anyOf: [PERMISSIONS.INVOICES_VIEW],
         available: true,
         keywords: ['sell', 'sale', 'bill', 'invoice'],
+      },
+      {
+        to: '/sales-returns',
+        label: 'Sales returns',
+        icon: Undo2,
+        anyOf: [PERMISSIONS.RETURNS_VIEW],
+        available: true,
+        keywords: ['return', 'refund', 'damaged', 'expired', 'credit note'],
       },
       {
         to: '/payments',

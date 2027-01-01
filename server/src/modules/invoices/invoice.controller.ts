@@ -6,6 +6,7 @@ import { getSlipWidth } from '../business/business.service.js';
 import { buildInvoiceDocument } from '../documents/invoice-document.service.js';
 import { renderInvoicePdf } from '../documents/invoice-pdf.js';
 import { renderInvoiceSlip } from '../documents/invoice-slip-pdf.js';
+import { withReturns } from '../sales-returns/sales-return.service.js';
 import * as service from './invoice.service.js';
 import type {
   cancelInvoiceSchema,
@@ -32,7 +33,7 @@ export async function stats(req: Request, res: Response): Promise<void> {
 
 export async function detail(req: Request, res: Response): Promise<void> {
   const { params } = validated<{ params: typeof idParamSchema }>(req);
-  ok(res, await service.getInvoice(params.id));
+  ok(res, await withReturns(await service.getInvoice(params.id)));
 }
 
 export async function create(req: Request, res: Response): Promise<void> {
@@ -50,7 +51,7 @@ export async function create(req: Request, res: Response): Promise<void> {
 
 export async function update(req: Request, res: Response): Promise<void> {
   const { params, body } = validated<{ params: typeof idParamSchema; body: typeof updateInvoiceSchema }>(req);
-  ok(res, await service.updateInvoice(params.id, body));
+  ok(res, await withReturns(await service.updateInvoice(params.id, body)));
 }
 
 export async function replaceDraft(req: Request, res: Response): Promise<void> {

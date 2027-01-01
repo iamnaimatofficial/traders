@@ -246,6 +246,7 @@ export interface LedgerEntryView {
   referenceType: string | null;
   referenceId: string | null;
   invoiceNumber: string | null;
+  returnNumber: string | null;
   notes: string | null;
   createdByName: string;
   createdAt: Date;
@@ -278,6 +279,7 @@ interface RawLedgerRow {
   referenceType: string | null;
   referenceId: string | null;
   invoiceNumber: string | null;
+  returnNumber: string | null;
   notes: string | null;
   createdByName: string;
   createdAt: Date;
@@ -322,9 +324,12 @@ async function readLedger(
   const ledger = isCustomer ? Prisma.sql`"CustomerTransaction"` : Prisma.sql`"SupplierTransaction"`;
   const foreignKey = isCustomer ? Prisma.sql`"customerId"` : Prisma.sql`"supplierId"`;
   const invoiceJoin = isCustomer
-    ? Prisma.sql`LEFT JOIN "Invoice" i ON i.id = t."invoiceId"`
+    ? Prisma.sql`
+      LEFT JOIN "Invoice" i ON i.id = t."invoiceId"
+      LEFT JOIN "SalesReturn" s ON t."referenceType" = 'SALES_RETURN' AND s.id = t."referenceId"`
     : Prisma.empty;
   const invoiceNumber = isCustomer ? Prisma.sql`i."invoiceNumber"` : Prisma.sql`NULL::text`;
+  const returnNumber = isCustomer ? Prisma.sql`s."returnNumber"` : Prisma.sql`NULL::text`;
 
   const entries = await prisma.$queryRaw<RawLedgerRow[]>`
     SELECT * FROM (
@@ -336,6 +341,7 @@ async function readLedger(
         t."referenceType"   AS "referenceType",
         t."referenceId"::text AS "referenceId",
         ${invoiceNumber}    AS "invoiceNumber",
+        ${returnNumber}     AS "returnNumber",
         t.notes             AS "notes",
         u.name              AS "createdByName",
         t."createdAt"       AS "createdAt"

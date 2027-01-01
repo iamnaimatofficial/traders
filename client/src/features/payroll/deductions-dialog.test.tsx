@@ -25,6 +25,8 @@ const employee: EmployeePayrollRow = {
   salaryType: 'FIXED',
   baseSalary: '40000',
   commissionRate: '0',
+  recoveryRate: '0',
+  commission: null,
   deductions: [],
   standingDeductions: '0',
   payslip: null,

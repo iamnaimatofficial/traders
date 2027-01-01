@@ -30,7 +30,7 @@ export async function list(req: Request, res: Response): Promise<void> {
 export async function summary(req: Request, res: Response): Promise<void> {
   const { query } = validated<{ query: typeof expenseSummaryQuerySchema }>(req);
   const summary = await service.getExpenseSummary(query);
-  ok(res, seesCosts(req) ? summary : omit(summary, 'costOfGoodsSold', 'grossProfit', 'netProfit'));
+  ok(res, seesCosts(req) ? summary : omit(summary, 'costOfGoodsSold', 'grossProfit', 'returnsLost', 'netProfit'));
 }
 
 export async function detail(req: Request, res: Response): Promise<void> {

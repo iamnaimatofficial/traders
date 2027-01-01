@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Banknote, CircleCheck, Clock, FilePlus2, HandCoins, Pencil, Users } from 'lucide-react';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -8,26 +9,28 @@ import type { Column } from '@/components/ui/data-table';
 import { MonthPicker } from '@/components/ui/month-picker';
 import { KpiBand, KpiCard } from '@/components/ui/kpi-card';
 import { MoneyText } from '@/components/ui/money-text';
-import { formatMoney } from '@/lib/format';
+import { formatMoney, formatQuantity } from '@/lib/format';
 import { useSession } from '@/features/auth/session';
 import { PERMISSIONS } from '@/features/auth/permissions';
 import { businessQueryKey, fetchBusiness } from '@/features/business/business.api';
+import { paysCommission, paysSalary, ratesText } from '@/features/users/pay';
 import { DeductionsDialog } from './deductions-dialog';
 import { PayDialog } from './pay-dialog';
 import { PayslipFormDialog } from './payslip-form-dialog';
 import { SalaryDialog } from './salary-dialog';
 import { currentMonth, fetchPayroll, monthLabel, payrollQueryKey } from './payroll.api';
-import type { EmployeePayrollRow, PayslipSummary } from './payroll.api';
+import type { CommissionPart, EmployeePayrollRow, PayslipSummary } from './payroll.api';
 import { PayslipStatusBadge } from './payslip-status-badge';
 
 /**
  * The month's payroll: every employee, their base salary, what is taken off every
  * month, and where this month's payslip stands.
  *
- * Before a payslip exists the row shows a *projected* net — base salary less the
- * standing deductions — clearly marked as a projection. Making the payslip is where
- * the one-off bonus, commission and extra deductions come in; once it exists its own
- * net replaces the projection and the row shows paid or unpaid.
+ * Before a payslip exists the row shows a *projected* net — base salary and the
+ * commission so far, less the standing deductions — clearly marked as a projection.
+ * Making the payslip is where the one-off bonus and extra deductions come in; once it
+ * exists its own net replaces the projection and the row shows paid or unpaid. The
+ * commission columns always show the month as it stands now.
  */
 export function PayrollMonthPanel() {
   const { can } = useSession();
@@ -67,18 +70,18 @@ export function PayrollMonthPanel() {
           </span>
           <span className="block text-xs text-muted-foreground">
             {row.roleName}
-            {row.salaryType === 'COMMISSION' && ` · ${row.commissionRate}% commission`}
+            {paysCommission(row.salaryType) && ` · ${ratesText(row)}`}
           </span>
         </>
       ),
     },
     {
       key: 'base',
-      header: 'Base salary',
+      header: 'Salary',
       align: 'right',
       className: 'tabular whitespace-nowrap',
       render: (row) =>
-        row.salaryType === 'COMMISSION' ? (
+        !paysSalary(row.salaryType) ? (
           <span className="text-muted-foreground">Commission only</span>
         ) : (
           <span className="inline-flex items-center justify-end gap-1">
@@ -97,6 +100,28 @@ export function PayrollMonthPanel() {
             )}
           </span>
         ),
+    },
+    {
+      key: 'sales-commission',
+      header: 'Sales commission',
+      align: 'right',
+      priority: 2,
+      className: 'tabular',
+      render: (row) => (
+        <CommissionCell part={row.commission?.sales} currency={currency}>
+          {Number(row.commission?.sales.returned ?? 0) > 0 && (
+            <span className="block whitespace-nowrap text-xs text-muted-foreground">after {formatQuantity(row.commission?.sales.returned)} returned</span>
+          )}
+        </CommissionCell>
+      ),
+    },
+    {
+      key: 'recovery-commission',
+      header: 'Recovery commission',
+      align: 'right',
+      priority: 2,
+      className: 'tabular',
+      render: (row) => <CommissionCell part={row.commission?.recovery} currency={currency} />,
     },
     {
       key: 'deductions',
@@ -126,42 +151,36 @@ export function PayrollMonthPanel() {
       },
     },
     {
-      key: 'adjustments',
-      header: 'Bonus / commission',
-      align: 'right',
-      priority: 3,
-      className: 'tabular whitespace-nowrap',
-      render: (row) =>
-        row.payslip ? (
-          Number(row.payslip.additions) > 0 ? (
-            `+ ${formatMoney(row.payslip.additions, currency)}`
-          ) : (
-            <span className="text-muted-foreground">—</span>
-          )
-        ) : (
-          <span className="text-muted-foreground">—</span>
-        ),
-    },
-    {
       key: 'net',
       header: 'Net salary',
       align: 'right',
       className: 'tabular whitespace-nowrap',
-      render: (row) =>
-        row.payslip ? (
-          <span className="font-semibold">{formatMoney(row.payslip.netSalary, currency)}</span>
-        ) : (
-          <>
-            <span className="block text-muted-foreground">{formatMoney(row.projectedNet, currency)}</span>
-            <span className="block text-xs text-muted-foreground">Projected</span>
-          </>
-        ),
-    },
-    {
-      key: 'status',
-      header: 'Status',
-      align: 'center',
-      render: (row) => <PayslipStatusBadge status={row.payslip?.status ?? null} />,
+      render: (row) => (
+        <>
+          {row.payslip ? (
+            <>
+              <span className="block font-semibold">{formatMoney(row.payslip.netSalary, currency)}</span>
+              {Number(row.payslip.additions) > 0 && (
+                <span className="block text-xs text-muted-foreground">Includes {formatMoney(row.payslip.additions, currency)} added</span>
+              )}
+            </>
+          ) : (
+            <>
+              <span className="block text-muted-foreground">{formatMoney(row.projectedNet, currency)}</span>
+              <span className="block text-xs text-muted-foreground">Projected</span>
+              {/* The commission columns are hidden on a phone, where this stands in for them. */}
+              {Number(row.commission?.total ?? 0) > 0 && (
+                <span className="block text-xs text-muted-foreground md:hidden">
+                  with {formatMoney(row.commission?.total, currency)} commission
+                </span>
+              )}
+            </>
+          )}
+          <span className="mt-1 inline-block">
+            <PayslipStatusBadge status={row.payslip?.status ?? null} />
+          </span>
+        </>
+      ),
     },
     {
       key: 'actions',
@@ -234,7 +253,7 @@ export function PayrollMonthPanel() {
       <Card>
         <CardHeader
           title={`Payroll — ${monthLabel(month)}`}
-          description="Base salary and standing deductions for each employee. Bonuses, commission and one-off deductions are added when the payslip is created."
+          description="Salary, commission so far and standing deductions for each employee. Bonuses and one-off deductions are added when the payslip is created."
           actions={
             <div className="flex items-center gap-2">
               <label htmlFor="payroll-month" className="text-sm font-medium">
@@ -252,6 +271,7 @@ export function PayrollMonthPanel() {
           }
         />
         <DataTable
+          density="compact"
           columns={columns}
           rows={payroll.data?.rows}
           rowKey={(row) => row.userId}
@@ -276,6 +296,20 @@ export function PayrollMonthPanel() {
         <PayslipFormDialog open employee={payslipFor} month={month} currency={currency} onClose={() => setPayslipFor(null)} />
       )}
       {payFor && <PayDialog open payslip={payFor} currency={currency} onClose={() => setPayFor(null)} />}
+    </>
+  );
+}
+
+/** What one percentage has earned, over what it is taken of. A dash when they are not paid that way. */
+function CommissionCell({ part, currency, children }: { part: CommissionPart | undefined; currency: string; children?: ReactNode }) {
+  if (!part || Number(part.rate) === 0) return <span className="text-muted-foreground">—</span>;
+  return (
+    <>
+      <span className="block whitespace-nowrap">{formatMoney(part.amount, currency)}</span>
+      <span className="block whitespace-nowrap text-xs text-muted-foreground">
+        {part.rate}% of {formatQuantity(part.base)}
+      </span>
+      {children}
     </>
   );
 }

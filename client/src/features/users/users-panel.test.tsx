@@ -83,6 +83,7 @@ const owner = {
   salaryType: 'FIXED' as const,
   salary: '50000',
   commissionRate: '0',
+  recoveryRate: '0',
   email: 'owner@naimat.test',
   roleId: ADMIN_ROLE.id,
   role: ADMIN_ROLE,
@@ -105,6 +106,7 @@ const sara = {
   salaryType: 'FIXED' as const,
   salary: '50000',
   commissionRate: '0',
+  recoveryRate: '0',
   email: 'sara@naimat.test',
   roleId: STAFF_ROLE.id,
   role: STAFF_ROLE,
@@ -128,6 +130,7 @@ const imran = {
   salaryType: 'COMMISSION' as const,
   salary: '0',
   commissionRate: '2.5',
+  recoveryRate: '0',
   email: 'imran@naimat.test',
   roleId: BOOKER_ROLE.id,
   role: BOOKER_ROLE,
@@ -225,6 +228,7 @@ describe('UsersPanel', () => {
         salaryType: 'FIXED',
         salary: '45000',
         commissionRate: '0',
+        recoveryRate: '0',
         password: 'CorrectHorse1!',
         roleId: STAFF_ROLE.id,
         routeIds: [],
@@ -511,36 +515,110 @@ describe('order booker route assignment', () => {
       await waitFor(() => expect(posted()).toMatchObject({ phone: '03001234567', email: null }));
     });
 
-    it('asks for a commission instead of a salary once the pay type changes', async () => {
-      // One field, not both: a greyed-out salary beside a live commission box
-      // only invites somebody to fill in the wrong one.
+    it('shows only the fields the pay type uses', async () => {
+      // A greyed-out salary beside a live percentage only invites somebody to
+      // fill in the wrong one.
       await openAdd();
-      expect(screen.getByLabelText(/^salary$/i)).toBeInTheDocument();
+      const shown = () => ({
+        salary: screen.queryByLabelText(/^salary$/i) !== null,
+        sales: screen.queryByLabelText('% on sales') !== null,
+        recovery: screen.queryByLabelText('% on recovery') !== null,
+      });
+      expect(shown()).toEqual({ salary: true, sales: false, recovery: false });
 
-      await userEvent.selectOptions(screen.getByLabelText(/paid by/i), 'COMMISSION');
+      await userEvent.selectOptions(screen.getByLabelText(/paid by/i), 'Commission only');
+      expect(shown()).toEqual({ salary: false, sales: true, recovery: true });
 
-      expect(screen.queryByLabelText(/^salary$/i)).not.toBeInTheDocument();
-      expect(screen.getByLabelText(/^commission$/i)).toBeInTheDocument();
+      await userEvent.selectOptions(screen.getByLabelText(/paid by/i), 'Salary + incentive');
+      expect(shown()).toEqual({ salary: true, sales: true, recovery: true });
     });
 
     it('refuses a pay type with no figure behind it', async () => {
       await openAdd();
       await userEvent.type(screen.getByLabelText(/^phone number$/i), '03001234567');
       await userEvent.click(screen.getByRole('button', { name: /create user/i }));
+      expect(await screen.findByText('Enter the salary.')).toBeInTheDocument();
 
-      expect(await screen.findByText('Enter a salary for a fixed-salary user.')).toBeInTheDocument();
+      await userEvent.selectOptions(screen.getByLabelText(/paid by/i), 'Salary + incentive');
+      await userEvent.type(screen.getByLabelText(/^salary$/i), '30000');
+      await userEvent.click(screen.getByRole('button', { name: /create user/i }));
+      expect(await screen.findByText('Enter a percentage on sales, on recovery, or both.')).toBeInTheDocument();
       expect(stub?.calls.some((call) => call.key === 'POST /api/users')).toBe(false);
     });
 
-    it('sends only the pay figure the chosen type uses', async () => {
+    it('sends a salary and both percentages for a salary with an incentive', async () => {
       await openAdd();
       await userEvent.type(screen.getByLabelText(/^phone number$/i), '03001234567');
-      await userEvent.selectOptions(screen.getByLabelText(/paid by/i), 'COMMISSION');
-      await userEvent.type(screen.getByLabelText(/^commission$/i), '2.5');
+      await userEvent.selectOptions(screen.getByLabelText(/paid by/i), 'Salary + incentive');
+      await userEvent.type(screen.getByLabelText(/^salary$/i), '30000');
+      await userEvent.type(screen.getByLabelText('% on sales'), '2');
+      await userEvent.type(screen.getByLabelText('% on recovery'), '4');
       await userEvent.click(screen.getByRole('button', { name: /create user/i }));
 
       await waitFor(() =>
-        expect(posted()).toMatchObject({ salaryType: 'COMMISSION', salary: '0', commissionRate: '2.5' }),
+        expect(posted()).toMatchObject({ salaryType: 'SALARY_COMMISSION', salary: '30000', commissionRate: '2', recoveryRate: '4' }),
+      );
+    });
+
+    it('sends only the pay figures the chosen type uses, and recovery alone is enough', async () => {
+      await openAdd();
+      await userEvent.type(screen.getByLabelText(/^phone number$/i), '03001234567');
+      await userEvent.type(screen.getByLabelText(/^salary$/i), '30000');
+      await userEvent.selectOptions(screen.getByLabelText(/paid by/i), 'Commission only');
+      await userEvent.type(screen.getByLabelText('% on recovery'), '4');
+      await userEvent.click(screen.getByRole('button', { name: /create user/i }));
+
+      await waitFor(() =>
+        expect(posted()).toMatchObject({ salaryType: 'COMMISSION', salary: '0', commissionRate: '0', recoveryRate: '4' }),
+      );
+    });
+
+    it('is not held up by a bad figure in a field the type no longer uses', async () => {
+      await openAdd();
+      await userEvent.type(screen.getByLabelText(/^phone number$/i), '03001234567');
+      await userEvent.selectOptions(screen.getByLabelText(/paid by/i), 'Salary + incentive');
+      await userEvent.type(screen.getByLabelText(/^salary$/i), '30000');
+      await userEvent.type(screen.getByLabelText('% on recovery'), '4%');
+      await userEvent.selectOptions(screen.getByLabelText(/paid by/i), 'Salary only');
+      await userEvent.click(screen.getByRole('button', { name: /create user/i }));
+
+      await waitFor(() => expect(posted()).toMatchObject({ salaryType: 'FIXED', salary: '30000', recoveryRate: '0' }));
+    });
+
+    it('says when the role can never earn the percentage', async () => {
+      await openAdd();
+      const warning = /this role cannot book orders, so these percentages will earn nothing/i;
+      expect(screen.queryByText(warning)).not.toBeInTheDocument();
+      await userEvent.selectOptions(screen.getByLabelText(/paid by/i), 'Salary + incentive');
+      expect(screen.getByText(warning)).toBeInTheDocument();
+
+      await userEvent.selectOptions(screen.getByLabelText(/^role$/i), BOOKER_ROLE.id);
+      expect(screen.queryByText(warning)).not.toBeInTheDocument();
+    });
+
+    it('opens with the pay already stored, and sends all of it when one figure changes', async () => {
+      const bilal = { ...imran, salaryType: 'SALARY_COMMISSION', salary: '30000', commissionRate: '2', recoveryRate: '4' };
+      stub = stubFetch({ ...SESSION, 'GET /api/users': usersPage([owner, bilal]), 'PATCH /api/users/u3': dataResponse(bilal) });
+      renderWithProviders(<UsersPanel />, { user: currentUser });
+
+      const row = (await screen.findByText('Imran Yousaf')).closest('tr') as HTMLElement;
+      expect(row).toHaveTextContent(/Rs 30,000.00 \+ 2% sales, 4% recovery/);
+      await userEvent.click(within(row).getByRole('button', { name: /edit/i }));
+      expect(await screen.findByLabelText(/^salary$/i)).toHaveValue('30000');
+      expect(screen.getByLabelText('% on sales')).toHaveValue('2');
+      const recovery = screen.getByLabelText('% on recovery');
+      expect(recovery).toHaveValue('4');
+      await userEvent.clear(recovery);
+      await userEvent.type(recovery, '5');
+      await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+
+      await waitFor(() =>
+        expect(stub?.calls.find((call) => call.key === 'PATCH /api/users/u3')?.body).toEqual({
+          salaryType: 'SALARY_COMMISSION',
+          salary: '30000',
+          commissionRate: '2',
+          recoveryRate: '5',
+        }),
       );
     });
 
@@ -550,7 +628,7 @@ describe('order booker route assignment', () => {
 
       const row = (await screen.findByText('Imran Yousaf')).closest('tr') as HTMLElement;
       expect(within(row).getByText(/03003330000/)).toBeInTheDocument();
-      expect(within(row).getByText(/2.5%/)).toBeInTheDocument();
+      expect(within(row).getByText('2.5% sales')).toBeInTheDocument();
     });
   });
 });

@@ -141,6 +141,10 @@ describe('percentChange', () => {
 });
 
 describe('percentOf', () => {
+  it('is null when returns took sales below nothing, where a margin would read backwards', () => {
+    expect(percentOf(new Prisma.Decimal(-170), new Prisma.Decimal(-950))).toBeNull();
+  });
+
   const d = (value: string) => new Prisma.Decimal(value);
 
   it('gives a share to one decimal', () => {

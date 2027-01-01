@@ -37,12 +37,19 @@ export interface ExpenseSummary {
   currency: string;
   timezone: string;
   rangeLabel: string;
+  /** Posted bills in the period. */
+  sales: string;
+  /** What customers were given back for goods brought back. */
+  returns: string;
+  /** `sales` less `returns`. */
   revenue: string;
   /** The cost and profit figures are left out for someone who may not see costs. */
   costOfGoodsSold?: string;
   grossProfit?: string;
   expenses: string;
   expenseCount: number;
+  /** Returned goods that could not be sold again, at cost. */
+  returnsLost?: string;
   netProfit?: string;
   byCategory: { categoryId: string; categoryName: string; amount: string; count: number }[];
 }

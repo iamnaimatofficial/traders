@@ -1,5 +1,6 @@
 import { apiFile, apiList, apiRequest } from '@/lib/api';
 import type { FileResponse, Paginated } from '@/lib/api';
+import type { SalaryType } from '@/features/users/pay';
 
 /**
  * Payroll: who is paid what, what is taken off, and the payslip that says so.
@@ -10,7 +11,6 @@ import type { FileResponse, Paginated } from '@/lib/api';
  * again on the server, and that is the number that is stored and printed.
  */
 
-export type SalaryType = 'FIXED' | 'COMMISSION';
 export type PayslipStatus = 'UNPAID' | 'PAID' | 'CANCELLED';
 export type LineKind = 'BONUS' | 'COMMISSION' | 'ALLOWANCE' | 'DEDUCTION';
 
@@ -69,6 +69,21 @@ export interface Deduction {
   active: boolean;
 }
 
+/** A percentage, what it is of, and what it comes to. */
+export interface CommissionPart {
+  base: string;
+  rate: string;
+  amount: string;
+}
+
+/** The month's commission and what it was worked out from. */
+export interface Commission {
+  /** `base` is `sold` less `returned`. */
+  sales: CommissionPart & { sold: string; returned: string; invoiceCount: number };
+  recovery: CommissionPart;
+  total: string;
+}
+
 export interface EmployeePayrollRow {
   userId: string;
   name: string;
@@ -78,11 +93,14 @@ export interface EmployeePayrollRow {
   /** Zero for someone paid by commission alone. */
   baseSalary: string;
   commissionRate: string;
+  recoveryRate: string;
+  /** This month's so far. Null for someone paid a salary alone. */
+  commission: Commission | null;
   deductions: Deduction[];
   /** The standing deductions that are switched on. */
   standingDeductions: string;
   payslip: PayslipSummary | null;
-  /** The base salary less the standing deductions — what the pay is before any bonus or commission. */
+  /** The base salary and the commission so far, less the standing deductions: the pay before any bonus. */
   projectedNet: string;
 }
 
@@ -100,13 +118,6 @@ export interface PayrollOverview {
   };
 }
 
-export interface SuggestedCommission {
-  amount: string;
-  salesTotal: string;
-  invoiceCount: number;
-  rate: string;
-}
-
 export interface PayslipDraft {
   userId: string;
   name: string;
@@ -116,7 +127,11 @@ export interface PayslipDraft {
   salaryType: SalaryType;
   baseSalary: string;
   standingLines: (PayslipLine & { id: string })[];
-  suggestedCommission: SuggestedCommission | null;
+  commission: Commission | null;
+  /** The commission as payslip lines, one for each part that earned something. */
+  commissionLines: (PayslipLine & { id: string })[];
+  /** The month is not over, so the commission is only what it has come to so far. */
+  monthOpen: boolean;
   existing: PayslipSummary | null;
 }
 

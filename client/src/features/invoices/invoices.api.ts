@@ -1,3 +1,4 @@
+import type { ReturnReason } from '@/features/returns/returns.api';
 import { apiFile, apiList, apiRequest } from '@/lib/api';
 import type { FileResponse, Paginated } from '@/lib/api';
 
@@ -36,6 +37,8 @@ export interface InvoiceItem {
   lineTotal: string;
   /** The product's current picture, or null when it has none. Absent on older responses. */
   imagePath?: string | null;
+  /** Base units of it brought back. Absent on a list and on older responses. */
+  returnedQuantity?: string;
 }
 
 export interface InvoiceSummary {
@@ -73,6 +76,8 @@ export interface InvoiceDetail extends InvoiceSummary {
   customerAddress: string | null;
   customerTypeName: string;
   items: InvoiceItem[];
+  /** What came back from this bill, newest first. Cancelled returns are left out. */
+  returns?: { id: string; returnNumber: string; date: string; amount: string; reasons: ReturnReason[] }[];
   updatedAt: string;
 }
 

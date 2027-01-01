@@ -2,10 +2,11 @@ import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/prisma.js';
 import { cashBook, cashSummaryByDay, isCashIn } from '../cash/cash.service.js';
 import { conflict, notFound } from '../../utils/app-error.js';
-import { normaliseDecimalString } from '../../utils/numeric.js';
+import { decimalToString, normaliseDecimalString, toDecimal } from '../../utils/numeric.js';
 import { startOfDayUtc } from '../../utils/date-range.js';
 import { utcInstant } from '../../utils/sql.js';
 import { getExpenseSummary } from '../expenses/expense.service.js';
+import { returnsIn } from '../sales-returns/return-figures.js';
 import { recoveryByBooker } from '../recovery/booker-recovery.store.js';
 import type { ReportKey, ReportQuery } from './report.schema.js';
 
@@ -873,7 +874,7 @@ const BUILDERS: Record<
   profit: {
     title: 'Gross profit',
     description:
-      'Revenue against cost of goods sold, using the purchase price captured on each invoice line at the time of sale. Discounts given on a whole invoice are shown as their own line, so the total matches the profit and loss statement.',
+      'Revenue against cost of goods sold, using the purchase price captured on each invoice line at the time of sale. Goods brought back in the period are taken off. Discounts given on a whole invoice are shown as their own line, so the total matches the profit and loss statement.',
     filters: ['dateRange', 'search', 'product', 'category'],
     build: async (query, _context, range) => {
       const columns: ReportColumn[] = [
@@ -885,7 +886,7 @@ const BUILDERS: Record<
         { key: 'grossProfit', header: 'Gross profit', format: 'money', total: true },
       ];
 
-      const conditions = [POSTED, ...dateConditions(Prisma.sql`i.date`, range)];
+      const conditions: Prisma.Sql[] = [Prisma.sql`TRUE`];
       if (query.productId !== 'all') conditions.push(Prisma.sql`p.id = ${query.productId}::uuid`);
       if (query.categoryId !== 'all') conditions.push(Prisma.sql`p."categoryId" = ${query.categoryId}::uuid`);
       if (query.search) {
@@ -906,20 +907,31 @@ const BUILDERS: Record<
           -- Base units, so a carton and a piece of the same product add up.
           -- item.quantity is in whatever unit the line was sold in, so summing
           -- it across a product sold in both adds cartons to pieces.
-          SUM(item."baseQuantity")::text AS "quantity",
-          SUM(item."lineTotal")::text AS "revenue",
+          SUM(line.quantity)::text              AS "quantity",
+          SUM(line.revenue)::text               AS "revenue",
+          SUM(line.cost)::text                  AS "cost",
+          SUM(line.revenue - line.cost)::text   AS "grossProfit"
+        FROM (
           -- Cost stays on item.quantity: purchasePrice is the cost of one SOLD
           -- unit, snapshotted at the time of sale, so the two are already in
           -- step. Pairing it with baseQuantity would multiply the cost of a
           -- carton by the number of pieces in it.
-          SUM(item.quantity * item."purchasePrice")::text AS "cost",
-          (SUM(item."lineTotal") - SUM(item.quantity * item."purchasePrice"))::text AS "grossProfit"
-        FROM "InvoiceItem" item
-        JOIN "Invoice" i ON i.id = item."invoiceId"
-        JOIN "Product" p ON p.id = item."productId"
+          SELECT item."productId", item."baseQuantity" AS quantity, item."lineTotal" AS revenue,
+                 item.quantity * item."purchasePrice" AS cost
+          FROM "InvoiceItem" item
+          JOIN "Invoice" i ON i.id = item."invoiceId"
+          WHERE ${and([POSTED, ...dateConditions(Prisma.sql`i.date`, range)])}
+          UNION ALL
+          -- What came back, counted on the day it came back.
+          SELECT item."productId", -item."baseQuantity", -item."lineTotal", -item.cost
+          FROM "SalesReturnItem" item
+          JOIN "SalesReturn" r ON r.id = item."returnId"
+          WHERE ${returnsIn(range)}
+        ) line
+        JOIN "Product" p ON p.id = line."productId"
         WHERE ${and(conditions)}
         GROUP BY p.id, p.name, p.sku
-        ORDER BY (SUM(item."lineTotal") - SUM(item.quantity * item."purchasePrice")) DESC, p.name ASC
+        ORDER BY SUM(line.revenue - line.cost) DESC, p.name ASC
         LIMIT ${query.limit}
       `;
 
@@ -1071,10 +1083,11 @@ const BUILDERS: Record<
         EXPENSE: 'Expense',
         COUNT_IN: 'Cash count',
         COUNT_OUT: 'Cash count',
+        RETURN: 'Cash for a return',
       };
 
       // Filtering here rather than in SQL: the movement set is one union over
-      // four tables with different searchable columns, and the running balance
+      // five tables with different searchable columns, and the running balance
       // has to be computed over the unfiltered series or every balance after a
       // hidden row would be wrong. So the search narrows what is *shown*, and
       // each row keeps the balance it actually had.
@@ -1159,7 +1172,7 @@ const BUILDERS: Record<
    */
   'profit-summary': {
     title: 'Profit and loss',
-    description: 'Sales less the cost of goods sold, then less the running costs, for the period.',
+    description: 'Sales less returns and the cost of goods sold, then less the running costs, for the period.',
     filters: ['dateRange'],
     ordered: true,
     build: async (query) => {
@@ -1170,17 +1183,28 @@ const BUILDERS: Record<
 
       const summary = await getExpenseSummary({ dateFrom: query.dateFrom, dateTo: query.dateTo });
 
+      // Negated as numbers: with more brought back than sold, the cost is already below zero.
+      const less = (amount: string) => decimalToString(toDecimal(amount).negated());
+      const returned = !toDecimal(summary.returns).isZero();
+
       const rows: Record<string, string | number | null>[] = [
-        { line: 'Sales revenue', amount: summary.revenue },
-        { line: 'Cost of goods sold', amount: `-${summary.costOfGoodsSold}` },
+        { line: 'Sales revenue', amount: summary.sales },
+        ...(returned
+          ? [
+              { line: 'Less returns', amount: less(summary.returns) },
+              { line: 'Net sales', amount: summary.revenue },
+            ]
+          : []),
+        { line: 'Cost of goods sold', amount: less(summary.costOfGoodsSold) },
         { line: 'Gross profit', amount: summary.grossProfit },
+        ...(toDecimal(summary.returnsLost).isZero() ? [] : [{ line: 'Returned goods lost', amount: less(summary.returnsLost) }]),
         // Each heading is listed so a large total can be traced to its cause
         // without opening a second report.
         ...summary.byCategory.map((entry) => ({
           line: `  ${entry.categoryName}`,
-          amount: `-${entry.amount}`,
+          amount: less(entry.amount),
         })),
-        { line: 'Total expenses', amount: `-${summary.expenses}` },
+        { line: 'Total expenses', amount: less(summary.expenses) },
         { line: 'Net profit', amount: summary.netProfit },
       ];
 

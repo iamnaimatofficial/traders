@@ -15,18 +15,46 @@ Administrators were given both by a migration. Staff and Order Booker roles get
 neither; grant them in **Settings → Roles → Payroll**. A viewer sees the same screens
 with every action removed.
 
+## How a person is paid
+
+Set for each person in **Settings → Users → Pay**.
+
+| Paid by | What to fill in | Pay for the month |
+| --- | --- | --- |
+| Salary only | Salary | The salary |
+| Commission only | % on sales, % on recovery | The commission |
+| Salary + incentive | Salary, % on sales, % on recovery | The salary and the commission |
+
+Either percentage can be left empty; the last two types need at least one.
+
+- **Sales** are the full totals of posted invoices that name the person as order booker,
+  dated in that month, cash and credit. Drafts and cancelled invoices do not count, and a
+  sale with no order booker earns nobody a commission. Goods returned in the month come off
+  the sales of whoever booked the original sale, in the month they came back. If more came
+  back than was sold, sales commission is zero, never a minus. Goods brought back without their bill are matched
+  to that customer's newest sales that still have some of them.
+- **Recovery** is money customers paid later that cleared credit this person sold, oldest
+  credit first, whoever collected it. The dashboard and the Order booker report show the
+  same figure. Cash taken at the time of sale is part of the sale, not recovery.
+
+Example: 2% of sales and 4% of recovery, on a salary of 30,000. Sales of 500,000 less 20,000
+returned is 480,000, so 9,600. Recovery of 200,000 gives 8,000. Pay is 47,600.
+
 ## The two tabs
 
 **Payroll** is the working view for one month (choose it with the month field):
 
 | Column | Meaning |
 | --- | --- |
-| Employee | Name, role, and the commission rate for anyone paid by commission |
-| Base salary | The fixed monthly salary. A small pencil beside it changes it (fixed-salary employees, until a payslip exists for the month) |
+| Employee | Name, role, and the percentages for anyone paid commission |
+| Salary | The monthly salary. A small pencil beside it changes it (until a payslip exists for the month) |
+| Sales commission | What sales have earned in the month so far, with the percentage and the sales it is of |
+| Recovery commission | The same for recovery |
 | Standing deductions | What is taken every month — click it to manage them |
-| Bonus / commission | What was added on this month's payslip |
-| Net salary | The payslip's net once it exists; before then a **projected** net (base less standing deductions), labelled as such |
-| Status | *No payslip*, *Unpaid*, *Paid* |
+| Net salary | The payslip's net once it exists, with what was added to the salary on it; before then a **projected** net (salary and commission less standing deductions), labelled as such. Under it, where the payslip stands: *No payslip*, *Unpaid*, *Paid* |
+
+The commission columns always show the month as it stands now. A payslip keeps the figures
+it was made with, so the two can differ if money came in after it was made.
 
 Cards above the table total the month: employees, net payroll, paid, unpaid.
 
@@ -43,8 +71,8 @@ payslip that already exists.
 
 ## Creating a payslip
 
-**Create payslip** opens a form that starts with the employee's base salary and their
-standing deductions already on it. Add what is particular to this month:
+**Create payslip** opens a form that starts with the employee's base salary, the month's
+commission and their standing deductions already on it. Add what is particular to this month:
 
 | Type | Effect |
 | --- | --- |
@@ -55,12 +83,11 @@ Each line has a title that prints on the payslip. A running total shows as you t
 but the **server totals the payslip again** and that is the figure stored and printed —
 nothing in the browser can post its own arithmetic onto a signed document.
 
-*Suggested commission.* For anyone with a commission rate, the form offers the figure
-worked out from the month's sales — the rate applied to the total of their **posted**
-invoices (drafts and cancelled sales left out) booked in that month, for the invoices
-where they are the order booker — shown with how it was worked out, and added only when
-you press **Add it**. It is a suggestion: what counts as the commission base is a
-shop's own rule, so edit it freely.
+*Commission.* Sales and recovery each get their own line, titled with how it was worked out
+("Sales commission, 2% of 480,000"). A note above shows what was sold, returned and
+recovered. Change or remove the lines like any other. While the month is still running, the
+note says the commission counts only up to today: make the payslip after the month ends to
+include all of it.
 
 Rules the server enforces:
 
@@ -113,10 +140,15 @@ The same layout is shown on the payslip's page in the app.
 
 New tables: `EmployeeDeduction`, `Payslip`, `PayslipLine`, and one counter on
 `Business` (`nextPayslipNumber`, for `PS-000001`). Migrations
-`20261023000000_payroll` and `20261023000100_payroll_permissions`.
+`20261023000000_payroll` and `20261023000100_payroll_permissions`. Migration
+`20261231190000_salary_and_incentive` adds the third pay type, `User.recoveryRate` and
+the table `SalesReturnSource` (which sale each returned item came from). It changes no existing row: people already on commission
+keep their sales percentage, with recovery at 0%. Run it (`npm run db:deploy` in `server`)
+before the new server goes live.
 
 ## Not included
 
+- No commission by product, targets or slabs, and none for a role that cannot book orders.
 - No tax, EOBI or provident-fund calculation: add those as deductions by hand.
 - No attendance or overtime tracking: add overtime as an allowance.
 - No bulk "create every payslip at once": each is made deliberately, because each is

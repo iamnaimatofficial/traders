@@ -97,6 +97,26 @@ function renderDetail(user: typeof admin | typeof staff) {
 }
 
 describe('InvoiceDetailPage', () => {
+  it('shows what came back, and offers to return the rest', async () => {
+    stub = stubFetch({
+      'GET /api/auth/me': dataResponse(admin),
+      'GET /api/business': business,
+      [`GET /api/invoices/${INVOICE_ID}`]: dataResponse({
+        ...invoice,
+        items: invoice.items.map((item, index) => ({ ...item, returnedQuantity: index === 0 ? '1' : '0' })),
+        returns: [{ id: 'r1', returnNumber: 'RN-000012', date: '2026-09-03T10:00:00.000Z', amount: '125.50', reasons: ['EXPIRED'] }],
+      }),
+    });
+    renderDetail(admin);
+
+    expect(await screen.findByText('Part returned')).toBeInTheDocument();
+    expect(screen.getByText('RN-000012').closest('li')).toHaveTextContent(/Expired.*125\.50/);
+    const row = screen.getByText('Basmati Rice 5kg').closest('tr') as HTMLElement;
+    expect(within(row).getByText('1', { exact: false, selector: '.text-warning' })).toBeInTheDocument();
+    expect(screen.getByText('Sale after returns')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Return items' })).toBeEnabled();
+  });
+
   it('shows the items as they were recorded at sale time', async () => {
     stub = stubFetch({
       'GET /api/auth/me': dataResponse(admin),

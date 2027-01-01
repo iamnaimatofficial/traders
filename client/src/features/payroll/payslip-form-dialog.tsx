@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { FilePlus2, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { FilePlus2, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Callout } from '@/components/ui/callout';
 import { Dialog } from '@/components/ui/dialog';
@@ -9,7 +9,7 @@ import { ErrorState, LoadingState } from '@/components/ui/states';
 import { formatMoney } from '@/lib/format';
 import { validateAmount, validateTitle } from './line-validation';
 import { LINE_KIND_LABELS, MAX_PAYSLIP_LINES, createPayslip, draftQueryKey, fetchDraft, isAddition, monthLabel, updatePayslip } from './payroll.api';
-import type { LineKind, Payslip, PayslipDraft, PayslipLine } from './payroll.api';
+import type { Commission, LineKind, Payslip, PayslipDraft, PayslipLine } from './payroll.api';
 
 /** A line as it is being typed: with a key for React, and amounts still as text. */
 interface DraftLine {
@@ -52,10 +52,10 @@ export interface PayslipFormDialogProps {
 /**
  * Make a payslip — or, for one not yet paid, change it.
  *
- * It opens with the employee's base salary and their standing deductions already on
- * it, and the person adds what is particular to this month: a bonus, commission, an
- * allowance, a one-off deduction. For anyone paid commission it offers the figure
- * worked out from the month's sales as a suggestion, never silently applied.
+ * It opens with the employee's base salary, the month's commission and their standing
+ * deductions already on it, and the person adds what is particular to this month: a
+ * bonus, an allowance, a one-off deduction. The commission lines can be changed or
+ * removed like any other, and a note says what they were worked out from.
  *
  * The running total beside the lines is a convenience while typing; the server totals
  * the payslip again, and that is the figure stored and printed.
@@ -112,7 +112,7 @@ function Editor({
   const queryClient = useQueryClient();
   const [nextKey, setNextKey] = useState(1000);
   const [lines, setLines] = useState<DraftLine[]>(() =>
-    (payslip ? payslip.lines : (draft?.standingLines ?? [])).map((line, index) => ({
+    (payslip ? payslip.lines : [...(draft?.commissionLines ?? []), ...(draft?.standingLines ?? [])]).map((line, index) => ({
       key: index,
       kind: line.kind,
       title: line.title,
@@ -124,7 +124,6 @@ function Editor({
   const [formError, setFormError] = useState<string | null>(null);
 
   const base = payslip?.baseSalary ?? draft?.baseSalary ?? '0';
-  const suggestion = draft?.suggestedCommission ?? null;
 
   const totals = lines.reduce(
     (sum, line) => {
@@ -136,9 +135,9 @@ function Editor({
   );
   const net = toPaisa(base) + totals.additions - totals.deductions;
 
-  const add = (kind: LineKind, preset?: { title: string; amount: string }) => {
+  const add = (kind: LineKind) => {
     if (lines.length >= MAX_PAYSLIP_LINES) return;
-    setLines((current) => [...current, { key: nextKey, kind, title: preset?.title ?? '', amount: preset?.amount ?? '' }]);
+    setLines((current) => [...current, { key: nextKey, kind, title: '', amount: '' }]);
     setNextKey((key) => key + 1);
   };
   const change = (key: number, changes: Partial<DraftLine>) =>
@@ -195,25 +194,7 @@ function Editor({
           </span>
         </div>
 
-        {suggestion && !lines.some((line) => line.kind === 'COMMISSION') && (
-          <Callout tone="info" size="md" role="status" icon={Sparkles}>
-            {Number(suggestion.amount) > 0 ? (
-              <>
-                Suggested commission: <strong>{formatMoney(suggestion.amount, currency)}</strong> — {suggestion.rate}% of {formatMoney(suggestion.salesTotal, currency)}{' '}
-                in sales across {suggestion.invoiceCount} invoice{suggestion.invoiceCount === 1 ? '' : 's'} booked this month.{' '}
-                <button
-                  type="button"
-                  className="font-semibold underline underline-offset-2"
-                  onClick={() => add('COMMISSION', { title: 'Sales commission', amount: suggestion.amount })}
-                >
-                  Add it
-                </button>
-              </>
-            ) : (
-              <>No sales were booked by this employee this month, so there is no commission to suggest.</>
-            )}
-          </Callout>
-        )}
+        {draft?.commission && <CommissionNote commission={draft.commission} monthOpen={draft.monthOpen} currency={currency} />}
 
         <section aria-label="Adjustments" className="grid gap-3">
           <div>
@@ -312,6 +293,25 @@ function Editor({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** What the commission lines came from, so they can be checked without leaving the form. */
+function CommissionNote({ commission, monthOpen, currency }: { commission: Commission; monthOpen: boolean; currency: string }) {
+  const { sales, recovery } = commission;
+  const earned = Number(commission.total) > 0;
+  return (
+    <Callout tone="info" size="md" role="status">
+      {!earned && (monthOpen ? 'No commission so far. ' : 'No commission for this month. ')}
+      {Number(sales.rate) > 0 && (
+        <>
+          Sales: {formatMoney(sales.sold, currency)} sold on {sales.invoiceCount} invoice{sales.invoiceCount === 1 ? '' : 's'}
+          {Number(sales.returned) > 0 && <>, less {formatMoney(sales.returned, currency)} returned</>}.{' '}
+        </>
+      )}
+      {Number(recovery.rate) > 0 && <>Recovery: {formatMoney(recovery.base, currency)}. </>}
+      {monthOpen && <strong>This month is not over, so the commission counts up to today.</strong>}
+    </Callout>
   );
 }
 

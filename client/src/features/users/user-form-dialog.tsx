@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BadgeCheck, Banknote, LogOut, Route as RouteIcon, UserRound } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { ChangeEvent, ReactNode } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -21,6 +21,8 @@ import {
   fetchActiveRecoveryAreas,
 } from '@/features/recovery/recovery.api';
 import type { RecoveryArea } from '@/features/recovery/recovery.api';
+import { SALARY_TYPE_LABELS, paysCommission, paysSalary } from './pay';
+import type { SalaryType } from './pay';
 import { createUser, updateUser } from './users.api';
 import type { ManagedUser } from './users.api';
 
@@ -57,6 +59,7 @@ const moneyShape = z
   .string()
   .trim()
   .refine((value) => value === '' || /^\d+(\.\d{1,2})?$/.test(value), 'Enter an amount of 0 or more.');
+const rateShape = moneyShape.refine((value) => value === '' || Number(value) <= 100, 'Cannot be more than 100%.');
 
 function buildSchema(mode: 'create' | 'edit') {
   const password =
@@ -85,9 +88,10 @@ function buildSchema(mode: 'create' | 'edit') {
         z.string().trim().refine((value) => value.replace(/\D/g, '').length === 13, 'A CNIC has 13 digits, like 12345-1234567-1.'),
       ),
       joiningDate: z.string().min(1, 'Choose the joining date.'),
-      salaryType: z.enum(['FIXED', 'COMMISSION']),
+      salaryType: z.enum(['FIXED', 'COMMISSION', 'SALARY_COMMISSION']),
       salary: moneyShape,
-      commissionRate: moneyShape.refine((value) => value === '' || Number(value) <= 100, 'Cannot be more than 100%.'),
+      commissionRate: rateShape,
+      recoveryRate: rateShape,
       password,
       roleId: z.string().min(1, 'Choose a role.'),
       routeIds: z.array(z.string()),
@@ -97,18 +101,14 @@ function buildSchema(mode: 'create' | 'edit') {
       // The same rule the server applies, worded the same way. Without it a
       // "paid by commission" user can be saved with a commission of zero — a
       // record that looks complete and pays nobody.
-      if (value.salaryType === 'FIXED' && !(Number(value.salary) > 0)) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['salary'],
-          message: 'Enter a salary for a fixed-salary user.',
-        });
+      if (paysSalary(value.salaryType) && !(Number(value.salary) > 0)) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['salary'], message: 'Enter the salary.' });
       }
-      if (value.salaryType === 'COMMISSION' && !(Number(value.commissionRate) > 0)) {
+      if (paysCommission(value.salaryType) && !(Number(value.commissionRate) > 0) && !(Number(value.recoveryRate) > 0)) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['commissionRate'],
-          message: 'Enter a commission rate for a commission-paid user.',
+          message: 'Enter a percentage on sales, on recovery, or both.',
         });
       }
     });
@@ -127,6 +127,7 @@ const FIELDS = [
   'salaryType',
   'salary',
   'commissionRate',
+  'recoveryRate',
   'password',
   'roleId',
   'routeIds',
@@ -196,6 +197,7 @@ export function UserFormDialog({
       salaryType: 'FIXED',
       salary: '',
       commissionRate: '',
+      recoveryRate: '',
       password: '',
       roleId: '',
       routeIds: [],
@@ -222,6 +224,7 @@ export function UserFormDialog({
             // is about to fill in.
             salary: Number(user.salary) > 0 ? user.salary : '',
             commissionRate: Number(user.commissionRate) > 0 ? user.commissionRate : '',
+            recoveryRate: Number(user.recoveryRate) > 0 ? user.recoveryRate : '',
             password: '',
             roleId: user.roleId,
             routeIds: user.routes.map((route) => route.id),
@@ -238,6 +241,7 @@ export function UserFormDialog({
             salaryType: 'FIXED',
             salary: '',
             commissionRate: '',
+            recoveryRate: '',
             password: '',
             roleId: defaultRoleId ?? '',
             routeIds: [],
@@ -250,6 +254,16 @@ export function UserFormDialog({
   const selectedRoutes = form.watch('routeIds');
   const salaryType = form.watch('salaryType');
   const selectedRole = roles.find((role) => role.id === selectedRoleId);
+
+  /** A mistyped figure in a field the new type hides would stop the save with nothing to show for it. */
+  const clearHiddenPay = (event: ChangeEvent<HTMLSelectElement>) => {
+    const type = event.target.value as SalaryType;
+    const { salary, commissionRate, recoveryRate } = form.getValues();
+    if (!paysSalary(type) && !moneyShape.safeParse(salary).success) form.setValue('salary', '');
+    if (paysCommission(type)) return;
+    if (!rateShape.safeParse(commissionRate).success) form.setValue('commissionRate', '');
+    if (!rateShape.safeParse(recoveryRate).success) form.setValue('recoveryRate', '');
+  };
 
   // The permission decides, not the name. Until the roles arrive, an existing
   // booker's own answer stands, so their assigned rounds are never briefly
@@ -275,10 +289,11 @@ export function UserFormDialog({
       // form has already hidden.
       const routeIds = canBookOrders ? values.routeIds : [];
 
-      // Whichever figure the type does not use is sent as zero, matching what
-      // the server stores, so the two never disagree about what was saved.
-      const salary = values.salaryType === 'FIXED' ? values.salary || '0' : '0';
-      const commissionRate = values.salaryType === 'COMMISSION' ? values.commissionRate || '0' : '0';
+      // Whatever the type does not use is sent as zero, matching what the
+      // server stores, so the two never disagree about what was saved.
+      const salary = paysSalary(values.salaryType) ? values.salary || '0' : '0';
+      const commissionRate = paysCommission(values.salaryType) ? values.commissionRate || '0' : '0';
+      const recoveryRate = paysCommission(values.salaryType) ? values.recoveryRate || '0' : '0';
 
       if (!user) {
         return createUser({
@@ -292,6 +307,7 @@ export function UserFormDialog({
           salaryType: values.salaryType,
           salary,
           commissionRate,
+          recoveryRate,
           password: values.password,
           roleId: values.roleId,
           routeIds,
@@ -306,7 +322,8 @@ export function UserFormDialog({
       const changedPay =
         values.salaryType !== user.salaryType ||
         salary !== user.salary ||
-        commissionRate !== user.commissionRate;
+        commissionRate !== user.commissionRate ||
+        recoveryRate !== user.recoveryRate;
 
       return updateUser(user.id, {
         ...(values.name === user.name ? {} : { name: values.name }),
@@ -316,7 +333,7 @@ export function UserFormDialog({
         ...(values.address === (user.address ?? '') ? {} : { address: values.address }),
         ...(values.cnic === (user.cnic ?? '') ? {} : { cnic: values.cnic }),
         ...(values.joiningDate === user.joiningDate.slice(0, 10) ? {} : { joiningDate: values.joiningDate }),
-        ...(changedPay ? { salaryType: values.salaryType, salary, commissionRate } : {}),
+        ...(changedPay ? { salaryType: values.salaryType, salary, commissionRate, recoveryRate } : {}),
         ...(values.roleId === user.roleId ? {} : { roleId: values.roleId }),
         ...(sameSet(routeIds, user.routes.map((route) => route.id)) ? {} : { routeIds }),
         ...(values.active === user.active ? {} : { active: values.active }),
@@ -481,35 +498,50 @@ export function UserFormDialog({
           </Field>
         </Section>
 
-        <Section icon={Banknote} title="Pay" description="Only the figure the chosen type uses is stored.">
+        <Section icon={Banknote} title="Pay" description="Worked out each month in Payroll.">
           <Field label="Paid by" required error={form.formState.errors.salaryType?.message}>
             {(controlProps) => (
-              <Select {...controlProps} {...form.register('salaryType')}>
-                <option value="FIXED">Fixed salary</option>
-                <option value="COMMISSION">Commission</option>
+              <Select {...controlProps} {...form.register('salaryType', { onChange: clearHiddenPay })}>
+                {(Object.keys(SALARY_TYPE_LABELS) as SalaryType[]).map((type) => (
+                  <option key={type} value={type}>
+                    {SALARY_TYPE_LABELS[type]}
+                  </option>
+                ))}
               </Select>
             )}
           </Field>
 
-          {/* One field, not both: showing a greyed-out salary beside a live
-              commission box only invites somebody to fill in the wrong one. */}
-          {salaryType === 'FIXED' ? (
+          {/* Only what the type uses: a greyed-out salary beside a live
+              percentage only invites somebody to fill in the wrong one. */}
+          {paysSalary(salaryType) && (
             <Field label="Salary" required error={form.formState.errors.salary?.message}>
               {(controlProps) => (
                 <Input {...controlProps} inputMode="decimal" placeholder="45000" {...form.register('salary')} />
               )}
             </Field>
-          ) : (
-            <Field
-              label="Commission"
-              required
-              description="Percentage of sales."
-              error={form.formState.errors.commissionRate?.message}
-            >
-              {(controlProps) => (
-                <Input {...controlProps} inputMode="decimal" placeholder="2.5" {...form.register('commissionRate')} />
+          )}
+          {paysCommission(salaryType) && (
+            <>
+              <Field
+                label="% on sales"
+                description="Of the sales they book, less returns."
+                error={form.formState.errors.commissionRate?.message}
+              >
+                {(controlProps) => <Input {...controlProps} inputMode="decimal" placeholder="2" {...form.register('commissionRate')} />}
+              </Field>
+              <Field
+                label="% on recovery"
+                description="Of money paid later on credit they sold."
+                error={form.formState.errors.recoveryRate?.message}
+              >
+                {(controlProps) => <Input {...controlProps} inputMode="decimal" placeholder="4" {...form.register('recoveryRate')} />}
+              </Field>
+              {selectedRole && !canBookOrders && (
+                <Callout tone="warning" className="sm:col-span-2">
+                  This role cannot book orders, so these percentages will earn nothing.
+                </Callout>
               )}
-            </Field>
+            </>
           )}
         </Section>
 
